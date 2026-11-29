@@ -90,6 +90,18 @@ namespace Anseong.MapShowcase.Editor
                     cb = crs[0].bounds; foreach (var r in crs) if (r.name != "SC_ContactShadow") cb.Encapsulate(r.bounds);
                     var bc = go.AddComponent<BoxCollider>(); bc.center = cb.center - go.transform.position; bc.size = kind == "light" ? new Vector3(0.8f, cb.size.y, 0.8f) : cb.size;
                 }
+                // stop drawing a prop once it is only a few pixels tall (about 0.8 % of the screen height)
+                {
+                    var lg = go.AddComponent<LODGroup>(); var full = go.GetComponentsInChildren<Renderer>(); bool big = kind == "pipe" || kind == "conveyor" || kind == "hcrane";
+                    var lightPf = gen.ContainsKey(kind) ? ShowcaseLod.Light(pf, big ? 40 : 24, "Low") : null;
+                    if (lightPf != null)
+                    {
+                        var low = (GameObject)PrefabUtility.InstantiatePrefab(lightPf, go.transform); low.transform.localPosition = Vector3.zero; low.transform.localRotation = Quaternion.identity;
+                        lg.SetLODs(new[] { new LOD(big ? 0.22f : 0.10f, full), new LOD(0.008f, low.GetComponentsInChildren<Renderer>()) });
+                    }
+                    else lg.SetLODs(new[] { new LOD(0.008f, full) });
+                    lg.RecalculateBounds();
+                }
                 go.transform.position = new Vector3(x, kind == "wreck" ? -0.25f : 0.02f, z); go.transform.rotation = Quaternion.Euler(0, yaw, 0); placed++;
             };
             foreach (var kv in Prefabs)
@@ -132,6 +144,17 @@ namespace Anseong.MapShowcase.Editor
                 if (!r.enabled) continue;
                 if (gen.ContainsKey("hcrane") && r.name.StartsWith("HARBOR crane")) { var c = r.bounds.center; r.enabled = false; put("hcrane", c.x, c.z, HarborYaw); }
             }
+            // Z3A fractured pipe bridge blockout -> one standing span and one collapsed span of the generated pipe bridge
+            if (gen.ContainsKey("pipe"))
+                foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (t.name == "Z3A broken pipe bridge")
+                    {
+                        var rs = t.GetComponentsInChildren<Renderer>(); if (rs.Length == 0) continue; var b = rs[0].bounds; foreach (var r in rs) { if (r.enabled) b.Encapsulate(r.bounds); r.enabled = false; }
+                        var c = new Vector3(250f, 0, 469f);   // blockout centre
+                        var a1 = (GameObject)PrefabUtility.InstantiatePrefab(gen["pipe"], root.transform); a1.transform.position = new Vector3(c.x - 14f, 0.02f, c.z); a1.transform.rotation = Quaternion.Euler(0, 90, 0);
+                        var a2 = (GameObject)PrefabUtility.InstantiatePrefab(gen["pipe"], root.transform); a2.transform.position = new Vector3(c.x + 17f, -2.2f, c.z + 3f); a2.transform.rotation = Quaternion.Euler(0, 78, 0) * Quaternion.Euler(-17, 0, 9);
+                        put("wreck", c.x + 30f, c.z + 6f, 40);
+                    }
             // steel stock where the primitive coils / slabs stood, plus more along the yard edges
             put("stock", -53, 232, 0); put("stock", -53, 248, 0); put("stock", 50, 250, 90); put("stock", 62, 262, 90); put("stock", -95, 320, 0); put("stock", 100, 240, 0);
             put("stock", 30, 100, 90); put("stock", 170, 610, 90); put("stock", -40, 330, 90); put("stock", 60, 180, 90);

@@ -197,12 +197,14 @@ namespace Anseong.MapShowcase.Editor
             // (x, z) anchors: north-west and north behind the furnace, west behind the rolling mill, far north-east shore
             var anchors = new[] { new Vector2(-380, 980), new Vector2(-180, 1010), new Vector2(40, 1000), new Vector2(260, 990), new Vector2(-560, 900), new Vector2(-640, 620), new Vector2(-650, 330), new Vector2(-640, 60),
                                   new Vector2(-300, 1180), new Vector2(-60, 1220), new Vector2(190, 1200), new Vector2(-760, 780), new Vector2(-800, 450), new Vector2(-520, 1120), new Vector2(380, 1150), new Vector2(-780, 150) };
+            var farStack = stack != null && stack.name == "Prop_Chimney" ? (ShowcaseLod.Light(stack, 40, "Far") ?? stack) : stack;
             foreach (var a in anchors)
             {
                 // pushed 1.35x out from the site centre so even the nearest row sits in the haze instead of reading as crisp as the play area
                 var far = new Vector2(0, 400) + (a - new Vector2(0, 400)) * 1.35f;
                 float x = far.x + (float)(rng.NextDouble() - .5) * 60, z = far.y + (float)(rng.NextDouble() - .5) * 60; float y = HeightAt(x, z);
                 var pf = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/" + ids[n % ids.Length] + ".prefab"); if (pf == null) continue;
+                pf = ShowcaseLod.Light(pf, 28, "Far") ?? pf;   // in the haze: silhouette only
                 var go = (GameObject)PrefabUtility.InstantiatePrefab(pf, holder.transform); float s = 0.9f + (float)rng.NextDouble() * 0.7f;
                 go.transform.position = new Vector3(x, y - 2.5f, z); go.transform.rotation = Quaternion.Euler(0, rng.Next(4) * 90 + (float)(rng.NextDouble() - .5) * 16, 0); go.transform.localScale = new Vector3(s, s * (0.8f + (float)rng.NextDouble() * .4f), s);
                 foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
@@ -210,7 +212,7 @@ namespace Anseong.MapShowcase.Editor
                 if (stack != null && n % 2 == 0)
                 {
                     float sx = x + 70 + (float)rng.NextDouble() * 40, sz = z + (float)(rng.NextDouble() - .5) * 80;
-                    var sg = (GameObject)PrefabUtility.InstantiatePrefab(stack, holder.transform); sg.transform.position = new Vector3(sx, HeightAt(sx, sz) - 1.5f, sz);
+                    var sg = (GameObject)PrefabUtility.InstantiatePrefab(farStack, holder.transform); sg.transform.position = new Vector3(sx, HeightAt(sx, sz) - 1.5f, sz);
                     var rs = sg.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
                     float k = (85f + (float)rng.NextDouble() * 50f) / Mathf.Max(1f, b.size.y); sg.transform.localScale *= k; st++;
                     foreach (var r in rs) r.shadowCastingMode = ShadowCastingMode.Off;

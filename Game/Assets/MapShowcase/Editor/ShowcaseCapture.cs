@@ -82,6 +82,22 @@ namespace Anseong.MapShowcase.Editor
                 var prev = RenderTexture.active; RenderTexture.active = rt;
                 tex.ReadPixels(new Rect(0, 0, W, H), 0, 0); tex.Apply(); RenderTexture.active = prev;
                 File.WriteAllBytes(System.IO.Path.Combine(dir, v.name + ".png"), tex.EncodeToPNG());
+                // rough load of this view: renderers inside the frustum (after LOD-group distance culling) and their triangles
+                var by = new System.Collections.Generic.Dictionary<string, long>();                 var planes = GeometryUtility.CalculateFrustumPlanes(cam); long tris = 0; int rend = 0; float k = 2f * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad * .5f);
+                foreach (var r in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (!r.enabled || !GeometryUtility.TestPlanesAABB(planes, r.bounds)) continue;
+                    var lg = r.GetComponentInParent<LODGroup>();
+                    if (lg != null) { var lods = lg.GetLODs(); float ws = lg.size * lg.transform.lossyScale.y, d = Vector3.Distance(cam.transform.position, lg.transform.TransformPoint(lg.localReferencePoint)); float rel = ws / (d * k); if (lods.Length > 0 && rel < lods[lods.Length - 1].screenRelativeTransitionHeight) continue;
+                        int level = 0; while (level < lods.Length - 1 && rel < lods[level].screenRelativeTransitionHeight) level++;
+                        if (lods.Length > 1 && System.Array.IndexOf(lods[level].renderers, r) < 0) continue; }
+                    var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue;
+                    long mine = 0; for (int si = 0; si < mf.sharedMesh.subMeshCount; si++) mine += mf.sharedMesh.GetIndexCount(si) / 3; tris += mine; rend++;
+                    var top = r.transform; while (top.parent && top.parent.parent) top = top.parent; var key = (top.parent ? top.parent.name + "/" : "") + top.name;
+                    by[key] = (by.TryGetValue(key, out var was) ? was : 0) + mine;
+                }
+                Debug.Log("SHOWCASE load " + v.name + " renderers " + rend + " tris " + tris);
+                Debug.Log("SHOWCASE loadtop " + v.name + " " + string.Join(" ; ", by.OrderByDescending(e => e.Value).Take(9).Select(e => e.Key + "=" + e.Value / 1000 + "k")));
             }
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(go);
             Debug.Log("SHOWCASE captured " + label + " template=" + (template ? template.name : "none"));

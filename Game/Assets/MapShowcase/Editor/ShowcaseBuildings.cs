@@ -117,6 +117,7 @@ namespace Anseong.MapShowcase.Editor
                 string id = b.size.y <= 22 ? "B05_DamagedWorkshop" : (b.size.y <= 40 && L < 60 ? "B09_GasCleaning" : "B04_SteelHall");
                 var pf = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/" + id + ".prefab"); if (pf == null) continue;
                 foreach (var r in rs) r.enabled = false;
+                pf = ShowcaseLod.Light(pf, 44, "Mid") ?? pf;   // background district: never closer than a few hundred metres
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf, root.transform);
                 var nb = Bounds(inst);
                 bool rot = (nb.size.x > nb.size.z) != (b.size.x > b.size.z);
@@ -182,7 +183,7 @@ namespace Anseong.MapShowcase.Editor
             if (!File.Exists(fbx)) { Debug.LogWarning("SHOWCASE missing " + fbx); return null; }
             var mi = (ModelImporter)AssetImporter.GetAtPath(fbx);
             mi.materialImportMode = ModelImporterMaterialImportMode.None; mi.importAnimation = false; mi.importCameras = false; mi.importLights = false;
-            mi.importNormals = ModelImporterNormals.Import; mi.importTangents = ModelImporterTangents.CalculateMikk; mi.isReadable = id.StartsWith("B01");
+            mi.importNormals = ModelImporterNormals.Import; mi.importTangents = ModelImporterTangents.CalculateMikk; mi.isReadable = true;   // the light far copies are built from the mesh data
             mi.meshCompression = ModelImporterMeshCompression.Off; mi.SaveAndReimport();
 
             var matPath = dir + "/" + d.id + ".mat";
