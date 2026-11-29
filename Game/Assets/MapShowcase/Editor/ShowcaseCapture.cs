@@ -55,6 +55,7 @@ namespace Anseong.MapShowcase.Editor
             var go = new GameObject("ShowcaseCaptureCam"); go.hideFlags = HideFlags.HideAndDontSave;
             var cam = go.AddComponent<Camera>();
             if (template != null) cam.CopyFrom(template);
+            cam.orthographic = false; cam.cullingMask = ~0; cam.clearFlags = CameraClearFlags.Skybox;   // the template may be a map or detail camera
             cam.fieldOfView = 75; cam.nearClipPlane = 0.5f; cam.farClipPlane = 6000; cam.allowHDR = true; cam.enabled = false;
             cam.rect = new Rect(0, 0, 1, 1); cam.stereoTargetEye = StereoTargetEyeMask.None;
             if (template != null)
@@ -74,6 +75,9 @@ namespace Anseong.MapShowcase.Editor
                 views.Add(new View { name = "y2-mountain-west", pos = new Vector3(-60, 40, 250), look = new Vector3(-900, 60, 400) });
                 views.Add(new View { name = "y3-sea-east", pos = new Vector3(310, 55, 480), look = new Vector3(1500, 0, 620) });
                 views.Add(new View { name = "y4-coast-northeast", pos = new Vector3(230, 35, 300), look = new Vector3(620, 5, 900) }); }
+            // particle effects do not run in batch mode: step them forward so fires and smoke columns show in the stills
+            foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);
             foreach (var v in views)
             {
                 go.transform.position = v.pos; go.transform.rotation = Quaternion.LookRotation(v.look - v.pos, Vector3.up);
