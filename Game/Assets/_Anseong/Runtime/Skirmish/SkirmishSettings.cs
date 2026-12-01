@@ -411,6 +411,9 @@ namespace Anseong.Skirmish
                             postureBreak = 240f, postureChip = 0.15f, postureCannon = 3f, postureStagger = 2.5f, postureRest = 5f,
                             // 돌진은 걸어서 피한다: 예고 동안 옆으로 4 넘게 걸어 나가면 빗나간다.
                             dodgeByWalking = true, dodgeDistance = 4f,
+                            // 발놀림: 공격하는 동안에는 발을 붙이고, 공격 사이에 걸어서(초속 9) 자리를 잡는다. 공격을 마칠 때마다 로봇 둘레를 10씩(반걸음쯤, 한 발을 옮겨 디딘다) 번갈아 돈다.
+                            // 7 넘게 물러나 있으면 대검이 닿지 않는다.
+                            plantFeet = true, footSpeed = 9f, circle = 10f, reachMiss = 7f,
                         },
                     },
                 },
