@@ -10,8 +10,10 @@
 
 ## 작업 위치는 둘
 
-- **보스전(게임 코드)**: `anseong-steel-v2`의 `feat/next-z2-gunship` 브랜치. 코드 규칙과 Unity 작업 규칙은 그쪽 `CLAUDE.md`를 따른다.
-- **맵**: 이 저장소(`anseong-steel-next`)의 `map-showcase` 브랜치, Unity 프로젝트는 `Game`. 이 브랜치에는 v2 보스전 코드와 같은 코드가 들어와 있다(커밋 제목에 "v2 feat/next-z2-gunship와 같은 코드"라고 적힌 것들).
+- **여기(`anseong-steel-next`, `map-showcase` 브랜치, Unity 프로젝트는 `Game`)가 원본이다.** 맵도, 게임 코드(`Game/Assets/_Anseong`)도 여기서 고친다. 2026-12-01 선우 결정. 푸시는 `git push v2 map-showcase`.
+- **`anseong-steel-v2`의 `feat/next-z2-gunship`은 받아 가는 사본이다.** 팀원이 맵 없이 회색 상자 장면으로 시험하는 곳이다. 게임 코드를 거기서 먼저 고치지 않는다. 여기서 커밋한 뒤 `bash Tools/copy-code-to-v2.sh`로 복사하고(Runtime, Editor, Tests, Audio. 커밋된 것만 간다), v2에서 테스트를 돌린 뒤 커밋하고 `git push origin feat/next-z2-gunship`.
+- 팀원이 v2의 자기 브랜치에서 고친 것은 여기로 먼저 옮겨 넣고, 다시 복사해 맞춘다.
+- 코드 규칙과 Unity 작업 규칙은 v2의 `CLAUDE.md`와 `docs/next/인수인계.md` 7절을 따른다.
 
 ## 예전 문서 (지금 지시가 아니다)
 
