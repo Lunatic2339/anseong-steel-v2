@@ -1,0 +1,20 @@
+lights (not directional) on: 17   particle systems on: 33   mesh renderers on: 3233
+seat            looking   renderers   triangles   materials   ms per eye
+P1 cockpit      north           372     425,401        19        22.8
+P1 cockpit      north-east      224     589,910        27         7.2
+P1 cockpit      east            180     797,322        41        14.4
+P1 cockpit      south-east      343   1,115,211        59        10.2
+P1 cockpit      south           933   2,218,275       135        16.7
+P1 cockpit      south-west     1065   2,169,065       116        50.0
+P1 cockpit      west            725   1,181,391        45        10.2
+P1 cockpit      north-west      497     590,345        26         7.4
+P1 cockpit      WORST          1065   2,218,275                  50.0   average ms 17.4
+P2 helicopter   north           388     509,040        22         7.4
+P2 helicopter   north-east      255     762,606        36         7.1
+P2 helicopter   east            191   1,042,475        44         7.7
+P2 helicopter   south-east      296     890,969        47         7.9
+P2 helicopter   south           817   1,906,144       131        16.2
+P2 helicopter   south-west     1089   2,117,032       128        17.1
+P2 helicopter   west            749   1,159,718        46         9.8
+P2 helicopter   north-west      534     759,122        31         8.9
+P2 helicopter   WORST          1089   2,117,032                  17.1   average ms 10.3

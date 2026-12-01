@@ -16,6 +16,8 @@ namespace Anseong.MapShowcase.Editor
     {
         const string Root = "Assets/MapShowcase";
         public const string Work = "../SourceAssets/ShowcaseLod";
+        /// Where the OBJ files are. "-lodWork <folder>" points a second checkout (a git worktree) at the one folder that has them.
+        public static string WorkDir { get { return ShowcaseCapture.Arg("-lodWork", Work); } }
 
         public static void Export()
         {
@@ -43,6 +45,13 @@ namespace Anseong.MapShowcase.Editor
 
         static Mesh ReadObj(string file, string assetPath)
         {
+            var m = ParseObj(file); m.name = Path.GetFileNameWithoutExtension(assetPath);
+            AssetDatabase.DeleteAsset(assetPath); AssetDatabase.CreateAsset(m, assetPath);
+            return m;
+        }
+
+        static Mesh ParseObj(string file)
+        {
             var inv = CultureInfo.InvariantCulture; var pv = new List<Vector3>(); var pt = new List<Vector2>(); var pn = new List<Vector3>();
             var map = new Dictionary<string, int>(); var ov = new List<Vector3>(); var ot = new List<Vector2>(); var on = new List<Vector3>(); var tri = new List<int>();
             foreach (var line in File.ReadLines(file))
@@ -69,11 +78,44 @@ namespace Anseong.MapShowcase.Editor
                     for (int k = 2; k < idx.Count; k++) { tri.Add(idx[0]); tri.Add(idx[k - 1]); tri.Add(idx[k]); }
                 }
             }
-            var m = new Mesh { name = Path.GetFileNameWithoutExtension(assetPath) };
+            var m = new Mesh { name = Path.GetFileNameWithoutExtension(file) };
             m.indexFormat = ov.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
             m.SetVertices(ov); m.SetUVs(0, ot); m.SetNormals(on); m.SetTriangles(tri, 0); m.RecalculateBounds(); m.RecalculateTangents();
-            AssetDatabase.DeleteAsset(assetPath); AssetDatabase.CreateAsset(m, assetPath);
             return m;
+        }
+
+        /// The simplified mesh of a level as an asset, read from its OBJ if the project does not have it yet. Null when there is no OBJ.
+        public static Mesh ImportLevel(string meshName, string level)
+        {
+            var ap = Root + "/Meshes/" + meshName + "_" + level + ".asset"; var have = AssetDatabase.LoadAssetAtPath<Mesh>(ap); if (have != null) return have;
+            var file = WorkDir + "/" + meshName + "_" + level + ".obj"; return File.Exists(file) ? ReadObj(file, ap) : null;
+        }
+
+        /// The material that goes with a simplified mesh: its own re-baked colour texture, matt.
+        public static Material LevelMaterial(string meshName, string level)
+        {
+            var png = WorkDir + "/" + meshName + "_" + level + ".png"; var tp = Root + "/Lod/" + meshName + "_" + level + ".png";
+            if (File.Exists(png)) { Directory.CreateDirectory(Root + "/Lod"); File.Copy(png, tp, true); AssetDatabase.ImportAsset(tp); }
+            if (!File.Exists(tp)) return null;
+            var imp = (TextureImporter)AssetImporter.GetAtPath(tp); imp.sRGBTexture = true; imp.mipmapEnabled = true; imp.anisoLevel = 4; imp.textureCompression = TextureImporterCompression.Compressed; imp.SaveAndReimport();
+            var mp = Root + "/Lod/" + meshName + "_" + level + ".mat"; var mat = AssetDatabase.LoadAssetAtPath<Material>(mp);
+            if (mat == null) { mat = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(mat, mp); }
+            mat.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(tp)); mat.color = Color.white; mat.SetFloat("_Metallic", 0f); mat.SetFloat("_Glossiness", 0.12f);
+            mat.SetFloat("_SpecularHighlights", 0f); mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); mat.enableInstancing = true; EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        /// Replaces the contents of a simplified mesh asset (and its texture) with a newly made OBJ, keeping the asset itself,
+        /// so every prefab and scene that already uses it picks up the new shape without being rebuilt.
+        public static bool UpdateInPlace(string meshName, string level)
+        {
+            var file = WorkDir + "/" + meshName + "_" + level + ".obj"; var ap = Root + "/Meshes/" + meshName + "_" + level + ".asset";
+            var dst = AssetDatabase.LoadAssetAtPath<Mesh>(ap); if (!File.Exists(file) || dst == null) { Debug.LogWarning("SHOWCASE lod update: missing " + file + " or " + ap); return false; }
+            long before = dst.GetIndexCount(0) / 3; var src = ParseObj(file); var keep = dst.name;
+            EditorUtility.CopySerialized(src, dst); dst.name = keep; EditorUtility.SetDirty(dst); Object.DestroyImmediate(src);
+            LevelMaterial(meshName, level);
+            Debug.Log("SHOWCASE lod update " + meshName + "_" + level + " tris " + before + " -> " + dst.GetIndexCount(0) / 3);
+            return true;
         }
 
         static readonly Dictionary<string, GameObject> cache = new Dictionary<string, GameObject>();
@@ -87,10 +129,10 @@ namespace Anseong.MapShowcase.Editor
             foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
             {
                 var src = mf.sharedMesh; if (src == null) continue;
-                var file = Work + "/" + src.name + "_" + level + ".obj"; if (!File.Exists(file)) continue;
+                var file = WorkDir + "/" + src.name + "_" + level + ".obj"; if (!File.Exists(file)) continue;
                 before += src.GetIndexCount(0) / 3; mf.sharedMesh = ReadObj(file, Root + "/Meshes/" + src.name + "_" + level + ".asset"); after += mf.sharedMesh.GetIndexCount(0) / 3; k++;
                 // the simplified mesh has its own UV layout and a colour texture baked for it
-                var png = Work + "/" + src.name + "_" + level + ".png";
+                var png = WorkDir + "/" + src.name + "_" + level + ".png";
                 if (File.Exists(png))
                 {
                     Directory.CreateDirectory(Root + "/Lod"); var tp = Root + "/Lod/" + src.name + "_" + level + ".png"; File.Copy(png, tp, true); AssetDatabase.ImportAsset(tp);
