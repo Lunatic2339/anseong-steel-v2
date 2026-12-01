@@ -1,0 +1,205 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Anseong.MapShowcase.Editor
+{
+    /// The blast furnace forecourt is the only place the game uses (plan of 2026-11-26): the player robot and the boss stand on the road
+    /// south of the furnace and the helicopter gunner hovers south of them. Everything else is backdrop.
+    /// Check() reports what stands where without changing anything. Apply() re-does only this pass on the saved showcase scene,
+    /// so the forecourt can be tuned without rebuilding the whole map.
+    public static class ShowcaseForecourt
+    {
+        public static readonly Vector3 Robot = new Vector3(100, 0, 632);    // faces east
+        public static readonly Vector3 Boss = new Vector3(122, 0, 632);     // faces west
+        public static readonly Vector3 Heli = new Vector3(111, 40, 595);    // gunner's eyes, faces north
+        public const float ClearRadius = 25f;      // around the robot and around the boss
+        public const float RoadEast = 100f;        // the road east of the boss the intro film walks along
+        public const float RoadHalfWidth = 8f;
+        public const float EyeHeight = 30f;        // the 35 m robot's cockpit
+
+        /// Distance from (x,z) to the area that has to stay empty; 0 or less means inside it.
+        public static float ClearDistance(float x, float z)
+        {
+            var p = new Vector2(x, z);
+            float d = Mathf.Min((p - new Vector2(Robot.x, Robot.z)).magnitude, (p - new Vector2(Boss.x, Boss.z)).magnitude) - ClearRadius;
+            float dx = Mathf.Max(Boss.x - x, 0, x - (Boss.x + RoadEast)), dz = Mathf.Max(Mathf.Abs(z - Boss.z) - RoadHalfWidth, 0);
+            return Mathf.Min(d, Mathf.Sqrt(dx * dx + dz * dz));
+        }
+
+        static float ClearDistance(Bounds b)
+        {
+            // nearest of the footprint's centre, corners and edge midpoints
+            float best = float.MaxValue;
+            for (int i = -1; i <= 1; i++) for (int k = -1; k <= 1; k++) best = Mathf.Min(best, ClearDistance(b.center.x + i * b.extents.x, b.center.z + k * b.extents.z));
+            return best;
+        }
+
+        static string Path(Transform t) { var s = t.name; while (t.parent) { t = t.parent; s = t.name + "/" + s; } return s; }
+
+        /// The object a renderer belongs to for the purpose of this pass: the prop instance (child of a holder such as SC_Props), else the renderer itself.
+        static Transform Owner(Renderer r)
+        {
+            var t = r.transform; var lg = r.GetComponentInParent<LODGroup>(); if (lg != null) return lg.transform;
+            while (t.parent != null && t.parent.parent != null) t = t.parent;
+            return t;
+        }
+
+        static IEnumerable<Renderer> Solid()
+        {
+            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (!r.enabled || r is ParticleSystemRenderer || r.name == "SC_ContactShadow") continue;
+                if (r.bounds.size.y < 0.4f && r.bounds.max.y < 0.6f) continue;   // ground, markings
+                yield return r;
+            }
+        }
+
+        static void Box(StringBuilder sb, string title, float x0, float x1, float z0, float z1, float minTop)
+        {
+            sb.AppendLine("== " + title + "  (X " + x0 + ".." + x1 + ", Z " + z0 + ".." + z1 + ")");
+            var box = new Bounds(new Vector3((x0 + x1) / 2, 500, (z0 + z1) / 2), new Vector3(x1 - x0, 2000, z1 - z0));
+            var groups = new Dictionary<Transform, Bounds>();
+            foreach (var r in Solid())
+            {
+                if (!box.Intersects(r.bounds) || r.bounds.max.y < minTop) continue;
+                var o = Owner(r); if (groups.TryGetValue(o, out var b)) { b.Encapsulate(r.bounds); groups[o] = b; } else groups[o] = r.bounds;
+            }
+            foreach (var kv in groups.OrderByDescending(e => e.Value.max.y).Take(14))
+                sb.AppendLine("   top " + kv.Value.max.y.ToString("F1") + "  bottom " + kv.Value.min.y.ToString("F1") + "  X " + kv.Value.min.x.ToString("F0") + ".." + kv.Value.max.x.ToString("F0") + "  Z " + kv.Value.min.z.ToString("F0") + ".." + kv.Value.max.z.ToString("F0") + "  " + Path(kv.Key));
+            if (groups.Count == 0) sb.AppendLine("   nothing");
+        }
+
+        /// Lowest and highest mesh point of everything inside a box, read from the vertices (bounds of a big model say nothing about a gap under its girder).
+        static void Vertices(StringBuilder sb, string title, Vector3 min, Vector3 max)
+        {
+            var box = new Bounds((min + max) / 2, max - min); int n = 0; var who = new Dictionary<string, Vector3>();
+            foreach (var r in Solid())
+            {
+                if (!box.Intersects(r.bounds)) continue; var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) { if (mf != null) sb.AppendLine("   (unreadable mesh " + Path(r.transform) + ")"); continue; }
+                var l2w = r.transform.localToWorldMatrix; int mine = 0; float lo = float.MaxValue, hi = float.MinValue;
+                foreach (var v in mf.sharedMesh.vertices) { var w = l2w.MultiplyPoint3x4(v); if (!box.Contains(w)) continue; mine++; lo = Mathf.Min(lo, w.y); hi = Mathf.Max(hi, w.y); }
+                if (mine > 0) { n += mine; var k = Path(Owner(r)); var was = who.TryGetValue(k, out var w0) ? w0 : new Vector3(0, float.MaxValue, float.MinValue); who[k] = new Vector3(was.x + mine, Mathf.Min(was.y, lo), Mathf.Max(was.z, hi)); }
+            }
+            sb.AppendLine("== " + title + "  box " + min + " .. " + max);
+            if (n == 0) sb.AppendLine("   no mesh points inside");
+            foreach (var e in who.OrderByDescending(e => e.Value.x).Take(6)) sb.AppendLine("   " + e.Key + "  points " + e.Value.x + "  lowest " + e.Value.y.ToString("F1") + "  highest " + e.Value.z.ToString("F1"));
+        }
+
+        public static string Report()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("robot " + Robot + "  boss " + Boss + "  heli " + Heli);
+            sb.AppendLine("== inside the area that has to stay empty (radius " + ClearRadius + " around robot and boss, road " + RoadEast + " east of the boss, half width " + RoadHalfWidth + ")");
+            var inside = new Dictionary<Transform, Bounds>();
+            foreach (var r in Solid())
+            {
+                if (ClearDistance(r.bounds) > 0 || r.bounds.size.x > 60 || r.bounds.size.z > 60) continue;   // the big ones are buildings and landscape, listed below
+                var o = Owner(r); if (inside.TryGetValue(o, out var b)) { b.Encapsulate(r.bounds); inside[o] = b; } else inside[o] = r.bounds;
+            }
+            foreach (var kv in inside.OrderBy(e => e.Value.center.x))
+                sb.AppendLine("   " + Path(kv.Key) + "  c " + kv.Value.center.ToString("F0") + " s " + kv.Value.size.ToString("F1") + "  robot " + Vector3.Distance(new Vector3(kv.Value.center.x, 0, kv.Value.center.z), Robot).ToString("F0") + " boss " + Vector3.Distance(new Vector3(kv.Value.center.x, 0, kv.Value.center.z), Boss).ToString("F0"));
+            if (inside.Count == 0) sb.AppendLine("   nothing");
+            sb.AppendLine("   lights inside: " + string.Join(", ", Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Where(l => l.enabled && l.type != LightType.Directional && ClearDistance(l.transform.position.x, l.transform.position.z) < 40).Select(l => Path(l.transform) + " " + l.transform.position.ToString("F0") + " range " + l.range + " int " + l.intensity)));
+            Box(sb, "furnace south wall", 40, 160, 660, 700, 20);
+            Box(sb, "red brick building the boss walks out from behind", 255, 330, 620, 700, 3);
+            Box(sb, "long north-south line at X 245", 236, 254, 560, 700, 1);
+            Box(sb, "anything else on the road east of the boss", 147, 330, 620, 644, 1);
+            // helicopter: eyes at Heli, rotor radius 6.5 above, tail 14 behind (south)
+            Vertices(sb, "helicopter volume (rotor disc and tail)", new Vector3(Heli.x - 8, Heli.y - 6, Heli.z - 16), new Vector3(Heli.x + 8, Heli.y + 8, Heli.z + 8));
+            Vertices(sb, "column above and below the helicopter", new Vector3(Heli.x - 8, 1, Heli.z - 16), new Vector3(Heli.x + 8, 120, Heli.z + 8));
+            Box(sb, "east sky: tall things east of the boss the drones fly over", 147, 700, 500, 760, 25);
+            sb.AppendLine("== everything standing within 75 of the fight (not buildings)");
+            var near = new Dictionary<Transform, Bounds>(); var mid = (Robot + Boss) / 2;
+            foreach (var r in Solid())
+            {
+                var c = r.bounds.center; c.y = 0; if (Vector3.Distance(c, mid) > 75 || r.bounds.size.x > 60 || r.bounds.size.z > 60) continue;
+                var o = Owner(r); if (near.TryGetValue(o, out var b)) { b.Encapsulate(r.bounds); near[o] = b; } else near[o] = r.bounds;
+            }
+            foreach (var kv in near.OrderBy(e => ClearDistance(e.Value)))
+            {
+                var r0 = kv.Key.GetComponentsInChildren<Renderer>().FirstOrDefault(r => r.enabled && r.name != "SC_ContactShadow");
+                sb.AppendLine("   gap " + ClearDistance(kv.Value).ToString("F0") + "  c " + kv.Value.center.ToString("F0") + " s " + kv.Value.size.ToString("F1") + "  " + Path(kv.Key) + "  mat " + (r0 && r0.sharedMaterial ? r0.sharedMaterial.name : "-"));
+            }
+            return sb.ToString();
+        }
+
+        /// Top-level objects of the map scene the game switches off when it loads the map (review cameras, labels, route lines, rehearsal stand-ins).
+        /// Same list as SkirmishSandboxMenu.MapReviewRoots; stills are taken with them hidden so they show what the players see.
+        public static readonly string[] ReviewRoots = { "Map35 review controls", "04 Scale proxies", "05 Routes", "06 Labels", "07 Reserved volumes", "08 Review cameras", "09 Control view frusta", "13 Scenario spatial rehearsal" };
+
+        /// Hides the review objects for the stills and returns them so the caller can put them back before the scene is saved.
+        public static List<GameObject> HideReviewRoots()
+        {
+            var hidden = new List<GameObject>();
+            foreach (var root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+                if (root.activeSelf && ReviewRoots.Any(n => root.name.StartsWith(n))) { root.SetActive(false); hidden.Add(root); }
+            return hidden;
+        }
+
+        const string Holder = "SC_Forecourt";
+
+        /// The pass itself, on whatever scene is open. Safe to run again: it first undoes what the last run did.
+        public static void ApplyOpen()
+        {
+            var old = GameObject.Find(Holder); if (old != null) Object.DestroyImmediate(old);
+            var props = GameObject.Find("SC_Props"); int back = 0, off = 0;
+            if (props != null) foreach (Transform t in props.transform) if (!t.gameObject.activeSelf) { t.gameObject.SetActive(true); back++; }
+            var root = new GameObject(Holder);
+
+            // 1. nothing stands where the robot and the boss fight, or on the road the boss comes down
+            if (props != null)
+                foreach (Transform t in props.transform)
+                {
+                    var rs = t.GetComponentsInChildren<Renderer>().Where(r => r.name != "SC_ContactShadow").ToArray(); if (rs.Length == 0) continue;
+                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                    if (ClearDistance(b) > 0) continue;
+                    t.gameObject.SetActive(false); off++; Debug.Log("SHOWCASE forecourt cleared " + t.name + " at " + b.center.ToString("F0"));
+                }
+
+            // 1b. flat black blockout boxes of the earlier plan in front of the furnace (a "last defensive line" of barriers, four "reserve power" cubes)
+            int boxes = 0;
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (t.name.StartsWith("Z3C reserve power") || t.name.StartsWith("Z3C last defensive line")) { t.gameObject.SetActive(false); boxes++; }
+            Debug.Log("SHOWCASE forecourt blockout boxes hidden " + boxes);
+
+            // 2. floodlights on the furnace's south wall, so it is the brightest thing in the robot pilot's left view under the overcast sky
+            //    (aimed north and up from the foot of the wall: they do not reach the fighters on the road)
+            float wallZ = 679f, wash = F("-wash", 1.5f);
+            foreach (var x in new[] { 68f, 99f, 130f })
+            {
+                var go = new GameObject("Furnace wall floodlight " + x); go.transform.SetParent(root.transform, false);
+                go.transform.position = new Vector3(x, 3f, wallZ - 34f); go.transform.rotation = Quaternion.LookRotation(new Vector3(x, 50f, wallZ + 6f) - go.transform.position);
+                var l = go.AddComponent<Light>(); l.type = LightType.Spot; l.spotAngle = 105f; l.innerSpotAngle = 70f; l.range = 120f; l.intensity = wash; l.color = new Color(1f, .91f, .76f);
+                l.shadows = LightShadows.None; l.renderMode = LightRenderMode.ForcePixel;
+            }
+            Debug.Log("SHOWCASE forecourt: props back " + back + " cleared " + off + " wall light " + wash);
+        }
+
+        static float F(string key, float def) { return float.Parse(ShowcaseCapture.Arg(key, def.ToString(System.Globalization.CultureInfo.InvariantCulture)), System.Globalization.CultureInfo.InvariantCulture); }
+
+        /// Re-does only this pass on the saved showcase scene and saves it. Stills go to docs/validation/map-showcase/<label>.
+        public static void Apply()
+        {
+            var scene = EditorSceneManager.OpenScene(ShowcaseCapture.WorkScene);
+            ApplyOpen();
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets();
+            var label = ShowcaseCapture.Arg("-label", "forecourt-after");
+            Directory.CreateDirectory(ShowcaseCapture.OutRoot + "/" + label); File.WriteAllText(ShowcaseCapture.OutRoot + "/" + label + "/report.txt", Report());
+            ShowcaseCapture.CaptureOpen(label);
+        }
+
+        public static void Check()
+        {
+            EditorSceneManager.OpenScene(ShowcaseCapture.WorkScene);
+            var txt = Report(); var label = ShowcaseCapture.Arg("-label", "forecourt-before");
+            Directory.CreateDirectory(ShowcaseCapture.OutRoot + "/" + label); File.WriteAllText(ShowcaseCapture.OutRoot + "/" + label + "/report.txt", txt);
+            Debug.Log("SHOWCASE forecourt report\n" + txt);
+            ShowcaseCapture.CaptureOpen(label);
+        }
+    }
+}

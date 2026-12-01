@@ -50,6 +50,7 @@ namespace Anseong.MapShowcase.Editor
         public static void CaptureOpen(string label)
         {
             var dir = System.IO.Path.Combine(OutRoot, label); Directory.CreateDirectory(dir);
+            var reviewHidden = ShowcaseForecourt.HideReviewRoots();   // the game switches these off too
             var template = UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                 .FirstOrDefault(c => c.GetComponent<PostProcessLayer>() != null);
             var go = new GameObject("ShowcaseCaptureCam"); go.hideFlags = HideFlags.HideAndDontSave;
@@ -75,6 +76,16 @@ namespace Anseong.MapShowcase.Editor
                 views.Add(new View { name = "y2-mountain-west", pos = new Vector3(-60, 40, 250), look = new Vector3(-900, 60, 400) });
                 views.Add(new View { name = "y3-sea-east", pos = new Vector3(310, 55, 480), look = new Vector3(1500, 0, 620) });
                 views.Add(new View { name = "y4-coast-northeast", pos = new Vector3(230, 35, 300), look = new Vector3(620, 5, 900) }); }
+            // the furnace forecourt, from the seats the game uses (plan of 2026-11-26)
+            if (Arg("-extra", "0") == "3" || label.StartsWith("forecourt")) { views.Clear(); Vector3 R = ShowcaseForecourt.Robot + Vector3.up * ShowcaseForecourt.EyeHeight, G = ShowcaseForecourt.Heli;
+                views.Add(new View { name = "f1-p1-front-east", pos = R, look = R + new Vector3(200, -5, 0) });
+                views.Add(new View { name = "f2-p1-left-furnace", pos = R, look = R + new Vector3(60, 12, 100) });
+                views.Add(new View { name = "f3-p1-right-south", pos = R, look = R + new Vector3(60, -5, -100) });
+                views.Add(new View { name = "f4-p2-heli-north", pos = G, look = G + new Vector3(0, -10, 37) });
+                views.Add(new View { name = "f5-p2-heli-east", pos = G, look = G + new Vector3(100, 0, 37) });
+                views.Add(new View { name = "f6-film-road-to-brick", pos = new Vector3(150, 12, 632), look = new Vector3(290, 18, 645) });
+                views.Add(new View { name = "f7-film-from-brick-west", pos = new Vector3(250, 30, 632), look = new Vector3(100, 25, 640) });
+                views.Add(new View { name = "f8-overview", pos = new Vector3(150, 190, 520), look = new Vector3(150, 0, 640) }); }
             // particle effects do not run in batch mode: step them forward so fires and smoke columns show in the stills
             foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);
@@ -103,6 +114,7 @@ namespace Anseong.MapShowcase.Editor
                 Debug.Log("SHOWCASE load " + v.name + " renderers " + rend + " tris " + tris);
                 Debug.Log("SHOWCASE loadtop " + v.name + " " + string.Join(" ; ", by.OrderByDescending(e => e.Value).Take(9).Select(e => e.Key + "=" + e.Value / 1000 + "k")));
             }
+            foreach (var h in reviewHidden) h.SetActive(true);
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(go);
             Debug.Log("SHOWCASE captured " + label + " template=" + (template ? template.name : "none"));
         }

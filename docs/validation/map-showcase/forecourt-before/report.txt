@@ -1,0 +1,57 @@
+robot (100.00, 0.00, 632.00)  boss (122.00, 0.00, 632.00)  heli (111.00, 40.00, 595.00)
+== inside the area that has to stay empty (radius 25 around robot and boss, road 100 east of the boss, half width 8)
+   SC_Props/Prop_Sedan  c (76, 1, 640) s (4.3, 1.5, 1.9)  robot 25 boss 47
+   SC_Props/Prop_Sedan  c (82, 1, 641) s (4.4, 1.5, 2.0)  robot 20 boss 41
+   SC_Props/Prop_DumpTruck  c (120, 3, 615) s (10.1, 5.0, 6.6)  robot 26 boss 17
+   SC_Props/Prop_Wreckage  c (125, 2, 602) s (19.1, 5.0, 17.2)  robot 39 boss 30
+   lights inside: 
+== furnace south wall  (X 40..160, Z 660..700)
+   top 91.4  bottom -0.6  X 52..146  Z 679..749  B08_BlastFurnace/model
+== red brick building the boss walks out from behind  (X 255..330, Z 620..700)
+   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+== long north-south line at X 245  (X 236..254, Z 560..700)
+   top 8.7  bottom 8.1  X -209..247  Z -55..803  18 Connected landscape and steelworks/Integration western process return 2
+   top 8.1  bottom 0.0  X 242..248  Z 596..598  18 Connected landscape and steelworks/Integration utility trestle 23
+   top 8.1  bottom 0.0  X 242..248  Z 654..656  18 Connected landscape and steelworks/Integration utility trestle 24
+   top 7.9  bottom 7.3  X -210..245  Z -55..801  18 Connected landscape and steelworks/Integration western process return 1
+   top 7.3  bottom 6.3  X -212..244  Z -55..800  18 Connected landscape and steelworks/Integration western process return 0
+   top 2.5  bottom -0.2  X -501..435  Z -160..901  18 Connected landscape and steelworks/Integration retained cut slope toe
+== anything else on the road east of the boss  (X 147..330, Z 620..644)
+   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+   top 8.7  bottom 8.1  X -209..247  Z -55..803  18 Connected landscape and steelworks/Integration western process return 2
+   top 7.9  bottom 7.3  X -210..245  Z -55..801  18 Connected landscape and steelworks/Integration western process return 1
+   top 7.3  bottom 6.3  X -212..244  Z -55..800  18 Connected landscape and steelworks/Integration western process return 0
+   top 2.5  bottom -0.2  X -501..435  Z -160..901  18 Connected landscape and steelworks/Integration retained cut slope toe
+== helicopter volume (rotor disc and tail)  box (103.00, 34.00, 579.00) .. (119.00, 48.00, 603.00)
+   no mesh points inside
+== column above and below the helicopter  box (103.00, 1.00, 579.00) .. (119.00, 120.00, 603.00)
+   SC_Props/Prop_LightMast  points 8474  lowest 11.0  highest 12.0
+   B07_GantryCrane/model  points 785  lowest 52.9  highest 60.3
+   SC_Props/Prop_Wreckage  points 27  lowest 1.0  highest 1.3
+== east sky: tall things east of the boss the drones fly over  (X 147..700, Z 500..760)
+   top 41.1  bottom 0.0  X 355..401  Z 580..600  SC_Props/Prop_HarborCrane
+   top 37.4  bottom 0.6  X 177..185  Z 592..598  13 Scenario spatial rehearsal/Shared scenario installations
+   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+== everything standing within 75 of the fight (not buildings)
+   gap -11  c (120, 3, 615) s (10.1, 5.0, 6.6)  SC_Props/Prop_DumpTruck  mat Prop_DumpTruck
+   gap -8  c (82, 1, 641) s (4.4, 1.5, 2.0)  SC_Props/Prop_Sedan  mat Prop_Sedan
+   gap -3  c (125, 2, 602) s (19.1, 5.0, 17.2)  SC_Props/Prop_Wreckage  mat Prop_Wreckage
+   gap -2  c (76, 1, 640) s (4.3, 1.5, 1.9)  SC_Props/Prop_Sedan  mat Prop_Sedan
+   gap 3  c (110, 6, 604) s (1.9, 12.0, 3.4)  SC_Props/Prop_LightMast  mat Prop_LightMast
+   gap 4  c (70, 1, 640) s (4.3, 1.5, 1.9)  SC_Props/Prop_Sedan  mat Prop_Sedan
+   gap 6  c (167, 1, 647) s (2.2, 2.2, 1.2)  11 Nine-sector close details/Z3C reserve power 3  mat Wide_painted_steel
+   gap 6  c (155, 1, 647) s (2.2, 2.2, 1.2)  11 Nine-sector close details/Z3C reserve power 0  mat Wide_painted_steel
+   gap 6  c (159, 1, 647) s (2.2, 2.2, 1.2)  11 Nine-sector close details/Z3C reserve power 1  mat Wide_painted_steel
+   gap 6  c (163, 1, 647) s (2.2, 2.2, 1.2)  11 Nine-sector close details/Z3C reserve power 2  mat Wide_painted_steel
+   gap 7  c (150, 2, 610) s (6.3, 3.3, 3.6)  SC_Props/Prop_Booth  mat Prop_Booth
+   gap 8  c (145, 1, 608) s (0.5, 1.1, 0.4)  15 CC0 scanned and authored equipment/Acquired utility_box_01 #6  mat Acquired_utility_box_01
+   gap 11  c (170, 2, 610) s (12.5, 4.1, 5.9)  SC_Props/Prop_SteelStock  mat Prop_SteelStock
+   gap 12  c (60, 2, 612) s (15.7, 4.3, 3.7)  SC_Props/Prop_CoilTruck  mat Prop_CoilTruck
+   gap 13  c (150, 6, 604) s (1.9, 12.0, 3.4)  SC_Props/Prop_LightMast  mat Prop_LightMast
+   gap 14  c (70, 6, 604) s (1.9, 12.0, 3.4)  SC_Props/Prop_LightMast  mat Prop_LightMast
+   gap 23  c (53, 1, 647) s (3.0, 1.1, 0.8)  11 Nine-sector close details/Z3C last defensive line 7  mat Wide_painted_steel
+   gap 27  c (49, 1, 647) s (3.0, 1.1, 0.8)  11 Nine-sector close details/Z3C last defensive line 6  mat Wide_painted_steel
+   gap 30  c (45, 1, 647) s (3.0, 1.1, 0.8)  11 Nine-sector close details/Z3C last defensive line 5  mat Wide_painted_steel
+   gap 34  c (165, 1, 588) s (5.6, 2.6, 2.4)  SC_Props/Prop_Container  mat Prop_Container
+   gap 34  c (41, 1, 647) s (3.0, 1.1, 0.8)  11 Nine-sector close details/Z3C last defensive line 4  mat Wide_painted_steel
+   gap 36  c (165, 1, 585) s (5.6, 2.6, 2.4)  SC_Props/Prop_Container  mat Prop_Container

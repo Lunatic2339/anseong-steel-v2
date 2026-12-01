@@ -69,7 +69,7 @@ namespace Anseong.MapShowcase.Editor
             int placed = 0, skipped = 0;
             System.Action<string, float, float, float> put = (kind, x, z, yaw) =>
             {
-                if (Blocked(x, z)) { skipped++; Debug.LogWarning("SHOWCASE prop blocked " + kind + " " + x + "," + z); return; }
+                if (Blocked(x, z) || ShowcaseForecourt.ClearDistance(x, z) < (kind == "wreck" ? 10f : 3f)) { skipped++; Debug.LogWarning("SHOWCASE prop blocked " + kind + " " + x + "," + z); return; }
                 bool g = gen.ContainsKey(kind);
                 if (g && (kind == "container" || kind == "booth")) yaw += 90;   // generated ones are long in Z, the old ones were long in X
                 if (g && kind == "light") yaw += LightYaw;

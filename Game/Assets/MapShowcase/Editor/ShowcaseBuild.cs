@@ -28,6 +28,7 @@ namespace Anseong.MapShowcase.Editor
             if (stage >= 4) ShowcaseProps.Apply();
             if (stage >= 5) ShowcaseLandscape.Apply();
             if (stage >= 6) ShowcaseFire.Apply();
+            if (stage >= 7) ShowcaseForecourt.ApplyOpen();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
