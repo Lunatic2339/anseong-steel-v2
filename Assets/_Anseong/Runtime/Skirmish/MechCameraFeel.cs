@@ -12,7 +12,9 @@ namespace Anseong.Skirmish
         [Min(1f), Tooltip("한 걸음의 거리(m). 35m 로봇이 10m/s로 달리면 9m에 한 걸음 = 1초에 약 한 걸음.")]
         public float stepLength = 9f;
         [Range(0f, 0.08f), Tooltip("발을 디딜 때 내려앉는 깊이(m).")]
-        public float stepDip = 0.025f;
+        public float stepDip = 0.04f;
+        [Range(0.02f, 0.2f), Tooltip("발을 디딘 뒤 가장 깊이 내려앉는 시점(초). 짧을수록 쿵 하고 떨어진다. 그 뒤로 천천히 돌아온다.")]
+        public float stepPeak = 0.06f;
         [Min(0.1f), Tooltip("이 속도(m/s)에서 걸음 반응이 전부 나온다. 느리면 그만큼 약하다.")]
         public float fullSpeed = 10f;
 
@@ -36,7 +38,8 @@ namespace Anseong.Skirmish
     {
         Vector3 last, pushDirection;
         bool hasLast;
-        float travelled, weight, pushSize, pushAge = float.MaxValue;
+        float travelled, weight, pushSize, pushAge = float.MaxValue, stepAge = float.MaxValue, stepStrength;
+        bool wasMoving;
 
         /// <summary>눈 위치에 더할 값(m, 월드).</summary>
         public Vector3 Offset { get; private set; }
@@ -44,12 +47,19 @@ namespace Anseong.Skirmish
         public bool Stepped { get; private set; }
         /// <summary>걸음 반응의 세기(0 = 서 있음, 1 = 전속력).</summary>
         public float StepWeight => weight;
+        /// <summary>지금까지 디딘 발의 수. 발소리가 조종석이 내려앉는 순간과 같은 때에 나도록 소리 쪽이 이것을 본다.</summary>
+        public int Steps { get; private set; }
+        /// <summary>마지막으로 디딘 발의 세기(0~1).</summary>
+        public float LastStepStrength => stepStrength;
+        /// <summary>서 있다가 걷기 시작한 횟수(출발할 때 나는 기계 소리용).</summary>
+        public int Starts { get; private set; }
 
         public void Reset()
         {
             hasLast = false;
             travelled = weight = 0f;
-            pushAge = float.MaxValue;
+            pushAge = stepAge = float.MaxValue;
+            wasMoving = false;
             Offset = Vector3.zero;
             Stepped = false;
         }
@@ -62,6 +72,14 @@ namespace Anseong.Skirmish
             pushDirection = direction.normalized;
             pushSize = size;
             pushAge = 0f;
+        }
+
+        void Foot(float strength)
+        {
+            Stepped = true;
+            Steps++;
+            stepStrength = Mathf.Clamp01(strength);
+            stepAge = 0f;
         }
 
         public void Tick(Vector3 mech, float dt, CameraFeelSettings s)
@@ -82,12 +100,21 @@ namespace Anseong.Skirmish
 
             float target = s.steps ? Mathf.Clamp01(moved / dt / s.fullSpeed) : 0f;
             weight = Mathf.MoveTowards(weight, target, 4f * dt);
-            float before = travelled / s.stepLength;
+            // 무거운 걸음: 출발하면 곧(0.4걸음 뒤) 첫발을 디디고, 그 뒤로 한 걸음 거리마다 디딘다. 멈추면 마지막 발을 한 번 더 디딘다.
+            bool moving = s.steps && moved / dt > 0.1f * s.fullSpeed;
+            if (moving && !wasMoving) { travelled = s.stepLength * 0.6f; Starts++; }
             travelled += moved;
-            float after = travelled / s.stepLength;
-            if (Mathf.FloorToInt(after) != Mathf.FloorToInt(before) && weight > 0.2f) Stepped = true;
-            // 발을 디디는 순간(정수)에 가장 낮고, 두 걸음 사이에 원래 높이로 돌아온다.
-            float dip = s.stepDip * weight * (0.5f + 0.5f * Mathf.Cos(after * 2f * Mathf.PI));
+            if (moving && travelled >= s.stepLength) { travelled -= s.stepLength; Foot(Mathf.Max(weight, 0.35f)); }
+            else if (!moving && wasMoving && s.steps && travelled > s.stepLength * 0.25f) { travelled = 0f; Foot(0.6f); }
+            wasMoving = moving;
+            // 디딘 직후 툭 내려앉고(stepPeak초에 가장 깊다) 천천히 돌아온다. 위아래로 부드럽게 출렁이는 것이 아니라 발마다 한 번씩 떨어진다.
+            float dip = 0f;
+            if (s.steps && stepAge < s.stepPeak * 16f)
+            {
+                stepAge += dt;
+                float k = stepAge / s.stepPeak;
+                dip = s.stepDip * stepStrength * k * Mathf.Exp(1f - k);
+            }
 
             var push = Vector3.zero;
             if (s.impacts && pushAge < s.impactPeak * 12f)

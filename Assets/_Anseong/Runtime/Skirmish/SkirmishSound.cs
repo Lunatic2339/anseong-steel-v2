@@ -38,6 +38,8 @@ namespace Anseong.Skirmish
         [Header("로봇")]
         public Cue mechStep = new Cue();
         public Cue mechServo = new Cue();
+        [Tooltip("쇠가 부딪힐 때마다 밑에 까는 낮고 묵직한 울림. 쇳소리만 나면 깡통 소리가 된다(선우 2026-12-01).")]
+        public Cue clashBody = new Cue();
         public Cue block = new Cue();
         public Cue swordHit = new Cue();
         public Cue fistHit = new Cue();
@@ -69,7 +71,7 @@ namespace Anseong.Skirmish
 
         [Header("간격")]
         [SerializeField, Min(0.1f), Tooltip("보스가 걸을 때 발소리 간격(초).")] float bossStepEvery = 0.9f;
-        [SerializeField, Min(0.5f), Tooltip("로봇이 이만큼(m) 움직일 때마다 발소리.")] float mechStepEvery = 7f;
+        [SerializeField, Min(0.5f), Tooltip("로봇이 이만큼(m) 움직일 때마다 발소리(P1의 조종석 걸음을 모를 때만 쓴다. P2 화면 등).")] float mechStepEvery = 9f;
         [SerializeField, Min(0.05f), Tooltip("포 소리가 마지막 발사 뒤 이 시간(초) 동안 이어진다.")] float cannonTail = 0.15f;
 
         const int Voices = 14;
@@ -82,6 +84,13 @@ namespace Anseong.Skirmish
         bool started;
 
         public void SetMusic(bool on) => playMusic = on;
+
+        MechCameraFeel pilotFeel;
+        int pilotSteps, pilotStarts, bossFootfalls;
+        BossMotion bossMotion;
+        float bossLookIn;
+        /// <summary>P1 화면이면 조종석의 걸음을 넘긴다. 발소리가 조종석이 내려앉는 순간과 정확히 같은 때에 난다.</summary>
+        public void SetPilotFeel(MechCameraFeel feel) => pilotFeel = feel;
 
         void Build()
         {
@@ -126,6 +135,15 @@ namespace Anseong.Skirmish
             a.Play();
         }
 
+        /// <summary>
+        /// 35m짜리 쇳덩이끼리 부딪히는 소리: 쇳소리(cue)에 낮은 울림(clashBody)을 겹친다. body는 울림의 크기(0 = 없음).
+        /// </summary>
+        void Clash(Cue cue, Vector3 at, bool inHead, float body, float gain = 1f, float pitch = 1f)
+        {
+            Play(cue, at, inHead, gain, pitch);
+            if (body > 0f) Play(clashBody, at, inHead, body);
+        }
+
         /// <summary>계속 나는 소리를 켜고 끈다. 크기는 부드럽게 따라간다.</summary>
         void Loop(AudioSource a, Cue cue, bool on, Vector3 at, bool inHead, float gain, float dt, float fade = 4f)
         {
@@ -150,6 +168,7 @@ namespace Anseong.Skirmish
             {
                 epoch = st.epoch; lastMech = st.mech; lastBoss = st.gruntPosition; lastStep = st.gruntStep;
                 mechWalked = 0f; bossStepIn = 0f;
+                if (pilotFeel != null) { pilotSteps = pilotFeel.Steps; pilotStarts = pilotFeel.Starts; }
             }
 
             // 계속 나는 소리.
@@ -173,13 +192,38 @@ namespace Anseong.Skirmish
             Loop(droneSource, droneLoop, anyDrone, drone, false, 1f, dt, 3f);
 
             // 걸음: 로봇은 움직인 거리로, 보스는 다가오거나 물러서는 동안 일정한 간격으로.
-            mechWalked += Vector3.Distance(st.mech, lastMech);
-            lastMech = st.mech;
-            if (mechWalked >= mechStepEvery) { mechWalked = 0f; Play(mechStep, st.mech, !gunner, gunner ? 1f : 0.8f); }
+            if (pilotFeel != null && !gunner)
+            {
+                // 걷기 시작할 때 관절이 도는 소리, 발을 디딜 때마다 쿵. 세게 디딘 발일수록 크다.
+                if (pilotFeel.Starts != pilotStarts) { pilotStarts = pilotFeel.Starts; Play(mechServo, st.mech, true, 0.5f, 0.8f); }
+                if (pilotFeel.Steps != pilotSteps) { pilotSteps = pilotFeel.Steps; Play(mechStep, st.mech, true, 0.6f + 0.4f * pilotFeel.LastStepStrength); }
+                lastMech = st.mech;
+            }
+            else
+            {
+                mechWalked += Vector3.Distance(st.mech, lastMech);
+                lastMech = st.mech;
+                if (mechWalked >= mechStepEvery) { mechWalked = 0f; Play(mechStep, st.mech, !gunner, 1f); }
+            }
             bool bossAlive = st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead;
             bool bossMoving = bossAlive && Vector3.Distance(st.gruntPosition, lastBoss) > 0.5f * dt;
             lastBoss = st.gruntPosition;
-            if (bossMoving)
+            // 보스의 발이 실제로 땅을 바꿔 디디는 순간을 알면 그때 소리를 낸다(걷든, 공격하며 내딛든).
+            if (bossMotion == null && (bossLookIn -= dt) <= 0f)
+            {
+                bossLookIn = 1f;
+                bossMotion = FindFirstObjectByType<BossMotion>();
+                if (bossMotion != null) bossFootfalls = bossMotion.Footfalls;
+            }
+            if (bossMotion != null)
+            {
+                if (bossMotion.Footfalls != bossFootfalls)
+                {
+                    bossFootfalls = bossMotion.Footfalls;
+                    if (bossAlive) Play(bossStep, st.gruntPosition, false);
+                }
+            }
+            else if (bossMoving)
             {
                 bossStepIn -= dt;
                 if (bossStepIn <= 0f) { bossStepIn = bossStepEvery; Play(bossStep, st.gruntPosition, false); }
@@ -213,13 +257,13 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GruntTelegraph:
                         Play(e.Id > (int)GruntAttack.Swing ? telegraphSpecial : telegraph, e.From, true);
                         break;
-                    case SkirmishEventKind.GruntBlocked: Play(block, e.To, !gunner); break;
-                    case SkirmishEventKind.GruntPerfectBlock: Play(block, e.To, !gunner, 1.2f, 1.25f); break;
+                    case SkirmishEventKind.GruntBlocked: Clash(block, e.To, !gunner, 0.9f); break;
+                    case SkirmishEventKind.GruntPerfectBlock: Clash(block, e.To, !gunner, 1f, 1.2f, 1.25f); break;
                     case SkirmishEventKind.ShellBlocked: Play(block, e.To, !gunner, 0.8f); Play(explodeSmall, e.From, false); break;
                     case SkirmishEventKind.MechHit: Play(mechHit, e.To, !gunner); break;
-                    case SkirmishEventKind.PunchHit: Play(st.swordBroken ? fistHit : swordHit, e.To, false); break;
-                    case SkirmishEventKind.PunchBounced: Play(bounce, e.To, false, 0.7f); break;
-                    case SkirmishEventKind.GuardClosed: Play(bounce, e.To, false, 0.6f, 0.8f); break;
+                    case SkirmishEventKind.PunchHit: Clash(st.swordBroken ? fistHit : swordHit, e.To, false, 0.8f); break;
+                    case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;
+                    case SkirmishEventKind.GuardClosed: Clash(bounce, e.To, false, 0.4f, 0.6f, 0.8f); break;
                     case SkirmishEventKind.GuardBroken:
                     case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false); break;
                     case SkirmishEventKind.GruntDown:
@@ -249,7 +293,7 @@ namespace Anseong.Skirmish
                         Play(e.Id == (int)SceneStage.Entrance ? actChange : radio, e.From, true, e.Id == (int)SceneStage.Entrance ? 0.8f : 1f);
                         break;
                     case SkirmishEventKind.FinaleStarted: Play(actChange, e.From, true); break;
-                    case SkirmishEventKind.FinaleCaught: Play(block, e.To, !gunner, 1.3f, 0.8f); break;
+                    case SkirmishEventKind.FinaleCaught: Clash(block, e.To, !gunner, 1f, 1.3f, 0.8f); break;
                     case SkirmishEventKind.FinaleOpened: Play(explodeLarge, e.From, false, 1.2f); Play(bossStagger, e.From, false); break;
                     case SkirmishEventKind.FinaleBlow:
                         // 주먹과 같이 P2의 미사일이 꽂힌다.

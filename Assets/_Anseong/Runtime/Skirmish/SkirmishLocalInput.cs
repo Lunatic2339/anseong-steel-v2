@@ -49,7 +49,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("P1 조종석(사람 크기, 원점 = 조종사 발밑). P1일 때만 보인다.")] Transform cockpit;
         [SerializeField, Tooltip("P1 화면에서 안 그릴 것(그림자는 남김). 눈이 들어가 있는 자기 로봇 머리.")] Renderer[] hideForPilot = new Renderer[0];
         [SerializeField, Tooltip("P1 카메라가 걸음·충격에 반응하는 정도.")] CameraFeelSettings cameraFeel = new CameraFeelSettings();
-        [SerializeField, Range(0f, 1f), Tooltip("발을 디딜 때 두 컨트롤러 진동 세기. 0 = 끔.")] float stepHaptic = 0.25f;
+        [SerializeField, Range(0f, 1f), Tooltip("발을 디딜 때 두 컨트롤러 진동 세기. 0 = 끔.")] float stepHaptic = 0.45f;
         [SerializeField, Range(0f, 1f), Tooltip("맞았을 때 진동 세기.")] float hitHaptic = 0.9f;
         [SerializeField, Range(0f, 1f), Tooltip("막았을 때 진동 세기.")] float blockHaptic = 0.5f;
 
@@ -412,7 +412,8 @@ namespace Anseong.Skirmish
             // 모니터: 고개가 없으니 눈과 조종석이 같이 움직인다.
             rig.position = VrActive ? eye + rigOffset : anchor;
             PlaceCockpit(anchor, !MenuOpen);
-            if (feel.Stepped) Rumble(stepHaptic * feel.StepWeight, 0.04f);
+            // 발을 디딜 때마다 두 손에 묵직한 진동(짧은 떨림이 아니라 0.12초).
+            if (feel.Stepped) Rumble(stepHaptic * feel.LastStepStrength, 0.12f);
         }
 
         /// <summary>이번에 일어난 일 가운데 P1 몸에 닿은 것을 카메라와 진동으로 옮긴다.</summary>
