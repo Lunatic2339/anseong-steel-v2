@@ -23,6 +23,8 @@ namespace Anseong.Skirmish
             public AnimationClip clip;
             [Range(0f, 1f), Tooltip("예고 자세가 다 잡힌 지점(동작 길이에 대한 비율). 예고가 끝날 때까지 여기서 멈춘다.")] public float ready = 0.3f;
             [Range(0f, 1f), Tooltip("칼이 닿는 지점. 내려치는 구간이 끝나는 순간에 여기에 온다.")] public float hit = 0.5f;
+            [Range(0f, 1f), Tooltip("예고 동안 ready에서 여기까지 천천히 이어 튼다(동작 파일에 들어 있는 버티는 구간). ready 이하면 예고 내내 한 자세로 멈춰 있다.")] public float holdUntil;
+            [Range(0.05f, 1f), Tooltip("버티는 구간을 트는 빠르기(1 = 원래 빠르기).")] public float holdSpeed = 0.4f;
             public bool Has => clip != null;
         }
 
@@ -48,7 +50,7 @@ namespace Anseong.Skirmish
         readonly List<AnimationClipPlayable> players = new List<AnimationClipPlayable>();
         float[] weights, times;
         int current = -1;
-        float loopTime, deathTime, staggerTime, recoverTime;
+        float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt;
         GruntStep lastStep;
         FinaleStep lastFinale;
 
@@ -127,7 +129,7 @@ namespace Anseong.Skirmish
             bool dead = step == GruntStep.Dead;
             bool finale = !dead && st.finale != FinaleStep.None;
             loopTime += dt;
-            if (step != lastStep) { if (step == GruntStep.Stagger) staggerTime = 0f; if (step == GruntStep.Recover) recoverTime = 0f; }
+            if (step != lastStep) { if (step == GruntStep.Stagger) staggerTime = 0f; if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
 
@@ -172,23 +174,34 @@ namespace Anseong.Skirmish
                 case GruntStep.Rise:
                     if (move == null || !move.Has) { Arms(); break; }
                     Toward(move, move.ready, dt, Mathf.Max(0.05f, s.grunt.riseSeconds));
+                    heldAt = move.ready;
                     break;
                 case GruntStep.Hold:
                     if (move == null || !move.Has) { Arms(); break; }
-                    Set(move.clip, move.clip.length * move.ready, false);
+                    // 예고가 길면 한 자세로 굳어 보인다. 동작 파일에 버티는 구간이 있으면 그 구간을 천천히 이어 튼다.
+                    holdTime += dt;
+                    heldAt = move.holdUntil > move.ready
+                        ? Mathf.Min(move.ready + holdTime * move.holdSpeed / move.clip.length, move.holdUntil)
+                        : move.ready;
+                    Set(move.clip, move.clip.length * heldAt, false);
                     break;
                 case GruntStep.Strike:
                 {
                     if (move == null || !move.Has) { Arms(); break; }
                     // 내려치는 구간은 남은 시간으로 직접 잇는다(끝나는 순간이 막기 판정이다).
                     float k = 1f - Mathf.Clamp01(st.gruntTimer / Mathf.Max(0.01f, s.grunt.strikeSeconds));
-                    Set(move.clip, move.clip.length * Mathf.Lerp(move.ready, move.hit, k * k), false);
+                    // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서).
+                    float from = clips.IndexOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
+                    Set(move.clip, move.clip.length * Mathf.Lerp(from, move.hit, k * k), false);
                     break;
                 }
                 case GruntStep.Recover:
                     if (move == null || !move.Has) { Arms(); break; }
                     recoverTime += dt;
-                    Set(move.clip, move.clip.length * move.hit + recoverTime, false);
+                    // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
+                    float rest = move.clip.length * (1f - move.hit);
+                    float quick = s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
+                    Set(move.clip, move.clip.length * move.hit + recoverTime * quick, false);
                     break;
                 case GruntStep.Stagger:
                     staggerTime += dt;
