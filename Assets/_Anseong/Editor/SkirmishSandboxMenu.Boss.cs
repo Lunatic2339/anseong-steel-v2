@@ -763,6 +763,30 @@ namespace Anseong.EditorTools
                         walkTo = null;
                         jumps.Add($"{name}\tfeet " + string.Join(" ", rates));
                     }
+                    // 발놀림: 막혀 튕겨난 보스가 일어나 로봇 둘레를 옆으로 돌고 다음 공격을 드는 데까지.
+                    {
+                        Special(GruntAttack.Slam);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Stagger, "circle 튕겨남");
+                        Until(st => st.gruntStep == GruntStep.Idle, "circle 일어남");
+                        var rates = new List<string>();
+                        for (int tick = 0; tick < 120; tick++)
+                        {
+                            if (tick % 5 == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                Pilot(false);
+                                Look(mid + facing * new Vector3(0f, 55f, -45f), mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/circle-top-{tick / 5:00}", mid + facing * new Vector3(0f, 55f, -45f), mid, 55f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/circle-p1-{tick / 5:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (bossMotion != null) rates.Add($"{session.State.gruntStep}:{bossMotion.MoveRate:0.00}/{bossMotion.Footfalls}");
+                            }
+                            Tick();
+                        }
+                        jumps.Add("circle	feet " + string.Join(" ", rates));
+                    }
                     Walk("walkback", Vector3.back);
                     Walk("walkside", Vector3.right);
                     Strip("slam", GruntAttack.Slam);

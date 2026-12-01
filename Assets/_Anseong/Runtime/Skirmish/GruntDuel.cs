@@ -97,6 +97,8 @@ namespace Anseong.Skirmish
         HeliShot,
         /// <summary>대검을 땅에 꽂아 자폭 떼를 부름.</summary>
         SwarmCalled,
+        /// <summary>로봇이 물러나 있어 대검이 닿지 않음.</summary>
+        Whiffed,
         /// <summary>돌진이 빗나가 로봇을 지나침. 등을 보인 채 멈춘다.</summary>
         ThrustPassed,
     }
@@ -229,6 +231,14 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("돌진의 순간 로봇이 옆으로 이만큼 넘게 비켜 있으면 빗나간다.")] public float dodgeDistance = 6f;
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
+
+        [Header("발놀림 (보스가 미끄러지지 않고 걸어서 자리를 잡는다)")]
+        [Tooltip("공격하는 동안(예고부터 자세를 푸는 데까지)과 튕겨난 동안에는 발을 땅에 붙이고 로봇을 따라 움직이지 않는다. 자리는 공격 사이에 걸어서 잡는다.")]
+        public bool plantFeet;
+        [Min(0.1f), Tooltip("공격 사이에 자리를 잡으러 걷는 빠르기(m/s). 로봇보다 조금 빨라야 따라잡는다.")] public float footSpeed = 9f;
+        [Min(0f), Tooltip("공격을 마칠 때마다 로봇 둘레를 이만큼(m) 옆으로 돈다. 왼쪽과 오른쪽을 번갈아. 0이면 돌지 않는다.")] public float circle = 0f;
+        [Min(0f), Tooltip("일격의 순간 로봇이 맞붙는 거리보다 이만큼(m) 넘게 물러나 있으면 대검이 닿지 않는다(헛침). 0이면 거리를 보지 않는다.")] public float reachMiss = 0f;
+        [Min(0f), Tooltip("자리를 못 잡았어도 이 시간(초)이 지나면 그대로 공격을 시작한다.")] public float settleSeconds = 4f;
         [Min(0f), Tooltip("빗나간 돌진이 앞으로 나가는 거리.")] public float thrustLunge = 14f;
         [Min(0f), Tooltip("돌진이 빗나간 뒤 등을 보인 채 멈춰 있는 시간(긴 틈).")] public float thrustStagger = 3f;
     }
@@ -499,7 +509,12 @@ namespace Anseong.Skirmish
                 return;
             }
             // 돌진이 빗나가 지나친 동안에는 그 자리에 멈춰 있다.
-            if (Step != GruntStep.Frozen && !(passed && Step == GruntStep.Stagger)) Chase(dt, robot);
+            // 발놀림이 있는 보스는 공격 사이(서 있을 때)에만 걸어서 자리를 잡고, 공격하는 동안에는 발을 땅에 붙인다.
+            if (Spec.plantFeet)
+            {
+                if (Step == GruntStep.Idle || Step == GruntStep.Regroup || Step == GruntStep.Guard) Footwork(dt, robot);
+            }
+            else if (Step != GruntStep.Frozen && !(passed && Step == GruntStep.Stagger)) Chase(dt, robot);
 
             Timer -= dt;
             // 한 틱에 여러 단계가 끝날 수 있다. 남은 시간은 다음 단계로 넘긴다.
@@ -507,15 +522,24 @@ namespace Anseong.Skirmish
             {
                 switch (Step)
                 {
-                    case GruntStep.Idle: BeginTelegraph(); break;
+                    case GruntStep.Idle:
+                        // 자리를 잡을 때까지 기다린다(너무 오래 걸리면 그대로 시작한다).
+                        if (Spec.plantFeet && !Settled(robot) && settling < Spec.settleSeconds) { settling += 0.1f; Timer += 0.1f; break; }
+                        settling = 0f;
+                        BeginTelegraph();
+                        break;
                     case GruntStep.Rise: Enter(GruntStep.Hold, holdFor * phaseScale); break;
                     case GruntStep.Hold: Enter(GruntStep.Strike, Settings.strikeSeconds * phaseScale); break;
                     case GruntStep.Strike: Impact(guarding, guardSide); break;
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
                         if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds); break; }
+                        circleLeft = Spec.plantFeet ? (circleSign = -circleSign) * Spec.circle : 0f;
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Recover:
+                        // 공격을 마칠 때마다 로봇 둘레를 조금 돈다(왼쪽, 오른쪽 번갈아).
+                        circleLeft = Spec.plantFeet ? (circleSign = -circleSign) * Spec.circle : 0f;
+                        Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Regroup:
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Frozen:
@@ -689,6 +713,37 @@ namespace Anseong.Skirmish
             Emit(GruntEventKind.Arrived);
         }
 
+        float circleLeft, circleSign = -1f, settling;
+
+        /// <summary>맞붙는 자리에 거의 와 있나.</summary>
+        bool Settled(Vector3 robot) => Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
+
+        /// <summary>공격 사이의 걸음: 먼저 로봇 둘레를 돌 만큼 돌고(옆걸음), 맞붙는 거리로 다가가거나 물러선다. 걷는 빠르기를 넘지 않는다.</summary>
+        void Footwork(float dt, Vector3 robot)
+        {
+            float step = Spec.footSpeed * dt;
+            if (Mathf.Abs(circleLeft) > 0.01f)
+            {
+                var away = SkirmishMath.Flat(Position - robot);
+                var side = Vector3.Cross(Vector3.up, away == Vector3.zero ? Vector3.forward : away);
+                float go = Mathf.Min(step, Mathf.Abs(circleLeft)) * Mathf.Sign(circleLeft);
+                Position += side * go;
+                circleLeft -= go;
+                step -= Mathf.Abs(go);
+                if (step <= 0f) return;
+            }
+            Position = Vector3.MoveTowards(Position, StandPoint(robot), step);
+        }
+
+        /// <summary>일격의 순간 로봇이 대검이 닿지 않는 곳까지 물러나 있나.</summary>
+        bool OutOfReach()
+        {
+            if (Spec.reachMiss <= 0f) return false;
+            var flat = Position - lastRobot;
+            flat.y = 0f;
+            return flat.magnitude > Settings.engageDistance + Spec.reachMiss;
+        }
+
         void Chase(float dt, Vector3 robot)
         {
             var stand = StandPoint(robot);
@@ -755,6 +810,13 @@ namespace Anseong.Skirmish
                 Breaker = false;
                 Enter(GruntStep.Recover, s.recoverSeconds);
                 Emit(GruntEventKind.WeaponsBroken);
+                return;
+            }
+            // 물러나 있으면 대검이 닿지 않는다. 피해도 없고 틈도 없다(틈은 막아야 난다).
+            if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam) && OutOfReach())
+            {
+                Enter(GruntStep.Recover, s.recoverSeconds);
+                Emit(GruntEventKind.Whiffed);
                 return;
             }
             switch (Attack)

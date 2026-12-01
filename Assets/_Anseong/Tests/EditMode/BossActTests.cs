@@ -153,7 +153,7 @@ namespace Anseong.Tests
                 return x.Step == GruntStep.Recover;
             });
             Assert.AreEqual(15f, damage);
-            Assert.AreEqual(1.2f, RunUntil(g, x => x.Step == GruntStep.Rise), 0.05f, "회복 0.7 + 자세 0.5");
+            Assert.AreEqual(1.9f, RunUntil(g, x => x.Step == GruntStep.Rise), 0.11f, "회복 0.7 + 옆으로 10을 걸어 자리를 잡는 1.2");
         }
 
         [Test]
@@ -460,7 +460,7 @@ namespace Anseong.Tests
             var seen = Play(s, 900f, until: x => x.State.phase != SkirmishPhase.Fighting);
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
             CollectionAssert.Contains(seen, SkirmishEventKind.GruntBlocked);
-            Assert.Less(Vector3.Distance(new Vector3(122f, 0f, 632f), s.State.gruntPosition), 16f, "보스는 싸우던 자리에서 뒤로 밀려나 쓰러진다");
+            Assert.Less(Vector3.Distance(new Vector3(122f, 0f, 632f), s.State.gruntPosition), 24f, "보스는 싸우던 자리 둘레에서(로봇 둘레를 돌며 싸운다) 뒤로 밀려나 쓰러진다");
         }
 
         // ── 특별한 공격 다섯 (기획안 4절의 표) ──
@@ -545,6 +545,60 @@ namespace Anseong.Tests
             Assert.That(Vector3.Distance(bossAt, g.Position), Is.InRange(13f, 17f), "14쯤 내지른다");
             Assert.Less(Vector3.Distance(from, g.Position), 9f, "피한 로봇이 아니라 로봇이 있던 자리로 간다");
             Assert.AreEqual(PunchResult.Hit, g.Punch(25f), "지나친 동안은 틈이다");
+        }
+
+        /// <summary>발놀림이 있는 보스: 공격 중에는 발을 붙이고, 공격 사이에 걸어서 자리를 잡는다.</summary>
+        static GruntDuel Footed(params GruntAttack[] attacks)
+        {
+            var spec = BossSpec();
+            spec.attacks = attacks;
+            spec.firstTimeScale = 1f;
+            spec.plantFeet = true; spec.footSpeed = 9f; spec.circle = 5f; spec.reachMiss = 7f;
+            return Boss(spec);
+        }
+
+        [Test]
+        public void 공격하는_동안에는_발을_붙이고_로봇을_따라_미끄러지지_않는다()
+        {
+            var g = Footed(GruntAttack.Slam);
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            var planted = g.Position;
+            var robot = Robot;
+            for (int i = 0; i < 400 && g.Step != GruntStep.Idle; i++)
+            {
+                robot = Vector3.MoveTowards(robot, Robot + Vector3.right * 6f, 8f * Dt);
+                g.Tick(Dt, robot, false, PilotSide.Left);
+                if (g.Step != GruntStep.Idle) Assert.AreEqual(0f, Vector3.Distance(planted, g.Position), 1e-4f, g.Step.ToString());
+            }
+            Assert.AreEqual(GruntStep.Idle, g.Step);
+            // 공격을 마치면 걸어서(초속 9를 넘지 않게) 로봇 둘레를 돌고 다시 22 앞에 선다.
+            var before = g.Position;
+            g.Tick(Dt, robot, false, PilotSide.Left);
+            Assert.LessOrEqual(Vector3.Distance(before, g.Position), 9f * Dt + 1e-4f);
+            for (int i = 0; i < 400 && g.Step == GruntStep.Idle; i++) g.Tick(Dt, robot, false, PilotSide.Left);
+            Assert.AreEqual(GruntStep.Rise, g.Step, "자리를 잡은 뒤에 다음 공격을 시작한다");
+            Assert.AreEqual(22f, Vector3.Distance(robot, g.Position), 1.6f);
+            Assert.Greater(Vector3.Distance(planted, g.Position), 3f, "제자리가 아니라 옆으로 돌아 있다");
+        }
+
+        [Test]
+        public void 물러나_있으면_대검이_닿지_않고_틈도_나지_않는다()
+        {
+            var g = Footed(GruntAttack.Slam);
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            var robot = Robot;
+            var back = (Robot - g.Position).normalized;
+            bool hit = false, whiff = false;
+            for (int i = 0; i < 400 && g.Step != GruntStep.Recover; i++)
+            {
+                robot = Vector3.MoveTowards(robot, Robot + back * 9f, 8f * Dt);
+                g.Tick(Dt, robot, false, PilotSide.Left);
+                hit |= Has(g, GruntEventKind.RobotHit);
+                whiff |= Has(g, GruntEventKind.Whiffed);
+            }
+            Assert.IsTrue(whiff);
+            Assert.IsFalse(hit);
+            Assert.AreEqual(GruntStep.Recover, g.Step);
         }
 
         [Test]

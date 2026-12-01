@@ -125,6 +125,7 @@ namespace Anseong.Skirmish
             var clip = cue?.Pick(count++);
             if (clip == null) return;
             var a = voices[next];
+            cutAt[next] = 0f;
             next = (next + 1) % voices.Count;
             a.Stop();
             a.transform.position = at;
@@ -141,7 +142,25 @@ namespace Anseong.Skirmish
         void Clash(Cue cue, Vector3 at, bool inHead, float body, float gain = 1f, float pitch = 1f)
         {
             Play(cue, at, inHead, gain, pitch);
-            if (body > 0f) Play(clashBody, at, inHead, body);
+            if (body <= 0f) return;
+            // 울림은 짧게 끊는다: 쿵 하는 첫머리만 쓰고 꼬리는 빨리 줄인다(길게 울리면 지저분하다, 선우 2026-12-01).
+            int voice = next;
+            Play(clashBody, at, inHead, body);
+            if (voices[voice].isPlaying) cutAt[voice] = Time.time + clashBodySeconds;
+        }
+
+        readonly float[] cutAt = new float[Voices];
+        [SerializeField, Min(0.05f), Tooltip("부딪힐 때 밑에 까는 울림을 이 시간(초) 뒤부터 빠르게 줄인다.")] float clashBodySeconds = 0.22f;
+
+        void CutTails(float dt)
+        {
+            for (int i = 0; i < voices.Count; i++)
+            {
+                if (cutAt[i] <= 0f || Time.time < cutAt[i]) continue;
+                var a = voices[i];
+                a.volume = Mathf.MoveTowards(a.volume, 0f, 4f * dt);
+                if (a.volume <= 0.001f || !a.isPlaying) { a.Stop(); cutAt[i] = 0f; }
+            }
         }
 
         /// <summary>계속 나는 소리를 켜고 끈다. 크기는 부드럽게 따라간다.</summary>
@@ -171,6 +190,7 @@ namespace Anseong.Skirmish
                 if (pilotFeel != null) { pilotSteps = pilotFeel.Steps; pilotStarts = pilotFeel.Starts; }
             }
 
+            CutTails(dt);
             // 계속 나는 소리.
             bool boss = SkirmishSettings.IsBoss(s, Mathf.Max(0, st.gruntIndex));
             Loop(ambienceSource, ambience, true, st.mech, true, ambienceVolume, dt, 0.5f);
