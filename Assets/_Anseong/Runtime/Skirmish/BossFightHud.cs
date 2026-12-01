@@ -450,7 +450,22 @@ namespace Anseong.Skirmish
 
         static string Mark(SkirmishState st, int bit, string name) => ((st.tried & bit) != 0 ? "■ " : "□ ") + name;
 
-        /// <summary>준비 장면에서 해 볼 것들. 한 것은 채워진 네모로 바뀐다.</summary>
+        /// <summary>헤드셋을 쓰고 있는가. 조작 안내의 말을 고른다(헤드셋이 아니면 키보드와 마우스).</summary>
+        static bool Headset => UnityEngine.XR.XRSettings.isDeviceActive;
+
+        /// <summary>준비 장면에서 P1이 아직 안 해 본 것 가운데 첫째의 조작 방법. 방패가 접혀 있으면 펴는 법부터.</summary>
+        static string HowTo(SkirmishState st)
+        {
+            bool vr = Headset;
+            if (!st.shieldOpen && !st.shieldBroken) return vr ? "오른손 A 버튼으로 방패를 펴라" : "F8로 방패를 펴라";
+            if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
+            if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
+            if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
+            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱을 옆으로 튕겨라" : "A나 D로 옆으로 한 걸음";
+            return "좋다. 곧 시작한다";
+        }
+
+        /// <summary>준비 장면에서 해 볼 것들. 한 것은 채워진 네모로 바뀐다. 큰 글씨는 지금 해 볼 것의 조작 방법이다.</summary>
         bool Setup(SkirmishState st, bool mech)
         {
             if (st.stage != SceneStage.Setup || st.phase != SkirmishPhase.Fighting) return false;
@@ -461,7 +476,7 @@ namespace Anseong.Skirmish
             promptText.color = whiteColor;
             if (mech)
             {
-                promptText.text = "움직여 봐라";
+                promptText.text = HowTo(st);
                 promptSub.text = Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
                                  + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "옆으로 한 걸음");
             }
@@ -473,8 +488,8 @@ namespace Anseong.Skirmish
             }
             else
             {
-                promptText.text = "폐차 셋을 쏴 봐라";
-                promptSub.text = Mark(st, SkirmishState.TryWreck, "하나") + "    " + Mark(st, SkirmishState.TryWreck << 1, "둘") + "    " + Mark(st, SkirmishState.TryWreck << 2, "셋");
+                promptText.text = Headset ? "오른손으로 겨누고 트리거로 쏴라" : "마우스로 겨누고 왼쪽 버튼으로 쏴라";
+                promptSub.text = "폐차 셋:    " + Mark(st, SkirmishState.TryWreck, "하나") + "    " + Mark(st, SkirmishState.TryWreck << 1, "둘") + "    " + Mark(st, SkirmishState.TryWreck << 2, "셋");
             }
             return true;
         }
@@ -494,7 +509,7 @@ namespace Anseong.Skirmish
             {
                 case FinaleStep.Catch:
                     mine = mech; bar = mech;
-                    if (mech) { big = "왼팔을 들어 막아라!"; small = "칼을 받아 내라"; }
+                    if (mech) { big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라"; }
                     else small = "기체가 칼을 받는 중";
                     break;
                 case FinaleStep.Open:
@@ -506,8 +521,8 @@ namespace Anseong.Skirmish
                     lamps = true;
                     bool done = mech ? st.finaleMech : st.finaleGunner;
                     mine = !done;
-                    if (mech) { big = done ? "" : "주먹을 내질러라!"; small = done ? "지원을 기다리는 중" : "둘이 같이 끝낸다"; }
-                    else { big = done ? "" : "왼손 버튼을 누르고 있어라!"; small = done ? "기체의 주먹을 기다리는 중" : "둘이 같이 끝낸다"; }
+                    if (mech) { big = done ? "" : "주먹을 내질러라!"; small = done ? "지원을 기다리는 중" : Headset ? "오른손 트리거를 쥐고 앞으로. 둘이 같이 끝낸다" : "마우스 왼쪽 버튼. 둘이 같이 끝낸다"; }
+                    else { big = done ? "" : Headset ? "왼손 트리거를 누르고 있어라!" : "마우스 오른쪽 버튼을 누르고 있어라!"; small = done ? "기체의 주먹을 기다리는 중" : "둘이 같이 끝낸다"; }
                     break;
             }
             promptText.text = big;
