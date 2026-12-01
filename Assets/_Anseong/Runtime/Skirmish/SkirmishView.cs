@@ -43,6 +43,8 @@ namespace Anseong.Skirmish
         static readonly int RimColorId = Shader.PropertyToID("_RimColor");
         Renderer[] gruntRenderers;
         float finaleLean;
+        Quaternion bossTurn;
+        bool bossTurnSet;
         MaterialPropertyBlock rimBlock;
 
         readonly Dictionary<int, Transform> shells = new Dictionary<int, Transform>();
@@ -224,6 +226,17 @@ namespace Anseong.Skirmish
             var facing = st.mech - Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right * st.sideStep - st.gruntPosition;
             facing.y = 0f;
             var rotation = facing.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(facing) : grunt.rotation;
+            // 헬기를 노리는 동안에는 헬기 쪽으로 돌아선다(칼끝이 P2를 향하게). 끝나면 다시 로봇을 본다.
+            if (!dead && st.gruntAttack == GruntAttack.AimHeli
+                && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike))
+            {
+                var toHeli = s.gunnerPost - st.gruntPosition;
+                toHeli.y = 0f;
+                if (toHeli.sqrMagnitude > 1e-4f) rotation = Quaternion.LookRotation(toHeli);
+            }
+            // 돌아서는 것은 한 번에 튀지 않게 한다.
+            if (Application.isPlaying && bossTurnSet) rotation = Quaternion.RotateTowards(bossTurn, rotation, 220f * Time.deltaTime);
+            bossTurn = rotation; bossTurnSet = true;
             var pose = rotation;
             bool finale = !dead && st.finale != FinaleStep.None;
             bool moving = bossMotion != null && bossMotion.Ready;

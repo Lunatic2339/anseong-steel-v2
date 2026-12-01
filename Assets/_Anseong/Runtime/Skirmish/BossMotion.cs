@@ -21,6 +21,7 @@ namespace Anseong.Skirmish
         public class Move
         {
             public AnimationClip clip;
+            [Range(0f, 1f), Tooltip("이 공격이 동작의 어디에서 시작하는가(동작 길이에 대한 비율). 긴 동작의 가운데 한 토막만 쓸 때.")] public float start;
             [Range(0f, 1f), Tooltip("예고 자세가 다 잡힌 지점(동작 길이에 대한 비율). 예고가 끝날 때까지 여기서 멈춘다.")] public float ready = 0.3f;
             [Range(0f, 1f), Tooltip("칼이 닿는 지점. 내려치는 구간이 끝나는 순간에 여기에 온다.")] public float hit = 0.5f;
             [Range(0f, 1f), Tooltip("예고 동안 ready에서 여기까지 천천히 이어 튼다(동작 파일에 들어 있는 버티는 구간). ready 이하면 예고 내내 한 자세로 멈춰 있다.")] public float holdUntil;
@@ -246,7 +247,7 @@ namespace Anseong.Skirmish
         {
             int i = clips.IndexOf(move.clip);
             float length = move.clip.length;
-            float now = current == i ? times[i] : 0f;
+            float now = current == i ? times[i] : length * move.start;
             Set(move.clip, Mathf.MoveTowards(now, length * target, length * Mathf.Max(target, 0.05f) / seconds * dt), false);
         }
 
