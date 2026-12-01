@@ -6,7 +6,6 @@
         "Unity.Netcode.Runtime",
         "Unity.Networking.Transport",
         "Unity.XR.CoreUtils",
-        "Unity.XR.Interaction.Toolkit",
         "UnityEngine.UI"
     ],
     "includePlatforms": [],
