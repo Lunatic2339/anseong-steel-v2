@@ -265,16 +265,25 @@ namespace Anseong.EditorTools
             motion.staggerHold = 0.5f;
             motion.slam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.33f, hit = 0.62f };
             motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.2f, hit = 0.36f };
-            // 큰 내려베기와 마무리의 마지막 내려베기는 같은 내려베기 동작을 쓴다(뛰어오르는 동작은 예고 동안 공중에 멈춰 있게 되어 쓰지 않는다).
-            motion.bigSlam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.3f, hit = 0.62f };
+            // 큰 내려베기와 마무리의 마지막 내려베기: 대검을 머리 위로 곧게 치켜들고 버티다가 앞의 땅까지 내리친다(GS_casting_1).
+            // 날의 방향을 프레임마다 재서 고른 것이다(Tools/cascadeur/probe_blade.py): 20~40프레임에 팔이 머리 위, 72프레임에 앞으로 내려와 있다.
+            var overhead = Clip("GS_casting_1");
+            motion.bigSlam = overhead != null
+                ? new BossMotion.Move { clip = overhead, ready = 0.15f, hit = 0.5f, holdUntil = 0.3f, holdSpeed = 0.25f }
+                : new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.3f, hit = 0.62f };
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
             // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
             // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
             motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.25f, hit = 0.25f, holdUntil = 0.65f, holdSpeed = 0.4f };
-            // 헬기를 노림: 빈손을 앞으로 뻗어 가리킨다(묶음에 칼끝으로 겨누는 동작은 없다).
-            motion.aimHeli = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.1f };
-            // 자폭 떼 부르기: 팔을 높이 들었다가 몸을 숙이며 땅으로 내리친다.
-            motion.callSwarm = new BossMotion.Move { clip = Clip("GS_casting_1"), ready = 0.2f, hit = 0.6f, holdUntil = 0.44f, holdSpeed = 0.35f };
+            // 헬기를 노림: 대검을 앞으로 눕혀 겨눈다. GS_aim_1 은 GS_idle_5 에서 날이 앞을 향하는 토막(14~30프레임)의 오른팔을
+            // Cascadeur에서 20도 올린 것이다(Tools/cascadeur/rotate_chain.py, 팔 사슬을 통째로 돌려 뼈 길이와 팔꿈치는 원본 그대로).
+            // 보스는 이 동안 헬기 쪽으로 돌아선다(SkirmishView). 없으면 가리키는 동작으로 대신한다.
+            var aim = Clip("GS_aim_1");
+            motion.aimHeli = aim != null
+                ? new BossMotion.Move { clip = aim, start = 0.062f, ready = 0.105f, hit = 0.125f, holdUntil = 0.112f, holdSpeed = 0.05f }
+                : new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.1f };
+            // 자폭 떼 부르기: 대검은 뒤로 빼고 빈손을 앞으로 내뻗어 부른다(spell_cast_1). 내리치는 동작은 큰 내려베기가 쓴다.
+            motion.callSwarm = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.06f };
             EditorUtility.SetDirty(motion);
             Debug.Log($"{LogPrefix} BOSS_MOTION 온몸 동작 연결 (앞으로 걷기 = {(aForward ? "GS_walk_1" : "GS_walk_2")}, 쓰러짐 = {motion.death.name}, 속도 {d1?.averageSpeed.z:0.00} / {d2?.averageSpeed.z:0.00})");
         }
