@@ -346,6 +346,8 @@ namespace Anseong.Skirmish
                 // 마당: 로봇의 처음 자리에서 좌우 18, 뒤로 14, 앞으로 10. 보스는 늘 22 앞을 따라온다.
                 sideStepDistance = 0f,
                 mechSpeed = 8f,
+                // 무거운 몸: 전속력까지 0.7초, 멈추는 데 0.45초(약 1.8 밀리며 선다).
+                mechAccelSeconds = 0.7f, mechStopSeconds = 0.45f,
                 mechArea = Area(mech, facing, 18f, 14f, 10f),
                 gunnerPost = mech + facing * new Vector3(37f, 40f, 11f),
                 gunnerYaw = yaw - 90f,

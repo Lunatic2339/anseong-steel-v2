@@ -15,6 +15,21 @@ namespace Anseong.Skirmish
     /// 속임 베기는 예고 동안 대검을 몸 앞에 세우는 동작을 틀고, 베는 순간부터는 그쪽(왼쪽 = 내려베기, 오른쪽 = 가로 베기)의 동작으로 넘어간다.
     /// 동작 파일이 없으면(장면을 만든 PC에 Art/BossMecha/Motions가 없었으면) 아무것도 하지 않고 예전처럼 BossPuppet만 쓴다.
     /// </summary>
+    /// <summary>발 하나가 떴다가 내려오는 순간을 센다. 높이는 땅에서 잰 발뼈의 높이(m).</summary>
+    public struct FootfallCounter
+    {
+        float lowest; bool known, up;
+        /// <summary>이번에 발을 디뎠으면 true.</summary>
+        public bool Landed(float height, float lift)
+        {
+            if (!known || height < lowest) { lowest = height; known = true; }
+            if (!up) { if (height > lowest + lift) up = true; return false; }
+            if (height > lowest + lift * 0.5f) return false;
+            up = false;
+            return true;
+        }
+    }
+
     public class BossMotion : MonoBehaviour
     {
         [Serializable]
@@ -40,6 +55,15 @@ namespace Anseong.Skirmish
         public AnimationClip idle;
         public AnimationClip walk, walkBack, stagger, death;
         [Tooltip("틈 밖에서 맞았을 때 대검으로 막아 내는 동작(끝 자세에서 멈춘다).")] public AnimationClip block;
+
+        [Header("발 (보스가 실제로 움직이는 방향과 빠르기에 맞춰 튼다)")]
+        public AnimationClip strafeLeft;
+        public AnimationClip strafeRight;
+        [Tooltip("동작 파일이 원래 가는 빠르기(사람 크기 기준 m/s). 앞으로 걷기, 뒤로 걷기, 왼쪽 옆걸음, 오른쪽 옆걸음. BossMotionCheck로 잰 값.")]
+        public float walkSpeed = 1f, walkBackSpeed = 1f, strafeLeftSpeed = 1.2f, strafeRightSpeed = 1.3f;
+        [Min(1f), Tooltip("보스가 사람보다 몇 배 큰가(보스 키 ÷ 동작 파일 속 사람의 키). 발이 땅에서 미끄러지지 않으려면 동작을 (보스의 빠르기 ÷ (동작의 빠르기 × 이 값)) 배로 틀어야 한다.")]
+        public float humanScale = 19.4f;
+        [Min(0f), Tooltip("보스가 이보다 느리게 움직이면 서 있는 동작을 쓴다(m/s).")] public float moveThreshold = 1f;
         public Move slam = new Move(), swing = new Move(), bigSlam = new Move(), thrust = new Move();
         [Tooltip("속임 베기의 예고(대검을 몸 앞에 세움), 헬기를 노림(앞으로 가리킴), 자폭 떼 부르기(들었다가 땅으로 내리침). 받은 동작 파일에서 고른 것이다.")]
         public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
@@ -52,7 +76,33 @@ namespace Anseong.Skirmish
         readonly List<AnimationClipPlayable> players = new List<AnimationClipPlayable>();
         float[] weights, times;
         int current = -1;
-        float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt, blockTime, lastBlock;
+        float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt, blockTime, lastBlock, moveTime;
+        Vector3 lastPosition, velocity;
+        bool hasLastPosition;
+        /// <summary>지금 발 동작을 얼마나 빠르게 틀고 있나(1 = 원래 빠르기). 0이면 발 동작이 아니다. 확인용.</summary>
+        public float MoveRate { get; private set; }
+        /// <summary>보스가 발을 바꿔 디딘 횟수(발소리용). 걷는 동작이든 공격하며 내딛는 발이든 센다.</summary>
+        public int Footfalls { get; private set; }
+        [Min(0.1f), Tooltip("발이 가장 낮았던 높이보다 이만큼(m) 넘게 떴다가 그 절반 아래로 내려오면 디딘 것으로 친다. 서서 몸을 흔드는 정도는 넘지 않게.")]
+        public float footLift = 1.2f;
+        Transform leftFoot, rightFoot;
+        FootfallCounter leftStep, rightStep;
+
+        void TrackFeet()
+        {
+            if (leftFoot == null || rightFoot == null)
+            {
+                if (animator == null || !animator.isHuman) return;
+                leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                if (leftFoot == null || rightFoot == null) return;
+            }
+            float ground = transform.position.y;
+            // 걷는 동작을 틀고 있을 때만 센다. 서 있는 동작과 공격 동작에서도 발이 조금씩 들리는데(재 보니 서 있기 한 바퀴에 세 번), 그때마다 쿵 소리가 나면 안 된다.
+            bool walking = MoveRate > 0f;
+            if (leftStep.Landed(leftFoot.position.y - ground, footLift) && walking) Footfalls++;
+            if (rightStep.Landed(rightFoot.position.y - ground, footLift) && walking) Footfalls++;
+        }
         GruntStep lastStep;
         FinaleStep lastFinale;
 
@@ -90,7 +140,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -131,6 +181,17 @@ namespace Anseong.Skirmish
             bool dead = step == GruntStep.Dead;
             bool finale = !dead && st.finale != FinaleStep.None;
             loopTime += dt;
+            // 보스가 실제로 움직이는 빠르기(몸 기준: z = 앞, x = 오른쪽).
+            TrackFeet();
+            if (hasLastPosition && dt > 0f)
+            {
+                var now = (st.gruntPosition - lastPosition) / dt;
+                // 장면이 바뀌며 순간 이동한 것은 걸음이 아니다.
+                if (now.sqrMagnitude > 60f * 60f) { now = Vector3.zero; velocity = Vector3.zero; }
+                velocity = Vector3.Lerp(velocity, now, Mathf.Clamp01(dt * 12f));
+            }
+            lastPosition = st.gruntPosition; hasLastPosition = true;
+            MoveRate = 0f;
             if (step != lastStep) { if (step == GruntStep.Stagger) staggerTime = 0f; if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
@@ -168,10 +229,10 @@ namespace Anseong.Skirmish
             else switch (step)
             {
                 case GruntStep.Approach:
-                    Set(walk, loopTime, true);
+                    if (!Feet(dt)) Set(walk, loopTime, true);
                     break;
                 case GruntStep.Regroup:
-                    Set(walkBack != null ? walkBack : walk, loopTime, true);
+                    if (!Feet(dt)) Set(walkBack != null ? walkBack : walk, loopTime, true);
                     break;
                 case GruntStep.Rise:
                     if (move == null || !move.Has) { Arms(); break; }
@@ -216,7 +277,7 @@ namespace Anseong.Skirmish
                         blockTime = lastBlock <= 0f ? 0f : blockTime + dt;
                         Set(block, blockTime, false);
                     }
-                    else Set(idle, loopTime, true);
+                    else if (!Feet(dt)) Set(idle, loopTime, true);
                     break;
             }
             lastBlock = st.gruntBlock;
@@ -241,6 +302,27 @@ namespace Anseong.Skirmish
                 graph.Evaluate(0f);
                 PlaceSword();
             }
+        }
+
+        /// <summary>
+        /// 보스가 움직이고 있으면 그 방향의 발 동작(앞, 뒤, 왼쪽, 오른쪽)을, 발이 땅에서 미끄러지지 않는 빠르기로 튼다.
+        /// 움직이지 않으면 false(서 있는 동작을 쓴다).
+        /// </summary>
+        bool Feet(float dt)
+        {
+            var local = Quaternion.Inverse(transform.rotation) * velocity;
+            float forward = local.z, side = local.x;
+            float speed = new Vector2(forward, side).magnitude;
+            if (speed < moveThreshold) return false;
+            AnimationClip clip; float natural;
+            if (Mathf.Abs(forward) >= Mathf.Abs(side)) { clip = forward >= 0f ? walk : walkBack; natural = forward >= 0f ? walkSpeed : walkBackSpeed; }
+            else { clip = side >= 0f ? strafeRight : strafeLeft; natural = side >= 0f ? strafeRightSpeed : strafeLeftSpeed; }
+            if (clip == null) { clip = walk; natural = walkSpeed; }
+            if (clip == null) return false;
+            MoveRate = Mathf.Clamp(speed / Mathf.Max(0.01f, natural * humanScale), 0.25f, 1.6f);
+            moveTime += dt * MoveRate;
+            Set(clip, moveTime, true);
+            return true;
         }
 
         /// <summary>이 공격은 온몸 동작이 없다: 몸은 서 있기, 팔과 대검은 BossPuppet.</summary>

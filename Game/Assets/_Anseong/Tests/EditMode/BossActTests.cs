@@ -639,11 +639,11 @@ namespace Anseong.Tests
             }
             Walk(right, 1f);
             float aside = Vector3.Dot(s.State.mech - start, right);
-            Assert.AreEqual(6.4f, aside, 0.6f, "초속 8, 0.4초에 걸쳐 빨라진다");
+            Assert.AreEqual(5.2f, aside, 0.6f, "초속 8, 0.7초에 걸쳐 빨라진다(무거운 출발)");
             Assert.AreEqual(22f, Vector3.Distance(s.State.mech, s.State.gruntPosition), 1.5f, "보스는 22를 맞춰 따라온다");
             // 스틱을 놓으면 그 자리에 선다(돌아오지 않는다).
             Walk(Vector3.zero, 1f);
-            Assert.AreEqual(aside, Vector3.Dot(s.State.mech - start, right), 1.5f);
+            Assert.AreEqual(aside + 1.8f, Vector3.Dot(s.State.mech - start, right), 0.4f, "0.45초에 걸쳐 1.8 밀리며 선다");
             // 계속 가도 마당(좌우 18)을 넘지 못한다.
             Walk(right, 5f);
             Assert.AreEqual(18f, Vector3.Dot(s.State.mech - start, right), 0.1f);

@@ -634,7 +634,8 @@ namespace Anseong.EditorTools
             sound.cannonLoop = Cue(0.4f, 1f, "Heli/cannon_heavy_mg");
             sound.droneLoop = Cue(1f, 1f, "Drone/fly_loop_mini");
             sound.jamAlarm = Cue(1f, 1f, "Heli/jam_warning_beep");
-            sound.mechStep = Cue(0.6f, 1f, "Mech/step_1", "Mech/step_2", "Mech/step_3");
+            // 낮고 크게: 35m 몸의 발소리.
+            sound.mechStep = Cue(0.9f, 0.85f, "Mech/step_1", "Mech/step_2", "Mech/step_3");
             sound.mechServo = Cue(0.8f, 1f, "Mech/servo_1", "Mech/servo_2");
             sound.block = Cue(0.7f, 1f, "Mech/shield_block_1", "Mech/shield_block_2");
             sound.swordHit = Cue(1f, 1f, "Mech/sword_hit_2", "Mech/sword_hit_1");

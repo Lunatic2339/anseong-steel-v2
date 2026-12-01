@@ -276,7 +276,11 @@ namespace Anseong.Skirmish
                 hud.GunnerAim = local.Gunner.aim;
                 hud.Show(st, settings, pending, seat, local.VrActive, waiting);
             }
-            if (sound != null) sound.Show(st, settings, pending, seat, Time.deltaTime);
+            if (sound != null)
+            {
+                sound.SetPilotFeel(seat == SkirmishSeat.Mech && local != null ? local.Feel : null);
+                sound.Show(st, settings, pending, seat, Time.deltaTime);
+            }
             pending.Clear();
         }
 

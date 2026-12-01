@@ -16,6 +16,8 @@ namespace Anseong.EditorTools
         public const string BossAct1ScenePath = "Assets/_Anseong/Scenes/Sandbox/Sandbox_BossAct1.unity";
         public const string MapBossAct1ScenePath = "Assets/_Anseong/Scenes/Sandbox/BossAct1_OnMap.unity";
         const float BossSwordLength = 26f;
+        /// <summary>보스의 키(m). 발 동작의 빠르기를 맞출 때 쓴다.</summary>
+        const float BossHeightForMotion = 35f;
 
         /// <summary>선우가 내려받은 헬기 모델(AH-55 Shoebill)을 Blender에서 합쳐 FBX로 바꾼 것. 없으면 상자 조종석을 그대로 쓴다.</summary>
         const string HeliModel = "Assets/_Anseong/Art/Heli/Heli_AH55.fbx";
@@ -257,6 +259,22 @@ namespace Anseong.EditorTools
             motion.idle = idle;
             motion.walk = aForward ? a : b;
             motion.walkBack = aForward ? b : a;
+            // 발: 보스가 실제로 움직이는 방향과 빠르기에 맞춘다. 빠르기는 동작 파일에서 읽는다(BossMotionCheck와 같은 값).
+            motion.walkSpeed = motion.walk != null ? Mathf.Abs(motion.walk.averageSpeed.z) : 1f;
+            motion.walkBackSpeed = motion.walkBack != null ? Mathf.Abs(motion.walkBack.averageSpeed.z) : 1f;
+            // 옆걸음 넷 가운데 느린 둘(GS_strafe_1 왼쪽 1.20, GS_strafe_2 오른쪽 1.29)을 쓴다. 빠른 둘은 뛰는 옆걸음이다.
+            var s1 = Clip("GS_strafe_1");
+            var s2 = Clip("GS_strafe_2");
+            if (s1 != null && s2 != null)
+            {
+                bool firstIsLeft = s1.averageSpeed.x < s2.averageSpeed.x;
+                motion.strafeLeft = firstIsLeft ? s1 : s2;
+                motion.strafeRight = firstIsLeft ? s2 : s1;
+                motion.strafeLeftSpeed = Mathf.Abs(motion.strafeLeft.averageSpeed.x);
+                motion.strafeRightSpeed = Mathf.Abs(motion.strafeRight.averageSpeed.x);
+            }
+            // 동작 파일 속 사람의 키는 약 1.8m다.
+            motion.humanScale = BossHeightForMotion / 1.8f;
             // 튕겨났을 때: 대검이 위로 젖혀지는 동작을 쓴다. GS_impact_2 는 멈춰 있는 지점에서 칼끝이 로봇의 조종석 높이(앞 25m, 높이 30~38m)에 와서
             // P1의 얼굴 앞을 가렸다. GS_impact_5 는 칼끝이 보스 머리 위(앞 1~3m, 높이 48m)로 간다(Tools/cascadeur/probe_blade.py로 잰 값).
             motion.stagger = Clip("GS_impact_5") ?? Clip("GS_impact_2");
@@ -417,10 +435,13 @@ namespace Anseong.EditorTools
 
                 // 자폭 드론이 뜨는 12초까지는 막기만 한다(자동 조작이 다 하면 12초에 1막이 지나가 버린다).
                 bool attack = false;
+                // 로봇을 이 방향으로 걷게 한다(없으면 자동 조작대로). 보스가 따라 걷는 모습을 찍을 때 쓴다.
+                Vector3? walkTo = null;
                 void Tick()
                 {
                     var mech = SkirmishBots.Mech(session.State, settings);
                     if (!attack) mech.punchDamage = 0f;
+                    if (walkTo.HasValue) mech.move = walkTo.Value;
                     if (SkirmishMath.Direction(ref mech.aim)) aim = mech.aim;
                     session.SetMech(mech);
                     session.SetGunner(attack ? SkirmishBots.Gunner(session.State, settings) : default);
@@ -716,6 +737,34 @@ namespace Anseong.EditorTools
                         }
                         jumps.Add($"{name}	frames={frame}");
                     }
+                    // 발: 로봇이 뒤로, 그다음 옆으로 걸을 때 보스가 따라오는 모습. 발 동작을 튼 빠르기도 같이 적는다.
+                    void Walk(string name, Vector3 direction)
+                    {
+                        Special(GruntAttack.Slam);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, name + " 시작");
+                        walkTo = facing * direction;
+                        var rates = new List<string>();
+                        for (int tick = 0; tick < 90; tick++)
+                        {
+                            if (tick % 5 == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                Pilot(false);
+                                Look(mid + facing * new Vector3(62f, 6f, 0f), mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/{name}-side-{tick / 5:00}", mid + facing * new Vector3(62f, 6f, 0f), mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/{name}-p1-{tick / 5:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                            }
+                            Tick();
+                            if (bossMotion != null && tick % 5 == 0) rates.Add($"{session.State.gruntStep}:{bossMotion.MoveRate:0.00}/{bossMotion.Footfalls}");
+                        }
+                        walkTo = null;
+                        jumps.Add($"{name}\tfeet " + string.Join(" ", rates));
+                    }
+                    Walk("walkback", Vector3.back);
+                    Walk("walkside", Vector3.right);
                     Strip("slam", GruntAttack.Slam);
                     Strip("swing", GruntAttack.Swing);
                     Strip("feint", GruntAttack.Feint);

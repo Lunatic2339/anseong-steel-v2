@@ -96,6 +96,46 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 출발하면_곧_첫발을_디디고_멈추면_마지막_발을_한_번_더_디딘다()
+        {
+            var feel = new MechCameraFeel();
+            var s = new CameraFeelSettings();
+            var p = Vector3.zero;
+            feel.Tick(p, Dt, s);
+            // 8m/s로 0.6초 = 4.8m: 첫발(3.6m)은 디뎠고 둘째 발(12.6m)은 아직이다.
+            for (int i = 0; i < 54; i++) { p += Vector3.forward * (8f * Dt); feel.Tick(p, Dt, s); }
+            Assert.AreEqual(1, feel.Steps);
+            Assert.AreEqual(1, feel.Starts);
+            // 6m를 더 가서 멈추면 마지막 발을 디딘다.
+            for (int i = 0; i < 68; i++) { p += Vector3.forward * (8f * Dt); feel.Tick(p, Dt, s); }
+            Assert.AreEqual(1, feel.Steps);
+            feel.Tick(p, Dt, s);
+            Assert.IsTrue(feel.Stepped);
+            Assert.AreEqual(2, feel.Steps);
+        }
+
+        [Test]
+        public void 발을_디디면_툭_떨어지고_천천히_돌아온다()
+        {
+            var feel = new MechCameraFeel();
+            var s = new CameraFeelSettings();
+            var p = Vector3.zero;
+            feel.Tick(p, Dt, s);
+            int guard = 0;
+            while (!feel.Stepped && guard++ < 500) { p += Vector3.forward * (10f * Dt); feel.Tick(p, Dt, s); }
+            float deepest = 0f, deepestAt = 0f;
+            float atHalfSecond = 0f;
+            for (int i = 1; i <= 45; i++)
+            {
+                p += Vector3.forward * (10f * Dt); feel.Tick(p, Dt, s);
+                if (feel.Offset.y < deepest) { deepest = feel.Offset.y; deepestAt = i * Dt; }
+                atHalfSecond = feel.Offset.y;
+            }
+            Assert.Less(deepestAt, 0.1f, "디딘 직후에 가장 깊다");
+            Assert.Greater(atHalfSecond, deepest * 0.1f, "0.5초 뒤에는 거의 돌아와 있다");
+        }
+
+        [Test]
         public void 멈추면_걸음_반응이_사라진다()
         {
             var feel = new MechCameraFeel();
