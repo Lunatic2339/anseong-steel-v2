@@ -136,6 +136,18 @@ namespace Anseong.Skirmish
 
         public void ClearHands() => handsTracked = false;
 
+        /// <summary>오른 주먹의 자리와 정면(월드), 오른 어깨, 팔 길이. 주먹이나 검이 적에게 실제로 닿았는지 볼 때 쓴다.</summary>
+        public bool RightFist(out Vector3 fist, out Vector3 forward, out Vector3 shoulder, out float armLength)
+        {
+            fist = forward = shoulder = default; armLength = 0f;
+            if (right.hand == null || right.upper == null || right.solver == null) return false;
+            fist = right.hand.position;
+            forward = right.hand.TransformDirection(right.fistForwardLocal).normalized;
+            shoulder = right.upper.position;
+            armLength = right.solver.Bind.Total;
+            return true;
+        }
+
         /// <summary>교전 상태에서 온 자세.</summary>
         public void SetPose(bool isGuarding, PilotSide side, bool isPunching)
         {

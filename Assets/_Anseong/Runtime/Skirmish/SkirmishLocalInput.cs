@@ -41,6 +41,10 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0.05f), Tooltip("P2 숨기: 머리를 이만큼(m) 넘게 숙이면 숨은 것으로 본다.")] float hideDuck = 0.25f;
         [SerializeField, Min(0.05f), Tooltip("P2 숨기: 머리를 옆으로 이만큼(m) 넘게 비키면 숨은 것으로 본다.")] float hideSide = 0.4f;
         [SerializeField, Min(0.05f), Tooltip("주먹과 주먹 사이 최소 간격(초).")] float punchInterval = 0.35f;
+        [SerializeField, Tooltip("헤드셋: 주먹이나 검이 적의 몸에 실제로 닿아야 맞은 것으로 친다. 끄면 손을 빠르게 내밀기만 해도 맞는다.")] bool contactHit = true;
+        [SerializeField, Min(0f), Tooltip("적 몸통 둘레에 더하는 여유(m). 팔 길이 어림이 사람마다 달라서 조금 넉넉하게 둔다.")] float contactMargin = 3f;
+        [SerializeField, Min(0.1f), Tooltip("휘두르기 한 번의 최대 길이(초).")] float swingSeconds = 0.6f;
+        [SerializeField, Min(0f), Tooltip("가장 세게 휘둘렀을 때 피해가 늘어나는 폭. 0.25면 약하게 0.75배, 세게 1.25배.")] float powerSpread = 0.25f;
         [SerializeField, Min(0f), Tooltip("주먹 한 대의 피해(잽).")] float punchDamage = 25f;
         [SerializeField, Tooltip("P1 조종석(사람 크기, 원점 = 조종사 발밑). P1일 때만 보인다.")] Transform cockpit;
         [SerializeField, Tooltip("P1 화면에서 안 그릴 것(그림자는 남김). 눈이 들어가 있는 자기 로봇 머리.")] Renderer[] hideForPilot = new Renderer[0];
@@ -56,6 +60,52 @@ namespace Anseong.Skirmish
         Vector3 rigOffset;
         int punchSeq;
         float nextPunchAt;
+        readonly PunchSwing swing = new PunchSwing();
+        float swingPeak, punchPower = 1f;
+        bool hasTarget;
+        Vector3 targetBottom, targetTop;
+        float targetRadius, targetReach;
+
+        /// <summary>
+        /// 칠 수 있는 적의 몸통(아래 끝, 위 끝, 반지름)과 주먹 앞으로 더 닿는 길이(검이면 검 길이). 매 프레임 진행 쪽이 넣는다.
+        /// 적이 없으면 has = false.
+        /// </summary>
+        public void SetStrikeTarget(bool has, Vector3 bottom, Vector3 top, float radius, float reach)
+        {
+            hasTarget = has; targetBottom = bottom; targetTop = top; targetRadius = radius; targetReach = reach;
+        }
+
+        /// <summary>
+        /// 헤드셋의 휘두르기 한 프레임. 주먹이나 검이 닿을 수 있는 거리면 실제로 닿았을 때만 맞고,
+        /// 팔을 다 뻗어도 안 닿는 거리(또는 로봇 팔이 없는 장면)에서는 예전처럼 빠르게 내밀면 맞는다.
+        /// </summary>
+        bool Swing(bool held, float forwardSpeed, float dt)
+        {
+            Vector3 fist = default, forward = default, shoulder = default; float arm = 0f;
+            bool byContact = contactHit && hasTarget && mechArms != null && mechArms.RightFist(out fist, out forward, out shoulder, out arm);
+            float radius = targetRadius + contactMargin;
+            if (byContact)
+            {
+                float gap = PunchContact.Distance(shoulder, shoulder, targetBottom, targetTop, out _) - radius;
+                byContact = gap <= arm + targetReach;
+            }
+            if (!byContact)
+            {
+                swing.Reset();
+                if (!held || forwardSpeed < punchSpeed) return false;
+                punchPower = Power(forwardSpeed);
+                return true;
+            }
+            bool touching = PunchContact.Touches(fist, forward, targetReach, targetBottom, targetTop, radius, out _);
+            if (!swing.Swinging) swingPeak = 0f;
+            swingPeak = Mathf.Max(swingPeak, forwardSpeed);
+            if (swing.Tick(held, forwardSpeed, punchSpeed, touching, dt, swingSeconds) != SwingEvent.Hit) return false;
+            punchPower = Power(swingPeak);
+            return true;
+        }
+
+        /// <summary>휘두른 빠르기에 따른 피해 배수. 겨우 넘긴 빠르기면 약하게, 그 세 배면 가장 세게.</summary>
+        float Power(float speed) => 1f + powerSpread * (2f * Mathf.InverseLerp(punchSpeed, punchSpeed * 3f, speed) - 1f);
         Vector3 lastRightLocal;
         bool hasLastRight;
         readonly MechCameraFeel feel = new MechCameraFeel();
@@ -237,7 +287,7 @@ namespace Anseong.Skirmish
                 {
                     var velocity = space.TransformDirection((rightLocal - lastRightLocal) / Time.deltaTime);
                     float forward = Vector3.Dot(velocity, SkirmishMath.Flat(head.forward));
-                    punched = rightHeld && forward >= punchSpeed;
+                    punched = Swing(rightHeld, forward, Time.deltaTime);
                 }
                 lastRightLocal = rightLocal;
                 hasLastRight = true;
@@ -270,6 +320,7 @@ namespace Anseong.Skirmish
                 guardHeld = leftHeld || right || (keyboard != null && keyboard.qKey.isPressed);
                 guardSide = right ? PilotSide.Right : PilotSide.Left;
                 punched = mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked;
+                punchPower = 1f;
                 hasLastRight = false;
                 move = keyboard == null ? Vector3.zero : Quaternion.Euler(0f, SeatYaw + yaw, 0f) * new Vector3(
                     (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0), 0f,
@@ -302,7 +353,7 @@ namespace Anseong.Skirmish
             Mech = new MechInput
             {
                 move = move, guard = guardHeld, guardDirection = leftDirection, fire = rightHeld, aim = rightDirection,
-                guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage,
+                guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage, punchPower = punchPower,
                 shieldFolded = mechArms != null && mechArms.FoldedByPilot,
             };
             Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide };

@@ -468,7 +468,7 @@ namespace Anseong.Skirmish
             // 적은 로봇이 옆으로 비킨 것을 따라오지 않는다(비키기 전의 자리를 보고 선다).
             grunt.Dodge = Mathf.Abs(st.sideStep);
             grunt.Tick(dt, home, st.guarding, st.guardSide);
-            if (punched) grunt.Punch(s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage);
+            if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));
             TickDrones(dt);
             // 서 있는 적: 로봇이 정해진 선을 지나면 큰 탄을 한 번 겨눈다.
             float line = s.grunts[st.gruntIndex].shellWhenRobotPassesZ;
