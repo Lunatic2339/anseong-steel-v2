@@ -39,6 +39,7 @@ namespace Anseong.Skirmish
         [Header("동작")]
         public AnimationClip idle;
         public AnimationClip walk, walkBack, stagger, death;
+        [Tooltip("틈 밖에서 맞았을 때 대검으로 막아 내는 동작(끝 자세에서 멈춘다).")] public AnimationClip block;
         public Move slam = new Move(), swing = new Move(), bigSlam = new Move(), thrust = new Move();
         [Tooltip("속임 베기의 예고(대검을 몸 앞에 세움), 헬기를 노림(앞으로 가리킴), 자폭 떼 부르기(들었다가 땅으로 내리침). 받은 동작 파일에서 고른 것이다.")]
         public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
@@ -51,7 +52,7 @@ namespace Anseong.Skirmish
         readonly List<AnimationClipPlayable> players = new List<AnimationClipPlayable>();
         float[] weights, times;
         int current = -1;
-        float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt;
+        float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt, blockTime, lastBlock;
         GruntStep lastStep;
         FinaleStep lastFinale;
 
@@ -89,7 +90,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, stagger, death, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -209,9 +210,16 @@ namespace Anseong.Skirmish
                     Set(stagger, Mathf.Min(staggerTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                     break;
                 default:
-                    Set(idle, loopTime, true);
+                    // 서 있다가 맞으면 대검으로 막아 낸다. 다시 맞으면 막는 자세를 이어 간다.
+                    if (block != null && st.gruntBlock > 0f)
+                    {
+                        blockTime = lastBlock <= 0f ? 0f : blockTime + dt;
+                        Set(block, blockTime, false);
+                    }
+                    else Set(idle, loopTime, true);
                     break;
             }
+            lastBlock = st.gruntBlock;
             lastStep = step;
             lastFinale = st.finale;
 

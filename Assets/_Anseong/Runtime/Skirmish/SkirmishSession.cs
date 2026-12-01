@@ -879,6 +879,7 @@ namespace Anseong.Skirmish
             st.gruntPosition = grunt.Position; st.gruntHp = grunt.Hp; st.gruntStep = grunt.Step;
             st.gruntTimer = grunt.Timer; st.gruntAttack = grunt.Attack; st.gruntShell = grunt.ShellWindup;
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
+            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow;
         }
 
         /// <summary>특별한 공격을 놓쳤거나(맞음) 맞혔을 때(막음, 비킴) 연속으로 놓친 횟수를 고친다.</summary>

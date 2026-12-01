@@ -210,6 +210,10 @@ namespace Anseong.Skirmish
         public PilotSide gruntSide;
         /// <summary>공격이 닿을 때까지 남은 초. 예고 중이 아니면 0.</summary>
         public float gruntImpactIn;
+        /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
+        public float gruntPosture;
+        /// <summary>보스가 방금 막아 냈다(막는 자세를 보여 줄 남은 시간, 초).</summary>
+        public float gruntBlock;
         public int gruntsDown;
         public bool GruntAlive => gruntIndex >= 0 && gruntStep != GruntStep.Dead;
         /// <summary>맞붙은 돌격형이 큰 탄을 겨누는 중이면 발사까지 남은 초(서 있는 적).</summary>

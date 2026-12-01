@@ -196,6 +196,24 @@ namespace Anseong.Skirmish
         [Tooltip("헬기를 노림과 자폭 떼 부르기가 한 막에 한 번씩만 나온다. 끄면 차례가 돌 때마다 다시 나온다.")]
         public bool specialsOnce = true;
 
+        [Header("자세 (틈 밖에서 맞았을 때)")]
+        [Min(0f), Tooltip("틈 밖에서 맞으면 대검으로 막아 낸다. 막아 낸 피해가 이만큼 쌓이면 자세가 무너져 틈이 열린다. 0 = 끔(틈 밖에서는 그냥 튕긴다).")]
+        public float postureBreak;
+        [Range(0f, 1f), Tooltip("막아 낸 주먹·검의 피해 가운데 그래도 들어가는 비율.")]
+        public float postureChip = 0.15f;
+        [Min(0f), Tooltip("틈 밖에서 맞은 P2의 포 한 발이 쌓는 자세 피해.")]
+        public float postureCannon = 3f;
+        [Min(0f), Tooltip("이만큼(초) 안 맞으면 쌓인 자세 피해가 줄어들기 시작한다.")]
+        public float postureHold = 1.5f;
+        [Min(0f), Tooltip("줄어드는 빠르기(초당).")]
+        public float postureDecay = 40f;
+        [Min(0.1f), Tooltip("자세가 무너졌을 때 열리는 틈(초).")]
+        public float postureStagger = 2.5f;
+        [Min(0f), Tooltip("자세가 무너진 뒤 이만큼(초)은 자세 피해가 쌓이지 않는다. 틈이 끝없이 이어지지 않게.")]
+        public float postureRest = 5f;
+        [Min(0f), Tooltip("막아 낸 뒤 막는 자세를 유지하는 시간(초). 화면용.")]
+        public float postureBlockShow = 0.6f;
+
         [Header("보스의 특별한 공격 (예고 = 올림 0.4 + 멈춤 + 내려침 0.3)")]
         [Min(0f), Tooltip("속임 베기의 멈춤. 예고 2.2초.")] public float feintHold = 1.5f;
         [Tooltip("속임 베기가 오는 쪽의 순서(난수 없이 차례로 돈다).")]
@@ -252,6 +270,13 @@ namespace Anseong.Skirmish
         public float TelegraphScale = 1f;
         /// <summary>체력이 이 값 아래로는 내려가지 않는다(보스: 한 방에 막 하나를 건너뛰지 않게). 교전 규칙이 막마다 정한다. 0 = 없음.</summary>
         public float HpFloor;
+        /// <summary>틈 밖에서 막아 낸 피해가 쌓인 양. Spec.postureBreak에 닿으면 자세가 무너진다.</summary>
+        public float Posture { get; private set; }
+        /// <summary>쌓인 자세 피해의 비율(0~1). 자세 규칙이 꺼져 있으면 0.</summary>
+        public float PostureFraction => Spec.postureBreak > 0f ? Mathf.Clamp01(Posture / Spec.postureBreak) : 0f;
+        /// <summary>방금 막아 냈다(화면에서 막는 자세를 보여 줄 남은 시간).</summary>
+        public float BlockShow { get; private set; }
+        float postureQuiet, postureResting;
         /// <summary>운영자가 막을 넘길 때: 체력을 이 값까지 내린다(더 낮으면 그대로).</summary>
         public void ForceHp(float hp) => Hp = Mathf.Min(Hp, Mathf.Max(0f, hp));
         /// <summary>검과 방패를 부수는 일격을 예고하거나 내려치는 중. 끊을 수 없고 피해가 없다.</summary>
@@ -417,6 +442,20 @@ namespace Anseong.Skirmish
             lastRobot = robot;
             if (!Alive || dt <= 0f) return;
 
+            // 자세: 안 맞으면 다시 잡는다. 다 쌓였으면 공격을 마치고 서 있을 때 무너진다(예고와 일격은 끊지 않는다. 막아야 하는 것은 그대로다).
+            BlockShow = Mathf.Max(0f, BlockShow - dt);
+            postureResting = Mathf.Max(0f, postureResting - dt);
+            postureQuiet += dt;
+            if (postureQuiet > Spec.postureHold) Posture = Mathf.Max(0f, Posture - Spec.postureDecay * dt);
+            if (Spec.postureBreak > 0f && Posture >= Spec.postureBreak && (Step == GruntStep.Idle || Step == GruntStep.Recover) && !Breaker && !Finishing)
+            {
+                Posture = 0f;
+                postureResting = Spec.postureRest;
+                Step = GruntStep.Stagger;
+                Timer = Spec.postureStagger;
+                Emit(GruntEventKind.GuardBroken);
+            }
+
             // 막는 자세를 같은 쪽으로 얼마나 유지했는지. 딱 맞춰 막기 판정에 쓴다.
             if (guarding && wasGuarding && guardSide == lastGuardSide) guardHeldFor += dt;
             else guardHeldFor = 0f;
@@ -496,6 +535,13 @@ namespace Anseong.Skirmish
             if (Step == GruntStep.Approach || Step == GruntStep.Waiting || Step == GruntStep.Dead || Finishing) return PunchResult.OutOfReach;
             if (Step == GruntStep.Guard || PunchMultiplier() <= 0f)
             {
+                // 보스는 틈 밖에서 맞으면 대검으로 막아 낸다. 조금은 들어가고, 막아 낸 만큼 자세가 흔들린다.
+                if (TakesPosture)
+                {
+                    Lose(damage * Spec.postureChip, 1f);
+                    AddPosture(damage);
+                    BlockShow = Spec.postureBlockShow;
+                }
                 Emit(GruntEventKind.PunchBounced);
                 return PunchResult.Bounced;
             }
@@ -525,10 +571,24 @@ namespace Anseong.Skirmish
             return PunchResult.Hit;
         }
 
+        /// <summary>지금 맞으면 막아 내면서 자세 피해가 쌓이는 상태인가. 다가오는 중, 막이 바뀌는 사이, 검·방패를 부수는 일격, 튕겨난 동안은 아니다.</summary>
+        bool TakesPosture => Spec.postureBreak > 0f && Spec.openOnlyWhenStaggered && !Breaker && !Finishing
+                             && (Step == GruntStep.Idle || Step == GruntStep.Rise || Step == GruntStep.Hold || Step == GruntStep.Strike
+                                 || Step == GruntStep.Recover || Step == GruntStep.Frozen);
+
+        void AddPosture(float amount)
+        {
+            postureQuiet = 0f;
+            if (postureResting > 0f) return;
+            Posture = Mathf.Min(Spec.postureBreak, Posture + Mathf.Max(0f, amount));
+        }
+
         /// <summary>P2의 포가 맞았을 때. 체력은 조금만 깎고, 가드 중이면 가드를 연다.</summary>
         public void CannonHit(float damage)
         {
             if (!Alive || Finishing || damage <= 0f) return;
+            // 틈 밖의 보스에게는 튕기지만, 자세는 조금씩 흔든다(P1의 검과 같이 쌓인다).
+            if (TakesPosture) AddPosture(Spec.postureCannon);
             // 보스는 튕겨난 동안에만, 그 대신 온전히 들어간다.
             float share = !Spec.openOnlyWhenStaggered ? Settings.cannonHpMultiplier : Step == GruntStep.Stagger ? 1f : 0f;
             // 포로는 쓰러지지 않는다.
