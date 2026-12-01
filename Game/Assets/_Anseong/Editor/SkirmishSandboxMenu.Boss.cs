@@ -257,12 +257,14 @@ namespace Anseong.EditorTools
             motion.idle = idle;
             motion.walk = aForward ? a : b;
             motion.walkBack = aForward ? b : a;
-            motion.stagger = Clip("GS_impact_2");
+            // 튕겨났을 때: 대검이 위로 젖혀지는 동작을 쓴다. GS_impact_2 는 멈춰 있는 지점에서 칼끝이 로봇의 조종석 높이(앞 25m, 높이 30~38m)에 와서
+            // P1의 얼굴 앞을 가렸다. GS_impact_5 는 칼끝이 보스 머리 위(앞 1~3m, 높이 48m)로 간다(Tools/cascadeur/probe_blade.py로 잰 값).
+            motion.stagger = Clip("GS_impact_5") ?? Clip("GS_impact_2");
             // 쓰러짐 둘 가운데 뒤로(로봇 반대쪽으로) 넘어가는 쪽을 쓴다.
             var d1 = Clip("GS_death_1");
             var d2 = Clip("GS_death_2");
             motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
-            motion.staggerHold = 0.5f;
+            motion.staggerHold = 0.55f;
             motion.slam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.33f, hit = 0.62f };
             motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.2f, hit = 0.36f };
             // 큰 내려베기와 마무리의 마지막 내려베기: 대검을 머리 위로 곧게 치켜들고 버티다가 앞의 땅까지 내리친다(GS_casting_1).
@@ -671,6 +673,7 @@ namespace Anseong.EditorTools
                     Directory.CreateDirectory(folder + "/strips");
                     var jumps = new List<string>();
                     var bossMotion = Object.FindAnyObjectByType<BossMotion>();
+                    var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>();
                     var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>() : new Transform[0];
                     var before = new Quaternion[bones.Length];
                     void Strip(string name, params GruntAttack[] attacks)
@@ -690,7 +693,10 @@ namespace Anseong.EditorTools
                                 Shot($"strips/{name}-side-{frame:00}", mid + facing * new Vector3(62f, 6f, 0f), mid, 50f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
+                                // P1 눈에서 찍을 때는 조종사 자신의 화면처럼(든 방패가 비친다) 찍는다.
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
                                 Shot($"strips/{name}-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
                                 frame++;
                             }
                             var stepBefore = session.State.gruntStep;
