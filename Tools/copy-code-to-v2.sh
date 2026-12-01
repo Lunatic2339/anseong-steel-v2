@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 게임 코드의 원본은 이 저장소(anseong-steel-next, map-showcase)다.
 # 이 스크립트는 여기에 "커밋된" 게임 코드를 anseong-steel-v2(feat/next-z2-gunship)로 복사한다.
-# 커밋 안 된 작업 중인 파일은 가지 않는다. v2 쪽 커밋과 푸시는 하지 않는다(결과를 보고 따로 한다).
+# 커밋 안 된 작업 중인 파일은 가지 않는다. 복사한 파일만 v2에 스테이징해 둔다. v2 쪽 커밋과 푸시는 결과를 보고 따로 한다.
 #
 # 쓰는 법 (Git Bash):  bash Tools/copy-code-to-v2.sh
 # 복사하는 폴더: Game/Assets/_Anseong 의 Runtime, Editor, Tests, Audio  ->  v2 의 Assets/_Anseong
@@ -52,6 +52,11 @@ for d in $DIRS; do
   done
 done
 
-echo "== v2에서 바뀐 것 (원본 커밋: $(git -C "$NEXT" log -1 --format='%h %s'))"
-git -C "$V2" status --short -- $(for d in $DIRS; do echo "$DST/$d"; done)
-echo "끝. v2에서 Unity 테스트를 돌려 본 뒤 커밋한다."
+# 복사해 온 파일만 이름으로 스테이징한다. v2에는 git에 넣지 않는 모델과 동작 파일이 같은 폴더 아래에 있어서,
+# 폴더째 git add 하면 그것들이 같이 올라간다(2026-12-01에 실제로 그랬다). 그래서 여기서 정확한 목록으로 올려 둔다.
+git -C "$NEXT" -c core.quotepath=false ls-tree -r --name-only HEAD -- $(for d in $DIRS; do echo "$SRC/$d"; done)   | sed "s#^$SRC/#$DST/#" > "$tmp/files.txt"
+(cd "$V2" && git add --pathspec-from-file="$tmp/files.txt")
+
+echo "== v2에 스테이징된 것 (원본 커밋: $(git -C "$NEXT" log -1 --format='%h %s'))"
+git -C "$V2" -c core.quotepath=false diff --cached --stat | tail -15
+echo "끝. v2에서 테스트를 돌려 본 뒤 'git commit'만 한다. 'git add'로 폴더를 더 올리지 않는다."
