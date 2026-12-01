@@ -270,11 +270,11 @@ namespace Anseong.EditorTools
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
             // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
             // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
-            motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.35f, hit = 0.35f };
+            motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.25f, hit = 0.25f, holdUntil = 0.65f, holdSpeed = 0.4f };
             // 헬기를 노림: 빈손을 앞으로 뻗어 가리킨다(묶음에 칼끝으로 겨누는 동작은 없다).
-            motion.aimHeli = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.4f, hit = 0.55f };
+            motion.aimHeli = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.1f };
             // 자폭 떼 부르기: 팔을 높이 들었다가 몸을 숙이며 땅으로 내리친다.
-            motion.callSwarm = new BossMotion.Move { clip = Clip("GS_casting_1"), ready = 0.3f, hit = 0.6f };
+            motion.callSwarm = new BossMotion.Move { clip = Clip("GS_casting_1"), ready = 0.2f, hit = 0.6f, holdUntil = 0.44f, holdSpeed = 0.35f };
             EditorUtility.SetDirty(motion);
             Debug.Log($"{LogPrefix} BOSS_MOTION 온몸 동작 연결 (앞으로 걷기 = {(aForward ? "GS_walk_1" : "GS_walk_2")}, 쓰러짐 = {motion.death.name}, 속도 {d1?.averageSpeed.z:0.00} / {d2?.averageSpeed.z:0.00})");
         }
@@ -614,6 +614,61 @@ namespace Anseong.EditorTools
                 Until(st => st.gruntAttack == GruntAttack.Thrust && st.gruntStep == GruntStep.Stagger, "돌진이 지나침");
                 for (int i = 0; i < 5; i++) Tick();
                 Three("9e-thrust-passed");
+
+                // 동작을 촘촘히 보기(-motionStrips): 공격 하나를 예고부터 끝까지 0.1초마다 옆과 P1 눈에서 찍고,
+                // 한 틱(0.02초) 사이에 뼈가 크게 튄 순간을 적는다(동작이 바뀌는 자리에서 자세가 끊기는지 숫자로 보려는 것).
+                // 에디터에서는 동작 사이를 섞지 않고 바로 바꾸므로 여기 나오는 튐은 가장 나쁜 경우다.
+                if (System.Environment.GetCommandLineArgs().Contains("-motionStrips"))
+                {
+                    Directory.CreateDirectory(folder + "/strips");
+                    var jumps = new List<string>();
+                    var bossMotion = Object.FindAnyObjectByType<BossMotion>();
+                    var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>() : new Transform[0];
+                    var before = new Quaternion[bones.Length];
+                    void Strip(string name, params GruntAttack[] attacks)
+                    {
+                        Special(attacks);
+                        Until(st => st.gruntAttack == attacks[0] && st.gruntStep == GruntStep.Rise, name + " 예고 시작");
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0; bool left = false;
+                        for (int tick = 0; tick < 500; tick++)
+                        {
+                            if (tick % 5 == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                Pilot(false);
+                                Look(mid + facing * new Vector3(62f, 6f, 0f), mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/{name}-side-{frame:00}", mid + facing * new Vector3(62f, 6f, 0f), mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/{name}-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                frame++;
+                            }
+                            var stepBefore = session.State.gruntStep;
+                            Tick();
+                            float worst = 0f; string which = "";
+                            for (int i = 0; i < bones.Length; i++)
+                            {
+                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                                if (angle > worst) { worst = angle; which = bones[i].name; }
+                                before[i] = bones[i].localRotation;
+                            }
+                            if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (session.State.gruntStep != GruntStep.Rise && session.State.gruntStep != GruntStep.Hold) left = true;
+                            if (left && (session.State.gruntStep == GruntStep.Idle || session.State.gruntStep == GruntStep.Rise)) break;
+                        }
+                        jumps.Add($"{name}	frames={frame}");
+                    }
+                    Strip("slam", GruntAttack.Slam);
+                    Strip("swing", GruntAttack.Swing);
+                    Strip("feint", GruntAttack.Feint);
+                    Strip("aimheli", GruntAttack.AimHeli, GruntAttack.Slam);
+                    Strip("swarm", GruntAttack.CallSwarm, GruntAttack.Slam);
+                    Strip("bigslam", GruntAttack.BigSlam);
+                    Strip("thrust", GruntAttack.Thrust);
+                    File.WriteAllLines(folder + "/strips/jumps.txt", jumps);
+                }
 
                 RenderTexture.active = null;
                 camera.targetTexture = null;
