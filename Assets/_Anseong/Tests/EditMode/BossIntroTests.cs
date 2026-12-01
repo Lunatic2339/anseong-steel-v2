@@ -88,13 +88,46 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 아무것도_안_해도_45초에_넘어간다()
+        public void 아무것도_안_하면_기다리고_운영자가_넘긴다()
+        {
+            // 보스전은 시간으로 끊지 않는다. 다 해 볼 때까지 기다린다.
+            var s = Start();
+            Assert.AreEqual(0f, s.Settings.setupSeconds);
+            Run(s, 90f, null, bots: false);
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
+            s.SkipStage();
+            Assert.AreEqual(SceneStage.Drones, s.State.stage);
+
+            // 길이를 정해 둔 장면에서는 그 시간이 지나면 넘어간다.
+            var timed = Start();
+            timed.Settings.setupSeconds = 45f;
+            Run(timed, 44f, null, bots: false);
+            Assert.AreEqual(SceneStage.Setup, timed.State.stage);
+            Run(timed, 2f, null, bots: false);
+            Assert.AreEqual(SceneStage.Drones, timed.State.stage);
+        }
+
+        [Test]
+        public void 보스전에서_운영자가_넘기면_다음_막으로_가고_마지막에는_마무리로_간다()
         {
             var s = Start();
-            Run(s, 44f, null, bots: false);
-            Assert.AreEqual(SceneStage.Setup, s.State.stage);
-            Run(s, 2f, null, bots: false);
-            Assert.AreEqual(SceneStage.Drones, s.State.stage);
+            s.Tick(Dt);
+            s.SkipStage(); s.SkipStage(); s.SkipStage();
+            Assert.AreEqual(SceneStage.Fight, s.State.stage);
+            Run(s, 3f, null);
+            Assert.AreEqual(0, s.State.act);
+            s.SkipStage();
+            Run(s, 1f, null);
+            Assert.AreEqual(1, s.State.act, "2막으로");
+            Run(s, 4f, null);
+            s.SkipStage();
+            Run(s, 1f, null);
+            Assert.AreEqual(2, s.State.act, "3막으로");
+            Run(s, 8f, null);
+            s.SkipStage();
+            Run(s, 1f, null);
+            Assert.AreNotEqual(FinaleStep.None, s.State.finale, "마지막 막에서는 마무리로");
+            Assert.AreEqual(SceneStage.Fight, s.State.stage);
         }
 
         [Test]

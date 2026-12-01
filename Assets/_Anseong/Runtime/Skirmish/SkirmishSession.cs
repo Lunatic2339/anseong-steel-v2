@@ -107,6 +107,7 @@ namespace Anseong.Skirmish
             droneTimer = 0f;
             weakIndex = -1;
             scanSpent = false;
+            missileTimer = 0f;
             startAct = 0;
             home = State.mech;
             stepTime = -1f;
@@ -244,11 +245,12 @@ namespace Anseong.Skirmish
             Emit(SkirmishEventKind.StageChanged, (int)next, st.mech, st.mech);
         }
 
-        /// <summary>운영자가 지금 장면을 넘긴다(준비, 자폭 드론, 등장 영상). 보스전에서는 아무것도 하지 않는다.</summary>
+        /// <summary>운영자가 지금 장면을 넘긴다(준비, 자폭 드론, 등장 영상). 보스전에서는 다음 막으로, 마지막 막에서는 마무리로 넘긴다.</summary>
         public void SkipStage()
         {
             var st = State;
-            if (!Settings.intro || st.phase != SkirmishPhase.Fighting || st.stage == SceneStage.None || st.stage == SceneStage.Fight) return;
+            if (!Settings.intro || st.phase != SkirmishPhase.Fighting || st.stage == SceneStage.None) return;
+            if (st.stage == SceneStage.Fight) { SkipAct(); return; }
             st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);
             Stage(st.stage + 1);
         }
@@ -278,7 +280,7 @@ namespace Anseong.Skirmish
                     // 혼자 할 때는 P2의 몫(폐차 셋)을 한 것으로 친다. 폐차가 없는 장면도 마찬가지다.
                     if (st.lift >= 1f && (Solo || s.wrecks == null || s.wrecks.Length == 0)) st.tried |= SkirmishState.TryAll - SkirmishState.TryAllMech;
                     for (int i = s.wrecks != null ? s.wrecks.Length : 0; i < 3; i++) st.tried |= (byte)(SkirmishState.TryWreck << i);
-                    if ((st.tried & SkirmishState.TryAll) == SkirmishState.TryAll && st.lift >= 1f || st.stageTimer >= s.setupSeconds) Stage(SceneStage.Drones);
+                    if ((st.tried & SkirmishState.TryAll) == SkirmishState.TryAll && st.lift >= 1f || s.setupSeconds > 0f && st.stageTimer >= s.setupSeconds) Stage(SceneStage.Drones);
                     break;
                 case SceneStage.Drones:
                     introGap -= real;
@@ -501,6 +503,21 @@ namespace Anseong.Skirmish
 
         float DroneInterval => DroneEvery * (Solo ? 2f : 1f);
 
+        /// <summary>
+        /// 운영자가 보스전의 막을 넘긴다. 시간으로 끊지 않고 사람이 보고 정한다.
+        /// 보스 체력을 다음 막의 선(마지막 막이면 끝 선)으로 내려서, 평소와 같은 막 전환과 마무리가 그대로 일어나게 한다.
+        /// </summary>
+        void SkipAct()
+        {
+            var st = State;
+            if (grunt == null || !grunt.Alive || st.gruntIndex < 0 || st.finale != FinaleStep.None || grunt.Step == GruntStep.Approach) return;
+            var wave = Settings.grunts[st.gruntIndex];
+            float target = wave.acts != null && st.act < wave.acts.Length
+                ? ActHp(st.act)
+                : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
+            grunt.ForceHp(target);
+        }
+
         /// <summary>그 번호의 막이 시작되는 체력. 혼자 할 때는 체력이 낮게 시작하므로 같은 비율로 낮춘다.</summary>
         float ActHp(int index)
         {
@@ -552,6 +569,8 @@ namespace Anseong.Skirmish
             var act = acts[st.act];
             st.act++;
             st.hull = s.mechHull;
+            // 재기동은 막마다 다시 채운다. 앞 막에서 한 번 쓰러졌다고 뒤의 막을 못 보고 끝나지 않게.
+            st.rebootsLeft = Mathf.Max(st.rebootsLeft, s.reboots);
             st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);
             st.weakTimer = 0f; st.lockTarget = -1; st.lockProgress = 0f;
             if (act.breakWeapons && !st.swordBroken) grunt.BeginBreaker(); else grunt.Regroup(s.actBreakSeconds);
@@ -726,6 +745,7 @@ namespace Anseong.Skirmish
 
         /// <summary>보스처럼 스캔해서 약점을 쏘는 적과 맞붙어 있다(강한 탄을 그냥 잠가 쏘지 않는다).</summary>
         bool ScanMode => grunt != null && grunt.Spec.strongShotTarget;
+        float missileTimer;
 
         /// <summary>
         /// 스캔과 약점 사격(기획안 2026-11-27). 버튼을 누른 채 포 조준이 보스 위에 scanSeconds 머물면 약점이 weakPointSeconds 동안 뜬다.
@@ -735,6 +755,13 @@ namespace Anseong.Skirmish
         void Scan(float dt)
         {
             var st = State; var s = Settings;
+            // 강한 탄은 쓰면 다시 찬다. 가장 센 한 방을 한 판에 몇 번으로 묶어 두지 않는다.
+            if (s.missileRecharge > 0f && st.missiles < s.missiles)
+            {
+                missileTimer += dt;
+                if (missileTimer >= s.missileRecharge) { st.missiles++; missileTimer = 0f; }
+            }
+            else missileTimer = 0f;
             bool can = GruntLockable && !Solo && st.missiles > 0;
             if (st.weakTimer > 0f)
             {

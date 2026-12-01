@@ -51,7 +51,7 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0.1f), Tooltip("자세가 바뀌는 빠르기(팔 길이/초).")] float poseSpeed = 5f;
 
         [Header("차폐판")]
-        [SerializeField] ShieldMode shieldMode = ShieldMode.Button;
+        [SerializeField] ShieldMode shieldMode = ShieldMode.AlwaysOpen;
         [SerializeField, Tooltip("성재 전달본의 ShieldController. 다른 어셈블리라 이름으로 찾는다.")] Component shield;
 
         readonly ArmSolverSettings settings = new ArmSolverSettings();
