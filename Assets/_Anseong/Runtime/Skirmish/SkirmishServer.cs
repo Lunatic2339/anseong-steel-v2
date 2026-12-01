@@ -38,6 +38,7 @@ namespace Anseong.Skirmish
         GunnerInput remoteGunner;
         float remoteGunnerAt = -100f, accumulator, nextSend;
         bool gunnerConnected, forcedStart, soloAsGunner, watching;
+        SceneStage stageBefore = SceneStage.None;
         Vector3 mechAim = Vector3.forward, gunnerAim = Vector3.forward;
         Vector3 mechBefore;     // 직전 틱의 메카 위치(틱 사이를 잇는 데 쓴다)
 
@@ -143,10 +144,15 @@ namespace Anseong.Skirmish
                 if (keyboard.kKey.wasPressedThisFrame) session.BreakShield();
                 // 운영자가 지금 장면을 넘긴다(준비, 자폭 드론, 등장 영상).
                 if (keyboard.nKey.wasPressedThisFrame) session.SkipStage();
+                // 운영자가 P1의 팔 보정을 건너뛴다.
+                if (keyboard.vKey.wasPressedThisFrame) local.SkipCalibration();
             }
             st = session.State;
             var seat = Solo && soloAsGunner ? SkirmishSeat.Gunner : SkirmishSeat.Mech;
             local.SetSeat(seat);
+            // 새 판의 준비 장면에 들어서면 P1의 팔 보정부터 받는다(앞사람의 보정은 지운다).
+            if (st.stage == SceneStage.Setup && stageBefore != SceneStage.Setup) local.BeginCalibration();
+            stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
             // 주먹이나 검이 실제로 닿았는지 보려면 입력 쪽이 보스의 몸통을 알아야 한다. 검이 있으면 검 길이만큼 더 닿는다.
             local.SetStrikeTarget(st.gruntIndex >= 0 && st.gruntHp > 0f, st.gruntPosition, st.gruntPosition + Vector3.up * settings.gruntHeight,

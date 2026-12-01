@@ -61,6 +61,24 @@ namespace Anseong.Skirmish
         int punchSeq;
         float nextPunchAt;
         readonly PunchSwing swing = new PunchSwing();
+
+        // 개인 보정: 0 = 팔 뻗기를 기다림, 1 = 가드 자세를 기다림, 2 = 끝났거나 하지 않음.
+        int calibrationStep = 2;
+        bool calibrationHeld;
+        /// <summary>이 PC의 조종사가 지금 해야 하는 보정 단계(화면 안내가 읽는다). 2 = 할 것 없음.</summary>
+        public static int CalibrationStep { get; private set; } = 2;
+        /// <summary>방금 보정 자세가 맞지 않아 다시 해야 한다.</summary>
+        public static bool CalibrationRetry { get; private set; }
+
+        /// <summary>새 판의 준비 장면이 시작될 때: 앞사람의 보정을 지우고 처음부터 받는다.</summary>
+        public void BeginCalibration()
+        {
+            calibrationStep = 0; calibrationHeld = true; CalibrationRetry = false;
+            if (mechArms != null) mechArms.ClearCalibration();
+        }
+
+        /// <summary>운영자가 보정을 건너뛴다(팔 길이는 어림값으로).</summary>
+        public void SkipCalibration() { calibrationStep = 2; CalibrationRetry = false; }
         float swingPeak, punchPower = 1f;
         bool hasTarget;
         Vector3 targetBottom, targetTop;
@@ -291,6 +309,22 @@ namespace Anseong.Skirmish
                 }
                 lastRightLocal = rightLocal;
                 hasLastRight = true;
+                // 개인 보정(P1): 양손 트리거를 같이 당긴 순간의 자세를 받는다. 끝나기 전에는 트리거를 게임에 넘기지 않는다.
+                if (calibrationStep < 2 && Seat == SkirmishSeat.Mech && mechArms != null && !useBot)
+                {
+                    bool both = rightHeld && leftHeld;
+                    if (both && !calibrationHeld)
+                    {
+                        var rightWorld = space.TransformPoint(rightLocal);
+                        bool ok = calibrationStep == 0
+                            ? mechArms.CalibrateReach(head.position, rig.rotation, leftWorld, rightWorld)
+                            : mechArms.CalibrateGuard(head.position, rig.rotation, leftWorld, rightWorld);
+                        CalibrationRetry = !ok;
+                        if (ok) calibrationStep++;
+                    }
+                    calibrationHeld = both;
+                    rightHeld = leftHeld = guardHeld = punched = false;
+                }
                 if (mechArms != null && Seat == SkirmishSeat.Mech && !useBot)
                     mechArms.SetHands(head.position, rig.rotation, leftWorld, space.TransformPoint(rightLocal));
                 else if (mechArms != null) mechArms.ClearHands();
@@ -328,6 +362,7 @@ namespace Anseong.Skirmish
                 Hide(rightHandMarker); Hide(leftHandMarker);
                 if (mechArms != null) mechArms.ClearHands();
             }
+            CalibrationStep = VrActive && Seat == SkirmishSeat.Mech && mechArms != null && !useBot ? calibrationStep : 2;
             // 조절 메뉴가 열려 있으면 스틱과 버튼은 메뉴 것이다.
             bool menuOpen = MenuOpen;
             if (menuOpen)

@@ -457,6 +457,11 @@ namespace Anseong.Skirmish
         static string HowTo(SkirmishState st)
         {
             bool vr = Headset;
+            // 팔 보정이 먼저다(헤드셋의 P1만). 팔 길이와 싸우는 자세를 재서 로봇 팔이 그 사람의 팔처럼 움직이게 한다.
+            if (SkirmishLocalInput.CalibrationStep == 0)
+                return SkirmishLocalInput.CalibrationRetry ? "어깨 높이로 곧게 뻗고 다시 당겨라" : "두 팔을 앞으로 쭉 뻗고 양손 트리거";
+            if (SkirmishLocalInput.CalibrationStep == 1)
+                return SkirmishLocalInput.CalibrationRetry ? "손을 더 몸 쪽으로 당기고 다시" : "두 손을 얼굴 앞에 모으고 양손 트리거";
             if (!st.shieldOpen && !st.shieldBroken) return vr ? "오른손 A 버튼으로 방패를 펴라" : "F8로 방패를 펴라";
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
