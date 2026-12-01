@@ -499,9 +499,27 @@ namespace Anseong.Skirmish
             return true;
         }
 
+        /// <summary>
+        /// 제목 화면: 운영자가 시작하기 전, 헤드셋을 쓴 사람이 처음 보는 것. 자리에 앉아 맵을 둘러보며 기다린다.
+        /// 결과 화면 뒤에 처음으로 돌아왔을 때도 이것이 뜬다.
+        /// </summary>
+        bool Title(SkirmishState st, bool mech)
+        {
+            if (st.phase != SkirmishPhase.Waiting) return false;
+            Active(prompt, true);
+            ((RectTransform)prompt.transform).anchoredPosition = new Vector2(0f, 200f);
+            Active(promptBar, false);
+            Active(promptLamps, false);
+            promptText.color = whiteColor;
+            promptText.text = "안성제철";
+            promptSub.text = mech ? "기체 조종석  ·  두 사람이 준비되면 시작합니다" : "지원 헬기 사수 자리  ·  두 사람이 준비되면 시작합니다";
+            return true;
+        }
+
         /// <summary>마무리에서 이 자리의 사람이 지금 할 일. 자기 차례가 아니면 동료가 무엇을 하는지 작은 글씨로 알린다.</summary>
         void Prompt(SkirmishState st, bool mech)
         {
+            if (Title(st, mech)) return;
             if (Setup(st, mech)) return;
             bool on = st.finale >= FinaleStep.Catch && st.finale <= FinaleStep.Together && st.phase == SkirmishPhase.Fighting;
             Active(prompt, on);

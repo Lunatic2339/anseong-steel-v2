@@ -109,16 +109,16 @@ namespace Anseong.UI
             {
                 case SessionMode.Host:
                     var ips = SessionBootstrap.LocalAddresses();
-                    info.text = "PC-A · 왼팔 조종사. PC-B를 한 대 받습니다.\nPC-B에 이 PC의 IP를 알려 주세요: " +
+                    info.text = "P1 로봇(기체)의 PC. P2 헬기(지원)의 PC를 한 대 받습니다.\n같은 공유기면 알아서 찾습니다. 못 찾으면 이 PC의 IP를 알려 주세요: " +
                                 (ips.Count > 0 ? string.Join("  /  ", ips) : "(못 읽음: cmd에서 ipconfig)") + $"   포트 {session.Port}";
                     break;
                 case SessionMode.Client:
                     info.text = session.HostFoundRecently
                         ? $"같은 공유기에서 호스트를 찾았습니다: {session.FoundHost}\n아래 시작을 누르세요."
-                        : "같은 공유기에서 호스트를 찾는 중… (호스트 PC를 먼저 시작하세요)\n못 찾으면 PC-A 시작 화면에 나온 IP를 아래 칸에 넣으세요.";
+                        : "같은 공유기에서 호스트를 찾는 중… (호스트 PC를 먼저 시작하세요)\n못 찾으면 호스트 PC의 시작 화면에 나온 IP를 아래 칸에 넣으세요.";
                     break;
                 default:
-                    info.text = "이 PC 하나로 두 팔을 모두 조종합니다(개발·시연 대체용). 다른 PC는 받지 않습니다.";
+                    info.text = "이 PC 하나로 혼자 합니다(P1 로봇. P2 자리는 자동 포대). 다른 PC는 받지 않습니다.";
                     break;
             }
             problem.text = session.Problem;
@@ -154,7 +154,7 @@ namespace Anseong.UI
             panel = Box(canvasGo.transform, "Start Panel", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1760f, 980f), PanelColor);
             Label(panel.transform, "안성제철 · 어떻게 플레이할까요?", new Vector2(0f, 400f), new Vector2(1600f, 90f), 60, Color.white);
 
-            string[] names = { "1\n양팔 모드\n(혼자 두 팔)", "2\n호스트\n(PC-A · 왼팔)", "3\n클라이언트\n(PC-B · 오른팔)" };
+            string[] names = { "1\n혼자\n(P1 로봇)", "2\n호스트\n(P1 로봇)", "3\n접속\n(P2 헬기)" };
             for (var i = 0; i < 3; i++)
             {
                 var mode = (SessionMode)i;
