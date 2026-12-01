@@ -276,7 +276,8 @@ namespace Anseong.Skirmish
                     if (s.liftSeconds > 0f) st.lift = Mathf.Clamp01(st.stageTimer / s.liftSeconds);
                     if (st.guarding) st.tried |= st.guardSide == Anseong.Pilot.PilotSide.Left ? SkirmishState.TryLeft : SkirmishState.TryRight;
                     if (punched) st.tried |= SkirmishState.TrySwing;
-                    if (Mathf.Abs(st.sideStep) > 1f) st.tried |= SkirmishState.TryStep;
+                    // 옆으로 한 걸음이 있는 장면이면 그것을, 걸어 다니는 장면이면 3 넘게 걸어 본 것을 친다.
+                    if (Mathf.Abs(st.sideStep) > 1f || s.sideStepDistance <= 0f && Vector3.Distance(home, s.mechStart) > 3f) st.tried |= SkirmishState.TryStep;
                     // 혼자 할 때는 P2의 몫(폐차 셋)을 한 것으로 친다. 폐차가 없는 장면도 마찬가지다.
                     if (st.lift >= 1f && (Solo || s.wrecks == null || s.wrecks.Length == 0)) st.tried |= SkirmishState.TryAll - SkirmishState.TryAllMech;
                     for (int i = s.wrecks != null ? s.wrecks.Length : 0; i < 3; i++) st.tried |= (byte)(SkirmishState.TryWreck << i);

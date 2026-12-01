@@ -227,6 +227,8 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("찌르며 돌진의 멈춤. 예고 1.6초.")] public float thrustHold = 0.9f;
         [Min(0f), Tooltip("돌진에 맞았을 때의 피해. 막아도 들어온다.")] public float thrustDamage = 30f;
         [Min(0f), Tooltip("돌진의 순간 로봇이 옆으로 이만큼 넘게 비켜 있으면 빗나간다.")] public float dodgeDistance = 6f;
+        [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
+        public bool dodgeByWalking;
         [Min(0f), Tooltip("빗나간 돌진이 앞으로 나가는 거리.")] public float thrustLunge = 14f;
         [Min(0f), Tooltip("돌진이 빗나간 뒤 등을 보인 채 멈춰 있는 시간(긴 틈).")] public float thrustStagger = 3f;
     }
@@ -694,8 +696,22 @@ namespace Anseong.Skirmish
             Position = Vector3.MoveTowards(Position, stand, Settings.chaseSpeed * dt);
         }
 
+        /// <summary>이번 예고가 시작될 때 로봇이 있던 자리. 걸어서 피하는 돌진이 이 자리를 노린다.</summary>
+        Vector3 telegraphRobot;
+
+        /// <summary>예고가 시작될 때의 (보스 → 로봇) 선에서 로봇이 지금 옆으로 벗어난 거리.</summary>
+        float WalkedAside()
+        {
+            var line = SkirmishMath.Flat(telegraphRobot - Position);
+            if (line == Vector3.zero) return 0f;
+            var moved = lastRobot - telegraphRobot;
+            moved.y = 0f;
+            return Mathf.Abs(Vector3.Dot(moved, Vector3.Cross(Vector3.up, line)));
+        }
+
         void BeginTelegraph()
         {
+            telegraphRobot = lastRobot;
             var attacks = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
             Attack = GruntAttack.Slam;
@@ -760,9 +776,10 @@ namespace Anseong.Skirmish
                     return;
                 case GruntAttack.Thrust:
                     // 막을 수 없다. 옆으로 비켜 있으면 지나쳐서 등을 보인 채 멈춘다(긴 틈).
-                    if (Dodge > Spec.dodgeDistance)
+                    if ((Spec.dodgeByWalking ? WalkedAside() : Dodge) > Spec.dodgeDistance)
                     {
-                        var toward = SkirmishMath.Flat(lastRobot - Position);
+                        // 걸어서 피했으면 보스는 로봇이 있던 자리로 내지른다(피한 로봇의 옆을 지나간다).
+                        var toward = SkirmishMath.Flat((Spec.dodgeByWalking ? telegraphRobot : lastRobot) - Position);
                         Position += toward * Spec.thrustLunge;
                         passed = true;
                         Step = GruntStep.Stagger;
