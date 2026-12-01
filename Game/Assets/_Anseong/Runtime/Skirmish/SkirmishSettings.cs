@@ -55,6 +55,8 @@ namespace Anseong.Skirmish
         [Tooltip("과열 뒤 이 값까지 식어야 다시 쏜다.")]
         [Range(0f, 0.9f)] public float cannonResumeHeat = 0.4f;
         [Min(0)] public int missiles = 2;
+        [Min(0f), Tooltip("강한 탄 한 발이 다시 차는 시간(초). 0 = 다시 차지 않는다(한 판에 missiles발뿐).")]
+        public float missileRecharge;
         [Tooltip("미사일 잠금에 걸리는 시간(초).")]
         [Min(0.1f)] public float lockSeconds = 1f;
         [Min(1f)] public float missileSpeed = 70f;
@@ -162,7 +164,7 @@ namespace Anseong.Skirmish
         public Vector3 gunnerStart;
         [Min(0f), Tooltip("떠오르는 데 걸리는 시간. 0이면 처음부터 제자리에 있다(멀미가 나면 0으로).")]
         public float liftSeconds = 15f;
-        [Min(1f), Tooltip("준비 장면의 최대 길이. 둘 다 해 볼 것을 다 해 보면 먼저 넘어간다.")]
+        [Min(0f), Tooltip("준비 장면의 최대 길이. 둘 다 해 볼 것을 다 해 보면 먼저 넘어간다. 0 = 다 해 볼 때까지 기다린다(운영자가 N으로 넘길 수 있다).")]
         public float setupSeconds = 45f;
         [Tooltip("준비 장면에서 P2가 쏴 보는 폐차 셋의 자리.")]
         public Vector3[] wrecks = new Vector3[0];
@@ -336,6 +338,12 @@ namespace Anseong.Skirmish
                 // 우리 로봇은 왼팔 방패와 오른팔 검으로 시작한다. 3막에 들어갈 때 둘 다 잃는다.
                 swordDamage = 40f,
                 missiles = 3,
+                // 강한 탄은 셋까지 쥐고, 쓰면 한 발씩 다시 찬다.
+                missileRecharge = 20f,
+                // 시간으로 끊지 않는다(2026-12-01 선우): 준비 장면은 다 해 볼 때까지, 보스전과 마무리는 끝날 때까지. 막히면 운영자가 N으로 넘긴다.
+                setupSeconds = 0f,
+                finaleAutoSeconds = 0f,
+                finaleAfterSeconds = 0f,
                 rangedEnemies = false,
                 mechGun = false,
                 reboots = 1,
@@ -377,7 +385,7 @@ namespace Anseong.Skirmish
                             // 예고 1.2초 = 올림 0.4 + 멈춤 0.5 + 내려침 0.3.
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
                             attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam },
-                            openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true,
+                            openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true, specialsOnce = false,
                         },
                     },
                 },

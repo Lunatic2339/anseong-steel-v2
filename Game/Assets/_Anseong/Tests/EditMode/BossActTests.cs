@@ -537,20 +537,19 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 헬기를_노림은_오른쪽으로_막아_주면_튕겨나고_한_번만_나온다()
+        public void 헬기를_노림은_오른쪽으로_막아_주면_튕겨나고_차례가_돌면_다시_나온다()
         {
             var g = Only(GruntAttack.AimHeli, GruntAttack.Slam);
             RunUntil(g, x => x.Step == GruntStep.Rise);
             Assert.AreEqual(GruntAttack.AimHeli, g.Attack);
             Assert.AreEqual(2.5f, g.ImpactIn, 0.03f);
             RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Right);
-            // 그 뒤로는 내려베기만 나온다.
-            for (int i = 0; i < 3; i++)
-            {
-                RunUntil(g, x => x.Step == GruntStep.Rise);
-                Assert.AreEqual(GruntAttack.Slam, g.Attack);
-                RunUntil(g, x => x.Step == GruntStep.Recover);
-            }
+            // 보스전에서는 한 번으로 끝나지 않는다. 차례(헬기를 노림, 내려베기)가 돌 때마다 다시 나온다.
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            Assert.AreEqual(GruntAttack.Slam, g.Attack);
+            RunUntil(g, x => x.Step == GruntStep.Recover);
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            Assert.AreEqual(GruntAttack.AimHeli, g.Attack);
 
             var h = Only(GruntAttack.AimHeli, GruntAttack.Slam);
             RunUntil(h, x => x.Step == GruntStep.Recover, guarding: true, side: PilotSide.Left);
@@ -716,6 +715,20 @@ namespace Anseong.Tests
             CollectionAssert.DoesNotContain(seen, SkirmishEventKind.CannonShot);
             seen = Gun(s, 0.5f, x => new GunnerInput { aim = AtBoss(x), fire = true });
             CollectionAssert.Contains(seen, SkirmishEventKind.CannonShot);
+        }
+
+        [Test]
+        public void 강한_탄은_쓰면_다시_찬다()
+        {
+            var s = Scanned();
+            s.Settings.missileRecharge = 2f;
+            Gun(s, 0.2f, x => new GunnerInput { aim = AtWeakPoint(x), lockHeld = true });
+            Gun(s, 0.2f, x => new GunnerInput { aim = AtWeakPoint(x) });
+            Assert.AreEqual(2, s.State.missiles);
+            Gun(s, 2.2f, _ => default);
+            Assert.AreEqual(3, s.State.missiles, "2초 뒤 한 발이 다시 찬다");
+            Gun(s, 3f, _ => default);
+            Assert.AreEqual(3, s.State.missiles, "셋을 넘지 않는다");
         }
 
         [Test]

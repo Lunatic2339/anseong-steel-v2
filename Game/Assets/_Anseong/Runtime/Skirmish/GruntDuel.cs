@@ -193,6 +193,8 @@ namespace Anseong.Skirmish
         [Min(0f)] public float soloHp;
         [Tooltip("P2의 강한 탄이 잠글 수 있다. 맞으면 어떤 예고든 끊기고 튕겨난다.")]
         public bool strongShotTarget;
+        [Tooltip("헬기를 노림과 자폭 떼 부르기가 한 막에 한 번씩만 나온다. 끄면 차례가 돌 때마다 다시 나온다.")]
+        public bool specialsOnce = true;
 
         [Header("보스의 특별한 공격 (예고 = 올림 0.4 + 멈춤 + 내려침 0.3)")]
         [Min(0f), Tooltip("속임 베기의 멈춤. 예고 2.2초.")] public float feintHold = 1.5f;
@@ -250,6 +252,8 @@ namespace Anseong.Skirmish
         public float TelegraphScale = 1f;
         /// <summary>체력이 이 값 아래로는 내려가지 않는다(보스: 한 방에 막 하나를 건너뛰지 않게). 교전 규칙이 막마다 정한다. 0 = 없음.</summary>
         public float HpFloor;
+        /// <summary>운영자가 막을 넘길 때: 체력을 이 값까지 내린다(더 낮으면 그대로).</summary>
+        public void ForceHp(float hp) => Hp = Mathf.Min(Hp, Mathf.Max(0f, hp));
         /// <summary>검과 방패를 부수는 일격을 예고하거나 내려치는 중. 끊을 수 없고 피해가 없다.</summary>
         public bool Breaker { get; private set; }
 
@@ -640,7 +644,7 @@ namespace Anseong.Skirmish
                 var next = attacks[attackIndex % attacks.Length];
                 attackIndex++;
                 // 헬기를 노림과 자폭 떼 부르기는 한 막에 한 번. 혼자 할 때는 헬기를 노리지 않는다.
-                bool once = next == GruntAttack.AimHeli || next == GruntAttack.CallSwarm;
+                bool once = Spec.specialsOnce && (next == GruntAttack.AimHeli || next == GruntAttack.CallSwarm);
                 if (once && ((onceUsed & (1 << (int)next)) != 0 || (Solo && next == GruntAttack.AimHeli))) continue;
                 if (once) onceUsed |= 1 << (int)next;
                 Attack = next;
