@@ -306,6 +306,8 @@ namespace Anseong.Skirmish
         public int punchSeq;
         /// <summary>그 주먹의 피해(잽 25, 훅 35).</summary>
         public float punchDamage;
+        /// <summary>휘두른 세기에 따른 피해 배수. 0이면 1로 친다(자동 조작, 키보드).</summary>
+        public float punchPower;
         /// <summary>조종사가 차폐판을 접어 두었다(버튼으로 펴고 접는 방식일 때만 true가 된다).</summary>
         public bool shieldFolded;
     }

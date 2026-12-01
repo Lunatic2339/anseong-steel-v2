@@ -55,6 +55,10 @@ namespace Anseong.Skirmish
         [Tooltip("과열 뒤 이 값까지 식어야 다시 쏜다.")]
         [Range(0f, 0.9f)] public float cannonResumeHeat = 0.4f;
         [Min(0)] public int missiles = 2;
+        [Min(0f), Tooltip("검을 들었을 때 주먹 앞으로 더 닿는 길이(m). 검 모델의 길이와 같게 둔다.")]
+        public float swordReach = 14.5f;
+        [Min(0f), Tooltip("맨주먹이 주먹 뼈 앞으로 더 닿는 길이(m).")]
+        public float fistReach = 2f;
         [Min(0f), Tooltip("강한 탄 한 발이 다시 차는 시간(초). 0 = 다시 차지 않는다(한 판에 missiles발뿐).")]
         public float missileRecharge;
         [Tooltip("미사일 잠금에 걸리는 시간(초).")]

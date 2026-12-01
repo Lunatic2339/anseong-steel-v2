@@ -1,0 +1,103 @@
+using UnityEngine;
+
+namespace Anseong.Skirmish
+{
+    /// <summary>
+    /// 주먹(또는 손에 든 검)이 적의 몸에 닿았는지(순수). 물리는 쓰지 않는다.
+    /// 치는 쪽은 주먹에서 팔이 뻗은 방향으로 reach만큼 나간 선분, 맞는 쪽은 적의 몸통 캡슐이다.
+    /// </summary>
+    public static class PunchContact
+    {
+        /// <param name="fist">주먹 자리(월드).</param>
+        /// <param name="direction">주먹 정면(검이 뻗는 방향). 길이는 상관없다.</param>
+        /// <param name="reach">주먹 앞으로 더 닿는 길이(m). 검 길이 또는 주먹의 여유.</param>
+        /// <param name="a">적 몸통 캡슐의 아래 끝.</param>
+        /// <param name="b">적 몸통 캡슐의 위 끝.</param>
+        /// <param name="radius">캡슐 반지름.</param>
+        /// <param name="point">치는 선분 위에서 몸통에 가장 가까운 자리.</param>
+        public static bool Touches(Vector3 fist, Vector3 direction, float reach, Vector3 a, Vector3 b, float radius, out Vector3 point)
+        {
+            point = fist;
+            if (!SkirmishMath.Finite(fist) || !SkirmishMath.Finite(direction)) return false;
+            var tip = fist + (direction.sqrMagnitude > 1e-8f ? direction.normalized * Mathf.Max(0f, reach) : Vector3.zero);
+            return Distance(fist, tip, a, b, out point) <= radius;
+        }
+
+        /// <summary>두 선분 사이의 가장 짧은 거리. onFirst는 첫 선분 위의 가장 가까운 점.</summary>
+        public static float Distance(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 onFirst)
+        {
+            Vector3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2;
+            float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= 1e-8f && e <= 1e-8f) { s = t = 0f; }
+            else if (a <= 1e-8f) { s = 0f; t = Mathf.Clamp01(f / e); }
+            else
+            {
+                float c = Vector3.Dot(d1, r);
+                if (e <= 1e-8f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                else
+                {
+                    float bb = Vector3.Dot(d1, d2), denom = a * e - bb * bb;
+                    s = denom > 1e-8f ? Mathf.Clamp01((bb * f - c * e) / denom) : 0f;
+                    t = (bb * s + f) / e;
+                    if (t < 0f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                    else if (t > 1f) { t = 1f; s = Mathf.Clamp01((bb - c) / a); }
+                }
+            }
+            onFirst = p1 + d1 * s;
+            return Vector3.Distance(onFirst, p2 + d2 * t);
+        }
+    }
+
+    public enum SwingEvent : byte
+    {
+        None,
+        /// <summary>휘두르기 시작(아직 안 닿음).</summary>
+        Started,
+        /// <summary>휘두르는 중에 닿음. 한 대로 친다.</summary>
+        Hit,
+        /// <summary>닿지 않고 휘두르기가 끝남.</summary>
+        Missed,
+    }
+
+    /// <summary>
+    /// 오른손 휘두르기 한 번의 흐름(순수). 트리거를 쥔 채 손이 빠르게 앞으로 나가면 시작하고,
+    /// 그 사이에 닿으면 Hit, 닿지 못한 채 손이 느려지거나 시간이 지나면 Missed. 한 번 휘둘러 한 번만 친다.
+    /// </summary>
+    public class PunchSwing
+    {
+        /// <summary>손이 시작 속도의 이 비율 아래로 느려지면 휘두르기가 끝난 것으로 본다.</summary>
+        public const float EndRatio = 0.35f;
+
+        bool swinging, landed;
+        float elapsed;
+
+        public bool Swinging => swinging;
+
+        public void Reset() { swinging = landed = false; elapsed = 0f; }
+
+        /// <param name="held">오른 트리거를 쥐고 있다.</param>
+        /// <param name="forwardSpeed">손이 앞으로 나가는 속도(m/s).</param>
+        /// <param name="startSpeed">이 속도를 넘으면 휘두르기 시작.</param>
+        /// <param name="touching">지금 주먹이나 검이 적에게 닿아 있다.</param>
+        /// <param name="maxSeconds">휘두르기 한 번의 최대 길이.</param>
+        public SwingEvent Tick(bool held, float forwardSpeed, float startSpeed, bool touching, float dt, float maxSeconds)
+        {
+            if (!swinging)
+            {
+                if (!held || forwardSpeed < startSpeed) return SwingEvent.None;
+                swinging = true; landed = touching; elapsed = 0f;
+                return touching ? SwingEvent.Hit : SwingEvent.Started;
+            }
+            elapsed += dt;
+            if (!landed && touching && held)
+            {
+                landed = true;
+                return SwingEvent.Hit;
+            }
+            if (held && forwardSpeed >= startSpeed * EndRatio && elapsed < maxSeconds) return SwingEvent.None;
+            swinging = false;
+            return landed ? SwingEvent.None : SwingEvent.Missed;
+        }
+    }
+}

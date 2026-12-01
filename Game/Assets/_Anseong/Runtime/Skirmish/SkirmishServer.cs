@@ -148,6 +148,9 @@ namespace Anseong.Skirmish
             var seat = Solo && soloAsGunner ? SkirmishSeat.Gunner : SkirmishSeat.Mech;
             local.SetSeat(seat);
             local.ShieldBroken = st.shieldBroken;
+            // 주먹이나 검이 실제로 닿았는지 보려면 입력 쪽이 보스의 몸통을 알아야 한다. 검이 있으면 검 길이만큼 더 닿는다.
+            local.SetStrikeTarget(st.gruntIndex >= 0 && st.gruntHp > 0f, st.gruntPosition, st.gruntPosition + Vector3.up * settings.gruntHeight,
+                settings.gruntRadius, settings.swordDamage > 0f && !st.swordBroken ? settings.swordReach : settings.fistReach);
             local.Read(st.mech, SkirmishSession.GunnerAt(st, settings));
 
             // 결과를 다 보여 줬으면 처음으로 돌아가 다음 사람을 기다린다. 이때는 운영자가 Enter를 눌러야 시작한다.
