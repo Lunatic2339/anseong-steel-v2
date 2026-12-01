@@ -129,12 +129,45 @@ namespace Anseong.Skirmish
         public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
         {
             var inverse = Quaternion.Inverse(facing);
-            leftHandLocal = inverse * (leftHand - eye) - new Vector3(-eyeToShoulder.x, eyeToShoulder.y, eyeToShoulder.z);
-            rightHandLocal = inverse * (rightHand - eye) - eyeToShoulder;
+            leftEyeLocal = inverse * (leftHand - eye);
+            rightEyeLocal = inverse * (rightHand - eye);
+            leftHandLocal = leftEyeLocal - new Vector3(-eyeToShoulder.x, eyeToShoulder.y, eyeToShoulder.z);
+            rightHandLocal = rightEyeLocal - eyeToShoulder;
             handsTracked = true;
         }
 
         public void ClearHands() => handsTracked = false;
+
+        // ── 개인 보정(팔 길이와 가드 자세). 선우가 만든 ArmCalibration의 2단계(정면 뻗기 → 가드)를 그대로 쓴다. ──
+        // 모든 값은 "눈 기준, 자리 정면 = +Z" 좌표다. 눈을 기준으로 하므로 몸이 방 안에서 옮겨 가도 어깨가 따라온다.
+        static readonly Vector3 EyeToNeck = new Vector3(0f, -0.1f, -0.09f);
+        readonly ArmCalibration leftCalibration = new ArmCalibration(), rightCalibration = new ArmCalibration();
+        Vector3 leftEyeLocal, rightEyeLocal;
+
+        /// <summary>두 팔의 보정이 끝났다. 끝나기 전에는 팔 길이를 어림값(humanReach)으로 쓴다.</summary>
+        public bool Calibrated => leftCalibration.IsComplete && rightCalibration.IsComplete;
+
+        public void ClearCalibration() { leftCalibration.Reset(); rightCalibration.Reset(); }
+
+        /// <summary>보정 1/2: 두 팔을 어깨 높이로 앞으로 끝까지 뻗은 순간. 한 팔이라도 자세가 아니면 둘 다 버리고 false.</summary>
+        public bool CalibrateReach(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
+        {
+            var inverse = Quaternion.Inverse(facing);
+            var a = leftCalibration.CaptureForward(EyeToNeck, 0f, inverse * (leftHand - eye), Quaternion.identity, false);
+            var b = rightCalibration.CaptureForward(EyeToNeck, 0f, inverse * (rightHand - eye), Quaternion.identity, true);
+            if (a == CalibrationError.None && b == CalibrationError.None) return true;
+            ClearCalibration();
+            return false;
+        }
+
+        /// <summary>보정 2/2: 싸우는 자세로 두 손을 얼굴 앞에 모은 순간. 둘 다 되면 보정이 끝난다.</summary>
+        public bool CalibrateGuard(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
+        {
+            var inverse = Quaternion.Inverse(facing);
+            var a = leftCalibration.CaptureGuardAfterReach(inverse * (leftHand - eye), Quaternion.identity);
+            var b = rightCalibration.CaptureGuardAfterReach(inverse * (rightHand - eye), Quaternion.identity);
+            return a == CalibrationError.None && b == CalibrationError.None;
+        }
 
         /// <summary>오른 주먹의 자리와 정면(월드), 오른 어깨, 팔 길이. 주먹이나 검이 적에게 실제로 닿았는지 볼 때 쓴다.</summary>
         public bool RightFist(out Vector3 fist, out Vector3 forward, out Vector3 shoulder, out float armLength)
@@ -204,7 +237,14 @@ namespace Anseong.Skirmish
             if (arm.solver == null) return;
             float length = arm.solver.Bind.Total;
             Vector3 target;
-            if (handsTracked) target = handLocal * (length / humanReach);
+            var calibration = sideSign < 0f ? leftCalibration : rightCalibration;
+            if (handsTracked && calibration.IsComplete)
+            {
+                // 보정한 사람: 그 사람의 가드 자세가 로봇의 대기 자세로, 끝까지 뻗은 팔이 로봇의 다 뻗은 팔로 간다.
+                var modelGuard = new Vector3(-sideSign * readyPose.x, readyPose.y, readyPose.z) * length;
+                target = calibration.Map(sideSign < 0f ? leftEyeLocal : rightEyeLocal, Vector3.zero, modelGuard, length);
+            }
+            else if (handsTracked) target = handLocal * (length / humanReach);
             else
             {
                 // 자세의 X는 몸 안쪽이 +이므로 왼팔은 +X, 오른팔은 −X가 안쪽이다.
