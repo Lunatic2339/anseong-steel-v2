@@ -16,3 +16,7 @@ SourceAssets/
 Game/Assets/MapShowcase/**/model.fbx
 Game/Assets/MapShowcase/**/model.fbx.meta
 Game/Temp/
+
+# 팀 전달 폴더와 압축 파일은 공유 드라이브로 주고받는다
+team-handoff-*/
+team-handoff-*.zip
