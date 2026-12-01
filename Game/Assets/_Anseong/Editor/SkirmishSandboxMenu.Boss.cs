@@ -318,6 +318,45 @@ namespace Anseong.EditorTools
         }
 
         /// <summary>
+        /// 전시용 실행 파일: 맵 위 보스전(준비 장면부터 결과까지)을 Builds/Anseong/Anseong.exe 로 만든다.
+        /// 같은 실행 파일을 PC 두 대에 두고 바로가기만 다르게 쓴다: -mode host(P1 로봇), -mode client(P2 헬기, 같은 공유기면 호스트를 알아서 찾는다), -mode solo(혼자).
+        /// 인자 없이 켜면 운영자 시작 화면에서 고른다. 켜면 헤드셋 안은 제목 화면이고 운영자가 Enter로 시작한다.
+        /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.BuildExhibitionPlayer [-devBuild]
+        /// </summary>
+        public static void BuildExhibitionPlayer()
+        {
+            try
+            {
+                Build(SkirmishSettings.BossAct1OnMap(), true, out _, out _);
+                Directory.CreateDirectory(Path.GetDirectoryName(MapBossAct1ScenePath));
+                if (!EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), MapBossAct1ScenePath)) throw new System.Exception("scene save failed");
+                bool dev = System.Environment.GetCommandLineArgs().Contains("-devBuild");
+                const string folder = "Builds/Anseong";
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    // 맵 장면도 넣어야 실행 중에 겹쳐 불러올 수 있다. 프로젝트의 빌드 설정은 바꾸지 않는다.
+                    scenes = new[] { MapBossAct1ScenePath, MapScenePath },
+                    locationPathName = folder + "/Anseong.exe",
+                    target = BuildTarget.StandaloneWindows64,
+                    options = dev ? BuildOptions.Development : BuildOptions.None,
+                });
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                    throw new System.Exception("build failed: " + report.summary.result);
+                // 더블클릭으로 켜는 바로가기. 이름은 어느 PC에서나 깨지지 않게 영문으로 둔다.
+                File.WriteAllText(folder + "/P1-host.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode host\r\n");
+                File.WriteAllText(folder + "/P2-client.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode client\r\n");
+                File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
+                Debug.Log($"{LogPrefix} EXHIBITION_BUILD_OK {(dev ? "dev" : "release")} {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalTime.TotalSeconds:0} s");
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
         /// 배치 모드 확인용: 보스전 1막(회색 상자) 장면을 만들어 저장하고 개발 빌드를 만든다. 한 PC에서 둘을 띄워 접속을 확인한다.
         /// 실행: AnseongBossAct1.exe -mode solo|host|client [-ip 127.0.0.1] -skirmishAuto 결과.json
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.BuildBossAct1Player
