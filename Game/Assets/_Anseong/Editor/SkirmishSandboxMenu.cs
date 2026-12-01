@@ -642,7 +642,7 @@ namespace Anseong.EditorTools
             sound.swordHit = Cue(1f, 0.78f, "Mech/sword_hit_2", "Mech/sword_hit_1");
             sound.fistHit = Cue(0.8f, 0.6f, "Mech/shield_block_2");
             sound.bounce = Cue(0.9f, 0.75f, "Mech/shield_block_3");
-            sound.clashBody = Cue(0.75f, 0.9f, "Boss/slam_deep_boom", "Boss/slam_seismic");
+            sound.clashBody = Cue(0.5f, 0.9f, "Boss/slam_deep_boom", "Boss/slam_seismic");
             sound.gearBreak = Cue(1f, 1f, "Mech/gear_break_1");
             sound.mechHit = Cue(0.7f, 1f, "Boss/slam_seismic");
             sound.reboot = Cue(1f, 1f, "Heli/jam_overheat_vent");
