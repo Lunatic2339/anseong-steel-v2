@@ -224,7 +224,7 @@ namespace Anseong.Skirmish
                 bool big = telegraph && attack == GruntAttack.BigSlam;
                 bool guard = big ? st.gruntImpactIn <= 0.2f
                     : telegraph ? attack != GruntAttack.Thrust && attack != GruntAttack.CallSwarm : incoming != null;
-                bool step = telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1f;
+                bool step = telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
                 bool atShell = incoming != null && !telegraph;
                 return new MechInput
                 {
@@ -245,7 +245,9 @@ namespace Anseong.Skirmish
                     guard = t < 2f, guardDirection = Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward,
                     guardSide = t < 1f ? Anseong.Pilot.PilotSide.Left : Anseong.Pilot.PilotSide.Right,
                     punchSeq = t > 2f ? 1 : 0, punchDamage = 25f,
-                    move = t > 2.5f && t < 2.8f ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right : Vector3.zero,
+                    // 옆으로 한 걸음(튕기기)이 있는 장면이면 짧게, 걸어 다니는 장면이면 1초 걸었다가 돌아온다.
+                    move = t > 2.5f && t < (s.sideStepDistance > 0f ? 2.8f : 3.5f) ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right
+                        : s.sideStepDistance <= 0f && t >= 3.5f && t < 4.5f ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                 };
             }
             var shell = st.shells.FirstOrDefault(x => x.kind == ShellKind.BigShell);

@@ -527,17 +527,40 @@ namespace Anseong.Tests
             RunUntil(g, x => x.Step == GruntStep.Recover, guarding: true);
             Assert.AreEqual(30f, g.Events.First(e => e.Kind == GruntEventKind.RobotHit).Amount);
 
-            g.Dodge = 8f;
-            RunUntil(g, x => x.Step == GruntStep.Stagger);
+            // 다음 돌진: 예고가 시작되면 옆으로 걸어 나간다(초속 8). 4 넘게 벗어나 있으면 빗나간다.
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            var from = Robot;
+            var bossAt = g.Position;
+            var robot = Robot;
+            for (int i = 0; i < 400 && g.Step != GruntStep.Stagger; i++)
+            {
+                robot = Vector3.MoveTowards(robot, from + Vector3.right * 9f, 8f * Dt);
+                g.Tick(Dt, robot, false, PilotSide.Left);
+            }
+            Assert.AreEqual(GruntStep.Stagger, g.Step);
             Assert.IsTrue(Has(g, GruntEventKind.ThrustPassed));
             Assert.IsTrue(g.Passed);
             Assert.AreEqual(3f, g.Timer, 0.05f);
-            Assert.AreEqual(8f, Vector3.Distance(Robot, g.Position), 0.1f, "22에서 14 나아가 로봇 자리 옆에 선다");
-            Assert.AreEqual(PunchResult.Hit, g.Punch(25f), "등을 보인 동안은 틈이다");
-            // 끝나면 제자리로 돌아온다.
-            g.Dodge = 0f;
+            // 예고 동안 걸어 나가는 로봇을 조금 따라온 뒤에 14를 내지른다.
+            Assert.That(Vector3.Distance(bossAt, g.Position), Is.InRange(13f, 17f), "14쯤 내지른다");
+            Assert.Less(Vector3.Distance(from, g.Position), 9f, "피한 로봇이 아니라 로봇이 있던 자리로 간다");
+            Assert.AreEqual(PunchResult.Hit, g.Punch(25f), "지나친 동안은 틈이다");
+        }
+
+        [Test]
+        public void 돌진을_조금만_비키면_맞는다()
+        {
+            var g = Only(GruntAttack.Thrust);
             RunUntil(g, x => x.Step == GruntStep.Rise);
-            Assert.AreEqual(22f, Vector3.Distance(Robot, g.Position), 0.5f);
+            var robot = Robot;
+            bool hit = false;
+            for (int i = 0; i < 400 && g.Step != GruntStep.Recover && g.Step != GruntStep.Stagger; i++)
+            {
+                robot = Vector3.MoveTowards(robot, Robot + Vector3.right * 3f, 8f * Dt);
+                g.Tick(Dt, robot, false, PilotSide.Left);
+                hit |= Has(g, GruntEventKind.RobotHit);
+            }
+            Assert.IsTrue(hit, "3 비킨 것으로는 모자라다(4 넘게)");
         }
 
         [Test]
@@ -604,26 +627,26 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 스틱을_옆으로_튕기면_0초4에_8_비켰다가_1초5_뒤에_돌아온다()
+        public void 스틱을_밀면_걷고_마당_밖으로는_나가지_못한다()
         {
             var s = Fight(new[] { GruntAttack.Slam });
             Play(s, 1f, mech: false, gunner: false);
             var start = s.State.mech;
-            var boss = s.State.gruntPosition;
             var right = Quaternion.Euler(0f, s.Settings.mechYaw, 0f) * Vector3.right;
-            float t = 0f;
-            float At(float until)
+            void Walk(Vector3 direction, float seconds)
             {
-                // 스틱은 계속 넘어가 있어도 한 걸음만 나온다.
-                for (; t < until - 1e-4f; t += Dt) { s.SetMech(new MechInput { move = right }); s.SetGunner(default); s.Tick(Dt); }
-                return Vector3.Dot(s.State.mech - start, right);
+                for (float t = 0f; t < seconds - 1e-4f; t += Dt) { s.SetMech(new MechInput { move = direction }); s.SetGunner(default); s.Tick(Dt); }
             }
-            Assert.AreEqual(4f, At(0.2f), 0.3f, "절반쯤");
-            Assert.AreEqual(8f, At(0.4f), 0.05f);
-            Assert.AreEqual(8f, At(1.9f), 0.05f);
-            Assert.AreEqual(0f, At(2.3f), 0.05f);
-            Assert.AreEqual(0f, At(4f), 0.05f, "넘어간 채로는 다시 비키지 않는다");
-            Assert.Less(Vector3.Distance(boss, s.State.gruntPosition), 0.01f, "보스는 따라오지 않는다");
+            Walk(right, 1f);
+            float aside = Vector3.Dot(s.State.mech - start, right);
+            Assert.AreEqual(6.4f, aside, 0.6f, "초속 8, 0.4초에 걸쳐 빨라진다");
+            Assert.AreEqual(22f, Vector3.Distance(s.State.mech, s.State.gruntPosition), 1.5f, "보스는 22를 맞춰 따라온다");
+            // 스틱을 놓으면 그 자리에 선다(돌아오지 않는다).
+            Walk(Vector3.zero, 1f);
+            Assert.AreEqual(aside, Vector3.Dot(s.State.mech - start, right), 1.5f);
+            // 계속 가도 마당(좌우 18)을 넘지 못한다.
+            Walk(right, 5f);
+            Assert.AreEqual(18f, Vector3.Dot(s.State.mech - start, right), 0.1f);
         }
 
         [Test]

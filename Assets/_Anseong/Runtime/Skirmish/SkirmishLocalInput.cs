@@ -292,7 +292,8 @@ namespace Anseong.Skirmish
                 leftHeld = leftTrigger.ReadValue<float>() >= triggerPress;
                 cancel = leftPrimary.ReadValue<float>() > 0.5f || rightSecondary.ReadValue<float>() > 0.5f;
                 var stick = leftStick.ReadValue<Vector2>();
-                move = Quaternion.Euler(0f, rig.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
+                // 스틱은 지금 바라보는 쪽 기준이다. 방향은 사람이 몸을 돌려 정하고, 게임은 시야를 돌리지 않는다(선우 2026-12-01).
+                move = Quaternion.Euler(0f, head.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
                 var rightLocal = rightPosition.ReadValue<Vector3>();
                 var leftWorld = space.TransformPoint(leftPosition.ReadValue<Vector3>());
                 Place(rightHandMarker, space.TransformPoint(rightLocal), rightDirection);

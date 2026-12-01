@@ -323,6 +323,18 @@ namespace Anseong.Skirmish
         public static bool IsBoss(SkirmishSettings s, int index) =>
             s.grunts != null && index >= 0 && index < s.grunts.Length && s.grunts[index].spec.openOnlyWhenStaggered;
 
+        /// <summary>로봇이 걸을 수 있는 네모(월드 축에 맞춘 것). center에서 facing 기준 좌우 side, 뒤로 back, 앞으로 front.</summary>
+        static Vector4 Area(Vector3 center, Quaternion facing, float side, float back, float front)
+        {
+            float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+            foreach (var corner in new[] { new Vector3(-side, 0f, -back), new Vector3(side, 0f, -back), new Vector3(-side, 0f, front), new Vector3(side, 0f, front) })
+            {
+                var p = center + facing * corner;
+                minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z);
+            }
+            return new Vector4(minX, minZ, maxX, maxZ);
+        }
+
         public static SkirmishSettings BossAct1At(Vector3 mech, float yaw)
         {
             var facing = Quaternion.Euler(0f, yaw, 0f);
@@ -330,9 +342,11 @@ namespace Anseong.Skirmish
             {
                 mechStart = mech,
                 mechYaw = yaw,
-                // 걷지 않는다. 스틱을 옆으로 튕기면 8 비켰다가 돌아온다.
-                sideStepDistance = 8f,
-                mechArea = new Vector4(mech.x, mech.z, mech.x, mech.z),
+                // 로봇이 걷는다(2026-12-01 선우): 앞뒤와 옆으로 스틱 이동. 방향은 사람이 몸을 돌려 정한다. 옆으로 튕겨 비키는 한 걸음은 뺀다.
+                // 마당: 로봇의 처음 자리에서 좌우 18, 뒤로 14, 앞으로 10. 보스는 늘 22 앞을 따라온다.
+                sideStepDistance = 0f,
+                mechSpeed = 8f,
+                mechArea = Area(mech, facing, 18f, 14f, 10f),
                 gunnerPost = mech + facing * new Vector3(37f, 40f, 11f),
                 gunnerYaw = yaw - 90f,
                 gunnerStart = mech + facing * new Vector3(14f, 2f, 0f),
@@ -393,6 +407,8 @@ namespace Anseong.Skirmish
                             // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 2.5초 틈이 열린다.
                             // 검 한 번이 40이라 여섯 번, P2의 포가 같이 쏘면 더 빨리. 공격을 마치고 서 있을 때만 무너지므로 보스의 공격은 그대로 막아야 한다.
                             postureBreak = 240f, postureChip = 0.15f, postureCannon = 3f, postureStagger = 2.5f, postureRest = 5f,
+                            // 돌진은 걸어서 피한다: 예고 동안 옆으로 4 넘게 걸어 나가면 빗나간다.
+                            dodgeByWalking = true, dodgeDistance = 4f,
                         },
                     },
                 },

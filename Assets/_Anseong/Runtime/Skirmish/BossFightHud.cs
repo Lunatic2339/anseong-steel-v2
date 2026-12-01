@@ -468,7 +468,7 @@ namespace Anseong.Skirmish
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
             if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
-            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱을 옆으로 튕겨라" : "A나 D로 옆으로 한 걸음";
+            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라" : "W A S D로 걸어 봐라";
             return "좋다. 곧 시작한다";
         }
 
@@ -485,7 +485,7 @@ namespace Anseong.Skirmish
             {
                 promptText.text = HowTo(st);
                 promptSub.text = Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
-                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "옆으로 한 걸음");
+                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "걷기");
             }
             else if (st.lift < 1f)
             {
