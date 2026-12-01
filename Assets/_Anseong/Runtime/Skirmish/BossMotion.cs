@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Anseong.Pilot;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -10,7 +11,8 @@ namespace Anseong.Skirmish
     /// 보스의 온몸 동작(받은 사람형 동작 파일)을 싸움 상태에 맞춰 튼다. 규칙에는 관여하지 않는다.
     /// 동작을 그냥 재생하지 않고, 지금 단계와 남은 시간에 맞는 지점으로 직접 옮긴다(예고가 끝나는 순간과 칼이 닿는 순간이 규칙과 어긋나지 않게).
     /// 위치는 규칙이 정하므로 동작의 앞뒤 이동은 쓰지 않는다(제자리에서 걷는다).
-    /// 대검은 오른손에 붙인다. 동작 파일이 없는 공격(속임 베기, 헬기를 노림, 자폭 떼)은 몸만 서 있기를 틀고 팔과 대검은 <see cref="BossPuppet"/>이 잡는다.
+    /// 대검은 오른손에 붙인다. 동작이 꽂히지 않은 공격은 몸만 서 있기를 틀고 팔과 대검은 <see cref="BossPuppet"/>이 잡는다.
+    /// 속임 베기는 예고 동안 대검을 몸 앞에 세우는 동작을 틀고, 베는 순간부터는 그쪽(왼쪽 = 내려베기, 오른쪽 = 가로 베기)의 동작으로 넘어간다.
     /// 동작 파일이 없으면(장면을 만든 PC에 Art/BossMecha/Motions가 없었으면) 아무것도 하지 않고 예전처럼 BossPuppet만 쓴다.
     /// </summary>
     public class BossMotion : MonoBehaviour
@@ -35,6 +37,8 @@ namespace Anseong.Skirmish
         public AnimationClip idle;
         public AnimationClip walk, walkBack, stagger, death;
         public Move slam = new Move(), swing = new Move(), bigSlam = new Move(), thrust = new Move();
+        [Tooltip("속임 베기의 예고(대검을 몸 앞에 세움), 헬기를 노림(앞으로 가리킴), 자폭 떼 부르기(들었다가 땅으로 내리침). 받은 동작 파일에서 고른 것이다.")]
+        public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
         [Range(0f, 1f), Tooltip("튕겨난 동안 멈춰 있는 지점(비틀거림 동작 길이에 대한 비율).")] public float staggerHold = 0.4f;
         [Range(0f, 1f), Tooltip("마무리의 일격을 맞고 넘어가기 시작해 멈춰 있는 지점(쓰러짐 동작 길이에 대한 비율).")] public float blowHold = 0.3f;
 
@@ -58,10 +62,16 @@ namespace Anseong.Skirmish
             animator = bossAnimator; hand = swordHand; bladeAxis = blade; edgeAxis = edge; sword = swordRoot; swordLength = length;
         }
 
-        Move For(GruntAttack attack)
+        Move For(GruntAttack attack, GruntStep step, PilotSide side)
         {
             switch (attack)
             {
+                case GruntAttack.Feint:
+                    if (!feint.Has) return null;
+                    // 예고는 세운 자세, 베는 순간부터는 실제로 오는 쪽의 베기.
+                    return step == GruntStep.Strike || step == GruntStep.Recover ? (side == PilotSide.Left ? slam : swing) : feint;
+                case GruntAttack.AimHeli: return aimHeli;
+                case GruntAttack.CallSwarm: return callSwarm;
                 case GruntAttack.Slam: return slam;
                 case GruntAttack.Swing: return swing;
                 case GruntAttack.BigSlam: return bigSlam.Has ? bigSlam : slam;
@@ -76,7 +86,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, stagger, death, slam.clip, swing.clip, bigSlam.clip, thrust.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, stagger, death, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -121,7 +131,7 @@ namespace Anseong.Skirmish
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
 
-            var move = For(st.gruntAttack);
+            var move = For(st.gruntAttack, step, st.gruntSide);
             if (dead)
             {
                 deathTime += dt;

@@ -268,6 +268,13 @@ namespace Anseong.EditorTools
             // 큰 내려베기와 마무리의 마지막 내려베기는 같은 내려베기 동작을 쓴다(뛰어오르는 동작은 예고 동안 공중에 멈춰 있게 되어 쓰지 않는다).
             motion.bigSlam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.3f, hit = 0.62f };
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
+            // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
+            // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
+            motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.35f, hit = 0.35f };
+            // 헬기를 노림: 빈손을 앞으로 뻗어 가리킨다(묶음에 칼끝으로 겨누는 동작은 없다).
+            motion.aimHeli = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.4f, hit = 0.55f };
+            // 자폭 떼 부르기: 팔을 높이 들었다가 몸을 숙이며 땅으로 내리친다.
+            motion.callSwarm = new BossMotion.Move { clip = Clip("GS_casting_1"), ready = 0.3f, hit = 0.6f };
             EditorUtility.SetDirty(motion);
             Debug.Log($"{LogPrefix} BOSS_MOTION 온몸 동작 연결 (앞으로 걷기 = {(aForward ? "GS_walk_1" : "GS_walk_2")}, 쓰러짐 = {motion.death.name}, 속도 {d1?.averageSpeed.z:0.00} / {d2?.averageSpeed.z:0.00})");
         }
