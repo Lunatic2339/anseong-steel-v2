@@ -38,6 +38,8 @@ namespace Anseong.Skirmish
         [Header("로봇")]
         public Cue mechStep = new Cue();
         public Cue mechServo = new Cue();
+        [Tooltip("쇠가 부딪힐 때마다 밑에 까는 낮고 묵직한 울림. 쇳소리만 나면 깡통 소리가 된다(선우 2026-12-01).")]
+        public Cue clashBody = new Cue();
         public Cue block = new Cue();
         public Cue swordHit = new Cue();
         public Cue fistHit = new Cue();
@@ -131,6 +133,15 @@ namespace Anseong.Skirmish
             a.volume = Mathf.Clamp01(cue.volume * gain * master);
             a.pitch = cue.pitch * pitch * UnityEngine.Random.Range(0.96f, 1.04f);
             a.Play();
+        }
+
+        /// <summary>
+        /// 35m짜리 쇳덩이끼리 부딪히는 소리: 쇳소리(cue)에 낮은 울림(clashBody)을 겹친다. body는 울림의 크기(0 = 없음).
+        /// </summary>
+        void Clash(Cue cue, Vector3 at, bool inHead, float body, float gain = 1f, float pitch = 1f)
+        {
+            Play(cue, at, inHead, gain, pitch);
+            if (body > 0f) Play(clashBody, at, inHead, body);
         }
 
         /// <summary>계속 나는 소리를 켜고 끈다. 크기는 부드럽게 따라간다.</summary>
@@ -246,13 +257,13 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GruntTelegraph:
                         Play(e.Id > (int)GruntAttack.Swing ? telegraphSpecial : telegraph, e.From, true);
                         break;
-                    case SkirmishEventKind.GruntBlocked: Play(block, e.To, !gunner); break;
-                    case SkirmishEventKind.GruntPerfectBlock: Play(block, e.To, !gunner, 1.2f, 1.25f); break;
+                    case SkirmishEventKind.GruntBlocked: Clash(block, e.To, !gunner, 0.9f); break;
+                    case SkirmishEventKind.GruntPerfectBlock: Clash(block, e.To, !gunner, 1f, 1.2f, 1.25f); break;
                     case SkirmishEventKind.ShellBlocked: Play(block, e.To, !gunner, 0.8f); Play(explodeSmall, e.From, false); break;
                     case SkirmishEventKind.MechHit: Play(mechHit, e.To, !gunner); break;
-                    case SkirmishEventKind.PunchHit: Play(st.swordBroken ? fistHit : swordHit, e.To, false); break;
-                    case SkirmishEventKind.PunchBounced: Play(bounce, e.To, false, 0.7f); break;
-                    case SkirmishEventKind.GuardClosed: Play(bounce, e.To, false, 0.6f, 0.8f); break;
+                    case SkirmishEventKind.PunchHit: Clash(st.swordBroken ? fistHit : swordHit, e.To, false, 0.8f); break;
+                    case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;
+                    case SkirmishEventKind.GuardClosed: Clash(bounce, e.To, false, 0.4f, 0.6f, 0.8f); break;
                     case SkirmishEventKind.GuardBroken:
                     case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false); break;
                     case SkirmishEventKind.GruntDown:
@@ -282,7 +293,7 @@ namespace Anseong.Skirmish
                         Play(e.Id == (int)SceneStage.Entrance ? actChange : radio, e.From, true, e.Id == (int)SceneStage.Entrance ? 0.8f : 1f);
                         break;
                     case SkirmishEventKind.FinaleStarted: Play(actChange, e.From, true); break;
-                    case SkirmishEventKind.FinaleCaught: Play(block, e.To, !gunner, 1.3f, 0.8f); break;
+                    case SkirmishEventKind.FinaleCaught: Clash(block, e.To, !gunner, 1f, 1.3f, 0.8f); break;
                     case SkirmishEventKind.FinaleOpened: Play(explodeLarge, e.From, false, 1.2f); Play(bossStagger, e.From, false); break;
                     case SkirmishEventKind.FinaleBlow:
                         // 주먹과 같이 P2의 미사일이 꽂힌다.
