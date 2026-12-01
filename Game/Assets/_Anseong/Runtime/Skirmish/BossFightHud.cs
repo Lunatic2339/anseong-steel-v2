@@ -45,7 +45,7 @@ namespace Anseong.Skirmish
 
         RectTransform canvas, root, reticle, weak;
         CanvasGroup group, bossAlpha;
-        Image bossFill, bossGhost, openFill, heatRing, scanRing, weakRing, arcLeft, arcRight;
+        Image bossFill, bossGhost, openFill, postureFill, heatRing, scanRing, weakRing, arcLeft, arcRight;
         Image[] shots;
         readonly List<Image>[] partLines = new List<Image>[5];
         readonly Image[] partFlash = new Image[5];
@@ -280,6 +280,8 @@ namespace Anseong.Skirmish
             var label = Label("Boss name", bossRect, bossLeft + new Vector2(120f, 22f), new Vector2(240f, 30f), font, 20, TextAnchor.MiddleLeft);
             label.text = "적 기체";
             openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), greenColor, out _, false, false);
+            // 보스의 자세가 얼마나 흔들렸는지(틈 밖에서 몰아칠 때 차오른다). 다 차면 자세가 무너져 초록 줄(틈)로 바뀐다.
+            postureFill = Bar("Posture", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), whiteColor, out _, false, false);
 
             // P1: 막을 쪽의 붉은 호. 큰 고리의 왼쪽·오른쪽 토막만 그린다.
             arcLeft = Ring("Guard left", root, 1240f, thinRing, redColor);
@@ -635,6 +637,8 @@ namespace Anseong.Skirmish
                 // 때릴 틈: 튕겨나 있는 동안 줄어드는 초록 줄.
                 openMax = open ? Mathf.Max(openMax, st.gruntTimer) : 0f;
                 openFill.enabled = open;
+                postureFill.enabled = !open && st.gruntPosture > 0.01f;
+                if (postureFill.enabled) { postureFill.fillAmount = st.gruntPosture; bright = brightSeconds; }
                 if (open) { openFill.fillAmount = st.gruntTimer / openMax; bright = brightSeconds; }
                 bright -= dt;
                 bossAlpha.alpha = Mathf.MoveTowards(bossAlpha.alpha, bright > 0f ? 1f : idleAlpha, dt * 4f);

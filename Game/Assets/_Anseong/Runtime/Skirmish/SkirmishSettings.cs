@@ -390,6 +390,9 @@ namespace Anseong.Skirmish
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
                             attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam },
                             openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true, specialsOnce = false,
+                            // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 2.5초 틈이 열린다.
+                            // 검 한 번이 40이라 여섯 번, P2의 포가 같이 쏘면 더 빨리. 공격을 마치고 서 있을 때만 무너지므로 보스의 공격은 그대로 막아야 한다.
+                            postureBreak = 240f, postureChip = 0.15f, postureCannon = 3f, postureStagger = 2.5f, postureRest = 5f,
                         },
                     },
                 },

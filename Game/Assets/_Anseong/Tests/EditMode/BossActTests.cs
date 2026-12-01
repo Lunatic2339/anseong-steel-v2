@@ -68,7 +68,10 @@ namespace Anseong.Tests
         [Test]
         public void 튕겨난_동안에만_주먹이_들어간다()
         {
-            var g = Boss();
+            // 자세 규칙을 끈 보스의 바탕 규칙이다. 자세 규칙(틈 밖에서 막아 내며 조금 들어감)은 BossPostureTests가 본다.
+            var plain = BossSpec();
+            plain.postureBreak = 0f;
+            var g = Boss(plain);
             Assert.AreEqual(PunchResult.Bounced, g.Punch(25f), "기본 자세에서는 튕긴다");
             RunUntil(g, x => x.Step == GruntStep.Hold);
             Assert.AreEqual(PunchResult.Bounced, g.Punch(25f), "예고 중에도 튕긴다");
@@ -335,7 +338,8 @@ namespace Anseong.Tests
             {
                 var input = SkirmishBots.Mech(s.State, s.Settings);
                 if (s.State.gruntStep == GruntStep.Stagger) seq = 5001;
-                input.punchSeq = seq; input.punchDamage = 35f;
+                // 틈에 한 번만 친다. 틈 밖에서 치면 막아 내면서도 조금 들어가므로(자세 규칙) 그때는 치지 않는다.
+                input.punchSeq = seq; input.punchDamage = seq == 5001 ? 35f : 0f;
                 s.SetMech(input);
                 s.SetGunner(default);
                 s.Tick(Dt);

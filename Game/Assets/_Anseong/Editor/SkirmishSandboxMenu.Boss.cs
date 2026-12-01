@@ -265,6 +265,8 @@ namespace Anseong.EditorTools
             var d2 = Clip("GS_death_2");
             motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
             motion.staggerHold = 0.55f;
+            // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
+            motion.block = Clip("GS_blocking_1");
             motion.slam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.33f, hit = 0.62f };
             motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.2f, hit = 0.36f };
             // 큰 내려베기와 마무리의 마지막 내려베기: 대검을 머리 위로 곧게 치켜들고 버티다가 앞의 땅까지 내리친다(GS_casting_1).
