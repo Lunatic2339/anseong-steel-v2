@@ -20,7 +20,7 @@
 - `C:/Users/anthony/Documents/Codex/2026-11-13/new-chat/outputs/` 전체 (`archive/CLAUDE-HANDOFF.md`, `CLAUDE-WORKFLOW.md` 포함). 11-18까지의 기획이다: 3구역, VR+PC 드론, VR+PC 관제.
 - 이 저장소의 `AGENTS.md`, `README.md`, `docs/planning/` 전체.
 - v2의 `CLAUDE.md` 게임 설명, `docs/design/00~12`, `docs/폴더_지도.md`. 65m 로봇, 팔 하나씩 맡는 기획이다.
-- `re-capstone` 아래의 `Claude-Handoff`, `anseong-compile`, `anseong-compile2`, `team-handoff-20261119`.
+- `C:/Users/anthony/Desktop/re-capstone/_예전/` 안의 것 전부 (`Claude-Handoff`, `anseong-compile`, `anseong-compile2`, `team-handoff-20261119`). 2026-12-01에 이 폴더로 옮겼다.
 
 맵을 만든 방법과 좌표(생산 씬, 빌드 메서드, 에셋 출처)는 예전 문서에만 있으니 맵 작업 때는 그 부분만 참고한다.
 
