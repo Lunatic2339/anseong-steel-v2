@@ -60,6 +60,16 @@ namespace Anseong.Skirmish
         FieldInfo shieldInputBlocked;
         float holdRightUntil;
         Renderer shieldRenderer;
+        [SerializeField, Tooltip("이 PC의 조종사가 방패를 들고 있는 동안 조종사 화면에서만 방패에 입히는 비치는 재질. 방패가 보스를 가리지 않게 한다. 비면 그대로 둔다.")]
+        Material shieldGhost;
+        [SerializeField, Tooltip("비치게 할 부품: 이름에 이 글자가 들어간 렌더러. 방패의 두 부품과 방패를 든 왼팔(위팔, 아래팔, 손).")]
+        string[] ghostParts = { "Shield_", "_LeftArm", "_LeftForeArm", "_LeftHand" };
+        Renderer[] ghostRenderers;
+        Material[][] ghostSolid;
+        bool shieldGhosted;
+
+        /// <summary>장면을 만드는 에디터 메뉴가 비치는 방패 재질을 넣는다.</summary>
+        public void BindShieldGhost(Material ghost) => shieldGhost = ghost;
         PropertyInfo shieldDeployed;
         PilotSide guardSide;
         Vector3 leftHandLocal, rightHandLocal;
@@ -225,6 +235,35 @@ namespace Anseong.Skirmish
                 shieldInputBlocked?.SetValue(shield, menuOpen);
                 if (!byButton) shieldSetDeployed?.Invoke(shield, new object[] { shieldOpen && !shieldBroken });
                 if (shieldRenderer != null && shieldRenderer.enabled == shieldBroken) shieldRenderer.enabled = !shieldBroken;
+                // 방패를 들면 시야를 거의 다 덮어 보스의 예고가 안 보인다. 들고 있는 동안, 든 사람의 화면에서만 비치게 한다.
+                // 가리는 것은 방패만이 아니다. 방패의 가운데 판과, 방패를 든 왼팔 전체가 얼굴 앞을 지나간다.
+                bool ghost = shieldGhost != null && localPilot && guarding;
+                if (ghost != shieldGhosted)
+                {
+                    if (ghostRenderers == null)
+                    {
+                        var found = new System.Collections.Generic.List<Renderer>();
+                        foreach (var r in GetComponentsInChildren<Renderer>(true))
+                            foreach (var part in ghostParts)
+                                if (r.name.Contains(part)) { found.Add(r); break; }
+                        ghostRenderers = found.ToArray();
+                        ghostSolid = new Material[ghostRenderers.Length][];
+                    }
+                    for (int n = 0; n < ghostRenderers.Length; n++)
+                    {
+                        var r = ghostRenderers[n];
+                        if (r == null) continue;
+                        if (ghost)
+                        {
+                            ghostSolid[n] = r.sharedMaterials;
+                            var see = new Material[ghostSolid[n].Length];
+                            for (int i = 0; i < see.Length; i++) see[i] = shieldGhost;
+                            r.sharedMaterials = see;
+                        }
+                        else if (ghostSolid[n] != null) r.sharedMaterials = ghostSolid[n];
+                    }
+                    shieldGhosted = ghost;
+                }
             }
             Solve(left, -1f, handsTracked ? leftHandLocal : default,
                 guarding ? (guardSide == PilotSide.Left ? guardLeftPose : guardRightPose) : readyPose, dt, snap);
