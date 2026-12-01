@@ -1,20 +1,20 @@
 robot (100.00, 0.00, 632.00)  boss (122.00, 0.00, 632.00)  heli (111.00, 40.00, 595.00)
 == inside the area that has to stay empty (radius 25 around robot and boss, road 100 east of the boss, half width 8)
    nothing
-   lights inside: SC_Forecourt/Furnace wall floodlight 99 (99, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 68 (68, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 130 (130, 3, 645) range 120 int 1.5
+   lights inside: SC_Forecourt/Furnace wall floodlight 99 (99, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 130 (130, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 68 (68, 3, 645) range 120 int 1.5
 == furnace south wall  (X 40..160, Z 660..700)
    top 91.4  bottom -0.6  X 52..146  Z 679..749  B08_BlastFurnace/model
 == red brick building the boss walks out from behind  (X 255..330, Z 620..700)
-   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+   top 28.0  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
 == long north-south line at X 245  (X 236..254, Z 560..700)
    top 8.7  bottom 8.1  X -209..247  Z -55..803  18 Connected landscape and steelworks/Integration western process return 2
-   top 8.1  bottom 0.0  X 242..248  Z 654..656  18 Connected landscape and steelworks/Integration utility trestle 24
    top 8.1  bottom 0.0  X 242..248  Z 596..598  18 Connected landscape and steelworks/Integration utility trestle 23
+   top 8.1  bottom 0.0  X 242..248  Z 654..656  18 Connected landscape and steelworks/Integration utility trestle 24
    top 7.9  bottom 7.3  X -210..245  Z -55..801  18 Connected landscape and steelworks/Integration western process return 1
    top 7.3  bottom 6.3  X -212..244  Z -55..800  18 Connected landscape and steelworks/Integration western process return 0
    top 2.5  bottom -0.2  X -501..435  Z -160..901  18 Connected landscape and steelworks/Integration retained cut slope toe
 == anything else on the road east of the boss  (X 147..330, Z 620..644)
-   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+   top 28.0  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
    top 8.7  bottom 8.1  X -209..247  Z -55..803  18 Connected landscape and steelworks/Integration western process return 2
    top 7.9  bottom 7.3  X -210..245  Z -55..801  18 Connected landscape and steelworks/Integration western process return 1
    top 7.3  bottom 6.3  X -212..244  Z -55..800  18 Connected landscape and steelworks/Integration western process return 0
@@ -27,7 +27,7 @@ robot (100.00, 0.00, 632.00)  boss (122.00, 0.00, 632.00)  heli (111.00, 40.00, 
 == east sky: tall things east of the boss the drones fly over  (X 147..700, Z 500..760)
    top 41.1  bottom 0.0  X 355..401  Z 580..600  SC_Props/Prop_HarborCrane
    top 37.4  bottom 0.6  X 177..185  Z 592..598  13 Scenario spatial rehearsal/Shared scenario installations
-   top 36.9  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
+   top 28.0  bottom -0.3  X 266..324  Z 628..692  SC_BackgroundBuildings/B04_SteelHall_Mid
 == everything standing within 75 of the fight (not buildings)
    gap 3  c (110, 6, 604) s (1.9, 12.0, 3.4)  SC_Props/Prop_LightMast  mat Prop_LightMast
    gap 4  c (70, 1, 640) s (4.3, 1.5, 1.9)  SC_Props/Prop_Sedan  mat Prop_Sedan

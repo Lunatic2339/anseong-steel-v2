@@ -167,6 +167,19 @@ namespace Anseong.MapShowcase.Editor
                 if (t.name.StartsWith("Z3C reserve power") || t.name.StartsWith("Z3C last defensive line")) { t.gameObject.SetActive(false); boxes++; }
             Debug.Log("SHOWCASE forecourt blockout boxes hidden " + boxes);
 
+            // 1c. the red brick hall at the east end of the road: the boss (35 tall) walks out from behind it in the intro film,
+            //     and its head should show over the roof first, so the hall is kept lower than the boss
+            float brick = F("-brick", 28f); var bg = GameObject.Find("SC_BackgroundBuildings");
+            if (bg != null)
+                foreach (Transform t in bg.transform)
+                {
+                    var rs = t.GetComponentsInChildren<Renderer>(true).Where(r => r.name != "SC_ContactShadow").ToArray(); if (rs.Length == 0) continue;
+                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                    if (b.center.x < 255 || b.center.x > 330 || b.center.z < 620 || b.center.z > 700 || b.size.y < 5) continue;
+                    float top = b.max.y - t.position.y; var ls = t.localScale; t.localScale = new Vector3(ls.x, ls.y * (brick - t.position.y) / top, ls.z);
+                    Debug.Log("SHOWCASE forecourt brick hall " + t.name + " top " + b.max.y.ToString("F1") + " -> " + brick);
+                }
+
             // 2. floodlights on the furnace's south wall, so it is the brightest thing in the robot pilot's left view under the overcast sky
             //    (aimed north and up from the foot of the wall: they do not reach the fighters on the road)
             float wallZ = 679f, wash = F("-wash", 1.5f);

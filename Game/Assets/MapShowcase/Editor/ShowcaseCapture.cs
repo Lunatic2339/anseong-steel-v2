@@ -89,6 +89,13 @@ namespace Anseong.MapShowcase.Editor
             // particle effects do not run in batch mode: step them forward so fires and smoke columns show in the stills
             foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);
+            // "-ruler 1": a red post as tall as the boss (35) just behind the brick hall, in the stills only, to judge heights against
+            GameObject ruler = null;
+            if (Arg("-ruler", "0") == "1")
+            {
+                ruler = GameObject.CreatePrimitive(PrimitiveType.Cube); ruler.hideFlags = HideFlags.HideAndDontSave; ruler.transform.position = new Vector3(336, 17.5f, 660); ruler.transform.localScale = new Vector3(8, 35, 8);
+                var rm = new Material(Shader.Find("Unlit/Color")); rm.color = new Color(.9f, .1f, .1f); ruler.GetComponent<Renderer>().sharedMaterial = rm;
+            }
             foreach (var v in views)
             {
                 go.transform.position = v.pos; go.transform.rotation = Quaternion.LookRotation(v.look - v.pos, Vector3.up);
@@ -114,6 +121,7 @@ namespace Anseong.MapShowcase.Editor
                 Debug.Log("SHOWCASE load " + v.name + " renderers " + rend + " tris " + tris);
                 Debug.Log("SHOWCASE loadtop " + v.name + " " + string.Join(" ; ", by.OrderByDescending(e => e.Value).Take(9).Select(e => e.Key + "=" + e.Value / 1000 + "k")));
             }
+            if (ruler != null) UnityEngine.Object.DestroyImmediate(ruler);
             foreach (var h in reviewHidden) h.SetActive(true);
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(go);
             Debug.Log("SHOWCASE captured " + label + " template=" + (template ? template.name : "none"));
