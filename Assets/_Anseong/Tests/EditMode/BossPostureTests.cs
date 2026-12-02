@@ -18,6 +18,7 @@ namespace Anseong.Tests
         static GruntDuel Boss()
         {
             var spec = SkirmishSettings.BossAct1().grunts[0].spec;
+            spec.toughness = 1f;
             spec.firstTimeScale = 1f;
             var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null, false);
             g.Tick(Dt, Robot, false, PilotSide.Left);

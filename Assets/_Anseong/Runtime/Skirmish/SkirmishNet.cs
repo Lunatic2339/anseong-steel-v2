@@ -198,6 +198,22 @@ namespace Anseong.Skirmish
     /// </summary>
     public static class SkirmishBots
     {
+        /// <summary>
+        /// 자동 조작의 솜씨(0~1). 1이면 답을 아는 채로 완벽하게 한다(접속 확인용).
+        /// 낮추면 사람처럼 실수한다: 반대쪽으로 막고, 큰 내려베기를 미리 막아 버리고, 돌진을 못 피하고, 강한 탄을 빗맞히고, 예고를 흔들 때를 놓친다.
+        /// 한 판이 사람에게 얼마나 가는지 어림하려는 것이다(실행 인자 -autoSkill 0.6).
+        /// </summary>
+        public static float Skill = 1f;
+
+        /// <summary>이번 공격(3초쯤의 한 구간)에서 잘하는가. 같은 구간에서는 같은 답이 나온다.</summary>
+        static bool Good(SkirmishState st, int salt)
+        {
+            if (Skill >= 1f) return true;
+            uint h = (uint)(Mathf.FloorToInt(st.elapsed / 3f) * 73856093) ^ (uint)(salt * 19349663) ^ (uint)(st.epoch * 83492791);
+            h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+            return (h & 0xFFFF) / 65536f < Skill;
+        }
+
         /// <summary>큰 탄이 오면 그쪽으로 가드, 아니면 G3(없으면 G4)를 쏜다.</summary>
         public static MechInput Mech(SkirmishState st, SkirmishSettings s)
         {
@@ -224,18 +240,22 @@ namespace Anseong.Skirmish
                 // 보스의 특별한 공격: 답을 아는 채로 한다(속임 베기의 쪽, 큰 내려베기의 때). 돌진은 닿기 1초 전에 옆으로 비킨다.
                 var attack = st.gruntAttack;
                 bool big = telegraph && attack == GruntAttack.BigSlam;
-                bool guard = big ? st.gruntImpactIn <= 0.2f
+                bool good = Good(st, 1);
+                // 실수: 큰 내려베기를 미리 막아 버린다(틈이 안 난다), 돌진을 못 피한다.
+                bool guard = big ? st.gruntImpactIn <= (good ? 0.2f : 1.2f)
                     : telegraph ? attack != GruntAttack.Thrust && attack != GruntAttack.CallSwarm : incoming != null;
-                bool step = telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
+                bool step = good && telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
                 bool atShell = incoming != null && !telegraph;
                 return new MechInput
                 {
                     move = walk ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                     guard = guard,
                     guardDirection = atShell ? incoming.position - SkirmishSession.Chest(st, s) : st.gruntPosition - st.mech,
-                    guardSide = st.gruntSide,
+                    // 실수: 반대쪽으로 막는다.
+                    guardSide = good ? st.gruntSide : st.gruntSide == Anseong.Pilot.PilotSide.Left ? Anseong.Pilot.PilotSide.Right : Anseong.Pilot.PilotSide.Left,
                     aim = (SkirmishSession.GruntCenter(st, s) - SkirmishSession.Gun(st, s)).normalized,
-                    punchSeq = Mathf.FloorToInt(st.elapsed / 0.6f), punchDamage = st.gruntStep == GruntStep.Stagger ? 25f : 0f,
+                    // 서툴수록 틈에 덜 친다(0.6초마다 → 1초마다).
+                    punchSeq = Mathf.FloorToInt(st.elapsed / Mathf.Lerp(1f, 0.6f, Skill)), punchDamage = st.gruntStep == GruntStep.Stagger ? 25f : 0f,
                 };
             }
             if (st.stage == SceneStage.Setup)
@@ -281,7 +301,8 @@ namespace Anseong.Skirmish
                     // 틈: 강한 탄이 있으면 스캔해서(틈에는 금방 끝난다) 약점이 뜨면 놓아 꽂는다. 그동안 포도 쏜다.
                     if (st.missiles > 0 && st.weakTimer > 0f)
                     {
-                        var weak = (st.weakPoint - s.gunnerPost).normalized;
+                        // 실수: 약점이 아니라 가슴께를 보고 놓아 버린다(빗나가고 한 발이 준다).
+                        var weak = ((Good(st, 2) ? st.weakPoint : SkirmishSession.GruntCenter(st, s) + Vector3.up * 14f) - s.gunnerPost).normalized;
                         return new GunnerInput { fire = true, aim = weak, pointer = weak, lockHeld = false };
                     }
                     return new GunnerInput { fire = true, aim = chest, pointer = chest, lockHeld = st.missiles > 0 };
@@ -290,7 +311,7 @@ namespace Anseong.Skirmish
                 if (drone == null)
                 {
                     // 드론이 없으면 보스가 대검을 든 동안 퍼부어 예고를 흔든다.
-                    bool raised = (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold) && st.gruntShake < 1f
+                    bool raised = Good(st, 3) && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold) && st.gruntShake < 1f
                         && (st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing || st.gruntAttack == GruntAttack.BigSlam || st.gruntAttack == GruntAttack.Feint);
                     return new GunnerInput { fire = raised, aim = chest, pointer = chest };
                 }

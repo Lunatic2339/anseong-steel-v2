@@ -450,6 +450,9 @@ namespace Anseong.Skirmish
                             evade = 0.5f, evadeDistance = 8f, evadeCooldown = 5f, coverHits = 12, coverSeconds = 1.6f,
                             // 유인: 30 떨어진 곳으로 걸어가 기다린다. 싸움이 싸움터를 옮겨 다닌다.
                             lure = 30f, lureWait = 4f,
+                            // 템포와 맷집(2026-12-02 측정): 그대로 두면 서툰 자동 조작(솜씨 50%)도 43초에 끝낸다. 대검을 들어 닿기까지 1.2초라 키 35m에 비해 빠르기도 했다.
+                            // 예고·회복·서 있는 시간을 1.35배로 늘리고(닿기까지 1.6초), 받는 피해를 2.5로 나눈다.
+                            tempo = 1.35f, toughness = 2.5f,
                         },
                     },
                 },

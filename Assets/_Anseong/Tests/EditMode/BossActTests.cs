@@ -20,6 +20,8 @@ namespace Anseong.Tests
         {
             var spec = SkirmishSettings.BossAct1().grunts[0].spec;
             spec.brain = false;
+            spec.tempo = 1f;
+            spec.toughness = 1f;
             return spec;
         }
 
@@ -316,7 +318,10 @@ namespace Anseong.Tests
 
         static SkirmishSession Act1(bool solo = false)
         {
-            var s = new SkirmishSession(SkirmishSettings.BossAct1()) { Solo = solo };
+            // 규칙의 숫자를 재는 시험이다: 맷집 1(피해가 그대로 들어간다).
+            var plain = SkirmishSettings.BossAct1();
+            plain.grunts[0].spec.toughness = 1f;
+            var s = new SkirmishSession(plain) { Solo = solo };
             s.SetReady(true, true);
             return s;
         }
@@ -558,6 +563,7 @@ namespace Anseong.Tests
         public void 막마다_자폭_드론이_잦아진다()
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.grunts[0].spec.toughness = 1f;
             // 말이 필요한 예고 중에는 드론이 뜨지 않으니 기본 공격만 남기고 본다.
             settings.grunts[0].acts[0].attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
             var s = new SkirmishSession(settings);
@@ -959,10 +965,13 @@ namespace Anseong.Tests
         static SkirmishSession Fight(GruntAttack[] attacks, bool solo = false)
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.grunts[0].spec.toughness = 1f;
             settings.grunts[0].spec.attacks = attacks;
             settings.grunts[0].spec.firstTimeScale = 1f;
             // 규칙을 재는 시험이다: 정해진 순서로 친다.
             settings.grunts[0].spec.brain = false;
+            settings.grunts[0].spec.tempo = 1f;
+            settings.grunts[0].spec.toughness = 1f;
             settings.droneEvery = 0f;
             var s = new SkirmishSession(settings) { Solo = solo };
             s.SetReady(true, true);
@@ -1028,6 +1037,7 @@ namespace Anseong.Tests
         public void 말이_필요한_예고_중에는_자폭_드론이_뜨지_않는다()
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.grunts[0].spec.toughness = 1f;
             settings.grunts[0].spec.attacks = new[] { GruntAttack.Feint };
             settings.droneEvery = 1f;
             var s = new SkirmishSession(settings);
@@ -1204,6 +1214,7 @@ namespace Anseong.Tests
         public void 자폭_드론은_12초마다_오고_막지_않으면_25를_맞는다()
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.grunts[0].spec.toughness = 1f;
             // 보스의 공격은 빼고 드론만 본다.
             settings.grunt.idleSeconds = 1000f;
             var s = new SkirmishSession(settings);
@@ -1218,6 +1229,7 @@ namespace Anseong.Tests
         public void P2가_자폭_드론을_두_발로_떨어뜨린다()
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.grunts[0].spec.toughness = 1f;
             settings.grunt.idleSeconds = 1000f;
             var s = new SkirmishSession(settings);
             s.SetReady(true, true);
