@@ -1,0 +1,7 @@
+Design a large sword that belongs to the sleek silver-white combat robot shown in the reference image. Match the robot's design language exactly: glossy pearl white and light silver armor panels, dark charcoal mechanical joints and inner frame, thin cyan-blue glowing light strips, clean aerospace engineering, precise panel lines. It is the hero's weapon: advanced, clean, well maintained, lighter and more refined than a brutal slab sword.
+
+Show ONLY the sword, no robot, no hand. Strict flat orthographic side view, the sword perfectly horizontal and straight, tip pointing left, grip on the right, the whole sword inside the frame with margin, centered on a plain pure white background, no shadow, no text.
+
+Shape: a long straight single-edged blade of polished steel, moderately wide (blade width about one seventh of blade length), with an angled tanto-style tip. The cutting edge is the bottom side with a thin cyan-blue glowing energy line along its whole length. The spine (top side) has a slim white armored housing with panel lines, small vents and a few cyan indicator lights near the guard. A compact angular mechanical crossguard in white armor with dark inner mechanism, a two-handed grip with dark ribbed segments, and a small angular pommel.
+
+Photorealistic hard-surface concept render, studio lighting, light wear and fine scratches. Not fantasy, no ornament, no runes.
