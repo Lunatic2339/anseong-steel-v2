@@ -49,7 +49,12 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("손 기준으로 칼날이 뻗는 방향과 날이 서는 방향.")] Vector3 bladeAxis = Vector3.forward, edgeAxis = Vector3.up;
         [SerializeField] Transform sword;
         [SerializeField, Min(0f)] float swordLength = 20f;
-        [SerializeField, Min(0.01f), Tooltip("동작이 바뀔 때 섞이는 시간(초).")] float blend = 0.15f;
+        [SerializeField, Min(0.01f), Tooltip("동작이 바뀔 때 섞이는 시간(초).")] float blend = 0.2f;
+        [SerializeField, Min(0.01f), Tooltip("맞아서 튕겨나는 동작으로 넘어가는 시간(초). 짧아야 맞은 것 같다.")] float blendHit = 0.1f;
+        [SerializeField, Min(0.01f), Tooltip("튕겨나 주저앉았다가 다음 동작으로 일어서는 시간(초). 길어야 무겁다.")] float blendRise = 0.6f;
+        [SerializeField, Min(0.01f), Tooltip("서 있기와 걷기 사이, 공격을 마치고 서는 데 걸리는 시간(초).")] float blendCalm = 0.4f;
+        float[] eased;
+        GruntStep shownStep;
 
         [Header("동작")]
         public AnimationClip idle;
@@ -77,6 +82,9 @@ namespace Anseong.Skirmish
         float[] weights, times;
         int current = -1;
         float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt, blockTime, lastBlock, moveTime;
+        float strikeTime, strikeTotal, riseTime, riseFrom, blendNow, blendLeft, raiseSeconds;
+        [SerializeField, Range(0.2f, 1f), Tooltip("예고(드는 단계 + 버티는 단계) 가운데 대검을 드는 데 쓰는 몫. 클수록 천천히 무겁게 든다.")] float raiseShare = 0.7f;
+        int riseClip = -1, shown = -1;
         Vector3 lastPosition, velocity;
         bool hasLastPosition;
         /// <summary>지금 발 동작을 얼마나 빠르게 틀고 있나(1 = 원래 빠르기). 0이면 발 동작이 아니다. 확인용.</summary>
@@ -157,6 +165,7 @@ namespace Anseong.Skirmish
             var output = AnimationPlayableOutput.Create(graph, "Boss", animator);
             output.SetSourcePlayable(mixer);
             weights = new float[clips.Count];
+            eased = new float[clips.Count];
             times = new float[clips.Count];
             if (Application.isPlaying) graph.Play();
         }
@@ -195,8 +204,13 @@ namespace Anseong.Skirmish
             if (step != lastStep) { if (step == GruntStep.Stagger) staggerTime = 0f; if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
+            bool rising = step == GruntStep.Rise || step == GruntStep.Hold || (!dead && st.finale != FinaleStep.None);
+            if (!rising) riseClip = -1;
 
             var move = For(st.gruntAttack, step, st.gruntSide);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            traceAttack = st.gruntAttack;
+#endif
             if (dead)
             {
                 deathTime += dt;
@@ -236,11 +250,23 @@ namespace Anseong.Skirmish
                     break;
                 case GruntStep.Rise:
                     if (move == null || !move.Has) { Arms(); break; }
-                    Toward(move, move.ready, dt, Mathf.Max(0.05f, s.grunt.riseSeconds));
+                    // 대검을 드는 데 걸리는 시간: 규칙의 "드는 단계"(0.4초쯤)가 아니라 예고 전체의 대부분을 쓴다.
+                    // 0.4초에 들어 올리고 굳어 있으면 26m짜리 쇳덩이가 깃털처럼 보인다(2026-12-02 기록: 드는 동안 관절이 초당 2000도로 돌았다).
+                    if (lastStep != GruntStep.Rise)
+                        raiseSeconds = Mathf.Max(s.grunt.riseSeconds, (st.gruntImpactIn - s.grunt.strikeSeconds) * raiseShare);
+                    Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds));
                     heldAt = move.ready;
                     break;
                 case GruntStep.Hold:
                     if (move == null || !move.Has) { Arms(); break; }
+                    // 아직 다 들지 못했으면 이어서 든다.
+                    if (riseClip == clips.IndexOf(move.clip) && riseTime < raiseSeconds)
+                    {
+                        Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds));
+                        heldAt = move.ready;
+                        holdTime = 0f;
+                        break;
+                    }
                     // 예고가 길면 한 자세로 굳어 보인다. 동작 파일에 버티는 구간이 있으면 그 구간을 천천히 이어 튼다.
                     holdTime += dt;
                     heldAt = move.holdUntil > move.ready
@@ -252,7 +278,13 @@ namespace Anseong.Skirmish
                 {
                     if (move == null || !move.Has) { Arms(); break; }
                     // 내려치는 구간은 남은 시간으로 직접 잇는다(끝나는 순간이 막기 판정이다).
-                    float k = 1f - Mathf.Clamp01(st.gruntTimer / Mathf.Max(0.01f, s.grunt.strikeSeconds));
+                    // 규칙의 남은 시간은 1초에 50번만 바뀌고 화면은 60~90번 그려서, 그 값으로 바로 틀면 어떤 프레임은 멈추고 어떤 프레임은 두 배로 간다
+                    // (2026-12-02 기록: 내려치는 동안 뼈의 빠르기가 프레임 사이에 초당 4400도씩 튀었다). 화면 프레임의 시간으로 이어 가고, 규칙의 시간에는 조금씩만 맞춘다.
+                    if (lastStep != GruntStep.Strike) { strikeTotal = Mathf.Max(0.02f, st.gruntTimer); strikeTime = 0f; }
+                    else strikeTime += dt;
+                    float byRule = strikeTotal - st.gruntTimer;
+                    if (Application.isPlaying) strikeTime = Mathf.Lerp(strikeTime, byRule, 0.08f); else strikeTime = byRule;
+                    float k = Mathf.Clamp01(strikeTime / strikeTotal);
                     // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서).
                     float from = clips.IndexOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
                     Set(move.clip, move.clip.length * Mathf.Lerp(from, move.hit, k * k), false);
@@ -285,16 +317,28 @@ namespace Anseong.Skirmish
             lastFinale = st.finale;
 
             // 지금 동작으로 부드럽게 넘어간다.
-            float rate = Application.isPlaying ? dt / blend : 1f;
+            if (current != shown)
+            {
+                // 맞아서 튕겨날 때는 빨리, 주저앉았다가 일어설 때는 천천히, 서 있기와 걷기 사이도 천천히. 그 밖에는 기본값.
+                bool intoStagger = step == GruntStep.Stagger && shownStep != GruntStep.Stagger;
+                bool outOfStagger = shownStep == GruntStep.Stagger && step != GruntStep.Stagger;
+                bool calm = (step == GruntStep.Idle || step == GruntStep.Approach || step == GruntStep.Regroup) && !outOfStagger;
+                blendNow = intoStagger ? blendHit : outOfStagger ? blendRise : calm ? blendCalm : blend;
+                shown = current;
+            }
+            shownStep = step;
+            float rate = Application.isPlaying ? dt / Mathf.Max(0.01f, blendNow) : 1f;
             float total = 0f;
             for (int i = 0; i < weights.Length; i++)
             {
                 weights[i] = Mathf.MoveTowards(weights[i], i == current ? 1f : 0f, rate);
-                total += weights[i];
+                // 섞는 양은 천천히 시작해서 천천히 끝난다.
+                eased[i] = weights[i] * weights[i] * (3f - 2f * weights[i]);
+                total += eased[i];
             }
             for (int i = 0; i < weights.Length; i++)
             {
-                mixer.SetInputWeight(i, total > 0f ? weights[i] / total : (i == current ? 1f : 0f));
+                mixer.SetInputWeight(i, total > 0f ? eased[i] / total : (i == current ? 1f : 0f));
                 players[i].SetTime(times[i]);
             }
             if (!Application.isPlaying)
@@ -337,11 +381,87 @@ namespace Anseong.Skirmish
         {
             int i = clips.IndexOf(move.clip);
             float length = move.clip.length;
-            float now = current == i ? times[i] : length * move.start;
-            Set(move.clip, Mathf.MoveTowards(now, length * target, length * Mathf.Max(target, 0.05f) / seconds * dt), false);
+            // 새로 드는 것이면(동작이 바뀌었거나 목표가 바뀌었으면) 지금 자리에서 다시 잰다.
+            if (riseClip != i || !Mathf.Approximately(riseTarget, target))
+            {
+                riseClip = i; riseTarget = target; riseTime = 0f;
+                riseFrom = current == i ? times[i] : length * move.start;
+            }
+            riseTime += dt;
+            // 천천히 시작해서 천천히 선다(무거운 몸). 일정한 빠르기로 가다가 뚝 서면 그 순간이 튄다.
+            float p = Mathf.Clamp01(riseTime / Mathf.Max(0.05f, seconds));
+            p = p * p * p * (p * (p * 6f - 15f) + 10f);
+            Set(move.clip, Mathf.Lerp(riseFrom, length * target, p), false);
+        }
+        float riseTarget = -1f;
+
+        void LateUpdate()
+        {
+            PlaceSword();
+            Trace();
         }
 
-        void LateUpdate() => PlaceSword();
+        // ── 움직임 기록(개발 빌드·에디터 전용) ──
+        // 실행 인자 -bossTrace <파일>: 실제로 도는 게임에서 프레임마다 보스의 뼈가 얼마나 빨리 도는지, 그 빠르기가 앞 프레임에서 얼마나 갑자기 바뀌었는지를 적는다.
+        // 동작이 튀는(멈칫거리는) 곳을 눈대중이 아니라 숫자로 찾으려는 것이다. 칸: 시간, 단계, 공격, 튼 동작, 가장 빠른 뼈의 빠르기(도/초)와 이름, 빠르기가 가장 크게 바뀐 양(도/초)과 이름.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        string tracePath;
+        bool traceAsked;
+        Transform[] traceBones;
+        Quaternion[] traceLast;
+        float[] traceSpeed;
+        GruntAttack traceAttack;
+        readonly List<string> traceLines = new List<string>();
+
+        void Trace()
+        {
+            if (!traceAsked)
+            {
+                traceAsked = true;
+                var args = System.Environment.GetCommandLineArgs();
+                int at = System.Array.IndexOf(args, "-bossTrace");
+                if (at >= 0 && at + 1 < args.Length) tracePath = args[at + 1];
+            }
+            if (tracePath == null || !Ready || !graph.IsValid() || Time.deltaTime <= 0f) return;
+            if (traceBones == null)
+            {
+                var list = new List<Transform>();
+                if (animator.isHuman)
+                    for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                    {
+                        // 손가락은 뺀다.
+                        if (i >= (int)HumanBodyBones.LeftThumbProximal && i <= (int)HumanBodyBones.RightLittleDistal) continue;
+                        var bone = animator.GetBoneTransform((HumanBodyBones)i);
+                        if (bone != null) list.Add(bone);
+                    }
+                traceBones = list.ToArray();
+                traceLast = new Quaternion[traceBones.Length];
+                traceSpeed = new float[traceBones.Length];
+                for (int i = 0; i < traceBones.Length; i++) traceLast[i] = traceBones[i].localRotation;
+                traceLines.Add("time	step	attack	clip	fastest	fastest_bone	jump	jump_bone");
+                return;
+            }
+            float fastest = 0f, jump = 0f; string fastestBone = "", jumpBone = "";
+            for (int i = 0; i < traceBones.Length; i++)
+            {
+                var now = traceBones[i].localRotation;
+                float speed = Quaternion.Angle(traceLast[i], now) / Time.deltaTime;
+                float change = Mathf.Abs(speed - traceSpeed[i]);
+                if (speed > fastest) { fastest = speed; fastestBone = traceBones[i].name; }
+                if (change > jump) { jump = change; jumpBone = traceBones[i].name; }
+                traceLast[i] = now; traceSpeed[i] = speed;
+            }
+            string clip = current >= 0 && current < clips.Count ? clips[current].name : "";
+            traceLines.Add($"{Time.time:0.000}	{lastStep}	{traceAttack}	{clip}	{fastest:0}	{fastestBone}	{jump:0}	{jumpBone}");
+        }
+
+        void OnApplicationQuit()
+        {
+            if (tracePath != null && traceLines.Count > 0) System.IO.File.WriteAllLines(tracePath, traceLines);
+        }
+#else
+        void Trace() { }
+#endif
 
         void PlaceSword()
         {
