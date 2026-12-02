@@ -274,9 +274,24 @@ namespace Anseong.Skirmish
                     var mark = (st.weakPoint - s.gunnerPost).normalized;
                     return new GunnerInput { fire = st.finale == FinaleStep.Open, aim = mark, pointer = mark, lockHeld = st.finale == FinaleStep.Together };
                 }
-                if (st.gruntStep == GruntStep.Stagger) return new GunnerInput { fire = true, aim = chest, pointer = chest };
+                if (st.gruntStep == GruntStep.Stagger)
+                {
+                    // 틈: 강한 탄이 있으면 스캔해서(틈에는 금방 끝난다) 약점이 뜨면 놓아 꽂는다. 그동안 포도 쏜다.
+                    if (st.missiles > 0 && st.weakTimer > 0f)
+                    {
+                        var weak = (st.weakPoint - s.gunnerPost).normalized;
+                        return new GunnerInput { fire = true, aim = weak, pointer = weak, lockHeld = false };
+                    }
+                    return new GunnerInput { fire = true, aim = chest, pointer = chest, lockHeld = st.missiles > 0 };
+                }
                 var drone = st.shells.FirstOrDefault(x => x.kind == ShellKind.BigShell);
-                if (drone == null) return new GunnerInput { aim = chest, pointer = chest };
+                if (drone == null)
+                {
+                    // 드론이 없으면 보스가 대검을 든 동안 퍼부어 예고를 흔든다.
+                    bool raised = (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold) && st.gruntShake < 1f
+                        && (st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing || st.gruntAttack == GruntAttack.BigSlam || st.gruntAttack == GruntAttack.Feint);
+                    return new GunnerInput { fire = raised, aim = chest, pointer = chest };
+                }
                 var at = (drone.position - s.gunnerPost).normalized;
                 return new GunnerInput { fire = true, aim = at, pointer = chest };
             }
