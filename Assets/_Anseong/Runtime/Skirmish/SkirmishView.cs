@@ -100,6 +100,34 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("보스의 온몸 동작(받은 동작 파일). 있으면 몸을 통째로 기울이는 임시 표현을 쓰지 않는다.")] BossMotion bossMotion;
         [SerializeField, Tooltip("P2의 스캔이 끝났을 때 보스의 약점 자리에 뜨는 표시.")] Transform weakMarker;
         public void BindWeakMarker(Transform marker) => weakMarker = marker;
+
+        LineRenderer markBeam;
+        /// <summary>P2가 짚은 땅에 빛기둥을 세운다. 시간이 다 되어 가면 흐려진다.</summary>
+        void ShowMark(SkirmishState st)
+        {
+            bool on = st.markTimer > 0f;
+            if (markBeam == null)
+            {
+                if (!on) return;
+                markBeam = new GameObject("P2 mark").AddComponent<LineRenderer>();
+                markBeam.gameObject.hideFlags = HideFlags.DontSave;
+                markBeam.transform.SetParent(transform, false);
+                markBeam.sharedMaterial = new Material(Shader.Find("Sprites/Default")) { hideFlags = HideFlags.HideAndDontSave };
+                markBeam.useWorldSpace = true;
+                markBeam.positionCount = 2;
+                markBeam.numCapVertices = 4;
+                markBeam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            if (markBeam.gameObject.activeSelf != on) markBeam.gameObject.SetActive(on);
+            if (!on) return;
+            float fade = Mathf.Clamp01(st.markTimer / 0.8f);
+            var color = new Color(1f, 0.85f, 0.2f, 0.75f * fade);
+            markBeam.startColor = color;
+            markBeam.endColor = new Color(color.r, color.g, color.b, 0f);
+            markBeam.startWidth = 3.2f; markBeam.endWidth = 1.2f;
+            markBeam.SetPosition(0, st.gunnerMark);
+            markBeam.SetPosition(1, st.gunnerMark + Vector3.up * 45f);
+        }
         [SerializeField, Tooltip("준비 장면에서 P2가 쏴 보는 폐차 셋.")] Transform[] wrecks = new Transform[0];
         public void BindWrecks(Transform[] value) => wrecks = value;
 
@@ -186,6 +214,7 @@ namespace Anseong.Skirmish
 
             ShowGrunt(st, s);
             ShowBack(st);
+            ShowMark(st);
             if (weakMarker != null)
             {
                 bool shown = st.weakTimer > 0f || st.finale == FinaleStep.Open;

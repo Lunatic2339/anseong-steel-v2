@@ -469,6 +469,7 @@ namespace Anseong.Skirmish
             grunt.TelegraphScale = s.lowHullBelow > 0f && st.hull < s.lowHullBelow ? s.lowHullTelegraphScale : 1f;
             // 적은 로봇이 옆으로 비킨 것을 따라오지 않는다(비키기 전의 자리를 보고 선다).
             grunt.Dodge = Mathf.Abs(st.sideStep);
+            grunt.RobotSwinging = mech.swinging;
             grunt.Tick(dt, home, st.guarding, st.guardSide);
             if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));
             TickDrones(dt);
@@ -757,6 +758,17 @@ namespace Anseong.Skirmish
         void Scan(float dt)
         {
             var st = State; var s = Settings;
+            // P2가 짚은 땅: 지시기가 가리키는 곳(로봇이 선 높이의 땅)에 표시를 남긴다. 버튼을 놓아도 3초 남는다.
+            st.markTimer = Mathf.Max(0f, st.markTimer - dt);
+            if (gunner.mark)
+            {
+                var ray = gunner.pointer;
+                if (SkirmishMath.Direction(ref ray) && ray.y < -0.05f)
+                {
+                    float t = (st.mech.y - s.gunnerPost.y) / ray.y;
+                    if (t > 0f && t < 600f) { st.gunnerMark = s.gunnerPost + ray * t; st.markTimer = 3f; }
+                }
+            }
             // 강한 탄은 쓰면 다시 찬다. 가장 센 한 방을 한 판에 몇 번으로 묶어 두지 않는다.
             if (s.missileRecharge > 0f && st.missiles < s.missiles)
             {
@@ -944,6 +956,8 @@ namespace Anseong.Skirmish
                     Emit(SkirmishEventKind.GruntWhiffed, (int)e.Attack, center, ground);
                     break;
                 }
+                case GruntEventKind.Evaded: Emit(SkirmishEventKind.GruntEvaded, st.gruntIndex, center, MechChest); break;
+                case GruntEventKind.Covered: Emit(SkirmishEventKind.GruntCovered, st.gruntIndex, center, Settings.gunnerPost); break;
                 case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
                 case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.WeaponsBroken:
@@ -1158,7 +1172,7 @@ namespace Anseong.Skirmish
                 // 닫힌 보스에게는 튕긴다. 마무리에서 가슴을 쏘는 것은 튕긴 것으로 치지 않는다.
                 if (grunt.Hp >= before && grunt.Spec.openOnlyWhenStaggered && grunt.Step != GruntStep.Stagger && st.finale == FinaleStep.None) st.cannonBounced = true;
                 foreach (var e in grunt.Events)
-                    if (e.Kind == GruntEventKind.GuardBroken || e.Kind == GruntEventKind.Shaken) OnGruntEvent(e);
+                    if (e.Kind == GruntEventKind.GuardBroken || e.Kind == GruntEventKind.Shaken || e.Kind == GruntEventKind.Covered) OnGruntEvent(e);
                 CopyGrunt();
                 return;
             }

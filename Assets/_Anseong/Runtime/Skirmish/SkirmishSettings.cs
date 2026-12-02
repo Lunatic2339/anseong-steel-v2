@@ -423,6 +423,9 @@ namespace Anseong.Skirmish
                             shakeHits = 10,
                             // 판단: 공격 목록을 순서대로 돌지 않고, 상황을 보고 묶음을 고른다(2026-12-02 선우). 목록은 그 막에서 쓸 수 있는 공격이다.
                             brain = true,
+                            // 대비: P1이 휘두르기 시작하면 절반쯤은 옆으로 8 빠져 피하고 되받아친다(자세가 쌓일수록 못 피한다).
+                            // P2의 포가 잇달아 12발(1.5초) 맞으면 대검을 세워 1.6초 가린다. 그동안은 P1의 검이 자세를 두 배로 흔든다.
+                            evade = 0.5f, evadeDistance = 8f, evadeCooldown = 5f, coverHits = 12, coverSeconds = 1.6f,
                         },
                     },
                 },

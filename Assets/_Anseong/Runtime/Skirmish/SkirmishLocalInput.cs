@@ -54,7 +54,7 @@ namespace Anseong.Skirmish
         [SerializeField, Range(0f, 1f), Tooltip("막았을 때 진동 세기.")] float blockHaptic = 0.5f;
 
         InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary;
-        InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation;
+        InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
         float yaw, pitch;
         bool recentered;
         Vector3 rigOffset;
@@ -242,13 +242,14 @@ namespace Anseong.Skirmish
             leftRotation = Action(L + "deviceRotation"); leftPointer = Action(L + "pointerRotation");
             leftPosition = Action(L + "devicePosition"); leftTrigger = Action(L + "trigger"); leftPrimary = Action(L + "primaryButton");
             leftStick = Action(L + "thumbstick");
+            leftGrip = Action(L + "grip");
             headPosition = Action("<XRHMD>/centerEyePosition"); headRotation = Action("<XRHMD>/centerEyeRotation");
         }
 
         void OnDisable()
         {
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
-                         leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation })
+                         leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();
         }
 
@@ -267,7 +268,7 @@ namespace Anseong.Skirmish
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
 
             Vector3 rightDirection, leftDirection, move;
-            bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide;
+            bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide, mark = false;
             var guardSide = PilotSide.Left;
             if (VrActive)
             {
@@ -291,6 +292,8 @@ namespace Anseong.Skirmish
                 rightHeld = rightTrigger.ReadValue<float>() >= triggerPress;
                 leftHeld = leftTrigger.ReadValue<float>() >= triggerPress;
                 cancel = leftPrimary.ReadValue<float>() > 0.5f || rightSecondary.ReadValue<float>() > 0.5f;
+                // P2: 왼손 옆 버튼(그립)을 쥐면 왼손이 가리키는 땅을 P1에게 짚어 준다.
+                mark = leftGrip.ReadValue<float>() > 0.5f;
                 var stick = leftStick.ReadValue<Vector2>();
                 // 스틱은 지금 바라보는 쪽 기준이다. 방향은 사람이 몸을 돌려 정하고, 게임은 시야를 돌리지 않는다(선우 2026-12-01).
                 move = Quaternion.Euler(0f, head.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
@@ -350,6 +353,7 @@ namespace Anseong.Skirmish
                 rightHeld = mouse != null && mouse.leftButton.isPressed;
                 leftHeld = mouse != null && mouse.rightButton.isPressed;
                 cancel = keyboard != null && keyboard.cKey.isPressed;
+                mark = mouse != null && mouse.middleButton.isPressed;
                 hide = keyboard != null && keyboard.leftCtrlKey.isPressed;
                 bool right = keyboard != null && keyboard.eKey.isPressed;
                 guardHeld = leftHeld || right || (keyboard != null && keyboard.qKey.isPressed);
@@ -391,8 +395,9 @@ namespace Anseong.Skirmish
                 move = move, guard = guardHeld, guardDirection = leftDirection, fire = rightHeld, aim = rightDirection,
                 guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage, punchPower = punchPower,
                 shieldFolded = mechArms != null && mechArms.FoldedByPilot,
+                swinging = swing.Swinging,
             };
-            Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide };
+            Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide, mark = mark };
 
             Line(aimLine, rightHandMarker, rightDirection, VrActive);
             Line(pointerLine, leftHandMarker, leftDirection, VrActive);
