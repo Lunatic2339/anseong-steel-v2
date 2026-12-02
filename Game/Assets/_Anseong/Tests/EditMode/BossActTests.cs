@@ -602,6 +602,47 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 대검을_든_동안_포를_퍼부으면_예고가_흔들려_막기_쉽고_약해진다()
+        {
+            GruntDuel Shaky()
+            {
+                var spec = BossSpec();
+                spec.attacks = new[] { GruntAttack.Slam };
+                spec.firstTimeScale = 1f;
+                spec.shakeHits = 10;
+                return Boss(spec);
+            }
+            // 서 있을 때 쏜 것은 세지 않는다.
+            var g = Shaky();
+            for (int i = 0; i < 20; i++) g.CannonHit(4f);
+            Assert.AreEqual(0f, g.Shake);
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            for (int i = 0; i < 9; i++) g.CannonHit(4f);
+            Assert.IsFalse(g.Shaken);
+            g.CannonHit(4f);
+            Assert.IsTrue(g.Shaken);
+            Assert.IsTrue(Has(g, GruntEventKind.Shaken));
+            // 미리 들고 있던 방패(딱 맞춘 것이 아니다)로도 딱 맞춰 막은 만큼 길게 튕겨난다.
+            RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: g.Side);
+            Assert.AreEqual(3f, g.Timer, 0.03f);
+            // 다음 예고는 다시 처음부터다.
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            Assert.AreEqual(0f, g.Shake);
+
+            // 못 막으면 절반만 맞는다.
+            var h = Shaky();
+            RunUntil(h, x => x.Step == GruntStep.Rise);
+            for (int i = 0; i < 10; i++) h.CannonHit(4f);
+            float damage = 0f;
+            RunUntil(h, x =>
+            {
+                foreach (var e in x.Events) if (e.Kind == GruntEventKind.RobotHit) damage += e.Amount;
+                return x.Step == GruntStep.Recover;
+            });
+            Assert.AreEqual(7.5f, damage);
+        }
+
+        [Test]
         public void 돌진을_조금만_비키면_맞는다()
         {
             var g = Only(GruntAttack.Thrust);

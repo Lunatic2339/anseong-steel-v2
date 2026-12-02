@@ -91,6 +91,8 @@ namespace Anseong.Skirmish
         ThrustPassed,
         /// <summary>P1이 옆으로 한 걸음 비키기 시작함. Id -1 = 왼쪽, 1 = 오른쪽.</summary>
         SideStep,
+        /// <summary>P2의 포에 보스의 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
+        GruntShaken,
         /// <summary>마무리가 시작됨: 보스가 마지막 내려베기를 들고 시간이 느려진다.</summary>
         FinaleStarted,
         /// <summary>P1이 마지막 내려베기를 받아 냄. 이제 P2가 가슴을 쏜다.</summary>
@@ -210,6 +212,8 @@ namespace Anseong.Skirmish
         public PilotSide gruntSide;
         /// <summary>공격이 닿을 때까지 남은 초. 예고 중이 아니면 0.</summary>
         public float gruntImpactIn;
+        /// <summary>이번 예고가 P2의 포에 얼마나 흔들렸나(0~1).</summary>
+        public float gruntShake;
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
         public float gruntPosture;
         /// <summary>보스가 방금 막아 냈다(막는 자세를 보여 줄 남은 시간, 초).</summary>
