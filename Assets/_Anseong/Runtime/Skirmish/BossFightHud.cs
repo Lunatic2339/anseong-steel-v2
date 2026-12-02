@@ -477,7 +477,7 @@ namespace Anseong.Skirmish
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
             if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
-            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라" : "W A S D로 걸어 봐라";
+            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라. 오른손 B 버튼은 뒤로 확 빠지기다" : "W A S D로 걸어 봐라. 스페이스는 뒤로 확 빠지기다";
             return "좋다. 곧 시작한다";
         }
 

@@ -114,6 +114,31 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 뒤로_빠지기_0초45에_10을_물러나고_3초_뒤에_다시_쓸_수_있다()
+        {
+            var s = Fight(new[] { GruntAttack.Slam });
+            Play(s, 1f, mech: false, gunner: false);
+            var from = s.State.mech;
+            var away = (from - s.State.gruntPosition); away.y = 0f; away.Normalize();
+            void Step(bool dash, float seconds)
+            {
+                for (float t = 0f; t < seconds - 1e-4f; t += Dt) { s.SetMech(new MechInput { dash = dash }); s.SetGunner(default); s.Tick(Dt); }
+            }
+            Step(true, 0.2f);
+            float half = Vector3.Dot(s.State.mech - from, away);
+            Assert.Greater(half, 6f, "처음에 빠르다: 절반의 시간에 절반보다 훨씬 많이 간다");
+            Step(true, 0.3f);
+            Assert.AreEqual(10f, Vector3.Dot(s.State.mech - from, away), 0.3f);
+            Assert.Greater(s.State.dashCool, 2f);
+            // 누른 채로 있어도, 바로 다시 눌러도 또 빠지지 않는다.
+            Step(false, 0.1f); Step(true, 0.5f);
+            Assert.AreEqual(10f, Vector3.Dot(s.State.mech - from, away), 0.3f);
+            // 3초가 지나면 다시 된다.
+            Step(false, 2.5f); Step(true, 0.5f);
+            Assert.AreEqual(14f, Vector3.Dot(s.State.mech - from, away), 0.3f, "다시 빠지되 마당 끝(뒤로 14)에서 멈춘다");
+        }
+
+        [Test]
         public void P2가_짚은_땅이_3초_남는다()
         {
             var s = Fight(new[] { GruntAttack.Slam });

@@ -27,6 +27,10 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("\"기체 재기동\" 시간(초).")]
         public float rebootSeconds = 3f;
         [Min(0.5f)] public float mechSpeed = 4f;
+        [Header("뒤로 빠지기 (P1)")]
+        [Min(0f), Tooltip("버튼을 누르면 이만큼(m) 확 빠진다. 스틱을 밀고 있으면 그쪽으로, 아니면 보스에게서 멀어지는 쪽으로. 0이면 없다.")] public float dashDistance = 0f;
+        [Min(0.05f), Tooltip("빠지는 데 걸리는 시간(초). 처음에 빠르고 끝에 느려진다.")] public float dashSeconds = 0.45f;
+        [Min(0f), Tooltip("한 번 쓴 뒤 다시 쓸 수 있을 때까지(초).")] public float dashCooldown = 3f;
         [Min(0f), Tooltip("서 있다가 전속력이 되는 시간(초). 0 = 바로. 헤드셋에서 갑자기 출발하면 멀미가 난다.")]
         public float mechAccelSeconds = 0.4f;
         [Min(0f), Tooltip("전속력에서 멈추는 시간(초). 0 = 바로.")]
@@ -374,6 +378,8 @@ namespace Anseong.Skirmish
                 mechAccelSeconds = 0.7f, mechStopSeconds = 0.45f,
                 // 헬기가 싸움을 따라온다: 싸움터가 넓어지면 제자리 헬기에서는 싸움이 눈 밖으로 나간다.
                 heliFollowSpeed = 7f,
+                // 뒤로 빠지기(2026-12-02 선우): 0.45초에 10을 물러난다. 3초에 한 번. 물러나면 대검이 닿지 않는 규칙과 맞물려 '피하기'가 된다.
+                dashDistance = 10f, dashSeconds = 0.45f, dashCooldown = 3f,
                 bigShellTurn = 45f,
                 mechArea = Area(mech, facing, 18f, 6f, 14f, 10f),
                 gunnerPost = mech + facing * new Vector3(37f, 40f, 11f),
