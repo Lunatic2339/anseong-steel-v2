@@ -234,6 +234,13 @@ namespace Anseong.Skirmish
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
 
+        [Header("판단 (정해진 순서가 아니라 상황을 보고 패턴을 고른다)")]
+        [Tooltip("켜면 공격 목록을 순서대로 돌지 않는다. 목록은 '이 막에서 쓸 수 있는 공격'이 되고, 보스가 상황(로봇이 물러나는지, 잘 막는지, P2가 흔드는지, 거리)을 보고 짧은 묶음(패턴)을 고른다. 이동도 패턴에 딸려 있다.")]
+        public bool brain;
+        [Tooltip("판단의 무작위 씨앗. 같은 씨앗이면 같은 입력에 늘 같은 판이 나온다(테스트, 두 PC).")] public int brainSeed = 20261210;
+        [Min(0f), Tooltip("물러났다가 들어오는 패턴에서 물러나는 거리(m).")] public float backstep = 7f;
+        [Min(0f), Tooltip("한 묶음 안에서 공격과 공격 사이에 서 있는 시간(초). 짧아야 연속으로 몰아치는 것처럼 보인다.")] public float comboGap = 0.25f;
+
         [Header("P2가 예고를 흔든다")]
         [Min(0), Tooltip("보스가 대검을 든 동안(예고) P2의 포가 이만큼 맞으면 예고가 흔들린다: 그 일격은 방향만 맞춰 막아도 딱 맞춰 막은 것이 되고, 못 막아도 피해가 절반이다. 0이면 없다.")]
         public int shakeHits = 0;
@@ -418,6 +425,9 @@ namespace Anseong.Skirmish
             attackList = attacks;
             attackIndex = 0;
             onceUsed = 0;
+            // 막이 바뀌면 새 공격을 먼저 보여 주도록 기억을 지운다.
+            planned.Clear();
+            seenThisAct = 0;
         }
 
         /// <summary>재기동 뒤에 막의 처음 체력에서 다시 시작할 때.</summary>
@@ -543,12 +553,10 @@ namespace Anseong.Skirmish
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
                         if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds); break; }
-                        circleLeft = NextCircle();
-                        Enter(GruntStep.Idle, Settings.idleSeconds); break;
+                        Enter(GruntStep.Idle, AfterAttack()); break;
                     case GruntStep.Recover:
                         // 공격을 마칠 때마다 로봇 둘레를 조금 돈다(왼쪽, 오른쪽 번갈아).
-                        circleLeft = NextCircle();
-                        Enter(GruntStep.Idle, Settings.idleSeconds); break;
+                        Enter(GruntStep.Idle, AfterAttack()); break;
                     case GruntStep.Regroup:
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Frozen:
@@ -687,7 +695,8 @@ namespace Anseong.Skirmish
         {
             var away = SkirmishMath.Flat(Position - robot);
             if (away == Vector3.zero) away = Vector3.forward;
-            float distance = Held ? Settings.waitDistance : Settings.engageDistance + (Step == GruntStep.Regroup ? Settings.regroupBack : 0f);
+            float distance = Held ? Settings.waitDistance : Settings.engageDistance + (Step == GruntStep.Regroup ? Settings.regroupBack : 0f)
+                + (retreatFor > 0f ? Spec.backstep : 0f);
             var p = robot + away * distance;
             p.y = Position.y;
             return p;
@@ -738,7 +747,7 @@ namespace Anseong.Skirmish
         float NextCircle()
         {
             if (!Spec.plantFeet || Spec.circle <= 0f) return 0f;
-            circleSign = -circleSign;
+            circleSign = Spec.brain ? (Roll() < 0.5f ? -1f : 1f) : -circleSign;
             if (Avoid.HasValue)
             {
                 var away = SkirmishMath.Flat(Position - lastRobot);
@@ -746,16 +755,147 @@ namespace Anseong.Skirmish
                 float Near(Vector3 p) { var d = p - Avoid.Value; d.y = 0f; return d.magnitude; }
                 if (Near(Position + side * (circleSign * Spec.circle)) < Near(lastRobot) - 2f) circleSign = -circleSign;
             }
-            return circleSign * Spec.circle;
+            return circleSign * Spec.circle * (Spec.brain ? 0.7f + 0.6f * Roll() : 1f);
+        }
+
+        // ── 판단 ──
+        // 보스는 공격을 하나씩 순서대로 꺼내지 않는다. 묶음(패턴)을 하나 고르고, 그 묶음을 다 치면 다시 고른다.
+        // 고를 때 보는 것: 로봇이 물러나서 헛친 적이 있는가, 잇달아 막혔는가, 어느 공격이 들어갔는가, P2가 예고를 흔들었는가, 지금 거리.
+        // 묶음마다 이동이 딸려 있다: 바로 몰아치기(이동 없음), 옆으로 돌기, 한 발 물러났다 들어오기.
+
+        enum MoveStyle { Press, Circle, Back }
+        readonly Queue<GruntAttack> planned = new Queue<GruntAttack>();
+        readonly List<(GruntAttack[] attacks, MoveStyle move, float pause, float weight)> options = new List<(GruntAttack[], MoveStyle, float, float)>();
+        uint rng;
+        int blocksInRow, whiffsRecent, shakesRecent, thrustsDodged, patternsSinceSwarm = 9, seenThisAct;
+        GruntAttack lastLead = (GruntAttack)255, lastHit = (GruntAttack)255;
+        MoveStyle nextMove;
+        float nextPause, retreatFor;
+        /// <summary>지금 치고 있는 묶음에 남은 공격의 수(확인용).</summary>
+        public int PlannedLeft => planned.Count;
+        /// <summary>지금까지 고른 묶음의 수(확인용).</summary>
+        public int Patterns { get; private set; }
+
+        float Roll()
+        {
+            if (rng == 0) rng = (uint)Spec.brainSeed * 2654435761u + 1u;
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            return (rng & 0xFFFFFF) / (float)0x1000000;
+        }
+
+        /// <summary>다음 묶음을 고른다. pool은 이 막에서 쓸 수 있는 공격이다.</summary>
+        void Plan(GruntAttack[] pool)
+        {
+            Patterns++;
+            options.Clear();
+            var flat = Position - lastRobot; flat.y = 0f;
+            bool far = flat.magnitude > Settings.engageDistance + 3f;
+            void Add(float weight, MoveStyle move, float pause, params GruntAttack[] sequence)
+            {
+                if (weight <= 0f) return;
+                foreach (var a in sequence)
+                {
+                    if (Array.IndexOf(pool, a) < 0) return;
+                    if (a == GruntAttack.AimHeli && Solo) return;
+                    // 이 막에서 아직 안 보여 준 공격은 먼저 보여 준다.
+                    if ((seenThisAct & (1 << (int)a)) == 0) weight *= 2.5f;
+                }
+                // 같은 것으로 시작하는 묶음을 연달아 고르지 않는다.
+                if (sequence[0] == lastLead) weight *= 0.35f;
+                options.Add((sequence, move, pause, weight));
+            }
+            // 몰아치기: 왼쪽 오른쪽을 섞어 연달아.
+            Add(1f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
+            Add(1f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam);
+            // 같은 쪽 두 번: 방금 들어간 쪽이면 더 자주.
+            Add(lastHit == GruntAttack.Slam ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Slam);
+            Add(lastHit == GruntAttack.Swing ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Swing);
+            // 옆으로 돌아서 한 번.
+            Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Slam);
+            Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Swing);
+            // 잘 막으면 속인다.
+            Add(0.4f + 0.5f * blocksInRow, MoveStyle.Circle, 0.4f, GruntAttack.Feint);
+            Add(0.3f + 0.4f * blocksInRow, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Feint);
+            // 물러나서 피하면 돌진으로 쫓는다. 돌진을 잘 피하면 덜 쓴다.
+            Add((0.4f + 1.2f * whiffsRecent + (far ? 1f : 0f)) / (1f + thrustsDodged), MoveStyle.Back, 0.3f, GruntAttack.Thrust);
+            // 잘 막으면 딱 맞춰야 하는 큰 것을 섞는다. 물러났다가 들어오며.
+            Add(0.4f + 0.3f * blocksInRow, MoveStyle.Back, 0.8f, GruntAttack.BigSlam);
+            // P2가 예고를 흔들면 헬기를 노린다.
+            Add(0.25f + 0.9f * shakesRecent, MoveStyle.Circle, 0.4f, GruntAttack.AimHeli);
+            // 자폭 떼는 가끔만.
+            Add(patternsSinceSwarm >= 3 ? 0.35f : 0f, MoveStyle.Back, 0.6f, GruntAttack.CallSwarm);
+
+            if (options.Count == 0)
+            {
+                // 쓸 수 있는 묶음이 없으면(공격이 하나뿐인 보스 등) 목록의 것을 차례로.
+                planned.Enqueue(pool[attackIndex++ % pool.Length]);
+                nextMove = MoveStyle.Circle; nextPause = 0f;
+                return;
+            }
+            float total = 0f;
+            foreach (var o in options) total += o.weight;
+            float pick = Roll() * total;
+            var chosen = options[options.Count - 1];
+            foreach (var o in options)
+            {
+                pick -= o.weight;
+                if (pick <= 0f) { chosen = o; break; }
+            }
+            foreach (var a in chosen.attacks) planned.Enqueue(a);
+            nextMove = chosen.move; nextPause = chosen.pause;
+            lastLead = chosen.attacks[0];
+            patternsSinceSwarm = Array.IndexOf(chosen.attacks, GruntAttack.CallSwarm) >= 0 ? 0 : patternsSinceSwarm + 1;
+            // 기억은 조금씩 흐려진다.
+            whiffsRecent = Mathf.Max(0, whiffsRecent - 1);
+            shakesRecent = Mathf.Max(0, shakesRecent - 1);
+        }
+
+        /// <summary>
+        /// 공격 하나를 마치고 서는 시간을 돌려주고, 그동안의 이동을 정한다.
+        /// 묶음이 남아 있으면 짧게 서고 바로 다음 것을 친다. 묶음을 다 쳤으면 다음 묶음을 고르고 그 묶음의 이동(돌기, 물러났다 들어오기)을 한다.
+        /// </summary>
+        float AfterAttack()
+        {
+            if (!Spec.brain)
+            {
+                circleLeft = NextCircle();
+                return Settings.idleSeconds;
+            }
+            if (planned.Count > 0)
+            {
+                circleLeft = 0f; retreatFor = 0f;
+                return Spec.comboGap;
+            }
+            var pool = attackList != null && attackList.Length > 0 ? attackList
+                : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
+            Plan(pool);
+            circleLeft = nextMove == MoveStyle.Circle ? NextCircle() : 0f;
+            retreatFor = nextMove == MoveStyle.Back && Spec.plantFeet ? 0.9f : 0f;
+            return Settings.idleSeconds + nextPause;
+        }
+
+        /// <summary>일어난 일을 기억한다(다음 묶음을 고를 때 쓴다).</summary>
+        void Remember(GruntEventKind kind)
+        {
+            switch (kind)
+            {
+                case GruntEventKind.Blocked:
+                case GruntEventKind.PerfectBlocked: blocksInRow = Mathf.Min(blocksInRow + 1, 4); break;
+                case GruntEventKind.RobotHit: blocksInRow = 0; lastHit = Attack; break;
+                case GruntEventKind.Whiffed: whiffsRecent = Mathf.Min(whiffsRecent + 2, 4); break;
+                case GruntEventKind.ThrustPassed: thrustsDodged = Mathf.Min(thrustsDodged + 1, 3); whiffsRecent = 0; break;
+                case GruntEventKind.Shaken: shakesRecent = Mathf.Min(shakesRecent + 2, 4); break;
+            }
         }
 
         /// <summary>맞붙는 자리에 거의 와 있나.</summary>
-        bool Settled(Vector3 robot) => Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
+        bool Settled(Vector3 robot) => retreatFor <= 0f && Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
 
         /// <summary>공격 사이의 걸음: 먼저 로봇 둘레를 돌 만큼 돌고(옆걸음), 맞붙는 거리로 다가가거나 물러선다. 걷는 빠르기를 넘지 않는다.</summary>
         void Footwork(float dt, Vector3 robot)
         {
             float step = Spec.footSpeed * dt;
+            retreatFor = Mathf.Max(0f, retreatFor - dt);
             if (Mathf.Abs(circleLeft) > 0.01f)
             {
                 var away = SkirmishMath.Flat(Position - robot);
@@ -805,7 +945,13 @@ namespace Anseong.Skirmish
             var attacks = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
             Attack = GruntAttack.Slam;
-            for (int tries = 0; tries < attacks.Length; tries++)
+            if (Spec.brain)
+            {
+                if (planned.Count == 0) Plan(attacks);
+                Attack = planned.Dequeue();
+                seenThisAct |= 1 << (int)Attack;
+            }
+            else for (int tries = 0; tries < attacks.Length; tries++)
             {
                 var next = attacks[attackIndex % attacks.Length];
                 attackIndex++;
@@ -917,7 +1063,10 @@ namespace Anseong.Skirmish
             Timer = seconds + Mathf.Min(0f, Timer);
         }
 
-        void Emit(GruntEventKind kind, float amount = 0f) =>
+        void Emit(GruntEventKind kind, float amount = 0f)
+        {
+            Remember(kind);
             Events.Add(new GruntEvent { Kind = kind, Attack = Attack, Amount = amount });
+        }
     }
 }

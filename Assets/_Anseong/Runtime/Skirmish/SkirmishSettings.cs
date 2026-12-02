@@ -421,6 +421,8 @@ namespace Anseong.Skirmish
                             plantFeet = true, footSpeed = 9f, circle = 10f, reachMiss = 7f,
                             // P2가 예고를 흔든다: 대검을 든 동안 포 10발(쉬지 않고 1.25초)을 맞히면 그 일격은 막기 쉽고 약해진다.
                             shakeHits = 10,
+                            // 판단: 공격 목록을 순서대로 돌지 않고, 상황을 보고 묶음을 고른다(2026-12-02 선우). 목록은 그 막에서 쓸 수 있는 공격이다.
+                            brain = true,
                         },
                     },
                 },

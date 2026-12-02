@@ -13,7 +13,143 @@ namespace Anseong.Tests
         const float Dt = 0.02f;
         static readonly Vector3 Robot = new Vector3(0f, 0f, 65f);
 
-        static GruntSpec BossSpec() => SkirmishSettings.BossAct1().grunts[0].spec;
+        /// <summary>
+        /// 규칙(피해, 시간, 판정)을 재는 시험은 공격을 정해진 순서로 치는 보스로 한다. 판단(상황을 보고 고르기)은 아래의 판단 시험에서 따로 본다.
+        /// </summary>
+        static GruntSpec BossSpec()
+        {
+            var spec = SkirmishSettings.BossAct1().grunts[0].spec;
+            spec.brain = false;
+            return spec;
+        }
+
+        /// <summary>실제 게임과 같은 보스: 상황을 보고 묶음을 고른다.</summary>
+        static GruntSpec ThinkingSpec(int seed = 7)
+        {
+            var spec = SkirmishSettings.BossAct1().grunts[0].spec;
+            Assert.IsTrue(spec.brain, "보스전의 보스는 판단을 켠 채로 나온다");
+            spec.firstTimeScale = 1f;
+            spec.brainSeed = seed;
+            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Feint, GruntAttack.Thrust, GruntAttack.BigSlam, GruntAttack.AimHeli, GruntAttack.CallSwarm };
+            return spec;
+        }
+
+        /// <summary>보스가 고른 공격을 count개 모은다. play는 로봇이 어떻게 구는가(막는가, 어디에 있는가).</summary>
+        static List<GruntAttack> Chosen(GruntDuel g, int count, System.Func<GruntDuel, (Vector3 robot, bool guard)> play, System.Action<GruntDuel> each = null)
+        {
+            var list = new List<GruntAttack>();
+            var last = g.Step;
+            for (int i = 0; i < 200000 && list.Count < count; i++)
+            {
+                var (robot, guard) = play(g);
+                g.Tick(Dt, robot, guard, g.Side);
+                each?.Invoke(g);
+                if (g.Step == GruntStep.Rise && last != GruntStep.Rise) list.Add(g.Attack);
+                last = g.Step;
+            }
+            return list;
+        }
+
+        [Test]
+        public void 판단_같은_씨앗이면_같은_판이_나오고_씨앗이_다르면_달라진다()
+        {
+            List<GruntAttack> Run(int seed) => Chosen(new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(seed), null), 24, x => (Robot, true));
+            CollectionAssert.AreEqual(Run(7), Run(7));
+            CollectionAssert.AreNotEqual(Run(7), Run(8));
+        }
+
+        [Test]
+        public void 판단_쓸_수_있는_공격을_골고루_쓰고_순서가_되풀이되지_않는다()
+        {
+            var seen = Chosen(new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(), null), 40, x => (Robot, true));
+            foreach (var a in new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Feint, GruntAttack.Thrust, GruntAttack.BigSlam, GruntAttack.AimHeli, GruntAttack.CallSwarm })
+                CollectionAssert.Contains(seen, a, "40번 안에 한 번은 나와야 한다");
+            // 앞 열 개와 그다음 열 개가 같으면 순서대로 도는 것이다.
+            CollectionAssert.AreNotEqual(seen.GetRange(0, 10), seen.GetRange(10, 10));
+        }
+
+        [Test]
+        public void 판단_혼자_할_때는_헬기를_노리지_않는다()
+        {
+            var seen = Chosen(new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(), null, true), 40, x => (Robot, true));
+            CollectionAssert.DoesNotContain(seen, GruntAttack.AimHeli);
+        }
+
+        [Test]
+        public void 판단_로봇이_물러나서_피하면_돌진으로_쫓는다()
+        {
+            int Thrusts(bool retreat)
+            {
+                int total = 0;
+                for (int seed = 1; seed <= 6; seed++)
+                {
+                    var g = new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(seed), null);
+                    var robot = Robot;
+                    var seen = Chosen(g, 30, x =>
+                    {
+                        // 물러나는 로봇: 예고가 시작되면 보스에게서 멀어지고, 보스가 서 있을 때는 그 자리에 선다. 막지 않는다.
+                        if (retreat && (x.Step == GruntStep.Rise || x.Step == GruntStep.Hold || x.Step == GruntStep.Strike))
+                        {
+                            var away = robot - x.Position; away.y = 0f;
+                            robot += away.normalized * (8f * Dt);
+                        }
+                        return (robot, !retreat);
+                    });
+                    total += seen.Count(a => a == GruntAttack.Thrust);
+                }
+                return total;
+            }
+            Assert.Greater(Thrusts(true), Thrusts(false) * 1.5f, "물러나는 로봇에게 돌진을 훨씬 자주 쓴다");
+        }
+
+        [Test]
+        public void 판단_P2가_예고를_흔들면_헬기를_더_자주_노린다()
+        {
+            int Aims(bool shake)
+            {
+                int total = 0;
+                for (int seed = 1; seed <= 6; seed++)
+                {
+                    var g = new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(seed), null);
+                    var seen = Chosen(g, 30, x => (Robot, true), x =>
+                    {
+                        if (shake && (x.Step == GruntStep.Rise || x.Step == GruntStep.Hold)) x.CannonHit(4f);
+                    });
+                    total += seen.Count(a => a == GruntAttack.AimHeli);
+                }
+                return total;
+            }
+            Assert.Greater(Aims(true), Aims(false) * 1.5f);
+        }
+
+        [Test]
+        public void 판단_묶음_안에서는_바로_이어_치고_묶음_사이에는_자리를_옮긴다()
+        {
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(), null);
+            // 공격을 마치고 서기 시작한 때부터 다음 예고까지의 시간과 옮긴 거리. left는 그 사이에 새 묶음을 골랐으면 0, 같은 묶음을 이어 쳤으면 1.
+            var gaps = new List<(float seconds, float moved, int left)>();
+            float since = 0f; var at = g.Position; var last = g.Step; bool counting = false; int patternsAtLastRise = -1;
+            for (int i = 0; i < 60000 && gaps.Count < 30; i++)
+            {
+                g.Tick(Dt, Robot, true, g.Side);
+                if (g.Step == GruntStep.Idle && last != GruntStep.Idle) { since = 0f; at = g.Position; counting = true; }
+                if (counting) since += Dt;
+                if (g.Step == GruntStep.Rise && last != GruntStep.Rise)
+                {
+                    if (counting && patternsAtLastRise >= 0) gaps.Add((since, Vector3.Distance(at, g.Position), g.Patterns == patternsAtLastRise ? 1 : 0));
+                    patternsAtLastRise = g.Patterns;
+                    counting = false;
+                }
+                last = g.Step;
+            }
+            var inside = gaps.Where(x => x.left > 0).ToList();
+            var between = gaps.Where(x => x.left == 0).ToList();
+            Assert.Greater(inside.Count, 3, "묶음 안의 이음이 있어야 한다(둘 이상을 잇는 묶음)");
+            Assert.Greater(between.Count, 3);
+            Assert.Less(inside.Average(x => x.seconds), 0.5f, "묶음 안에서는 0.25초쯤 서고 바로 친다");
+            Assert.Greater(between.Average(x => x.seconds), inside.Average(x => x.seconds) + 0.3f, "묶음 사이에는 더 오래 선다");
+            Assert.Greater(between.Max(x => x.moved), 4f, "묶음 사이에 자리를 옮기는 때가 있다");
+        }
 
         /// <summary>로봇 앞 22에 서서 기본 자세가 된 보스.</summary>
         static GruntDuel Boss(GruntSpec spec = null, bool solo = false)
@@ -684,6 +820,8 @@ namespace Anseong.Tests
             var settings = SkirmishSettings.BossAct1();
             settings.grunts[0].spec.attacks = attacks;
             settings.grunts[0].spec.firstTimeScale = 1f;
+            // 규칙을 재는 시험이다: 정해진 순서로 친다.
+            settings.grunts[0].spec.brain = false;
             settings.droneEvery = 0f;
             var s = new SkirmishSession(settings) { Solo = solo };
             s.SetReady(true, true);
