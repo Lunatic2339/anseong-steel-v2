@@ -34,6 +34,8 @@ namespace Anseong.Skirmish
         SkirmishSession session;                                    // 서버만
         readonly SkirmishState shown = new SkirmishState();         // 클라이언트: 마지막으로 받은 상태
         readonly List<SkirmishEvent> pending = new List<SkirmishEvent>(32);
+        // 자동 확인의 결과에 적는다(이 PC가 규칙을 돌릴 때만 센다).
+        int countShaken, countStrongHits;
         SessionBootstrap bootstrap;
         GunnerInput remoteGunner;
         float remoteGunnerAt = -100f, accumulator, nextSend;
@@ -200,6 +202,8 @@ namespace Anseong.Skirmish
                 foreach (var e in session.Events)
                 {
                     pending.Add(e);
+                    if (e.Kind == SkirmishEventKind.GruntShaken) countShaken++;
+                    else if (e.Kind == SkirmishEventKind.MissileHit && e.Id == SkirmishSession.GruntTarget) countStrongHits++;
                     if (e.Kind == SkirmishEventKind.CannonShot || e.Kind == SkirmishEventKind.MechGunShot)
                         ShotRpc((byte)e.Kind, e.Id, e.From, e.To);
                     else EventRpc((byte)e.Kind, e.Id, e.From, e.To);
@@ -339,6 +343,8 @@ namespace Anseong.Skirmish
             public int gruntsDown;
             public float gruntHp;
             public int missiles;
+            // 둘이 주고받은 것: P2가 예고를 흔든 횟수, 강한 탄이 꽂힌 횟수.
+            public int shaken, strongHits;
             // 화면 그리는 시간(교전 중, 맵이 다 불러와진 뒤). 헤드셋은 한 장에 13.9ms(72Hz) 안쪽이어야 한다.
             public bool mapLoaded;
             public int frames, screenWidth, screenHeight;
@@ -364,6 +370,8 @@ namespace Anseong.Skirmish
         {
             if (autoResultPath == null) return;
             if (autoStarted < 0f) autoStarted = Time.unscaledTime;
+            // -autoNoWait: 사수 접속을 기다리지 않고 시작한다. 빈 자리는 자동 조작이 맡으므로 둘이 하는 규칙이 그대로 돈다(PC 한 대로 확인할 때).
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autoNoWait") >= 0) forcedStart = true;
             if (IsSpawned) autoWasServer = IsServer;
             var st = CurrentState;
             // 맵이 있으면 다 불러와지고 2초 뒤부터, 교전 중인 동안만 잰다.
@@ -385,7 +393,7 @@ namespace Anseong.Skirmish
                 hull = st.hull, elapsed = st.elapsed, furnace = st.furnace,
                 statesReceived = StatesReceived, gunnerInputsReceived = GunnerInputsReceived,
                 g3Alive = st.enemies[0].Alive, g4Alive = st.enemies[1].Alive, gruntsDown = st.gruntsDown,
-                gruntHp = st.gruntHp, missiles = st.missiles,
+                gruntHp = st.gruntHp, missiles = st.missiles, shaken = countShaken, strongHits = countStrongHits,
                 mapLoaded = mapLoader != null && mapLoader.Loaded, frames = frameMs.Count,
                 screenWidth = Screen.width, screenHeight = Screen.height,
             };

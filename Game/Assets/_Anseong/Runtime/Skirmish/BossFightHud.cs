@@ -45,7 +45,7 @@ namespace Anseong.Skirmish
 
         RectTransform canvas, root, reticle, weak;
         CanvasGroup group, bossAlpha;
-        Image bossFill, bossGhost, openFill, postureFill, heatRing, scanRing, weakRing, arcLeft, arcRight;
+        Image bossFill, bossGhost, openFill, postureFill, heatRing, scanRing, shakeRing, weakRing, arcLeft, arcRight;
         Image[] shots;
         readonly List<Image>[] partLines = new List<Image>[5];
         readonly Image[] partFlash = new Image[5];
@@ -361,6 +361,8 @@ namespace Anseong.Skirmish
             heatBack.fillAmount = 1f;
             heatRing = Ring("Heat", reticle, 84f, ringSprite, whiteColor);
             scanRing = Ring("Scan", reticle, 128f, ringSprite, greenColor);
+            // 보스가 대검을 든 동안 포를 맞히면 차오른다. 다 차면 예고가 흔들린 것이다.
+            shakeRing = Ring("Shake", reticle, 106f, ringSprite, new Color(1f, 0.72f, 0.2f, 1f));
             shots = new Image[3];
             for (int i = 0; i < shots.Length; i++)
             {
@@ -729,6 +731,12 @@ namespace Anseong.Skirmish
                 bool scanning = boss && st.weakTimer <= 0f && st.lockTarget == SkirmishSession.GruntTarget;
                 scanRing.enabled = scanning;
                 scanRing.fillAmount = st.lockProgress;
+                // 흔들림: 차오르는 동안은 고리가 차고, 다 차면 일격이 올 때까지 깜빡인다.
+                shakeRing.enabled = boss && st.gruntShake > 0f;
+                shakeRing.fillAmount = st.gruntShake;
+                var amber = shakeRing.color;
+                amber.a = st.gruntShake >= 1f ? 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(now * 9f)) : 0.9f;
+                shakeRing.color = amber;
             }
 
             // P2: 가장 가까운 자폭 드론이 시야 밖이면 가장자리에 오는 쪽 화살표.
