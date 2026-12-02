@@ -238,6 +238,11 @@ namespace Anseong.Skirmish
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
 
+        [Min(0.3f), Tooltip("템포. 1보다 크면 그만큼 느리다: 예고(드는 시간, 버티는 시간, 내려치는 시간), 공격 뒤의 회복, 공격 사이에 서 있는 시간이 모두 이 배가 된다. 튕겨난 시간(틈)은 그대로다.")]
+        public float tempo = 1f;
+        [Min(0.1f), Tooltip("맷집. 받는 피해를 이 값으로 나눈다(자세가 쌓이는 것은 그대로). 체력 숫자와 막이 바뀌는 지점은 두고 한 판의 길이만 늘릴 때 쓴다.")]
+        public float toughness = 1f;
+
         [Header("판단 (정해진 순서가 아니라 상황을 보고 패턴을 고른다)")]
         [Tooltip("켜면 공격 목록을 순서대로 돌지 않는다. 목록은 '이 막에서 쓸 수 있는 공격'이 되고, 보스가 상황(로봇이 물러나는지, 잘 막는지, P2가 흔드는지, 거리)을 보고 짧은 묶음(패턴)을 고른다. 이동도 패턴에 딸려 있다.")]
         public bool brain;
@@ -462,6 +467,7 @@ namespace Anseong.Skirmish
         float Lose(float amount, float least)
         {
             float before = Hp;
+            amount /= Mathf.Max(0.1f, Spec.toughness);
             Hp = Mathf.Max(Mathf.Min(Hp, Mathf.Max(least, HpFloor)), Hp - Mathf.Max(0f, amount));
             return before - Hp;
         }
@@ -613,7 +619,7 @@ namespace Anseong.Skirmish
                     case GruntStep.Strike: Impact(guarding, guardSide); break;
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
-                        if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds); break; }
+                        if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds * Spec.tempo); break; }
                         Enter(GruntStep.Idle, AfterAttack()); break;
                     case GruntStep.Recover:
                         // 공격을 마칠 때마다 로봇 둘레를 조금 돈다(왼쪽, 오른쪽 번갈아).
@@ -949,12 +955,12 @@ namespace Anseong.Skirmish
             if (!Spec.brain)
             {
                 circleLeft = NextCircle();
-                return Settings.idleSeconds;
+                return Settings.idleSeconds * Spec.tempo;
             }
             if (planned.Count > 0)
             {
                 circleLeft = 0f; retreatFor = 0f;
-                return Spec.comboGap;
+                return Spec.comboGap * Spec.tempo;
             }
             var pool = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
@@ -985,7 +991,7 @@ namespace Anseong.Skirmish
                 if (far > Spec.lure * 0.5f) { lurePoint = best; lureFor = Spec.lureWait + far / Mathf.Max(0.1f, Spec.footSpeed); }
                 else circleLeft = NextCircle();
             }
-            return Settings.idleSeconds + nextPause;
+            return (Settings.idleSeconds + nextPause) * Spec.tempo;
         }
 
         /// <summary>일어난 일을 기억한다(다음 묶음을 고를 때 쓴다).</summary>
@@ -1115,7 +1121,7 @@ namespace Anseong.Skirmish
                 default: holdFor = Spec.holdSeconds; break;
             }
             int bit = 1 << (int)Attack;
-            phaseScale = Mathf.Max(0.1f, TelegraphScale) * ((attacksSeen & bit) == 0 ? Mathf.Max(1f, Spec.firstTimeScale) : 1f);
+            phaseScale = Mathf.Max(0.1f, TelegraphScale) * Spec.tempo * ((attacksSeen & bit) == 0 ? Mathf.Max(1f, Spec.firstTimeScale) : 1f);
             attacksSeen |= bit;
             Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
             Emit(GruntEventKind.TelegraphStarted);
@@ -1127,21 +1133,21 @@ namespace Anseong.Skirmish
             if (Breaker)
             {
                 Breaker = false;
-                Enter(GruntStep.Recover, s.recoverSeconds);
+                Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                 Emit(GruntEventKind.WeaponsBroken);
                 return;
             }
             // 물러나 있으면 대검이 닿지 않는다. 피해도 없고 틈도 없다(틈은 막아야 난다).
             if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam) && OutOfReach())
             {
-                Enter(GruntStep.Recover, s.recoverSeconds);
+                Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                 Emit(GruntEventKind.Whiffed);
                 return;
             }
             switch (Attack)
             {
                 case GruntAttack.CallSwarm:
-                    Enter(GruntStep.Recover, s.recoverSeconds);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                     Emit(GruntEventKind.SwarmCalled);
                     return;
                 case GruntAttack.AimHeli:
@@ -1152,7 +1158,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.Blocked);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                     Emit(GruntEventKind.HeliShot);
                     return;
                 case GruntAttack.Thrust:
@@ -1168,7 +1174,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.ThrustPassed);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                     Emit(GruntEventKind.RobotHit, Spec.thrustDamage);
                     return;
                 case GruntAttack.BigSlam:
@@ -1179,7 +1185,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.PerfectBlocked);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
                     if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage * (Shaken ? 0.5f : 1f));
                     return;
             }
@@ -1190,7 +1196,7 @@ namespace Anseong.Skirmish
                 Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
                 return;
             }
-            Enter(GruntStep.Recover, s.recoverSeconds);
+            Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
             Emit(GruntEventKind.RobotHit, s.hitDamage * (Shaken ? 0.5f : 1f));
         }
 

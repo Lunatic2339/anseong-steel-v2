@@ -21,7 +21,7 @@ namespace Anseong.Skirmish
         }
 
         [Header("전체")]
-        [SerializeField, Range(0f, 1f)] float master = 0.8f;
+        [SerializeField, Range(0f, 1f)] float master = 0.5f;
         [SerializeField, Range(0f, 1f), Tooltip("음악 크기. 0 = 끔.")] float musicVolume = 0.35f;
         [SerializeField, Range(0f, 1f), Tooltip("공장 배경음 크기.")] float ambienceVolume = 0.3f;
         [SerializeField, Min(1f), Tooltip("자리에서 나는 소리가 이 거리(m)까지는 줄지 않는다. 로봇이 35m라 크게 잡는다.")] float nearDistance = 30f;

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Anseong.Core;
 using Anseong.Net;
 using Unity.Netcode;
@@ -336,6 +337,9 @@ namespace Anseong.Skirmish
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         string autoResultPath;
         string autoShots;
+        float mechFarthest, bossFarthest, audioPeak;
+        int audioPlayingMost;
+        readonly float[] audioBuffer = new float[256];
         Texture2D shotTexture;
 
         /// <summary>이번 프레임이 다 그려진 뒤의 화면을 그림 파일로 남긴다.</summary>
@@ -363,6 +367,13 @@ namespace Anseong.Skirmish
             public int gruntsDown;
             public float gruntHp;
             public int missiles;
+            // 싸움이 싸움터를 얼마나 옮겨 다녔나: 로봇과 보스가 처음 자리에서 가장 멀리 간 거리(m). 자동 조작의 솜씨, 재기동이 남은 횟수.
+            public float mechFarthest, bossFarthest, skill;
+            // 소리 진단: 게임이 내보낸 소리 신호의 가장 큰 값(0이면 아무 소리도 안 나갔다), 동시에 재생된 음원의 최대 수, 켜진 귀(AudioListener)의 수, 전체 음량, 출력 방식.
+            public float audioPeak, listenerVolume;
+            public int audioPlayingMost, listeners;
+            public string audioOutput;
+            public int rebootsLeft;
             // 둘이 주고받은 것: P2가 예고를 흔든 횟수, 강한 탄이 꽂힌 횟수.
             public int shaken, strongHits;
             // 화면 그리는 시간(교전 중, 맵이 다 불러와진 뒤). 헤드셋은 한 장에 13.9ms(72Hz) 안쪽이어야 한다.
@@ -379,6 +390,10 @@ namespace Anseong.Skirmish
         {
             autoResultPath = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-skirmishAuto");
             if (autoResultPath != null && local != null) local.UseBot = true;
+            // -autoSkill 0.6: 자동 조작이 사람처럼 실수한다(한 판의 길이를 어림할 때).
+            var skill = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-autoSkill");
+            if (skill != null && float.TryParse(skill, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float skillValue))
+                SkirmishBots.Skill = Mathf.Clamp01(skillValue);
             if (autoResultPath == null) return;
             mapLoader = FindAnyObjectByType<SkirmishMapLoader>();
             // 그리는 시간을 재려면 화면 주사율에 묶이지 않아야 한다.
@@ -394,6 +409,20 @@ namespace Anseong.Skirmish
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autoNoWait") >= 0) forcedStart = true;
             if (IsSpawned) autoWasServer = IsServer;
             var st = CurrentState;
+            // 소리 진단: 지금 나가는 소리 신호의 크기와 재생 중인 음원의 수.
+            AudioListener.GetOutputData(audioBuffer, 0);
+            for (int i = 0; i < audioBuffer.Length; i++) audioPeak = Mathf.Max(audioPeak, Mathf.Abs(audioBuffer[i]));
+            if (Time.frameCount % 15 == 0)
+            {
+                int playing = 0;
+                foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None)) if (source.isPlaying && source.volume > 0.01f) playing++;
+                audioPlayingMost = Mathf.Max(audioPlayingMost, playing);
+            }
+            if (st.phase == SkirmishPhase.Fighting && st.GruntAlive)
+            {
+                mechFarthest = Mathf.Max(mechFarthest, Vector3.Distance(st.mech, settings.mechStart));
+                if (settings.grunts != null && settings.grunts.Length > 0) bossFarthest = Mathf.Max(bossFarthest, Vector3.Distance(st.gruntPosition, settings.grunts[0].start));
+            }
             // -autoShots <폴더>: 실제로 도는 게임 화면을 0.2초마다 그림으로 남긴다(창을 띄워서 돌릴 때만. -batchmode에서는 화면을 그리지 않는다).
             // 에디터의 사진 찍기와 달리 동작 사이의 이음과 입자 효과가 게임에서 보이는 그대로 찍힌다. -autoAsGunner를 같이 주면 혼자 하는 판을 P2 눈으로 본다.
             if (autoShots == null) autoShots = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-autoShots") ?? "";
@@ -424,6 +453,10 @@ namespace Anseong.Skirmish
                 statesReceived = StatesReceived, gunnerInputsReceived = GunnerInputsReceived,
                 g3Alive = st.enemies[0].Alive, g4Alive = st.enemies[1].Alive, gruntsDown = st.gruntsDown,
                 gruntHp = st.gruntHp, missiles = st.missiles, shaken = countShaken, strongHits = countStrongHits,
+                mechFarthest = mechFarthest, bossFarthest = bossFarthest, skill = SkirmishBots.Skill, rebootsLeft = st.rebootsLeft,
+                audioPeak = audioPeak, audioPlayingMost = audioPlayingMost, listenerVolume = AudioListener.volume,
+                listeners = FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(l => l.enabled),
+                audioOutput = AudioSettings.GetConfiguration().speakerMode + " " + AudioSettings.outputSampleRate + "Hz" + (AudioListener.pause ? " paused" : ""),
                 mapLoaded = mapLoader != null && mapLoader.Loaded, frames = frameMs.Count,
                 screenWidth = Screen.width, screenHeight = Screen.height,
             };
