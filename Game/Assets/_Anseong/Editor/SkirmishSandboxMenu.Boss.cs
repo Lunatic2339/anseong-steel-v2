@@ -16,6 +16,113 @@ namespace Anseong.EditorTools
         public const string BossAct1ScenePath = "Assets/_Anseong/Scenes/Sandbox/Sandbox_BossAct1.unity";
         public const string MapBossAct1ScenePath = "Assets/_Anseong/Scenes/Sandbox/BossAct1_OnMap.unity";
         const float BossSwordLength = 26f;
+        const string BossSwordFolder = "Assets/_Anseong/Art/BossMecha/Sword/";
+
+        /// <summary>
+        /// 만든 대검 모델을 대검 자리(parent)에 맞춰 넣는다. 자리의 약속: 가운데가 손에서 날 쪽으로 길이의 절반, +Z가 날 끝 쪽, +Y가 날(베는 쪽).
+        /// 모델이 어느 쪽으로 누워 있든 꼭짓점을 재서 맞춘다: 가장 긴 쪽이 길이, 양 끝 가운데 가는 쪽이 손잡이, 두께가 얇은 쪽이 날.
+        /// 손잡이 가운데(손잡이 끝에서 길이의 13%)가 손에 오고, 거기서 날 끝까지가 BossSwordLength가 되게 키운다.
+        /// </summary>
+        static bool BossSwordModel(Transform parent)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BossSwordFolder + "BossSword.fbx");
+            if (asset == null) return false;
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            model.name = "Sword model";
+            var filter = model.GetComponentInChildren<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null) { Object.DestroyImmediate(model); return false; }
+            // 꼭짓점을 모델 뿌리 기준으로 옮겨 잰다.
+            var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            var points = filter.sharedMesh.vertices.Select(v => toRoot.MultiplyPoint3x4(v)).ToArray();
+            var min = points.Aggregate(Vector3.Min); var max = points.Aggregate(Vector3.Max);
+            var size = max - min;
+            int longAxis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            int a = (longAxis + 1) % 3, b = (longAxis + 2) % 3;
+            int thinAxis = size[a] < size[b] ? a : b;      // 날의 두께
+            int wideAxis = thinAxis == a ? b : a;          // 날의 폭(등 ↔ 날)
+            // 손잡이 쪽: 양 끝 10%에서 폭이 좁은 쪽.
+            float Width(float from, float to)
+            {
+                float lo = float.MaxValue, hi = float.MinValue;
+                foreach (var p in points)
+                {
+                    float t = (p[longAxis] - min[longAxis]) / size[longAxis];
+                    if (t < from || t > to) continue;
+                    lo = Mathf.Min(lo, p[wideAxis]); hi = Mathf.Max(hi, p[wideAxis]);
+                }
+                return hi - lo;
+            }
+            bool gripAtMin = Width(0f, 0.1f) < Width(0.9f, 1f);
+            // 날 쪽: 날 몸통(손잡이에서 30~80%)에서 폭의 위쪽 1/4과 아래쪽 1/4 가운데 두께가 얇은 쪽.
+            float Thick(bool upper)
+            {
+                float lo = float.MaxValue, hi = float.MinValue;
+                foreach (var p in points)
+                {
+                    float t = (p[longAxis] - min[longAxis]) / size[longAxis];
+                    if (gripAtMin) t = 1f - t;
+                    if (t < 0.2f || t > 0.7f) continue;
+                    float w = (p[wideAxis] - min[wideAxis]) / size[wideAxis];
+                    if (upper ? w < 0.75f : w > 0.25f) continue;
+                    lo = Mathf.Min(lo, p[thinAxis]); hi = Mathf.Max(hi, p[thinAxis]);
+                }
+                return hi - lo;
+            }
+            bool edgeAtMax = Thick(true) < Thick(false);
+            Vector3 Axis(int i, float sign) { var v = Vector3.zero; v[i] = sign; return v; }
+            var tipDirection = Axis(longAxis, gripAtMin ? 1f : -1f);
+            var edgeDirection = Axis(wideAxis, edgeAtMax ? 1f : -1f);
+            float scale = BossSwordLength / (size[longAxis] * 0.87f);
+            // 손잡이 가운데: 손잡이 끝에서 13%, 폭과 두께는 손잡이 쪽 끝의 가운데.
+            var grip = (min + max) * 0.5f;
+            grip[longAxis] = gripAtMin ? min[longAxis] + size[longAxis] * 0.13f : max[longAxis] - size[longAxis] * 0.13f;
+            float gLo = float.MaxValue, gHi = float.MinValue;
+            foreach (var p in points)
+            {
+                float t = (p[longAxis] - min[longAxis]) / size[longAxis];
+                if (gripAtMin ? t > 0.16f || t < 0.1f : t < 0.84f || t > 0.9f) continue;
+                gLo = Mathf.Min(gLo, p[wideAxis]); gHi = Mathf.Max(gHi, p[wideAxis]);
+            }
+            if (gHi > gLo) grip[wideAxis] = (gLo + gHi) * 0.5f;
+
+            model.transform.SetParent(parent, false);
+            // 모델의 (날 끝 쪽, 날 쪽)을 자리의 (+Z, +Y)로 돌린다.
+            var rotation = Quaternion.Inverse(Quaternion.LookRotation(tipDirection, edgeDirection));
+            model.transform.localRotation = rotation;
+            model.transform.localScale = Vector3.one * scale;
+            model.transform.localPosition = new Vector3(0f, 0f, -BossSwordLength * 0.5f) - rotation * (grip * scale);
+
+            // 재질: 바탕색, 쇠 느낌, 올록볼록, 빛나는 녹색.
+            Texture2D Image(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>(BossSwordFolder + "BossSword_" + name + ".png");
+            var normalImporter = AssetImporter.GetAtPath(BossSwordFolder + "BossSword_normal.png") as TextureImporter;
+            if (normalImporter != null && normalImporter.textureType != TextureImporterType.NormalMap)
+            {
+                normalImporter.textureType = TextureImporterType.NormalMap;
+                normalImporter.SaveAndReimport();
+            }
+            string materialPath = BossSwordFolder + "BossSword.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (material == null) { material = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(material, materialPath); }
+            material.shader = Shader.Find("Standard");
+            material.mainTexture = Image("base_color");
+            material.color = Color.white;
+            if (Image("metallic") != null) { material.SetTexture("_MetallicGlossMap", Image("metallic")); material.EnableKeyword("_METALLICGLOSSMAP"); }
+            material.SetFloat("_GlossMapScale", 0.5f);
+            material.SetFloat("_Glossiness", 0.45f);
+            if (Image("normal") != null) { material.SetTexture("_BumpMap", Image("normal")); material.EnableKeyword("_NORMALMAP"); }
+            if (Image("emission") != null)
+            {
+                material.SetTexture("_EmissionMap", Image("emission"));
+                material.SetColor("_EmissionColor", Color.white * 2.5f);
+                material.EnableKeyword("_EMISSION");
+                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            EditorUtility.SetDirty(material);
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
+            foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
+            Debug.Log($"[BossSword] long {longAxis}, grip at {(gripAtMin ? "min" : "max")}, edge at {(edgeAtMax ? "max" : "min")} of axis {wideAxis}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
+            return true;
+        }
         /// <summary>보스의 키(m). 발 동작의 빠르기를 맞출 때 쓴다.</summary>
         const float BossHeightForMotion = 35f;
 
@@ -195,11 +302,16 @@ namespace Anseong.EditorTools
             var plate = Lit("BossHilt", new Color(0.16f, 0.2f, 0.14f));
             var edge = Unlit("BossEdge", new Color(0.6f, 1f, 0.3f));
 
-            var sword = new GameObject("Boss sword (임시)").transform;
+            // 대검: 만든 모델(Art/BossMecha/Sword, 출처.md)이 있으면 그것을, 없으면 임시 판자를 쓴다.
+            var sword = new GameObject("Boss sword").transform;
             sword.SetParent(root, false);
-            Box("Blade", sword, new Vector3(0f, 0f, 1f), new Vector3(0.6f, 3.4f, BossSwordLength - 2f), steel);
-            Box("Blade edge", sword, new Vector3(0f, 1.75f, 1f), new Vector3(0.2f, 0.25f, BossSwordLength - 2.5f), edge);
-            Box("Crossguard", sword, new Vector3(0f, 0f, -BossSwordLength * 0.5f + 1.5f), new Vector3(1f, 5f, 0.8f), plate);
+            if (!BossSwordModel(sword))
+            {
+                sword.name = "Boss sword (임시)";
+                Box("Blade", sword, new Vector3(0f, 0f, 1f), new Vector3(0.6f, 3.4f, BossSwordLength - 2f), steel);
+                Box("Blade edge", sword, new Vector3(0f, 1.75f, 1f), new Vector3(0.2f, 0.25f, BossSwordLength - 2.5f), edge);
+                Box("Crossguard", sword, new Vector3(0f, 0f, -BossSwordLength * 0.5f + 1.5f), new Vector3(1f, 5f, 0.8f), plate);
+            }
 
             var puppet = root.gameObject.AddComponent<BossPuppet>();
             puppet.Bind(swordArm, shieldArm, sword, null, BossSwordLength);

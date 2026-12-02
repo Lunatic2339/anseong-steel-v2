@@ -1,0 +1,7 @@
+Design a colossal greatsword that belongs to the giant green military combat robot shown in the reference image. Match the robot's design language exactly: the same olive and dark military green armor plating with chipped paint, dark gunmetal mechanical parts, a small panel of green digital camouflage, white stencil markings, and the same neon green glowing lights.
+
+Show ONLY the sword, no robot, no hand. Strict flat orthographic side view, the sword perfectly horizontal and straight, tip pointing left, grip on the right, the whole sword inside the frame with margin, centered on a plain pure white background, no shadow, no text.
+
+Shape: a massive slab-like single-edged blade, very wide (blade width about one quarter of blade length), nearly uniform width, with a blunt diagonal chisel tip. The cutting edge is the bottom side, with a thin neon green glowing energy line running along its whole length. The top side (spine) carries a bulky armored housing of bolted green armor plates, vents, pistons and cable conduits like the robot's armor. A boxy mechanical crossguard, a thick short two-handed grip with ribbed black rubber segments, and a heavy block pommel.
+
+Photorealistic hard-surface concept render, studio lighting, weathered metal with scratches, soot and worn edges. Heavy, brutal, industrial. Not fantasy, no ornament, no runes.
