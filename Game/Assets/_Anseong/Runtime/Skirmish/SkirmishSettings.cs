@@ -86,6 +86,7 @@ namespace Anseong.Skirmish
         [Tooltip("예고 중 이만큼 맞으면 발사가 끊긴다. 메카 혼자서는 못 넘고 둘이 같이 쏘면 넘는다.")]
         [Min(1f)] public float g3InterruptDamage = 60f;
         [Min(1f)] public float bigShellSpeed = 16f;
+        [Min(0f), Tooltip("자폭 드론이 로봇을 따라 방향을 트는 빠르기(도/초). 0이면 쏜 방향 그대로 간다.")] public float bigShellTurn = 0f;
         [Tooltip("요격 판정 반지름(m).")]
         public float bigShellRadius = 3.5f;
         [Tooltip("요격에 필요한 기관포 명중 수.")]
@@ -326,10 +327,10 @@ namespace Anseong.Skirmish
             s.grunts != null && index >= 0 && index < s.grunts.Length && s.grunts[index].spec.openOnlyWhenStaggered;
 
         /// <summary>로봇이 걸을 수 있는 네모(월드 축에 맞춘 것). center에서 facing 기준 좌우 side, 뒤로 back, 앞으로 front.</summary>
-        static Vector4 Area(Vector3 center, Quaternion facing, float side, float back, float front)
+        static Vector4 Area(Vector3 center, Quaternion facing, float left, float right, float back, float front)
         {
             float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
-            foreach (var corner in new[] { new Vector3(-side, 0f, -back), new Vector3(side, 0f, -back), new Vector3(-side, 0f, front), new Vector3(side, 0f, front) })
+            foreach (var corner in new[] { new Vector3(-left, 0f, -back), new Vector3(right, 0f, -back), new Vector3(-left, 0f, front), new Vector3(right, 0f, front) })
             {
                 var p = center + facing * corner;
                 minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z);
@@ -345,12 +346,14 @@ namespace Anseong.Skirmish
                 mechStart = mech,
                 mechYaw = yaw,
                 // 로봇이 걷는다(2026-12-01 선우): 앞뒤와 옆으로 스틱 이동. 방향은 사람이 몸을 돌려 정한다. 옆으로 튕겨 비키는 한 걸음은 뺀다.
-                // 마당: 로봇의 처음 자리에서 좌우 18, 뒤로 14, 앞으로 10. 보스는 늘 22 앞을 따라온다.
+                // 마당: 로봇의 처음 자리에서 왼쪽 18, 오른쪽 6, 뒤로 14, 앞으로 10.
+                // 오른쪽(헬기 쪽)이 좁은 까닭: 헬기 바로 밑으로 들어가면 P2의 눈에서 기수에 가려 로봇도 보스도 안 보인다(2026-12-02 P2 화면에서 확인).
                 sideStepDistance = 0f,
                 mechSpeed = 8f,
                 // 무거운 몸: 전속력까지 0.7초, 멈추는 데 0.45초(약 1.8 밀리며 선다).
                 mechAccelSeconds = 0.7f, mechStopSeconds = 0.45f,
-                mechArea = Area(mech, facing, 18f, 14f, 10f),
+                bigShellTurn = 45f,
+                mechArea = Area(mech, facing, 18f, 6f, 14f, 10f),
                 gunnerPost = mech + facing * new Vector3(37f, 40f, 11f),
                 gunnerYaw = yaw - 90f,
                 gunnerStart = mech + facing * new Vector3(14f, 2f, 0f),

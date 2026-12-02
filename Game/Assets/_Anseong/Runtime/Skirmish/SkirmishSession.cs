@@ -450,7 +450,7 @@ namespace Anseong.Skirmish
                     gruntWait -= dt;
                     if (gruntWait > 0f) return;
                     var wave = s.grunts[nextWave];
-                    grunt = new GruntDuel(wave.start, wave.spec, s.grunt, Solo);
+                    grunt = new GruntDuel(wave.start, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
                     st.gruntIndex = nextWave++;
                     waveShellDone = false;
                     StartActs();
@@ -870,7 +870,7 @@ namespace Anseong.Skirmish
             {
                 id = nextShellId++, kind = ShellKind.BigShell, position = from,
                 velocity = (to - from).normalized * speed, target = -1, hitsLeft = s.bigShellHits,
-                life = Vector3.Distance(from, to) / speed + 1.5f,
+                life = Vector3.Distance(from, to) / speed + (s.bigShellTurn > 0f ? 4f : 1.5f),
             };
             State.shells.Add(shell);
             Emit(SkirmishEventKind.ShellFired, shell.id, from, to);
@@ -1216,6 +1216,12 @@ namespace Anseong.Skirmish
                 switch (shell.kind)
                 {
                     case ShellKind.BigShell:
+                        // 로봇이 걸어 다니므로 자폭 드론은 로봇을 따라 방향을 튼다(걸어서 그냥 벗어나지 못한다. 막거나 P2가 쏴야 한다).
+                        if (s.bigShellTurn > 0f)
+                        {
+                            var want = (MechChest - shell.position).normalized * shell.velocity.magnitude;
+                            shell.velocity = Vector3.RotateTowards(shell.velocity, want, s.bigShellTurn * Mathf.Deg2Rad * dt, 0f);
+                        }
                         shell.position += shell.velocity * dt;
                         if (Vector3.Distance(shell.position, MechChest) <= s.bigShellContact)
                         {

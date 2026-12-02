@@ -547,6 +547,14 @@ namespace Anseong.EditorTools
                 camera.transform.SetPositionAndRotation(settings.gunnerPost, Quaternion.LookRotation(fight - settings.gunnerPost));
                 Hud(SkirmishSeat.Gunner);
                 Shot("5b-scan-p2", settings.gunnerPost, fight, 90f);
+                // 흔들림 고리(주황): 차오르는 중과 다 찬 때. 화면 표시만 보려고 값을 직접 넣는다.
+                foreach (float shake in new[] { 0.6f, 1f })
+                {
+                    session.State.gruntShake = shake;
+                    Hud(SkirmishSeat.Gunner);
+                    Shot(shake < 1f ? "5b2-shake-filling-p2" : "5b3-shake-full-p2", settings.gunnerPost, fight, 90f);
+                }
+                session.State.gruntShake = 0f;
                 // 약점 셋(등, 어깨, 옆구리)이 P2 눈에 보이는지 하나씩 찍는다. 취소하고 놓으면 쏘지 않고 다음 약점으로 넘어간다.
                 string[] spots = { "back", "shoulder", "flank" };
                 for (int spot = 0; spot < spots.Length; spot++)

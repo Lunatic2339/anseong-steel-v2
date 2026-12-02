@@ -543,11 +543,11 @@ namespace Anseong.Skirmish
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
                         if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds); break; }
-                        circleLeft = Spec.plantFeet ? (circleSign = -circleSign) * Spec.circle : 0f;
+                        circleLeft = NextCircle();
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Recover:
                         // 공격을 마칠 때마다 로봇 둘레를 조금 돈다(왼쪽, 오른쪽 번갈아).
-                        circleLeft = Spec.plantFeet ? (circleSign = -circleSign) * Spec.circle : 0f;
+                        circleLeft = NextCircle();
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
                     case GruntStep.Regroup:
                         Enter(GruntStep.Idle, Settings.idleSeconds); break;
@@ -730,6 +730,24 @@ namespace Anseong.Skirmish
         }
 
         float circleLeft, circleSign = -1f, settling;
+
+        /// <summary>보스가 이 점(헬기 자리)에 로봇보다 가까워지는 쪽으로는 돌지 않는다. 헬기 밑으로 들어가면 P2의 눈에서 기수에 가린다.</summary>
+        public Vector3? Avoid;
+
+        /// <summary>다음에 로봇 둘레를 돌 거리(부호가 방향). 왼쪽과 오른쪽을 번갈아 고르되, Avoid에 가까워지는 쪽이면 반대로 돈다.</summary>
+        float NextCircle()
+        {
+            if (!Spec.plantFeet || Spec.circle <= 0f) return 0f;
+            circleSign = -circleSign;
+            if (Avoid.HasValue)
+            {
+                var away = SkirmishMath.Flat(Position - lastRobot);
+                var side = Vector3.Cross(Vector3.up, away == Vector3.zero ? Vector3.forward : away);
+                float Near(Vector3 p) { var d = p - Avoid.Value; d.y = 0f; return d.magnitude; }
+                if (Near(Position + side * (circleSign * Spec.circle)) < Near(lastRobot) - 2f) circleSign = -circleSign;
+            }
+            return circleSign * Spec.circle;
+        }
 
         /// <summary>맞붙는 자리에 거의 와 있나.</summary>
         bool Settled(Vector3 robot) => Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
