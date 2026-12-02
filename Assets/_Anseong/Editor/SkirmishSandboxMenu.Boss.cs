@@ -23,14 +23,20 @@ namespace Anseong.EditorTools
         /// 모델이 어느 쪽으로 누워 있든 꼭짓점을 재서 맞춘다: 가장 긴 쪽이 길이, 양 끝 가운데 가는 쪽이 손잡이, 두께가 얇은 쪽이 날.
         /// 손잡이 가운데(손잡이 끝에서 길이의 13%)가 손에 오고, 거기서 날 끝까지가 BossSwordLength가 되게 키운다.
         /// </summary>
-        static bool BossSwordModel(Transform parent)
+        static bool BossSwordModel(Transform parent) => SwordModel(parent, BossSwordFolder, "BossSword", BossSwordLength, 0.13f) != null;
+
+        /// <summary>
+        /// 검 모델(folder/name.fbx와 name_base_color 등의 질감)을 검 자리(parent)에 맞춰 넣고 그 렌더러를 돌려준다. 없으면 null.
+        /// length는 손에서 날 끝까지, gripShare는 손잡이 가운데가 손잡이 끝에서 전체 길이의 얼마쯤에 있는가.
+        /// </summary>
+        static Renderer SwordModel(Transform parent, string folder, string name, float length, float gripShare)
         {
-            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BossSwordFolder + "BossSword.fbx");
-            if (asset == null) return false;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(folder + name + ".fbx");
+            if (asset == null) return null;
             var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
             model.name = "Sword model";
             var filter = model.GetComponentInChildren<MeshFilter>();
-            if (filter == null || filter.sharedMesh == null) { Object.DestroyImmediate(model); return false; }
+            if (filter == null || filter.sharedMesh == null) { Object.DestroyImmediate(model); return null; }
             // 꼭짓점을 모델 뿌리 기준으로 옮겨 잰다.
             var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
             var points = filter.sharedMesh.vertices.Select(v => toRoot.MultiplyPoint3x4(v)).ToArray();
@@ -72,15 +78,15 @@ namespace Anseong.EditorTools
             Vector3 Axis(int i, float sign) { var v = Vector3.zero; v[i] = sign; return v; }
             var tipDirection = Axis(longAxis, gripAtMin ? 1f : -1f);
             var edgeDirection = Axis(wideAxis, edgeAtMax ? 1f : -1f);
-            float scale = BossSwordLength / (size[longAxis] * 0.87f);
+            float scale = length / (size[longAxis] * (1f - gripShare));
             // 손잡이 가운데: 손잡이 끝에서 13%, 폭과 두께는 손잡이 쪽 끝의 가운데.
             var grip = (min + max) * 0.5f;
-            grip[longAxis] = gripAtMin ? min[longAxis] + size[longAxis] * 0.13f : max[longAxis] - size[longAxis] * 0.13f;
+            grip[longAxis] = gripAtMin ? min[longAxis] + size[longAxis] * gripShare : max[longAxis] - size[longAxis] * gripShare;
             float gLo = float.MaxValue, gHi = float.MinValue;
             foreach (var p in points)
             {
                 float t = (p[longAxis] - min[longAxis]) / size[longAxis];
-                if (gripAtMin ? t > 0.16f || t < 0.1f : t < 0.84f || t > 0.9f) continue;
+                if (gripAtMin ? t > gripShare + 0.03f || t < gripShare - 0.03f : t < 1f - gripShare - 0.03f || t > 1f - gripShare + 0.03f) continue;
                 gLo = Mathf.Min(gLo, p[wideAxis]); gHi = Mathf.Max(gHi, p[wideAxis]);
             }
             if (gHi > gLo) grip[wideAxis] = (gLo + gHi) * 0.5f;
@@ -90,17 +96,17 @@ namespace Anseong.EditorTools
             var rotation = Quaternion.Inverse(Quaternion.LookRotation(tipDirection, edgeDirection));
             model.transform.localRotation = rotation;
             model.transform.localScale = Vector3.one * scale;
-            model.transform.localPosition = new Vector3(0f, 0f, -BossSwordLength * 0.5f) - rotation * (grip * scale);
+            model.transform.localPosition = new Vector3(0f, 0f, -length * 0.5f) - rotation * (grip * scale);
 
             // 재질: 바탕색, 쇠 느낌, 올록볼록, 빛나는 녹색.
-            Texture2D Image(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>(BossSwordFolder + "BossSword_" + name + ".png");
-            var normalImporter = AssetImporter.GetAtPath(BossSwordFolder + "BossSword_normal.png") as TextureImporter;
+            Texture2D Image(string part) => AssetDatabase.LoadAssetAtPath<Texture2D>(folder + name + "_" + part + ".png");
+            var normalImporter = AssetImporter.GetAtPath(folder + name + "_normal.png") as TextureImporter;
             if (normalImporter != null && normalImporter.textureType != TextureImporterType.NormalMap)
             {
                 normalImporter.textureType = TextureImporterType.NormalMap;
                 normalImporter.SaveAndReimport();
             }
-            string materialPath = BossSwordFolder + "BossSword.mat";
+            string materialPath = folder + name + ".mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (material == null) { material = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(material, materialPath); }
             material.shader = Shader.Find("Standard");
@@ -120,8 +126,8 @@ namespace Anseong.EditorTools
             EditorUtility.SetDirty(material);
             foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
-            Debug.Log($"[BossSword] long {longAxis}, grip at {(gripAtMin ? "min" : "max")}, edge at {(edgeAtMax ? "max" : "min")} of axis {wideAxis}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
-            return true;
+            Debug.Log($"[Sword] {name}: long {longAxis}, grip at {(gripAtMin ? "min" : "max")}, edge at {(edgeAtMax ? "max" : "min")} of axis {wideAxis}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
+            return model.GetComponentInChildren<Renderer>();
         }
         /// <summary>보스의 키(m). 발 동작의 빠르기를 맞출 때 쓴다.</summary>
         const float BossHeightForMotion = 35f;
@@ -234,10 +240,21 @@ namespace Anseong.EditorTools
             var along = arm.hand.TransformDirection(arm.fistForwardLocal).normalized;
             var steel = Lit("RobotBlade", new Color(0.7f, 0.74f, 0.78f));
             steel.SetFloat("_Metallic", 0.8f);
-            var blade = Box("Robot sword (임시)", null, Vector3.zero, new Vector3(0.35f, 1.6f, 14f), steel);
-            blade.SetPositionAndRotation(arm.hand.position + along * 7.5f, Quaternion.LookRotation(along, Vector3.up));
-            blade.SetParent(arm.hand, true);
-            arms.BindSword(blade.GetComponent<Renderer>());
+            // 만든 모델(Art/RobotSword, 출처.md)이 있으면 그것을, 없으면 임시 판자를 쓴다. 손에서 날 끝까지 14.5, 날은 아래쪽.
+            const float Length = 14.5f;
+            var holder = new GameObject("Robot sword").transform;
+            holder.SetPositionAndRotation(arm.hand.position + along * (Length * 0.5f), Quaternion.LookRotation(along, Vector3.down));
+            var renderer = SwordModel(holder, "Assets/_Anseong/Art/RobotSword/", "RobotSword", Length, 0.15f);
+            if (renderer == null)
+            {
+                Object.DestroyImmediate(holder.gameObject);
+                var blade = Box("Robot sword (임시)", null, Vector3.zero, new Vector3(0.35f, 1.6f, 14f), steel);
+                blade.SetPositionAndRotation(arm.hand.position + along * 7.5f, Quaternion.LookRotation(along, Vector3.up));
+                holder = blade;
+                renderer = blade.GetComponent<Renderer>();
+            }
+            holder.SetParent(arm.hand, true);
+            arms.BindSword(renderer);
         }
 
         static Transform BossBone(Transform[] all, string prefix) =>
