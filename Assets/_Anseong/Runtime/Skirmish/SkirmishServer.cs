@@ -60,6 +60,8 @@ namespace Anseong.Skirmish
         }
 
         public void BindSound(SkirmishSound value) => sound = value;
+        [SerializeField, Tooltip("불꽃, 연기, 먼지. 없으면 효과 없이 돈다.")] SkirmishEffects effects;
+        public void BindEffects(SkirmishEffects value) => effects = value;
 
         void Awake()
         {
@@ -274,6 +276,7 @@ namespace Anseong.Skirmish
         void Present(SkirmishState st, SkirmishSeat seat, string waiting)
         {
             view.Show(st, settings, pending, mechAim, gunnerAim, Time.time);
+            if (effects != null) effects.Show(st, settings, pending, Time.deltaTime);
             if (hud != null)
             {
                 hud.HideForMenu = local.MenuOpen;
@@ -330,6 +333,21 @@ namespace Anseong.Skirmish
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         string autoResultPath;
+        string autoShots;
+        Texture2D shotTexture;
+
+        /// <summary>이번 프레임이 다 그려진 뒤의 화면을 그림 파일로 남긴다.</summary>
+        System.Collections.IEnumerator SaveShot(string path)
+        {
+            yield return new WaitForEndOfFrame();
+            if (shotTexture == null || shotTexture.width != Screen.width || shotTexture.height != Screen.height)
+                shotTexture = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            shotTexture.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            shotTexture.Apply();
+            System.IO.File.WriteAllBytes(path, shotTexture.EncodeToJPG(85));
+        }
+        float nextShotAt;
+        int shotCount;
         float autoStarted = -1f, autoEndedAt = -1f;
         bool autoWasServer;
 
@@ -374,6 +392,16 @@ namespace Anseong.Skirmish
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autoNoWait") >= 0) forcedStart = true;
             if (IsSpawned) autoWasServer = IsServer;
             var st = CurrentState;
+            // -autoShots <폴더>: 실제로 도는 게임 화면을 0.2초마다 그림으로 남긴다(창을 띄워서 돌릴 때만. -batchmode에서는 화면을 그리지 않는다).
+            // 에디터의 사진 찍기와 달리 동작 사이의 이음과 입자 효과가 게임에서 보이는 그대로 찍힌다. -autoAsGunner를 같이 주면 혼자 하는 판을 P2 눈으로 본다.
+            if (autoShots == null) autoShots = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-autoShots") ?? "";
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autoAsGunner") >= 0) soloAsGunner = true;
+            if (autoShots.Length > 0 && st.phase == SkirmishPhase.Fighting && Time.unscaledTime >= nextShotAt)
+            {
+                nextShotAt = Time.unscaledTime + 0.2f;
+                System.IO.Directory.CreateDirectory(autoShots);
+                StartCoroutine(SaveShot(System.IO.Path.Combine(autoShots, $"shot-{shotCount++:0000}-{st.gruntStep}.jpg")));
+            }
             // 맵이 있으면 다 불러와지고 2초 뒤부터, 교전 중인 동안만 잰다.
             bool mapReady = mapLoader == null || mapLoader.Loaded;
             if (mapReady && st.phase == SkirmishPhase.Fighting)

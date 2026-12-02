@@ -936,6 +936,14 @@ namespace Anseong.Skirmish
                     droneTimer = Mathf.Max(droneTimer, DroneInterval);
                     break;
                 }
+                case GruntEventKind.Whiffed:
+                {
+                    // 대검은 보스 앞, 로봇이 있던 쪽 땅에 떨어진다.
+                    var reach = SkirmishMath.Flat(st.mech - grunt.Position);
+                    var ground = grunt.Position + reach * Mathf.Min(Settings.swordReach + 4f, Vector3.Distance(st.mech, grunt.Position) - 4f);
+                    Emit(SkirmishEventKind.GruntWhiffed, (int)e.Attack, center, ground);
+                    break;
+                }
                 case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
                 case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.WeaponsBroken:
