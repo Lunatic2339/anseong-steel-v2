@@ -304,6 +304,9 @@ namespace Anseong.Skirmish
                     // 예고가 흔들림: 쇠가 삐걱하는 소리(보스 자리에서)와, 둘 다 알아듣는 신호음.
                     // 대검이 땅을 침.
                     case SkirmishEventKind.GruntWhiffed: Play(mechHit, e.To, false, 0.8f); break;
+                    // 확 빠지기: 분사 소리와 관절 소리, 멈춰 설 때 쿵.
+                    case SkirmishEventKind.MechDashed: Play(missile, e.From, !gunner, 0.8f, 0.7f); Play(mechServo, e.From, !gunner, 0.7f, 1.2f); break;
+                    case SkirmishEventKind.MechLanded: Play(mechStep, e.To, !gunner, 1.2f, 0.9f); Play(clashBody, e.To, !gunner, 0.5f); break;
                     case SkirmishEventKind.GruntEvaded: Play(bossSwing, e.From, false, 0.7f, 1.3f); Play(bossStep, e.From, false); break;
                     case SkirmishEventKind.GruntCovered: Clash(block, e.From, false, 0.3f, 0.8f, 0.9f); break;
                     case SkirmishEventKind.GruntShaken: Clash(bounce, e.To, false, 0.4f, 0.9f, 0.7f); Play(weakShown, e.To, true, 0.8f, 0.8f); break;

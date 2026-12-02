@@ -93,6 +93,10 @@ namespace Anseong.Skirmish
         SideStep,
         /// <summary>P2의 포에 보스의 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
         GruntShaken,
+        /// <summary>P1이 확 빠지기 시작함. From에서 To로.</summary>
+        MechDashed,
+        /// <summary>빠진 뒤 멈춰 섬(착지).</summary>
+        MechLanded,
         /// <summary>보스가 P1의 휘두르기를 보고 옆으로 빠져 피함.</summary>
         GruntEvaded,
         /// <summary>보스가 P2의 포를 대검으로 가림. 그동안 P1 쪽이 빈다.</summary>
@@ -257,6 +261,8 @@ namespace Anseong.Skirmish
         public float cannonJam;
         /// <summary>로봇이 옆으로 비켜 있는 거리(오른쪽이 +). mech에 이미 들어 있다.</summary>
         public float sideStep;
+        /// <summary>뒤로 빠지기를 다시 쓸 수 있을 때까지 남은 시간(초). 0이면 쓸 수 있다.</summary>
+        public float dashCool;
 
         /// <summary>
         /// 같은 특별한 공격을 연속으로 놓친 횟수(속임 베기, 큰 내려베기, 찌르며 돌진). 한 번 맞히면 0으로 돌아간다.
@@ -332,6 +338,8 @@ namespace Anseong.Skirmish
         public bool shieldFolded;
         /// <summary>지금 팔을 휘두르는 중이다(보스가 이것을 보고 피할 수 있다). 자동 조작은 쓰지 않는다.</summary>
         public bool swinging;
+        /// <summary>뒤로 빠지기 버튼을 누르고 있다(누르는 순간에 한 번 빠진다).</summary>
+        public bool dash;
     }
 
     /// <summary>P2 공중포대 입력. 방향은 월드 기준.</summary>

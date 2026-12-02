@@ -46,7 +46,7 @@ namespace Anseong.Skirmish
         public byte GruntStep, GruntAttack, GruntsDown;
         public bool ShieldOpen, ShieldBroken, SwordBroken;
         public byte Act, GruntSide;
-        public float GruntImpactIn, CannonJam, SideStep, GruntPosture, GruntBlock, GruntShake;
+        public float GruntImpactIn, CannonJam, SideStep, GruntPosture, GruntBlock, GruntShake, DashCool;
         public byte Finale;
         public float FinaleProgress;
         public bool FinaleMech, FinaleGunner;
@@ -91,7 +91,7 @@ namespace Anseong.Skirmish
             s.SerializeValue(ref WeakTimer); s.SerializeValue(ref WeakPoint); s.SerializeValue(ref MarkTimer); s.SerializeValue(ref GunnerMark); s.SerializeValue(ref HeliPost); s.SerializeValue(ref HeliMoved);
             s.SerializeValue(ref SwordBroken); s.SerializeValue(ref Act); s.SerializeValue(ref GruntSide);
             s.SerializeValue(ref GruntImpactIn); s.SerializeValue(ref CannonJam); s.SerializeValue(ref SideStep);
-            s.SerializeValue(ref GruntPosture); s.SerializeValue(ref GruntBlock); s.SerializeValue(ref GruntShake);
+            s.SerializeValue(ref GruntPosture); s.SerializeValue(ref GruntBlock); s.SerializeValue(ref GruntShake); s.SerializeValue(ref DashCool);
             s.SerializeValue(ref Finale); s.SerializeValue(ref FinaleProgress);
             s.SerializeValue(ref FinaleMech); s.SerializeValue(ref FinaleGunner);
             s.SerializeValue(ref MissFeint); s.SerializeValue(ref MissBig); s.SerializeValue(ref MissThrust); s.SerializeValue(ref CannonBounced);
@@ -136,7 +136,7 @@ namespace Anseong.Skirmish
                 WeakTimer = st.weakTimer, WeakPoint = st.weakPoint, MarkTimer = st.markTimer, GunnerMark = st.gunnerMark, HeliPost = st.heliPost, HeliMoved = st.heliMoved,
                 SwordBroken = st.swordBroken, Act = (byte)st.act, GruntSide = (byte)st.gruntSide,
                 GruntImpactIn = st.gruntImpactIn, CannonJam = st.cannonJam, SideStep = st.sideStep,
-                GruntPosture = st.gruntPosture, GruntBlock = st.gruntBlock, GruntShake = st.gruntShake,
+                GruntPosture = st.gruntPosture, GruntBlock = st.gruntBlock, GruntShake = st.gruntShake, DashCool = st.dashCool,
                 Finale = (byte)st.finale, FinaleProgress = st.finaleProgress, FinaleMech = st.finaleMech, FinaleGunner = st.finaleGunner,
                 MissFeint = st.missFeint, MissBig = st.missBig, MissThrust = st.missThrust, CannonBounced = st.cannonBounced,
                 Stage = (byte)st.stage, Tried = st.tried, StageTimer = st.stageTimer, Lift = st.lift,
@@ -176,7 +176,7 @@ namespace Anseong.Skirmish
             st.weakTimer = WeakTimer; st.weakPoint = WeakPoint; st.markTimer = MarkTimer; st.gunnerMark = GunnerMark; st.heliPost = HeliPost; st.heliMoved = HeliMoved;
             st.swordBroken = SwordBroken; st.act = Act; st.gruntSide = (Anseong.Pilot.PilotSide)GruntSide;
             st.gruntImpactIn = GruntImpactIn; st.cannonJam = CannonJam; st.sideStep = SideStep;
-            st.gruntPosture = GruntPosture; st.gruntBlock = GruntBlock; st.gruntShake = GruntShake;
+            st.gruntPosture = GruntPosture; st.gruntBlock = GruntBlock; st.gruntShake = GruntShake; st.dashCool = DashCool;
             st.finale = (FinaleStep)Finale; st.finaleProgress = FinaleProgress; st.finaleMech = FinaleMech; st.finaleGunner = FinaleGunner;
             st.missFeint = MissFeint; st.missBig = MissBig; st.missThrust = MissThrust; st.cannonBounced = CannonBounced;
             st.stage = (SceneStage)Stage; st.tried = Tried; st.stageTimer = StageTimer; st.lift = Lift;

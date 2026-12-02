@@ -31,7 +31,9 @@ namespace Anseong.Skirmish
         GruntDuel grunt;
         float gruntWait;
         int lastPunchSeq;
-        Vector3 mechVelocity;
+        Vector3 mechVelocity, dashDirection;
+        float dashLeft, dashCool;
+        bool dashWas;
         bool shieldBreakPending;
         GruntDuel back;         // 뒤에서 기다리는 돌격형
         int nextWave;           // 다음에 내보낼 돌격형 번호
@@ -353,7 +355,32 @@ namespace Anseong.Skirmish
         {
             var st = State; var s = Settings;
             var move = new Vector3(mech.move.x, 0f, mech.move.z);
-            if (SkirmishMath.Finite(move))
+            // 뒤로 빠지기: 버튼을 누르는 순간 한 번. 스틱을 밀고 있으면 그쪽으로, 아니면 보스에게서 멀어지는 쪽(보스가 없으면 로봇의 뒤)으로.
+            dashCool = Mathf.Max(0f, dashCool - dt);
+            if (s.dashDistance > 0f && mech.dash && !dashWas && dashCool <= 0f && dashLeft <= 0f && st.phase == SkirmishPhase.Fighting)
+            {
+                var away = grunt != null && grunt.Alive ? SkirmishMath.Flat(home - grunt.Position) : Vector3.zero;
+                dashDirection = SkirmishMath.Finite(move) && move.sqrMagnitude > 0.25f ? move.normalized
+                    : away != Vector3.zero ? away : Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.back;
+                dashLeft = s.dashSeconds;
+                dashCool = s.dashCooldown;
+                Emit(SkirmishEventKind.MechDashed, 0, home, home + dashDirection * s.dashDistance);
+            }
+            dashWas = mech.dash;
+            st.dashCool = dashCool;
+            if (dashLeft > 0f)
+            {
+                // 처음에 빠르고 끝에 느려진다: 속도가 곧게 줄어 dashSeconds에 dashDistance를 간다.
+                float step = Mathf.Min(dt, dashLeft);
+                float speed = 2f * s.dashDistance / s.dashSeconds * ((dashLeft - step * 0.5f) / s.dashSeconds);
+                var p = home + dashDirection * speed * step;
+                Inside(s, p, out float x, out float z);
+                home = new Vector3(x, p.y, z);
+                mechVelocity = Vector3.zero;
+                dashLeft -= dt;
+                if (dashLeft <= 0f) { dashLeft = 0f; Emit(SkirmishEventKind.MechLanded, 0, home, home); }
+            }
+            else if (SkirmishMath.Finite(move))
             {
                 // 속도를 바로 바꾸지 않고 올리고 내린다(출발·정지가 부드럽게).
                 var wanted = Vector3.ClampMagnitude(move, 1f) * s.mechSpeed;

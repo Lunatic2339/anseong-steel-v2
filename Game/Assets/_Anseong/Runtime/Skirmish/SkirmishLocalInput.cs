@@ -268,7 +268,7 @@ namespace Anseong.Skirmish
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
 
             Vector3 rightDirection, leftDirection, move;
-            bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide, mark = false;
+            bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide, mark = false, dash = false;
             var guardSide = PilotSide.Left;
             if (VrActive)
             {
@@ -294,6 +294,8 @@ namespace Anseong.Skirmish
                 cancel = leftPrimary.ReadValue<float>() > 0.5f || rightSecondary.ReadValue<float>() > 0.5f;
                 // P2: 왼손 옆 버튼(그립)을 쥐면 왼손이 가리키는 땅을 P1에게 짚어 준다.
                 mark = leftGrip.ReadValue<float>() > 0.5f;
+                // P1: 오른손 위쪽 버튼(B)으로 확 빠진다.
+                dash = rightSecondary.ReadValue<float>() > 0.5f;
                 var stick = leftStick.ReadValue<Vector2>();
                 // 스틱은 지금 바라보는 쪽 기준이다. 방향은 사람이 몸을 돌려 정하고, 게임은 시야를 돌리지 않는다(선우 2026-12-01).
                 move = Quaternion.Euler(0f, head.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
@@ -354,6 +356,7 @@ namespace Anseong.Skirmish
                 leftHeld = mouse != null && mouse.rightButton.isPressed;
                 cancel = keyboard != null && keyboard.cKey.isPressed;
                 mark = mouse != null && mouse.middleButton.isPressed;
+                dash = keyboard != null && keyboard.spaceKey.isPressed;
                 hide = keyboard != null && keyboard.leftCtrlKey.isPressed;
                 bool right = keyboard != null && keyboard.eKey.isPressed;
                 guardHeld = leftHeld || right || (keyboard != null && keyboard.qKey.isPressed);
@@ -396,6 +399,7 @@ namespace Anseong.Skirmish
                 guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage, punchPower = punchPower,
                 shieldFolded = mechArms != null && mechArms.FoldedByPilot,
                 swinging = swing.Swinging,
+                dash = dash,
             };
             Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide, mark = mark };
 
@@ -431,6 +435,9 @@ namespace Anseong.Skirmish
                 bool hit = e.Kind == SkirmishEventKind.MechHit;
                 bool blocked = e.Kind == SkirmishEventKind.GruntBlocked || e.Kind == SkirmishEventKind.GruntPerfectBlock || e.Kind == SkirmishEventKind.ShellBlocked
                                || e.Kind == SkirmishEventKind.FinaleCaught || e.Kind == SkirmishEventKind.FinaleBlow;
+                // 확 빠졌다가 멈춰 설 때: 쿵 하고 내려앉는다.
+                if (e.Kind == SkirmishEventKind.MechLanded) { feel.Impact(Vector3.down + Vector3.forward * 0.01f, 0f); Rumble(hitHaptic * 0.8f, 0.14f); continue; }
+                if (e.Kind == SkirmishEventKind.MechDashed) { Rumble(blockHaptic, 0.2f); continue; }
                 if (!hit && !blocked) continue;
                 feel.Impact(e.To - e.From, hit ? cameraFeel.hitPush : cameraFeel.blockPush);
                 Rumble(hit ? hitHaptic : blockHaptic, hit ? 0.15f : 0.08f);

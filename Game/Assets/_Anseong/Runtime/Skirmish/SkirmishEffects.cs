@@ -216,6 +216,9 @@ namespace Anseong.Skirmish
                         Sparks(e.To + Vector3.up, Vector3.up, 50, 26f);
                         break;
                     case SkirmishEventKind.ThrustPassed: Dust(Ground(e.To, st), 7f, 9); break;
+                    // 확 빠지기: 박차고 나간 자리와 멈춰 선 자리에서 먼지가 인다.
+                    case SkirmishEventKind.MechDashed: Dust(e.From, 6f, 8); Ring(e.From, 12f); break;
+                    case SkirmishEventKind.MechLanded: Dust(e.To, 7f, 10); Ring(e.To, 16f); break;
                     case SkirmishEventKind.GruntDown:
                     case SkirmishEventKind.EnemyDown:
                         Dust(Ground(e.To, st), 12f, 16); Ring(Ground(e.To, st), 28f);
