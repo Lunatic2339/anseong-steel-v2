@@ -435,6 +435,7 @@ namespace Anseong.EditorTools
 
                 // 자폭 드론이 뜨는 12초까지는 막기만 한다(자동 조작이 다 하면 12초에 1막이 지나가 버린다).
                 bool attack = false;
+                SkirmishEffects effects = null;
                 // 로봇을 이 방향으로 걷게 한다(없으면 자동 조작대로). 보스가 따라 걷는 모습을 찍을 때 쓴다.
                 Vector3? walkTo = null;
                 void Tick()
@@ -447,6 +448,9 @@ namespace Anseong.EditorTools
                     session.SetGunner(attack ? SkirmishBots.Gunner(session.State, settings) : default);
                     session.Tick(0.02f);
                     view.Show(session, aim, 0f);
+                    // 효과(불꽃, 연기, 먼지)도 사진에 찍히게 같이 흘린다.
+                    if (effects == null) effects = Object.FindFirstObjectByType<SkirmishEffects>();
+                    if (effects != null) effects.Show(session.State, settings, session.Events, 0.02f);
                 }
                 Vector3 MechEye() => session.State.mech + facing * LastMechEye;
                 Vector3 Center() => SkirmishSession.GruntCenter(session.State, settings);

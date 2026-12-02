@@ -39,6 +39,7 @@ namespace Anseong.Skirmish
             }
             Prepare(scene, hideRoots);
             SceneManager.SetActiveScene(scene);
+            FixParticleCurves(scene);
             Loaded = true;
         }
 
@@ -55,5 +56,40 @@ namespace Anseong.Skirmish
                 foreach (var listener in root.GetComponentsInChildren<AudioListener>(true)) listener.enabled = false;
             }
         }
+
+        /// <summary>
+        /// 맵의 연기·불 입자 가운데 속도 곡선의 방식이 축마다 다른 것을 맞춘다.
+        /// 그대로 두면 Unity가 프레임마다 "Particle Velocity curves must all be in the same mode" 오류를 낸다(한 판에 십만 번 넘게. 2026-12-02 기록에서 확인).
+        /// 모양은 바꾸지 않는다: 값이 하나뿐인 축을 같은 값의 범위로 바꿀 뿐이다.
+        /// </summary>
+        static void FixParticleCurves(UnityEngine.SceneManagement.Scene scene)
+        {
+            int count = 0;
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    var v = ps.velocityOverLifetime;
+                    var mode = v.x.mode;
+                    if (v.y.mode == mode && v.z.mode == mode) continue;
+                    // 곡선을 쓰는 축이 있으면(맵의 불: x와 z는 곡선, y는 값 하나) 값 하나인 축을 같은 값의 평평한 곡선으로 바꾼다.
+                    // 없으면 가장 넓은 방식(두 값 사이)으로 맞춘다.
+                    bool curves = IsCurve(v.x) || IsCurve(v.y) || IsCurve(v.z);
+                    if (curves)
+                    {
+                        if (v.x.mode == ParticleSystemCurveMode.TwoCurves || v.y.mode == ParticleSystemCurveMode.TwoCurves || v.z.mode == ParticleSystemCurveMode.TwoCurves) continue;
+                        v.x = Flat(v.x); v.y = Flat(v.y); v.z = Flat(v.z);
+                    }
+                    else { v.x = Range(v.x); v.y = Range(v.y); v.z = Range(v.z); }
+                    count++;
+                }
+            if (count > 0) Debug.Log($"[Map] 입자 속도 곡선의 방식을 맞춤: {count}개");
+        }
+
+        static bool IsCurve(ParticleSystem.MinMaxCurve c) => c.mode == ParticleSystemCurveMode.Curve || c.mode == ParticleSystemCurveMode.TwoCurves;
+        static ParticleSystem.MinMaxCurve Flat(ParticleSystem.MinMaxCurve c) =>
+            c.mode == ParticleSystemCurveMode.Curve ? c
+            : new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, c.mode == ParticleSystemCurveMode.TwoConstants ? (c.constantMin + c.constantMax) * 0.5f : c.constant));
+        static ParticleSystem.MinMaxCurve Range(ParticleSystem.MinMaxCurve c) =>
+            c.mode == ParticleSystemCurveMode.TwoConstants ? c : new ParticleSystem.MinMaxCurve(c.constant, c.constant);
     }
 }

@@ -597,6 +597,7 @@ namespace Anseong.EditorTools
             }
             else server.Configure(settings);
             server.BindSound(Sound(viewRoot, bossScene));
+            server.BindEffects(Effects(viewRoot));
 
             view.Show(new SkirmishSession(settings), Vector3.forward, 0f);
             EditorSceneManager.MarkSceneDirty(scene);
@@ -613,6 +614,40 @@ namespace Anseong.EditorTools
         }
 
         /// <summary>소리 재생기를 붙이고 Audio/Clips의 파일을 꽂는다. 크기는 파일마다 달라서 여기서 맞춘다.</summary>
+        const string EffectFolder = "Assets/_Anseong/Art/Effects/";
+
+        /// <summary>효과 그림 하나로 재질을 만든다(있으면 그것을 쓴다). 밝게 더하는 것(additive)과 가리는 것(alpha).</summary>
+        static Material EffectMaterial(string texture, bool additive)
+        {
+            var image = AssetDatabase.LoadAssetAtPath<Texture2D>(EffectFolder + "Kenney/" + texture + ".png");
+            if (image == null) { Debug.LogWarning("[Effects] 그림이 없다: " + texture); return null; }
+            Directory.CreateDirectory(EffectFolder + "Materials");
+            string path = EffectFolder + "Materials/" + texture + (additive ? "_add" : "_alpha") + ".mat";
+            var shader = Shader.Find(additive ? "Legacy Shaders/Particles/Additive" : "Legacy Shaders/Particles/Alpha Blended");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null) { material = new Material(shader); AssetDatabase.CreateAsset(material, path); }
+            material.shader = shader;
+            material.mainTexture = image;
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        /// <summary>불꽃, 연기, 먼지. 그림은 Art/Effects(출처.md)에서 온다.</summary>
+        static SkirmishEffects Effects(GameObject viewRoot)
+        {
+            var effects = viewRoot.AddComponent<SkirmishEffects>();
+            Material[] All(bool additive, params string[] names) => names.Select(n => EffectMaterial(n, additive)).Where(m => m != null).ToArray();
+            effects.spark = EffectMaterial("trace_01", true);
+            effects.flash = All(true, "star_08", "scorch_01", "scorch_02");
+            effects.fire = All(true, "fire_01", "fire_02", "flame_03");
+            effects.ring = EffectMaterial("circle_03", true);
+            effects.smoke = All(false, "smoke_04", "smoke_05", "smoke_07", "smoke_08");
+            effects.debris = All(false, "dirt_01", "dirt_02", "dirt_03");
+            EditorUtility.SetDirty(effects);
+            return effects;
+        }
+
         static SkirmishSound Sound(GameObject viewRoot, bool boss)
         {
             // 긴 파일은 통째로 올리지 않고 흘려서 튼다.

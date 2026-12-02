@@ -93,6 +93,8 @@ namespace Anseong.Skirmish
         SideStep,
         /// <summary>P2의 포에 보스의 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
         GruntShaken,
+        /// <summary>로봇이 물러나 있어 보스의 대검이 닿지 않고 땅을 침. To가 대검이 떨어진 자리.</summary>
+        GruntWhiffed,
         /// <summary>마무리가 시작됨: 보스가 마지막 내려베기를 들고 시간이 느려진다.</summary>
         FinaleStarted,
         /// <summary>P1이 마지막 내려베기를 받아 냄. 이제 P2가 가슴을 쏜다.</summary>
