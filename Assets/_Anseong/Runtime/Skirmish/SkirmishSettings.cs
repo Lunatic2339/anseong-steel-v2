@@ -132,6 +132,8 @@ namespace Anseong.Skirmish
         public float swordDamage;
         [Min(0.1f), Tooltip("스캔: 버튼을 누른 채 조준이 보스 위에 이만큼 머물면 약점이 뜬다(초).")]
         public float scanSeconds = 2f;
+        [Min(1f), Tooltip("P1이 틈을 열어 보스가 튕겨나 있는 동안에는 스캔이 이만큼 배로 빨리 끝난다.")] public float openScanSpeed = 4f;
+        [Min(1f), Tooltip("튕겨나 있는 보스에게 꽂은 강한 탄은 피해가 이만큼 배다.")] public float openMissileBonus = 1.5f;
         [Min(0.1f), Tooltip("약점 표시가 떠 있는 시간(초). 이 동안 버튼을 놓으면 강한 탄이 나간다.")]
         public float weakPointSeconds = 4f;
         [Min(0.1f), Tooltip("약점 판정 반지름(m). 놓는 순간 조준이 이 안이어야 맞는다.")]
@@ -414,6 +416,8 @@ namespace Anseong.Skirmish
                             // 발놀림: 공격하는 동안에는 발을 붙이고, 공격 사이에 걸어서(초속 9) 자리를 잡는다. 공격을 마칠 때마다 로봇 둘레를 10씩(반걸음쯤, 한 발을 옮겨 디딘다) 번갈아 돈다.
                             // 7 넘게 물러나 있으면 대검이 닿지 않는다.
                             plantFeet = true, footSpeed = 9f, circle = 10f, reachMiss = 7f,
+                            // P2가 예고를 흔든다: 대검을 든 동안 포 10발(쉬지 않고 1.25초)을 맞히면 그 일격은 막기 쉽고 약해진다.
+                            shakeHits = 10,
                         },
                     },
                 },

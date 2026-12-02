@@ -97,6 +97,8 @@ namespace Anseong.Skirmish
         HeliShot,
         /// <summary>대검을 땅에 꽂아 자폭 떼를 부름.</summary>
         SwarmCalled,
+        /// <summary>P2의 포에 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
+        Shaken,
         /// <summary>로봇이 물러나 있어 대검이 닿지 않음.</summary>
         Whiffed,
         /// <summary>돌진이 빗나가 로봇을 지나침. 등을 보인 채 멈춘다.</summary>
@@ -232,6 +234,10 @@ namespace Anseong.Skirmish
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
 
+        [Header("P2가 예고를 흔든다")]
+        [Min(0), Tooltip("보스가 대검을 든 동안(예고) P2의 포가 이만큼 맞으면 예고가 흔들린다: 그 일격은 방향만 맞춰 막아도 딱 맞춰 막은 것이 되고, 못 막아도 피해가 절반이다. 0이면 없다.")]
+        public int shakeHits = 0;
+
         [Header("발놀림 (보스가 미끄러지지 않고 걸어서 자리를 잡는다)")]
         [Tooltip("공격하는 동안(예고부터 자세를 푸는 데까지)과 튕겨난 동안에는 발을 땅에 붙이고 로봇을 따라 움직이지 않는다. 자리는 공격 사이에 걸어서 잡는다.")]
         public bool plantFeet;
@@ -284,6 +290,9 @@ namespace Anseong.Skirmish
         public float HpFloor;
         /// <summary>틈 밖에서 막아 낸 피해가 쌓인 양. Spec.postureBreak에 닿으면 자세가 무너진다.</summary>
         public float Posture { get; private set; }
+        /// <summary>이번 예고가 P2의 포에 얼마나 흔들렸나(0~1). 1이면 흔들린 것이다.</summary>
+        public float Shake { get; private set; }
+        public bool Shaken => Shake >= 1f;
         /// <summary>쌓인 자세 피해의 비율(0~1). 자세 규칙이 꺼져 있으면 0.</summary>
         public float PostureFraction => Spec.postureBreak > 0f ? Mathf.Clamp01(Posture / Spec.postureBreak) : 0f;
         /// <summary>방금 막아 냈다(화면에서 막는 자세를 보여 줄 남은 시간).</summary>
@@ -615,6 +624,13 @@ namespace Anseong.Skirmish
             if (!Alive || Finishing || damage <= 0f) return;
             // 틈 밖의 보스에게는 튕기지만, 자세는 조금씩 흔든다(P1의 검과 같이 쌓인다).
             if (TakesPosture) AddPosture(Spec.postureCannon);
+            // 대검을 든 동안 퍼부으면 예고가 흔들린다. P1이 막기 쉬워진다.
+            if (Spec.shakeHits > 0 && !Shaken && !Breaker && (Step == GruntStep.Rise || Step == GruntStep.Hold)
+                && (Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Feint))
+            {
+                Shake = Mathf.Min(1f, Shake + 1f / Spec.shakeHits);
+                if (Shaken) Emit(GruntEventKind.Shaken);
+            }
             // 보스는 튕겨난 동안에만, 그 대신 온전히 들어간다.
             float share = !Spec.openOnlyWhenStaggered ? Settings.cannonHpMultiplier : Step == GruntStep.Stagger ? 1f : 0f;
             // 포로는 쓰러지지 않는다.
@@ -767,6 +783,7 @@ namespace Anseong.Skirmish
         void BeginTelegraph()
         {
             telegraphRobot = lastRobot;
+            Shake = 0f;
             var attacks = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
             Attack = GruntAttack.Slam;
@@ -854,25 +871,25 @@ namespace Anseong.Skirmish
                     return;
                 case GruntAttack.BigSlam:
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
-                    if (guarding && guardHeldFor <= s.perfectWindow)
+                    if (guarding && (guardHeldFor <= s.perfectWindow || Shaken))
                     {
                         Enter(GruntStep.Stagger, Spec.bigStagger);
                         Emit(GruntEventKind.PerfectBlocked);
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds);
-                    if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage);
+                    if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage * (Shaken ? 0.5f : 1f));
                     return;
             }
             if (guarding && guardSide == Side)
             {
-                bool perfect = guardHeldFor <= s.perfectWindow;
+                bool perfect = guardHeldFor <= s.perfectWindow || Shaken;
                 Enter(GruntStep.Stagger, s.staggerSeconds + (perfect ? s.perfectBonus : 0f));
                 Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
                 return;
             }
             Enter(GruntStep.Recover, s.recoverSeconds);
-            Emit(GruntEventKind.RobotHit, s.hitDamage);
+            Emit(GruntEventKind.RobotHit, s.hitDamage * (Shaken ? 0.5f : 1f));
         }
 
         /// <summary>다음 단계로 넘어간다. 지난 단계에서 넘친 시간은 새 단계에서 뺀다.</summary>

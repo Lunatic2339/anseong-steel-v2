@@ -301,6 +301,8 @@ namespace Anseong.Skirmish
                         break;
                     case SkirmishEventKind.SwarmCalled: Play(radio, e.From, true); break;
                     case SkirmishEventKind.ThrustPassed: Play(bossSwing, e.To, false, 1f, 0.8f); break;
+                    // 예고가 흔들림: 쇠가 삐걱하는 소리(보스 자리에서)와, 둘 다 알아듣는 신호음.
+                    case SkirmishEventKind.GruntShaken: Clash(bounce, e.To, false, 0.4f, 0.9f, 0.7f); Play(weakShown, e.To, true, 0.8f, 0.8f); break;
                     case SkirmishEventKind.SideStep: Play(mechServo, st.mech, !gunner); break;
                     case SkirmishEventKind.ShellIntercepted: Play(explodeSmall, e.To, false); break;
                     case SkirmishEventKind.ShellMissed: Play(explodeLarge, e.To, false, 0.7f); break;

@@ -322,7 +322,8 @@ namespace Anseong.Skirmish
         bool StrongHit(float seconds)
         {
             float before = grunt.Hp;
-            bool hit = grunt.StrongHit(Settings.missileDamage, seconds);
+            // P1이 연 틈에 꽂으면 더 크게 들어간다.
+            bool hit = grunt.StrongHit(Settings.missileDamage * (grunt.Step == GruntStep.Stagger ? Settings.openMissileBonus : 1f), seconds);
             State.statGunnerDamage += Mathf.Max(0f, before - grunt.Hp);
             return hit;
         }
@@ -786,7 +787,8 @@ namespace Anseong.Skirmish
                     else
                     {
                         st.lockTarget = GruntTarget;
-                        st.lockProgress += dt / s.scanSeconds;
+                        // P1이 틈을 열었으면(보스가 튕겨나 있으면) 약점이 훨씬 빨리 뜬다.
+                        st.lockProgress += dt / s.scanSeconds * (grunt.Step == GruntStep.Stagger ? s.openScanSpeed : 1f);
                         if (st.lockProgress >= 1f)
                         {
                             st.lockProgress = 1f;
@@ -881,6 +883,7 @@ namespace Anseong.Skirmish
             st.gruntTimer = grunt.Timer; st.gruntAttack = grunt.Attack; st.gruntShell = grunt.ShellWindup;
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
             st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow;
+            st.gruntShake = grunt.Step == GruntStep.Rise || grunt.Step == GruntStep.Hold || grunt.Step == GruntStep.Strike ? grunt.Shake : 0f;
         }
 
         /// <summary>특별한 공격을 놓쳤거나(맞음) 맞혔을 때(막음, 비킴) 연속으로 놓친 횟수를 고친다.</summary>
@@ -933,6 +936,7 @@ namespace Anseong.Skirmish
                     droneTimer = Mathf.Max(droneTimer, DroneInterval);
                     break;
                 }
+                case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
                 case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.WeaponsBroken:
                     // 보스의 일격에 방패가 부서지고 검이 부러진다. 막기 판정은 그대로고, 이후로는 주먹으로 친다.
@@ -1146,7 +1150,7 @@ namespace Anseong.Skirmish
                 // 닫힌 보스에게는 튕긴다. 마무리에서 가슴을 쏘는 것은 튕긴 것으로 치지 않는다.
                 if (grunt.Hp >= before && grunt.Spec.openOnlyWhenStaggered && grunt.Step != GruntStep.Stagger && st.finale == FinaleStep.None) st.cannonBounced = true;
                 foreach (var e in grunt.Events)
-                    if (e.Kind == GruntEventKind.GuardBroken) OnGruntEvent(e);
+                    if (e.Kind == GruntEventKind.GuardBroken || e.Kind == GruntEventKind.Shaken) OnGruntEvent(e);
                 CopyGrunt();
                 return;
             }

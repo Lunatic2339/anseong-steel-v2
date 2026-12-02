@@ -87,7 +87,7 @@ namespace Anseong.Skirmish
         GameObject entranceCard;
         float dark;
         SceneStage saidStage;
-        bool saidBounce, saidBack, helped;
+        bool saidBounce, saidBack, helped, saidShake;
         RectTransform droneArrow;
         bool saidFast, saidDown;
         GameObject result;
@@ -112,6 +112,9 @@ namespace Anseong.Skirmish
                 if (st.act == 1 && saidAct == 0) Say("지원, 보스를 스캔해라. 약점이 뜨면 강한 탄을 꽂아라. 기체, 그동안 드론을 막아 줘라.", 4f);
                 saidAct = st.act;
             }
+            // 둘이 주고받은 것은 둘 다 알게 한다.
+            if (st.gruntShake >= 1f && !saidShake) Say("지원이 흔들었다! 기체, 지금 막으면 크게 열린다!", 2.5f);
+            saidShake = st.gruntShake >= 1f;
             // 특별한 공격이 처음 나올 때 답을 말해 준다(대사 표 3-3 ~ 3-7).
             bool special = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
             if (st.gruntIndex >= 0 && special && st.gruntAttack > GruntAttack.Swing && (saidAttacks & (1 << (int)st.gruntAttack)) == 0)
