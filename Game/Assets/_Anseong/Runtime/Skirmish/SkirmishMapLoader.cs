@@ -40,6 +40,7 @@ namespace Anseong.Skirmish
             Prepare(scene, hideRoots);
             SceneManager.SetActiveScene(scene);
             FixParticleCurves(scene);
+            ApplyPost(scene);
             Loaded = true;
         }
 
@@ -91,5 +92,47 @@ namespace Anseong.Skirmish
             : new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, c.mode == ParticleSystemCurveMode.TwoConstants ? (c.constantMin + c.constantMax) * 0.5f : c.constant));
         static ParticleSystem.MinMaxCurve Range(ParticleSystem.MinMaxCurve c) =>
             c.mode == ParticleSystemCurveMode.TwoConstants ? c : new ParticleSystem.MinMaxCurve(c.constant, c.constant);
+
+        /// <summary>
+        /// 맵의 후처리(색 보정, 빛 번짐, 구석의 그늘)를 게임 카메라에 붙인다.
+        /// 맵에는 전체에 걸리는 후처리 설정이 있는데, 그것을 받는 부품(PostProcessLayer)은 맵의 검토 카메라에만 있었다.
+        /// 게임 카메라에는 없어서 실제 게임 화면은 후처리 없이 밋밋하게 나왔다(에디터에서 찍은 사진에만 걸려 있었다. 2026-12-02 실제 화면에서 확인).
+        /// 후처리 묶음이 없는 프로젝트(v2)에서도 돌도록 이름으로 찾아 쓴다.
+        /// 헤드셋에서는 그리는 시간과 모양을 확인하지 못했으므로 실행 인자 -vrPost를 줄 때만 켠다.
+        /// </summary>
+        static void ApplyPost(Scene scene)
+        {
+            var layerType = System.Type.GetType("UnityEngine.Rendering.PostProcessing.PostProcessLayer, Unity.Postprocessing.Runtime");
+            if (layerType == null) return;
+            bool vr = UnityEngine.XR.XRSettings.enabled;
+            if (vr && System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vrPost") < 0) return;
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noPost") >= 0) return;
+            Component from = null;
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                var found = root.GetComponentsInChildren(layerType, true);
+                if (found.Length > 0) { from = found[0]; break; }
+            }
+            if (from == null) return;
+            const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var resources = layerType.GetField("m_Resources", Any)?.GetValue(from);
+            if (resources == null) return;
+            int count = 0;
+            foreach (var camera in Camera.allCameras)
+            {
+                if (camera.targetTexture != null || camera.gameObject.scene == scene || camera.GetComponent(layerType) != null) continue;
+                var layer = camera.gameObject.AddComponent(layerType);
+                foreach (var name in new[] { "volumeLayer", "antialiasingMode", "stopNaNPropagation", "finalBlitToCameraTarget", "fog" })
+                {
+                    var field = layerType.GetField(name, Any);
+                    if (field != null) field.SetValue(layer, field.GetValue(from));
+                }
+                layerType.GetField("volumeTrigger", Any)?.SetValue(layer, camera.transform);
+                layerType.GetMethod("Init", Any)?.Invoke(layer, new[] { resources });
+                camera.allowHDR = true;
+                count++;
+            }
+            Debug.Log($"[Map] 후처리를 게임 카메라에 붙임: {count}대{(vr ? " (헤드셋)" : "")}");
+        }
     }
 }
