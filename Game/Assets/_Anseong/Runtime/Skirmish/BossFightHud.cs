@@ -87,7 +87,7 @@ namespace Anseong.Skirmish
         GameObject entranceCard;
         float dark;
         SceneStage saidStage;
-        bool saidBounce, saidBack, helped, saidShake;
+        bool saidBounce, saidBack, helped, saidShake, saidCover;
         RectTransform droneArrow;
         bool saidFast, saidDown;
         GameObject result;
@@ -114,6 +114,10 @@ namespace Anseong.Skirmish
             }
             // 둘이 주고받은 것은 둘 다 알게 한다.
             if (st.gruntShake >= 1f && !saidShake) Say("지원이 흔들었다! 기체, 지금 막으면 크게 열린다!", 2.5f);
+            // 보스가 포를 가리는 동안(막는 자세가 길게 이어진다)에는 P1 쪽이 빈다.
+            bool covering = st.gruntStep == GruntStep.Idle && st.gruntBlock > 1f;
+            if (covering && !saidCover) Say("포를 가린다. 기체, 지금 쳐라! 두 배로 흔들린다!", 2.5f);
+            saidCover = covering;
             saidShake = st.gruntShake >= 1f;
             // 특별한 공격이 처음 나올 때 답을 말해 준다(대사 표 3-3 ~ 3-7).
             bool special = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
@@ -740,24 +744,39 @@ namespace Anseong.Skirmish
             }
 
             // P2: 가장 가까운 자폭 드론이 시야 밖이면 가장자리에 오는 쪽 화살표.
+            // P1: P2가 짚어 준 자리가 시야 밖이면 그쪽을, 아니면 시야 밖으로 나간 보스 쪽을 가리킨다(시야는 돌리지 않는다. 고개를 돌리라고 알려 줄 뿐이다).
             bool arrowOn = false;
-            if (!mech && head != null && st.phase == SkirmishPhase.Fighting)
+            if (head != null && st.phase == SkirmishPhase.Fighting)
             {
-                SkirmishShell nearest = null;
-                float best = float.MaxValue;
-                foreach (var shell in st.shells)
+                bool has = false;
+                var target = Vector3.zero;
+                if (mech)
                 {
-                    if (shell.kind != ShellKind.BigShell) continue;
-                    float d = (shell.position - head.position).sqrMagnitude;
-                    if (d < best) { best = d; nearest = shell; }
+                    if (st.markTimer > 0f) { has = true; target = st.gunnerMark + Vector3.up * 8f; }
+                    if ((!has || Seen(target)) && boss && st.gruntStep != GruntStep.Dead)
+                    {
+                        has = true;
+                        target = SkirmishSession.GruntCenter(st, s);
+                    }
                 }
-                if (nearest != null)
+                else
+                {
+                    float best = float.MaxValue;
+                    foreach (var shell in st.shells)
+                    {
+                        if (shell.kind != ShellKind.BigShell) continue;
+                        float d = (shell.position - head.position).sqrMagnitude;
+                        if (d < best) { best = d; target = shell.position; has = true; }
+                    }
+                }
+                bool Seen(Vector3 at) => OnCanvas(at - head.position, out var where) && Mathf.Abs(where.x) < 520f && Mathf.Abs(where.y) < 280f;
+                if (has)
                 {
                     // 화면 판 위에서 가운데 쪽에 있으면 보이는 것이다.
-                    bool seen = OnCanvas(nearest.position - head.position, out var spot) && Mathf.Abs(spot.x) < 520f && Mathf.Abs(spot.y) < 280f;
+                    bool seen = Seen(target);
                     if (!seen)
                     {
-                        var toward = canvas.InverseTransformDirection(nearest.position - head.position);
+                        var toward = canvas.InverseTransformDirection(target - head.position);
                         var flat = new Vector2(toward.x, toward.y);
                         if (flat.sqrMagnitude < 1e-6f) flat = Vector2.up;
                         flat.Normalize();

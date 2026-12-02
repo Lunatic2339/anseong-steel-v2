@@ -99,6 +99,10 @@ namespace Anseong.Skirmish
         SwarmCalled,
         /// <summary>P2의 포에 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
         Shaken,
+        /// <summary>P1이 휘두르는 것을 보고 옆으로 빠져 피함. 곧 되받아친다.</summary>
+        Evaded,
+        /// <summary>P2의 포를 대검으로 가림. 그동안 P1 쪽이 빈다.</summary>
+        Covered,
         /// <summary>로봇이 물러나 있어 대검이 닿지 않음.</summary>
         Whiffed,
         /// <summary>돌진이 빗나가 로봇을 지나침. 등을 보인 채 멈춘다.</summary>
@@ -241,6 +245,14 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("물러났다가 들어오는 패턴에서 물러나는 거리(m).")] public float backstep = 7f;
         [Min(0f), Tooltip("한 묶음 안에서 공격과 공격 사이에 서 있는 시간(초). 짧아야 연속으로 몰아치는 것처럼 보인다.")] public float comboGap = 0.25f;
 
+        [Header("대비 (플레이어의 동작을 보고 움직인다)")]
+        [Range(0f, 1f), Tooltip("서 있는 보스에게 P1이 팔을 휘두르기 시작할 때 옆으로 빠져 피할 확률(자세가 멀쩡할 때). 자세가 쌓일수록 줄어든다. 0이면 피하지 않는다.")]
+        public float evade = 0f;
+        [Min(0f), Tooltip("피할 때 옆으로 빠지는 거리(m).")] public float evadeDistance = 8f;
+        [Min(0f), Tooltip("한 번 피한 뒤 다시 피할 수 있을 때까지(초).")] public float evadeCooldown = 5f;
+        [Min(0), Tooltip("서 있는 보스에게 P2의 포가 잇달아 이만큼 맞으면 대검을 헬기 쪽으로 세워 가린다. 0이면 가리지 않는다.")] public int coverHits = 0;
+        [Min(0f), Tooltip("가리고 있는 시간(초). 그동안 포는 자세를 흔들지 못하고, P1의 검은 자세를 두 배로 흔든다.")] public float coverSeconds = 1.6f;
+
         [Header("P2가 예고를 흔든다")]
         [Min(0), Tooltip("보스가 대검을 든 동안(예고) P2의 포가 이만큼 맞으면 예고가 흔들린다: 그 일격은 방향만 맞춰 막아도 딱 맞춰 막은 것이 되고, 못 막아도 피해가 절반이다. 0이면 없다.")]
         public int shakeHits = 0;
@@ -297,6 +309,15 @@ namespace Anseong.Skirmish
         public float HpFloor;
         /// <summary>틈 밖에서 막아 낸 피해가 쌓인 양. Spec.postureBreak에 닿으면 자세가 무너진다.</summary>
         public float Posture { get; private set; }
+        /// <summary>P1이 지금 팔을 휘두르고 있다(교전 규칙이 틱마다 넣는다).</summary>
+        public bool RobotSwinging;
+        /// <summary>피하는 중인 남은 시간(초). 이 동안 P1의 검은 닿지 않는다.</summary>
+        public float EvadeLeft { get; private set; }
+        /// <summary>P2의 포를 가리고 있는 남은 시간(초).</summary>
+        public float CoverLeft { get; private set; }
+        bool wasSwinging;
+        float evadeCool, coverCool, coverQuiet;
+        int coverCount;
         /// <summary>이번 예고가 P2의 포에 얼마나 흔들렸나(0~1). 1이면 흔들린 것이다.</summary>
         public float Shake { get; private set; }
         public bool Shaken => Shake >= 1f;
@@ -487,6 +508,39 @@ namespace Anseong.Skirmish
                 Emit(GruntEventKind.GuardBroken);
             }
 
+            // 대비: P1이 팔을 휘두르기 시작하는 것을 보면 옆으로 빠진다. 지칠수록(자세가 쌓일수록) 못 피한다.
+            evadeCool = Mathf.Max(0f, evadeCool - dt);
+            EvadeLeft = Mathf.Max(0f, EvadeLeft - dt);
+            CoverLeft = Mathf.Max(0f, CoverLeft - dt);
+            coverCool = Mathf.Max(0f, coverCool - dt);
+            coverQuiet += dt;
+            if (coverQuiet > 1f) coverCount = 0;
+            if (Spec.evade > 0f && RobotSwinging && !wasSwinging && Step == GruntStep.Idle && evadeCool <= 0f && CoverLeft <= 0f && !Breaker && !Finishing)
+            {
+                evadeCool = Spec.evadeCooldown * 0.3f;
+                if (Roll() < Spec.evade * (1f - PostureFraction))
+                {
+                    evadeCool = Spec.evadeCooldown;
+                    EvadeLeft = 0.7f;
+                    var away = SkirmishMath.Flat(Position - robot);
+                    var side = Vector3.Cross(Vector3.up, away == Vector3.zero ? Vector3.forward : away);
+                    float sign = Roll() < 0.5f ? -1f : 1f;
+                    if (Avoid.HasValue)
+                    {
+                        float Near(Vector3 p) { var d = p - Avoid.Value; d.y = 0f; return d.magnitude; }
+                        if (Near(Position + side * (sign * Spec.evadeDistance)) < Near(robot) - 2f) sign = -sign;
+                    }
+                    circleLeft = sign * Spec.evadeDistance;
+                    retreatFor = 0f;
+                    // 피한 뒤에는 바로 되받아친다.
+                    planned.Clear();
+                    planned.Enqueue(Roll() < 0.5f ? GruntAttack.Slam : GruntAttack.Swing);
+                    Timer = Mathf.Max(Timer, 0.75f);
+                    Emit(GruntEventKind.Evaded);
+                }
+            }
+            wasSwinging = RobotSwinging;
+
             // 막는 자세를 같은 쪽으로 얼마나 유지했는지. 딱 맞춰 막기 판정에 쓴다.
             if (guarding && wasGuarding && guardSide == lastGuardSide) guardHeldFor += dt;
             else guardHeldFor = 0f;
@@ -576,13 +630,16 @@ namespace Anseong.Skirmish
         public PunchResult Punch(float damage)
         {
             if (Step == GruntStep.Approach || Step == GruntStep.Waiting || Step == GruntStep.Dead || Finishing) return PunchResult.OutOfReach;
+            // 피하는 중에는 닿지 않는다.
+            if (EvadeLeft > 0f) return PunchResult.OutOfReach;
             if (Step == GruntStep.Guard || PunchMultiplier() <= 0f)
             {
                 // 보스는 틈 밖에서 맞으면 대검으로 막아 낸다. 조금은 들어가고, 막아 낸 만큼 자세가 흔들린다.
                 if (TakesPosture)
                 {
                     Lose(damage * Spec.postureChip, 1f);
-                    AddPosture(damage);
+                    // 대검을 헬기 쪽으로 세워 포를 가리는 동안에는 P1 쪽이 비어 두 배로 흔들린다.
+                    AddPosture(damage * (CoverLeft > 0f ? 2f : 1f));
                     BlockShow = Spec.postureBlockShow;
                 }
                 Emit(GruntEventKind.PunchBounced);
@@ -630,6 +687,22 @@ namespace Anseong.Skirmish
         public void CannonHit(float damage)
         {
             if (!Alive || Finishing || damage <= 0f) return;
+            // 서 있는 보스에게 포를 퍼부으면 대검을 헬기 쪽으로 세워 가린다. 가리는 동안 포는 자세를 흔들지 못한다.
+            if (CoverLeft > 0f) return;
+            if (Spec.coverHits > 0 && Step == GruntStep.Idle && coverCool <= 0f && !Breaker)
+            {
+                coverQuiet = 0f;
+                if (++coverCount >= Spec.coverHits)
+                {
+                    coverCount = 0;
+                    CoverLeft = Spec.coverSeconds;
+                    coverCool = Spec.coverSeconds + 6f;
+                    BlockShow = Spec.coverSeconds;
+                    Timer = Mathf.Max(Timer, Spec.coverSeconds);
+                    Emit(GruntEventKind.Covered);
+                    return;
+                }
+            }
             // 틈 밖의 보스에게는 튕기지만, 자세는 조금씩 흔든다(P1의 검과 같이 쌓인다).
             if (TakesPosture) AddPosture(Spec.postureCannon);
             // 대검을 든 동안 퍼부으면 예고가 흔들린다. P1이 막기 쉬워진다.
@@ -894,7 +967,8 @@ namespace Anseong.Skirmish
         /// <summary>공격 사이의 걸음: 먼저 로봇 둘레를 돌 만큼 돌고(옆걸음), 맞붙는 거리로 다가가거나 물러선다. 걷는 빠르기를 넘지 않는다.</summary>
         void Footwork(float dt, Vector3 robot)
         {
-            float step = Spec.footSpeed * dt;
+            // 피할 때는 평소 걸음의 두 배 가까이로 빠진다.
+            float step = Spec.footSpeed * (EvadeLeft > 0f ? 1.8f : 1f) * dt;
             retreatFor = Mathf.Max(0f, retreatFor - dt);
             if (Mathf.Abs(circleLeft) > 0.01f)
             {

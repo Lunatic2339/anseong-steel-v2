@@ -93,6 +93,10 @@ namespace Anseong.Skirmish
         SideStep,
         /// <summary>P2의 포에 보스의 예고가 흔들림. 이번 일격은 막기 쉽고 약하다.</summary>
         GruntShaken,
+        /// <summary>보스가 P1의 휘두르기를 보고 옆으로 빠져 피함.</summary>
+        GruntEvaded,
+        /// <summary>보스가 P2의 포를 대검으로 가림. 그동안 P1 쪽이 빈다.</summary>
+        GruntCovered,
         /// <summary>로봇이 물러나 있어 보스의 대검이 닿지 않고 땅을 침. To가 대검이 떨어진 자리.</summary>
         GruntWhiffed,
         /// <summary>마무리가 시작됨: 보스가 마지막 내려베기를 들고 시간이 느려진다.</summary>
@@ -295,6 +299,9 @@ namespace Anseong.Skirmish
 
         /// <summary>보스의 약점 표시가 꺼질 때까지 남은 초. 0이면 표시가 없다. 스캔 진행은 lockProgress(표적은 GruntTarget)를 쓴다.</summary>
         public float weakTimer;
+        /// <summary>P2가 짚은 땅의 자리와, 그 표시가 남아 있는 시간(초).</summary>
+        public Vector3 gunnerMark;
+        public float markTimer;
         /// <summary>표시된 약점의 자리.</summary>
         public Vector3 weakPoint;
     }
@@ -320,6 +327,8 @@ namespace Anseong.Skirmish
         public float punchPower;
         /// <summary>조종사가 차폐판을 접어 두었다(버튼으로 펴고 접는 방식일 때만 true가 된다).</summary>
         public bool shieldFolded;
+        /// <summary>지금 팔을 휘두르는 중이다(보스가 이것을 보고 피할 수 있다). 자동 조작은 쓰지 않는다.</summary>
+        public bool swinging;
     }
 
     /// <summary>P2 공중포대 입력. 방향은 월드 기준.</summary>
@@ -336,5 +345,7 @@ namespace Anseong.Skirmish
         public bool cancel;
         /// <summary>조종석 턱 아래로 숙였거나 옆으로 비켜 있다(보스가 헬기를 노릴 때 피한다).</summary>
         public bool hide;
+        /// <summary>왼손 지시기가 가리키는 땅을 P1에게 짚어 준다("저기로", "저기서 온다").</summary>
+        public bool mark;
     }
 }

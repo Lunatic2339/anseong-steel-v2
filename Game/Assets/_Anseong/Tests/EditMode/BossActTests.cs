@@ -51,6 +51,86 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 대비_P1이_휘두르기_시작하면_옆으로_빠져_피하고_되받아친다()
+        {
+            var spec = ThinkingSpec();
+            spec.evade = 1f;
+            var g = Boss(spec);
+            var from = g.Position;
+            g.RobotSwinging = true;
+            g.Tick(Dt, Robot, false, PilotSide.Left);
+            Assert.IsTrue(Has(g, GruntEventKind.Evaded));
+            Assert.Greater(g.EvadeLeft, 0.5f);
+            Assert.AreEqual(PunchResult.OutOfReach, g.Punch(25f), "피하는 중에는 닿지 않는다");
+            for (int i = 0; i < 40; i++) g.Tick(Dt, Robot, false, PilotSide.Left);
+            Assert.Greater(Vector3.Distance(from, g.Position), 6f, "옆으로 8쯤 빠진다");
+            Assert.AreEqual(22f, Vector3.Distance(Robot, g.Position), 2f, "거리는 그대로다(옆으로 돈다)");
+            RunUntil(g, x => x.Step == GruntStep.Rise);
+            Assert.IsTrue(g.Attack == GruntAttack.Slam || g.Attack == GruntAttack.Swing, "되받아치는 것은 내려치기나 휘두르기");
+            // 방금 피했으면 바로 또 피하지는 못한다.
+            RunUntil(g, x => x.Step == GruntStep.Idle);
+            g.RobotSwinging = false; g.Tick(Dt, Robot, false, PilotSide.Left);
+            g.RobotSwinging = true; g.Tick(Dt, Robot, false, PilotSide.Left);
+            Assert.IsFalse(Has(g, GruntEventKind.Evaded));
+        }
+
+        [Test]
+        public void 대비_피하지_않게_두면_피하지_않는다()
+        {
+            var spec = ThinkingSpec();
+            spec.evade = 0f;
+            var g = Boss(spec);
+            g.RobotSwinging = true;
+            g.Tick(Dt, Robot, false, PilotSide.Left);
+            Assert.IsFalse(Has(g, GruntEventKind.Evaded));
+            Assert.AreEqual(PunchResult.Bounced, g.Punch(25f));
+        }
+
+        [Test]
+        public void 대비_포를_퍼부으면_대검으로_가리고_그동안_P1의_검이_두_배로_흔든다()
+        {
+            var spec = ThinkingSpec();
+            spec.evade = 0f; spec.coverHits = 12; spec.coverSeconds = 1.6f;
+            var g = Boss(spec);
+            for (int i = 0; i < 11; i++) g.CannonHit(4f);
+            Assert.AreEqual(0f, g.CoverLeft);
+            float before = g.Posture;
+            g.CannonHit(4f);
+            Assert.AreEqual(1.6f, g.CoverLeft, 0.01f);
+            Assert.IsTrue(Has(g, GruntEventKind.Covered));
+            // 가리는 동안 포는 자세를 흔들지 못한다.
+            float covered = g.Posture;
+            for (int i = 0; i < 5; i++) g.CannonHit(4f);
+            Assert.AreEqual(covered, g.Posture);
+            // P1의 검은 두 배로 흔든다.
+            g.Punch(25f);
+            Assert.AreEqual(covered + 50f, g.Posture, 0.01f);
+            // 가리는 동안에는 공격을 시작하지 않는다.
+            for (float t = 0f; t < 1.4f; t += Dt) g.Tick(Dt, Robot, false, PilotSide.Left);
+            Assert.AreEqual(GruntStep.Idle, g.Step);
+            Assert.Greater(before + 1f, 0f);
+        }
+
+        [Test]
+        public void P2가_짚은_땅이_3초_남는다()
+        {
+            var s = Fight(new[] { GruntAttack.Slam });
+            Play(s, 1f, mech: false, gunner: false);
+            var post = s.Settings.gunnerPost;
+            var spot = s.State.mech + new Vector3(6f, 0f, 9f);
+            s.SetMech(default);
+            s.SetGunner(new GunnerInput { pointer = (spot - post).normalized, mark = true });
+            s.Tick(Dt);
+            Assert.AreEqual(3f, s.State.markTimer, 0.05f);
+            Assert.Less(Vector3.Distance(spot, s.State.gunnerMark), 0.2f, "지시기가 가리킨 땅");
+            s.SetGunner(default);
+            for (float t = 0f; t < 2f; t += Dt) s.Tick(Dt);
+            Assert.AreEqual(1f, s.State.markTimer, 0.1f);
+            for (float t = 0f; t < 1.2f; t += Dt) s.Tick(Dt);
+            Assert.AreEqual(0f, s.State.markTimer);
+        }
+
+        [Test]
         public void 판단_같은_씨앗이면_같은_판이_나오고_씨앗이_다르면_달라진다()
         {
             List<GruntAttack> Run(int seed) => Chosen(new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(seed), null), 24, x => (Robot, true));
