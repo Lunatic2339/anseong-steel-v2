@@ -61,7 +61,8 @@ namespace Anseong.Skirmish
         public Vector3 BackPosition;
         public byte BackStep, RebootsLeft;
         public float WeakTimer, MarkTimer;
-        public Vector3 GunnerMark;
+        public Vector3 GunnerMark, HeliPost;
+        public bool HeliMoved;
         public Vector3 WeakPoint;
 
         public byte ShellCount;
@@ -87,7 +88,7 @@ namespace Anseong.Skirmish
             s.SerializeValue(ref ShieldOpen); s.SerializeValue(ref ShieldBroken); s.SerializeValue(ref SlowMotion);
             s.SerializeValue(ref GruntShell); s.SerializeValue(ref BackHp); s.SerializeValue(ref BackShell); s.SerializeValue(ref RebootTimer);
             s.SerializeValue(ref BackIndex); s.SerializeValue(ref BackPosition); s.SerializeValue(ref BackStep); s.SerializeValue(ref RebootsLeft);
-            s.SerializeValue(ref WeakTimer); s.SerializeValue(ref WeakPoint); s.SerializeValue(ref MarkTimer); s.SerializeValue(ref GunnerMark);
+            s.SerializeValue(ref WeakTimer); s.SerializeValue(ref WeakPoint); s.SerializeValue(ref MarkTimer); s.SerializeValue(ref GunnerMark); s.SerializeValue(ref HeliPost); s.SerializeValue(ref HeliMoved);
             s.SerializeValue(ref SwordBroken); s.SerializeValue(ref Act); s.SerializeValue(ref GruntSide);
             s.SerializeValue(ref GruntImpactIn); s.SerializeValue(ref CannonJam); s.SerializeValue(ref SideStep);
             s.SerializeValue(ref GruntPosture); s.SerializeValue(ref GruntBlock); s.SerializeValue(ref GruntShake);
@@ -132,7 +133,7 @@ namespace Anseong.Skirmish
                 ShieldOpen = st.shieldOpen, ShieldBroken = st.shieldBroken, SlowMotion = st.slowMotion,
                 GruntShell = st.gruntShell, BackHp = st.backHp, BackShell = st.backShell, RebootTimer = st.rebootTimer,
                 BackIndex = (sbyte)st.backIndex, BackPosition = st.backPosition, BackStep = (byte)st.backStep, RebootsLeft = (byte)st.rebootsLeft,
-                WeakTimer = st.weakTimer, WeakPoint = st.weakPoint, MarkTimer = st.markTimer, GunnerMark = st.gunnerMark,
+                WeakTimer = st.weakTimer, WeakPoint = st.weakPoint, MarkTimer = st.markTimer, GunnerMark = st.gunnerMark, HeliPost = st.heliPost, HeliMoved = st.heliMoved,
                 SwordBroken = st.swordBroken, Act = (byte)st.act, GruntSide = (byte)st.gruntSide,
                 GruntImpactIn = st.gruntImpactIn, CannonJam = st.cannonJam, SideStep = st.sideStep,
                 GruntPosture = st.gruntPosture, GruntBlock = st.gruntBlock, GruntShake = st.gruntShake,
@@ -172,7 +173,7 @@ namespace Anseong.Skirmish
             st.shieldOpen = ShieldOpen; st.shieldBroken = ShieldBroken; st.slowMotion = SlowMotion;
             st.gruntShell = GruntShell; st.backHp = BackHp; st.backShell = BackShell; st.rebootTimer = RebootTimer;
             st.backIndex = BackIndex; st.backPosition = BackPosition; st.backStep = (GruntStep)BackStep; st.rebootsLeft = RebootsLeft;
-            st.weakTimer = WeakTimer; st.weakPoint = WeakPoint; st.markTimer = MarkTimer; st.gunnerMark = GunnerMark;
+            st.weakTimer = WeakTimer; st.weakPoint = WeakPoint; st.markTimer = MarkTimer; st.gunnerMark = GunnerMark; st.heliPost = HeliPost; st.heliMoved = HeliMoved;
             st.swordBroken = SwordBroken; st.act = Act; st.gruntSide = (Anseong.Pilot.PilotSide)GruntSide;
             st.gruntImpactIn = GruntImpactIn; st.cannonJam = CannonJam; st.sideStep = SideStep;
             st.gruntPosture = GruntPosture; st.gruntBlock = GruntBlock; st.gruntShake = GruntShake;

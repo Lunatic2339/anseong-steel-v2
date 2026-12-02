@@ -17,6 +17,8 @@ namespace Anseong.Skirmish
         public Vector4 mechArea = new Vector4(-25f, 180f, 25f, 215f);
         [Tooltip("범위가 여러 칸일 때(길 + 마당). 비어 있지 않으면 mechArea 대신 이것들을 합친 곳을 쓴다.")]
         public Vector4[] mechZones = new Vector4[0];
+        [Tooltip("싸움터의 벽(x 최소, z 최소, x 최대, z 최대 여러 칸). 보스가 이 밖으로 나가지 않는다(건물을 뚫지 않게). 비어 있으면 보스는 어디든 간다. 로봇이 걷는 범위(mechArea, mechZones)와는 따로다: 그것은 로봇의 범위일 뿐 벽이 아닐 수 있다.")]
+        public Vector4[] arenaZones = new Vector4[0];
         [Tooltip("재기동 뒤에 로봇이 다시 서는 자리를 따로 정한다. 끄면 mechStart.")]
         public bool restartElsewhere;
         public Vector3 mechRestart;
@@ -46,6 +48,11 @@ namespace Anseong.Skirmish
         [Header("공중포대 (P2)")]
         [Tooltip("메카 오른쪽 뒤 위.")]
         public Vector3 gunnerPost = new Vector3(20f, 50f, 180f);
+        [Min(0f), Tooltip("헬기가 싸움(로봇과 보스의 가운데)을 따라 움직이는 빠르기(m/s). 0이면 제자리에 떠 있다. 방향은 돌리지 않고 자리만 옮긴다.")]
+        public float heliFollowSpeed = 0f;
+        /// <summary>헬기의 처음 자리(판을 다시 시작할 때 돌아갈 곳). 교전 규칙이 처음에 한 번 적어 둔다.</summary>
+        [System.NonSerialized] public Vector3 gunnerHome;
+        [System.NonSerialized] public bool gunnerHomeSet;
         [Min(0.02f)] public float cannonInterval = 0.125f;
         [Min(0f)] public float cannonDamage = 4f;
         [Tooltip("한 발에 오르는 열(1에서 과열).")]
@@ -317,7 +324,20 @@ namespace Anseong.Skirmish
         /// <summary>
         /// 같은 1막을 맵 위 고로 앞에 놓는다(기획안 2절): 로봇 (100, 0, 632)이 동쪽을 보고, 보스는 (122, 0, 632), P2는 (111, 40, 595)에서 북쪽을 본다.
         /// </summary>
-        public static SkirmishSettings BossAct1OnMap() => BossAct1At(new Vector3(100f, 0f, 632f), 90f);
+        public static SkirmishSettings BossAct1OnMap()
+        {
+            var s = BossAct1At(new Vector3(100f, 0f, 632f), 90f);
+            // 싸움터를 넓게 쓴다(2026-12-02 선우). 맵에서 빈 땅을 재 보니(MapOpenGround) 싸움터는 남쪽 크레인과 북쪽 건물 사이의
+            // 동서 통로 한가운데였고, 이 통로가 동서로 400m쯤 뚫려 있다. 건물에서 10m쯤 띄워 두 칸으로 잡는다.
+            s.mechZones = new[]
+            {
+                new Vector4(45f, 600f, 255f, 666f),     // 동쪽 통로(처음 자리 포함): 폭 66
+                new Vector4(-150f, 600f, 45f, 655f),    // 서쪽 마당: 폭 55(북쪽에 배관 다리가 있다)
+            };
+            // 보스도 같은 통로 안에만 선다.
+            s.arenaZones = s.mechZones;
+            return s;
+        }
 
         /// <summary>
         /// 로봇의 자리와 방향을 받아 나머지 자리를 로봇 기준으로 놓는다: 보스는 앞 22, P2는 오른쪽 37·앞 11·높이 40에서 싸움을 옆으로 본다.
@@ -352,6 +372,8 @@ namespace Anseong.Skirmish
                 mechSpeed = 8f,
                 // 무거운 몸: 전속력까지 0.7초, 멈추는 데 0.45초(약 1.8 밀리며 선다).
                 mechAccelSeconds = 0.7f, mechStopSeconds = 0.45f,
+                // 헬기가 싸움을 따라온다: 싸움터가 넓어지면 제자리 헬기에서는 싸움이 눈 밖으로 나간다.
+                heliFollowSpeed = 7f,
                 bigShellTurn = 45f,
                 mechArea = Area(mech, facing, 18f, 6f, 14f, 10f),
                 gunnerPost = mech + facing * new Vector3(37f, 40f, 11f),
@@ -426,6 +448,8 @@ namespace Anseong.Skirmish
                             // 대비: P1이 휘두르기 시작하면 절반쯤은 옆으로 8 빠져 피하고 되받아친다(자세가 쌓일수록 못 피한다).
                             // P2의 포가 잇달아 12발(1.5초) 맞으면 대검을 세워 1.6초 가린다. 그동안은 P1의 검이 자세를 두 배로 흔든다.
                             evade = 0.5f, evadeDistance = 8f, evadeCooldown = 5f, coverHits = 12, coverSeconds = 1.6f,
+                            // 유인: 30 떨어진 곳으로 걸어가 기다린다. 싸움이 싸움터를 옮겨 다닌다.
+                            lure = 30f, lureWait = 4f,
                         },
                     },
                 },

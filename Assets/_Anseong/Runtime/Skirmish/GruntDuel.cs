@@ -244,6 +244,8 @@ namespace Anseong.Skirmish
         [Tooltip("판단의 무작위 씨앗. 같은 씨앗이면 같은 입력에 늘 같은 판이 나온다(테스트, 두 PC).")] public int brainSeed = 20261210;
         [Min(0f), Tooltip("물러났다가 들어오는 패턴에서 물러나는 거리(m).")] public float backstep = 7f;
         [Min(0f), Tooltip("한 묶음 안에서 공격과 공격 사이에 서 있는 시간(초). 짧아야 연속으로 몰아치는 것처럼 보인다.")] public float comboGap = 0.25f;
+        [Min(0f), Tooltip("유인: 보스가 이만큼(m) 떨어진 곳으로 걸어가서 로봇이 따라오기를 기다린다. 싸움이 싸움터를 옮겨 다니게 된다. 0이면 유인하지 않는다.")] public float lure = 0f;
+        [Min(0f), Tooltip("유인해 놓고 기다리는 시간(초). 로봇이 안 오면 돌진으로 들어간다(돌진이 있으면).")] public float lureWait = 4f;
 
         [Header("대비 (플레이어의 동작을 보고 움직인다)")]
         [Range(0f, 1f), Tooltip("서 있는 보스에게 P1이 팔을 휘두르기 시작할 때 옆으로 빠져 피할 확률(자세가 멀쩡할 때). 자세가 쌓일수록 줄어든다. 0이면 피하지 않는다.")]
@@ -309,6 +311,8 @@ namespace Anseong.Skirmish
         public float HpFloor;
         /// <summary>틈 밖에서 막아 낸 피해가 쌓인 양. Spec.postureBreak에 닿으면 자세가 무너진다.</summary>
         public float Posture { get; private set; }
+        /// <summary>싸움터의 테두리: 어느 점을 넣으면 싸움터 안의 가장 가까운 점을 돌려준다(교전 규칙이 넣는다). 없으면 어디든 간다.</summary>
+        public Func<Vector3, Vector3> Bounds;
         /// <summary>P1이 지금 팔을 휘두르고 있다(교전 규칙이 틱마다 넣는다).</summary>
         public bool RobotSwinging;
         /// <summary>피하는 중인 남은 시간(초). 이 동안 P1의 검은 닿지 않는다.</summary>
@@ -589,6 +593,8 @@ namespace Anseong.Skirmish
             }
             else if (Step != GruntStep.Frozen && !(passed && Step == GruntStep.Stagger)) Chase(dt, robot);
 
+            if (Bounds != null && Step != GruntStep.Approach) Position = Bounds(Position);
+
             Timer -= dt;
             // 한 틱에 여러 단계가 끝날 수 있다. 남은 시간은 다음 단계로 넘긴다.
             for (int guard = 0; Timer <= 0f && Alive && guard < 8; guard++)
@@ -597,8 +603,9 @@ namespace Anseong.Skirmish
                 {
                     case GruntStep.Idle:
                         // 자리를 잡을 때까지 기다린다(너무 오래 걸리면 그대로 시작한다).
-                        if (Spec.plantFeet && !Settled(robot) && settling < Spec.settleSeconds) { settling += 0.1f; Timer += 0.1f; break; }
-                        settling = 0f;
+                        if (lureFor > 0f) { Timer += 0.1f; break; }
+                        if (Spec.plantFeet && !skipSettle && !Settled(robot) && settling < Spec.settleSeconds) { settling += 0.1f; Timer += 0.1f; break; }
+                        settling = 0f; skipSettle = false;
                         BeginTelegraph();
                         break;
                     case GruntStep.Rise: Enter(GruntStep.Hold, holdFor * phaseScale); break;
@@ -812,6 +819,7 @@ namespace Anseong.Skirmish
         }
 
         float circleLeft, circleSign = -1f, settling;
+        bool skipSettle;
 
         /// <summary>보스가 이 점(헬기 자리)에 로봇보다 가까워지는 쪽으로는 돌지 않는다. 헬기 밑으로 들어가면 P2의 눈에서 기수에 가린다.</summary>
         public Vector3? Avoid;
@@ -836,7 +844,9 @@ namespace Anseong.Skirmish
         // 고를 때 보는 것: 로봇이 물러나서 헛친 적이 있는가, 잇달아 막혔는가, 어느 공격이 들어갔는가, P2가 예고를 흔들었는가, 지금 거리.
         // 묶음마다 이동이 딸려 있다: 바로 몰아치기(이동 없음), 옆으로 돌기, 한 발 물러났다 들어오기.
 
-        enum MoveStyle { Press, Circle, Back }
+        enum MoveStyle { Press, Circle, Back, Lure }
+        Vector3 lurePoint;
+        float lureFor;
         readonly Queue<GruntAttack> planned = new Queue<GruntAttack>();
         readonly List<(GruntAttack[] attacks, MoveStyle move, float pause, float weight)> options = new List<(GruntAttack[], MoveStyle, float, float)>();
         uint rng;
@@ -895,6 +905,13 @@ namespace Anseong.Skirmish
             Add(0.4f + 0.3f * blocksInRow, MoveStyle.Back, 0.8f, GruntAttack.BigSlam);
             // P2가 예고를 흔들면 헬기를 노린다.
             Add(0.25f + 0.9f * shakesRecent, MoveStyle.Circle, 0.4f, GruntAttack.AimHeli);
+            // 유인: 멀리 걸어가서 기다린다. 따라오면 그 자리에서 싸움이 이어진다(싸움터를 넓게 쓴다).
+            if (Spec.lure > 0f && Spec.plantFeet)
+            {
+                Add(0.7f, MoveStyle.Lure, 0.2f, GruntAttack.Slam, GruntAttack.Swing);
+                Add(0.5f, MoveStyle.Lure, 0.2f, GruntAttack.Swing);
+                Add(0.4f, MoveStyle.Lure, 0.4f, GruntAttack.BigSlam);
+            }
             // 자폭 떼는 가끔만.
             Add(patternsSinceSwarm >= 3 ? 0.35f : 0f, MoveStyle.Back, 0.6f, GruntAttack.CallSwarm);
 
@@ -944,6 +961,30 @@ namespace Anseong.Skirmish
             Plan(pool);
             circleLeft = nextMove == MoveStyle.Circle ? NextCircle() : 0f;
             retreatFor = nextMove == MoveStyle.Back && Spec.plantFeet ? 0.9f : 0f;
+            lureFor = 0f;
+            if (nextMove == MoveStyle.Lure)
+            {
+                // 로봇에게서 멀어지는 쪽, 왼쪽, 오른쪽 가운데 싸움터 안에서 가장 멀리 갈 수 있는 쪽으로 간다(벽에 막힌 쪽은 고르지 않는다).
+                var away = SkirmishMath.Flat(Position - lastRobot);
+                if (away == Vector3.zero) away = Vector3.forward;
+                var side = Vector3.Cross(Vector3.up, away);
+                Vector3 best = Position; float far = 0f;
+                foreach (var direction in new[] { away, (away + side).normalized, (away - side).normalized, side, -side })
+                {
+                    var p = Position + direction * Spec.lure;
+                    if (Bounds != null) p = Bounds(p);
+                    if (Avoid.HasValue)
+                    {
+                        // 헬기 밑으로는 가지 않는다.
+                        var under = p - Avoid.Value; under.y = 0f;
+                        if (under.magnitude < 25f) continue;
+                    }
+                    float d = Vector3.Distance(p, Position) + Roll() * 3f;
+                    if (d > far) { far = d; best = p; }
+                }
+                if (far > Spec.lure * 0.5f) { lurePoint = best; lureFor = Spec.lureWait + far / Mathf.Max(0.1f, Spec.footSpeed); }
+                else circleLeft = NextCircle();
+            }
             return Settings.idleSeconds + nextPause;
         }
 
@@ -962,7 +1003,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>맞붙는 자리에 거의 와 있나.</summary>
-        bool Settled(Vector3 robot) => retreatFor <= 0f && Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
+        bool Settled(Vector3 robot) => lureFor <= 0f && retreatFor <= 0f && Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
 
         /// <summary>공격 사이의 걸음: 먼저 로봇 둘레를 돌 만큼 돌고(옆걸음), 맞붙는 거리로 다가가거나 물러선다. 걷는 빠르기를 넘지 않는다.</summary>
         void Footwork(float dt, Vector3 robot)
@@ -970,6 +1011,29 @@ namespace Anseong.Skirmish
             // 피할 때는 평소 걸음의 두 배 가까이로 빠진다.
             float step = Spec.footSpeed * (EvadeLeft > 0f ? 1.8f : 1f) * dt;
             retreatFor = Mathf.Max(0f, retreatFor - dt);
+            if (lureFor > 0f)
+            {
+                // 유인: 정해 둔 자리로 걸어가서 로봇이 맞붙는 거리 안으로 올 때까지 기다린다.
+                lureFor -= dt;
+                Position = Vector3.MoveTowards(Position, lurePoint, step);
+                var gap = Position - robot; gap.y = 0f;
+                bool arrived = Vector3.Distance(Position, lurePoint) < 1f;
+                if (arrived && gap.magnitude <= Settings.engageDistance + 3f) lureFor = 0f;      // 따라왔다: 여기서 싸운다
+                else if (lureFor <= 0f)
+                {
+                    // 안 따라왔다: 돌진이 있으면 돌진으로 들어가고, 없으면 걸어서 돌아간다.
+                    lureFor = 0f;
+                    var pool = attackList != null && attackList.Length > 0 ? attackList : Spec.attacks;
+                    if (pool != null && Array.IndexOf(pool, GruntAttack.Thrust) >= 0 && gap.magnitude <= Settings.engageDistance + Spec.thrustLunge + 8f)
+                    {
+                        planned.Clear();
+                        planned.Enqueue(GruntAttack.Thrust);
+                        Timer = 0f;
+                        skipSettle = true;
+                    }
+                }
+                return;
+            }
             if (Mathf.Abs(circleLeft) > 0.01f)
             {
                 var away = SkirmishMath.Flat(Position - robot);
