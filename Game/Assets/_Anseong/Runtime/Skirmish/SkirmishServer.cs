@@ -275,6 +275,8 @@ namespace Anseong.Skirmish
 
         void Present(SkirmishState st, SkirmishSeat seat, string waiting)
         {
+            // 헬기가 싸움을 따라 옮긴 자리를 이 PC의 설정에도 맞춘다(접속한 쪽은 상태로만 받는다).
+            if (st.heliMoved) settings.gunnerPost = st.heliPost;
             view.Show(st, settings, pending, mechAim, gunnerAim, Time.time);
             if (effects != null) effects.Show(st, settings, pending, Time.deltaTime);
             if (hud != null)

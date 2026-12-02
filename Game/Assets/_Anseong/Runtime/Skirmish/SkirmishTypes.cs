@@ -301,6 +301,9 @@ namespace Anseong.Skirmish
         public float weakTimer;
         /// <summary>P2가 짚은 땅의 자리와, 그 표시가 남아 있는 시간(초).</summary>
         public Vector3 gunnerMark;
+        /// <summary>헬기의 지금 자리(싸움을 따라 움직인다). heliMoved가 꺼져 있으면 설정의 자리 그대로다.</summary>
+        public Vector3 heliPost;
+        public bool heliMoved;
         public float markTimer;
         /// <summary>표시된 약점의 자리.</summary>
         public Vector3 weakPoint;

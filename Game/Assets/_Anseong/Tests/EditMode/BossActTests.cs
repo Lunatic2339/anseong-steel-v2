@@ -131,6 +131,67 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 넓은_싸움터_맵에서는_통로_400m를_쓰고_처음_자리가_그_안에_있다()
+        {
+            var s = SkirmishSettings.BossAct1OnMap();
+            Assert.AreEqual(2, s.mechZones.Length);
+            bool In(Vector3 p) => s.mechZones.Any(z => p.x >= z.x && p.x <= z.z && p.z >= z.y && p.z <= z.w);
+            Assert.IsTrue(In(s.mechStart));
+            Assert.IsTrue(In(s.grunts[0].start));
+            Assert.Greater(s.mechZones.Max(z => z.z) - s.mechZones.Min(z => z.x), 380f, "동서로 400m쯤");
+            CollectionAssert.AreEqual(s.mechZones, s.arenaZones, "보스도 같은 통로 안에만 선다");
+        }
+
+        [Test]
+        public void 넓은_싸움터_유인하는_보스는_멀리_걸어가_기다리고_벽_밖으로는_나가지_않는다()
+        {
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(3), null);
+            // 벽: 로봇 둘레 좌우 40, 앞 80, 뒤 10.
+            g.Bounds = p => new Vector3(Mathf.Clamp(p.x, Robot.x - 40f, Robot.x + 40f), p.y, Mathf.Clamp(p.z, Robot.z - 10f, Robot.z + 80f));
+            float farthest = 0f;
+            for (float t = 0f; t < 120f; t += Dt)
+            {
+                g.Tick(Dt, Robot, true, g.Side);
+                var p = g.Position;
+                Assert.LessOrEqual(Mathf.Abs(p.x - Robot.x), 40.01f);
+                Assert.LessOrEqual(p.z - Robot.z, 80.01f);
+                Assert.GreaterOrEqual(p.z - Robot.z, -10.01f);
+                farthest = Mathf.Max(farthest, Vector3.Distance(p, Robot));
+            }
+            Assert.Greater(farthest, 22f + 15f, "가만히 선 로봇에게서 멀리 걸어가 기다린 적이 있다");
+            Assert.Less(Vector3.Distance(g.Position, Robot), 60f);
+        }
+
+        [Test]
+        public void 넓은_싸움터_헬기가_싸움을_따라온다()
+        {
+            var settings = SkirmishSettings.BossAct1OnMap();
+            settings.droneEvery = 0f;
+            var s = new SkirmishSession(settings);
+            s.SetReady(true, true);
+            // 앞 장면(준비, 드론, 등장)을 넘겨 싸움에서 시작한다.
+            for (int i = 0; i < 8 && s.State.stage != SceneStage.Fight && s.State.stage != SceneStage.None; i++) { s.SkipStage(); s.Tick(Dt); }
+            Play(s, 30f, until: x => x.State.GruntAlive && x.State.gruntStep == GruntStep.Idle, mech: false, gunner: false);
+            Assert.IsTrue(s.State.GruntAlive, "보스가 나와 있어야 한다: " + s.State.stage);
+            var home = settings.gunnerHome;
+            var startAt = s.State.mech;
+            // 로봇이 뒤(서쪽)로 12초 걷는다: 초속 8로 90m쯤.
+            var back = Quaternion.Euler(0f, settings.mechYaw, 0f) * Vector3.back;
+            for (float t = 0f; t < 12f; t += Dt) { s.SetMech(new MechInput { move = back, guard = true, guardSide = s.State.gruntSide }); s.SetGunner(default); s.Tick(Dt); }
+            Assert.Greater(Vector3.Dot(s.State.mech - startAt, back), 60f, "로봇이 서쪽으로 걸어갔다");
+            Assert.IsTrue(s.State.heliMoved);
+            Assert.AreEqual(home.y, settings.gunnerPost.y, 0.01f, "높이는 그대로");
+            Assert.Greater(Vector3.Dot(settings.gunnerPost - home, back), 40f, "싸움을 따라 서쪽으로 옮겨 왔다");
+            var middle = (s.State.mech + s.State.gruntPosition) * 0.5f;
+            var flat = settings.gunnerPost - middle; flat.y = 0f;
+            Assert.Less(flat.magnitude, 75f, "싸움에서 너무 멀어지지 않는다");
+            // 새 판은 처음 자리에서 시작한다.
+            var again = new SkirmishSession(settings);
+            Assert.AreEqual(home, settings.gunnerPost);
+            Assert.IsNotNull(again);
+        }
+
+        [Test]
         public void 판단_같은_씨앗이면_같은_판이_나오고_씨앗이_다르면_달라진다()
         {
             List<GruntAttack> Run(int seed) => Chosen(new GruntDuel(Robot + Vector3.forward * 22f, ThinkingSpec(seed), null), 24, x => (Robot, true));

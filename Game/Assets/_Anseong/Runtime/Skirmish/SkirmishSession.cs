@@ -59,6 +59,9 @@ namespace Anseong.Skirmish
         public SkirmishSession(SkirmishSettings settings = null)
         {
             Settings = settings ?? new SkirmishSettings();
+            // 헬기의 처음 자리를 적어 두고, 새 판은 늘 거기서 시작한다.
+            if (!Settings.gunnerHomeSet) { Settings.gunnerHome = Settings.gunnerPost; Settings.gunnerHomeSet = true; }
+            Settings.gunnerPost = Settings.gunnerHome;
             State = NewState(1);
             home = State.mech;
         }
@@ -397,6 +400,44 @@ namespace Anseong.Skirmish
             return stepSign * s.sideStepDistance * Mathf.SmoothStep(0f, 1f, k);
         }
 
+        /// <summary>보스도 로봇과 같은 싸움터 안에만 선다(건물을 뚫고 들어가지 않게).</summary>
+        Vector3 Confine(Vector3 p)
+        {
+            var zones = Settings.arenaZones;
+            if (zones == null || zones.Length == 0) return p;
+            float x = p.x, z = p.z, best = float.MaxValue;
+            foreach (var zone in zones)
+            {
+                float cx = Mathf.Clamp(p.x, zone.x, zone.z), cz = Mathf.Clamp(p.z, zone.y, zone.w);
+                float d = (cx - p.x) * (cx - p.x) + (cz - p.z) * (cz - p.z);
+                if (d >= best) continue;
+                best = d; x = cx; z = cz;
+            }
+            return new Vector3(x, p.y, z);
+        }
+
+        /// <summary>
+        /// 헬기가 싸움을 따라온다: 로봇과 보스의 가운데에서 처음과 같은 만큼 떨어진 자리로 천천히 옮긴다(높이와 방향은 그대로).
+        /// 조금 움직인 것에는 따라가지 않는다(8 넘게 벗어나야 움직이기 시작한다). 멀수록 빨리, heliFollowSpeed까지.
+        /// </summary>
+        void FollowWithHeli(float dt)
+        {
+            var s = Settings; var st = State;
+            if (s.heliFollowSpeed <= 0f || grunt == null || !grunt.Alive || (s.intro && st.lift < 1f) || s.grunts == null || s.grunts.Length == 0) return;
+            var middleHome = (s.mechStart + s.grunts[0].start) * 0.5f;
+            var middle = (st.mech + grunt.Position) * 0.5f;
+            var want = s.gunnerHome + (middle - middleHome);
+            want.y = s.gunnerPost.y;
+            var flat = want - s.gunnerPost; flat.y = 0f;
+            float off = flat.magnitude;
+            if (!heliChasing && off < 8f) return;
+            heliChasing = off > 1.5f;
+            float speed = Mathf.Min(s.heliFollowSpeed, off * 0.6f + 0.5f);
+            s.gunnerPost = Vector3.MoveTowards(s.gunnerPost, want, speed * dt);
+            st.heliPost = s.gunnerPost; st.heliMoved = true;
+        }
+        bool heliChasing;
+
         /// <summary>갈 수 있는 곳 안에서 p와 가장 가까운 점. 범위가 여러 칸이면 그 가운데 가장 가까운 칸으로 붙는다.</summary>
         static void Inside(SkirmishSettings s, Vector3 p, out float x, out float z)
         {
@@ -470,7 +511,9 @@ namespace Anseong.Skirmish
             // 적은 로봇이 옆으로 비킨 것을 따라오지 않는다(비키기 전의 자리를 보고 선다).
             grunt.Dodge = Mathf.Abs(st.sideStep);
             grunt.RobotSwinging = mech.swinging;
+            grunt.Bounds = Settings.arenaZones != null && Settings.arenaZones.Length > 0 ? Confine : (System.Func<Vector3, Vector3>)null;
             grunt.Tick(dt, home, st.guarding, st.guardSide);
+            FollowWithHeli(dt);
             if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));
             TickDrones(dt);
             // 서 있는 적: 로봇이 정해진 선을 지나면 큰 탄을 한 번 겨눈다.
