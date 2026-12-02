@@ -228,7 +228,7 @@ namespace Anseong.Skirmish
                 bool atShell = incoming != null && !telegraph;
                 return new MechInput
                 {
-                    move = walk ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right : Vector3.zero,
+                    move = walk ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                     guard = guard,
                     guardDirection = atShell ? incoming.position - SkirmishSession.Chest(st, s) : st.gruntPosition - st.mech,
                     guardSide = st.gruntSide,

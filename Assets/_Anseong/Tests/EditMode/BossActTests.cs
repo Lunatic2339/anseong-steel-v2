@@ -727,7 +727,8 @@ namespace Anseong.Tests
             var s = Fight(new[] { GruntAttack.Slam });
             Play(s, 1f, mech: false, gunner: false);
             var start = s.State.mech;
-            var right = Quaternion.Euler(0f, s.Settings.mechYaw, 0f) * Vector3.right;
+            // 넓은 쪽(왼쪽, 헬기 반대편)으로 걷는다. 이름은 그대로 두었다: 아래의 right는 걷는 방향이다.
+            var right = Quaternion.Euler(0f, s.Settings.mechYaw, 0f) * Vector3.left;
             void Walk(Vector3 direction, float seconds)
             {
                 for (float t = 0f; t < seconds - 1e-4f; t += Dt) { s.SetMech(new MechInput { move = direction }); s.SetGunner(default); s.Tick(Dt); }
@@ -739,7 +740,7 @@ namespace Anseong.Tests
             // 스틱을 놓으면 그 자리에 선다(돌아오지 않는다).
             Walk(Vector3.zero, 1f);
             Assert.AreEqual(aside + 1.8f, Vector3.Dot(s.State.mech - start, right), 0.4f, "0.45초에 걸쳐 1.8 밀리며 선다");
-            // 계속 가도 마당(좌우 18)을 넘지 못한다.
+            // 계속 가도 마당(왼쪽 18)을 넘지 못한다.
             Walk(right, 5f);
             Assert.AreEqual(18f, Vector3.Dot(s.State.mech - start, right), 0.1f);
         }
