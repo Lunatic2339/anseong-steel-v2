@@ -238,6 +238,14 @@ namespace Anseong.Skirmish
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
 
+        [Min(0f), Tooltip("로봇이 맞았을 때의 피해에 곱한다(일격, 큰 내려베기, 돌진 모두).")]
+        public float damageScale = 1f;
+
+        [Min(0f), Tooltip("튕겨났을 때 로봇에게서 뒤로 밀려나는 거리(m). 0이면 그 자리에서 비틀거린다. 돌진이 빗나가 지나친 것은 밀려나지 않는다.")]
+        public float recoil = 0f;
+        [Min(0.05f), Tooltip("밀려나는 데 걸리는 시간(초). 처음에 빠르고 끝에 느려진다.")]
+        public float recoilSeconds = 0.6f;
+
         [Min(0.3f), Tooltip("템포. 1보다 크면 그만큼 느리다: 예고(드는 시간, 버티는 시간, 내려치는 시간), 공격 뒤의 회복, 공격 사이에 서 있는 시간이 모두 이 배가 된다. 튕겨난 시간(틈)은 그대로다.")]
         public float tempo = 1f;
         [Min(0.1f), Tooltip("맷집. 받는 피해를 이 값으로 나눈다(자세가 쌓이는 것은 그대로). 체력 숫자와 막이 바뀌는 지점은 두고 한 판의 길이만 늘릴 때 쓴다.")]
@@ -598,6 +606,22 @@ namespace Anseong.Skirmish
                 if (Step == GruntStep.Idle || Step == GruntStep.Regroup || Step == GruntStep.Guard) Footwork(dt, robot);
             }
             else if (Step != GruntStep.Frozen && !(passed && Step == GruntStep.Stagger)) Chase(dt, robot);
+
+            // 튕겨난 순간부터 뒤로 밀려난다(로봇의 조종석 앞으로 고꾸라지지 않게, 틈이 난 몸이 P2에게 보이게).
+            bool staggered = Step == GruntStep.Stagger && !passed;
+            if (staggered && !wasStaggered && Spec.recoil > 0f)
+            {
+                recoilDirection = SkirmishMath.Flat(Position - robot);
+                recoilLeft = recoilDirection == Vector3.zero ? 0f : Spec.recoilSeconds;
+            }
+            wasStaggered = staggered;
+            if (recoilLeft > 0f)
+            {
+                float step = Mathf.Min(dt, recoilLeft);
+                float speed = 2f * Spec.recoil / Spec.recoilSeconds * ((recoilLeft - step * 0.5f) / Spec.recoilSeconds);
+                Position += recoilDirection * speed * step;
+                recoilLeft -= dt;
+            }
 
             if (Bounds != null && Step != GruntStep.Approach) Position = Bounds(Position);
 
@@ -1175,7 +1199,7 @@ namespace Anseong.Skirmish
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
-                    Emit(GruntEventKind.RobotHit, Spec.thrustDamage);
+                    Emit(GruntEventKind.RobotHit, Spec.thrustDamage * Spec.damageScale);
                     return;
                 case GruntAttack.BigSlam:
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
@@ -1186,7 +1210,7 @@ namespace Anseong.Skirmish
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
-                    if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage * (Shaken ? 0.5f : 1f));
+                    if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage * Spec.damageScale * (Shaken ? 0.5f : 1f));
                     return;
             }
             if (guarding && guardSide == Side)
@@ -1197,10 +1221,14 @@ namespace Anseong.Skirmish
                 return;
             }
             Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
-            Emit(GruntEventKind.RobotHit, s.hitDamage * (Shaken ? 0.5f : 1f));
+            Emit(GruntEventKind.RobotHit, s.hitDamage * Spec.damageScale * (Shaken ? 0.5f : 1f));
         }
 
         /// <summary>다음 단계로 넘어간다. 지난 단계에서 넘친 시간은 새 단계에서 뺀다.</summary>
+        bool wasStaggered;
+        float recoilLeft;
+        Vector3 recoilDirection;
+
         void Enter(GruntStep step, float seconds)
         {
             Step = step;
