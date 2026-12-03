@@ -197,7 +197,7 @@ namespace Anseong.Skirmish
             if (cockpit != null)
             {
                 if (cockpit.gameObject.activeSelf != asPilot) cockpit.gameObject.SetActive(asPilot);
-                if (asPilot) cockpit.SetPositionAndRotation(eye + Vector3.down * eyeHeight, Quaternion.Euler(0f, mechYaw, 0f));
+                if (asPilot) cockpit.SetPositionAndRotation(eye + Vector3.down * eyeHeight, Quaternion.Euler(0f, mechYaw + shownTurn, 0f));
             }
             if (pilotViewSet && pilotView == asPilot) return;
             pilotView = asPilot; pilotViewSet = true;
@@ -219,6 +219,12 @@ namespace Anseong.Skirmish
         public float GunnerYaw { get; set; }
         /// <summary>로봇이 바라보는 방향(°). 조종석과 P1의 정면이 이쪽을 본다. 장면 수치에서 온다.</summary>
         public float MechYaw { get => mechYaw; set => mechYaw = value; }
+        /// <summary>
+        /// 로봇의 몸이 처음 방향에서 돌아가 있는 각도(교전 상태에서 온다). 조종석 틀과 로봇의 팔이 이만큼 돈다.
+        /// 헤드셋의 시야와 눈 위치는 돌리지 않는다(게임이 방향을 돌리지 않는다). 모니터에서는 고개가 없으니 화면도 같이 돈다.
+        /// </summary>
+        public float MechTurn { get; set; }
+        float shownTurn;
         [SerializeField, HideInInspector] float mechYaw;
         float SeatYaw => Seat == SkirmishSeat.Gunner ? GunnerYaw : mechYaw;
         /// <summary>로봇 발밑에서 조종사 눈까지(로봇 방향을 반영한 월드 벡터).</summary>
@@ -266,6 +272,8 @@ namespace Anseong.Skirmish
             if (rig == null || head == null) return;
             var anchor = Seat == SkirmishSeat.Mech ? mechPosition + MechEyeWorld : gunnerPost;
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
+            shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * Time.deltaTime) : 0f;
+            var bodyTurn = Quaternion.Euler(0f, shownTurn, 0f);
 
             Vector3 rightDirection, leftDirection, move;
             bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide, mark = false, dash = false;
@@ -332,14 +340,15 @@ namespace Anseong.Skirmish
                     rightHeld = leftHeld = guardHeld = punched = false;
                 }
                 if (mechArms != null && Seat == SkirmishSeat.Mech && !useBot)
-                    mechArms.SetHands(head.position, rig.rotation, leftWorld, space.TransformPoint(rightLocal));
+                    // 몸이 돌아가 있으면 그만큼 돌린 틀에서 손을 본다: 사람이 보스 쪽으로 뻗은 손이 로봇에서도 보스 쪽으로 간다.
+                    mechArms.SetHands(head.position, rig.rotation * bodyTurn, leftWorld, space.TransformPoint(rightLocal));
                 else if (mechArms != null) mechArms.ClearHands();
             }
             else
             {
                 var keyboard = Keyboard.current;
                 var mouse = Mouse.current;
-                rig.SetPositionAndRotation(anchor, Quaternion.Euler(0f, SeatYaw, 0f));
+                rig.SetPositionAndRotation(anchor, Quaternion.Euler(0f, SeatYaw + shownTurn, 0f));
                 recentered = true;
                 if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
                 {
@@ -364,7 +373,7 @@ namespace Anseong.Skirmish
                 punched = mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked;
                 punchPower = 1f;
                 hasLastRight = false;
-                move = keyboard == null ? Vector3.zero : Quaternion.Euler(0f, SeatYaw + yaw, 0f) * new Vector3(
+                move = keyboard == null ? Vector3.zero : Quaternion.Euler(0f, SeatYaw + shownTurn + yaw, 0f) * new Vector3(
                     (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0), 0f,
                     (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0));
                 Hide(rightHandMarker); Hide(leftHandMarker);

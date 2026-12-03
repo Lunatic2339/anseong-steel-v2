@@ -27,6 +27,9 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("\"기체 재기동\" 시간(초).")]
         public float rebootSeconds = 3f;
         [Min(0.5f)] public float mechSpeed = 4f;
+        [Header("몸 돌리기 (P1의 로봇)")]
+        [Min(0f), Tooltip("로봇의 몸이 보스 쪽으로 도는 빠르기(도/초). 0이면 처음 방향에서 돌지 않는다. 헤드셋의 시야는 돌리지 않는다: 몸과 조종석 틀만 돈다.")] public float mechTurnSpeed = 0f;
+        [Min(0f), Tooltip("보스가 정면에서 이만큼(도) 넘게 벗어나야 돌기 시작한다(조금씩 계속 떨지 않게).")] public float mechTurnDeadzone = 7f;
         [Header("뒤로 빠지기 (P1)")]
         [Min(0f), Tooltip("버튼을 누르면 이만큼(m) 확 빠진다. 스틱을 밀고 있으면 그쪽으로, 아니면 보스에게서 멀어지는 쪽으로. 0이면 없다.")] public float dashDistance = 0f;
         [Min(0.05f), Tooltip("빠지는 데 걸리는 시간(초). 처음에 빠르고 끝에 느려진다.")] public float dashSeconds = 0.45f;
@@ -36,6 +39,7 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("전속력에서 멈추는 시간(초). 0 = 바로.")]
         public float mechStopSeconds = 0.3f;
         [Min(1f)] public float mechHull = 100f;
+        [Range(0f, 1f), Tooltip("막이 바뀔 때 깎인 내구도 가운데 이만큼을 채운다. 1이면 가득 찬다.")] public float actRefill = 1f;
         [Tooltip("메카 가슴 높이(m). 큰 탄이 여기로 온다.")]
         public float mechChestHeight = 24f;
         [Tooltip("오른팔 포 높이(m).")]
@@ -378,6 +382,10 @@ namespace Anseong.Skirmish
                 mechAccelSeconds = 0.7f, mechStopSeconds = 0.45f,
                 // 헬기가 싸움을 따라온다: 싸움터가 넓어지면 제자리 헬기에서는 싸움이 눈 밖으로 나간다.
                 heliFollowSpeed = 7f,
+                // 몸 돌리기(2026-12-03): 보스가 옆으로 돌거나 멀리 끌고 가도 로봇의 몸이 느릿하게 따라 돈다. 1초에 22도.
+                mechTurnSpeed = 22f, mechTurnDeadzone = 7f,
+                // 막이 바뀔 때 내구도를 다 채우지 않고 깎인 것의 절반만 채운다. 앞 막에서 맞은 것이 뒤까지 남는다.
+                actRefill = 0.5f,
                 // 뒤로 빠지기(2026-12-02 선우): 0.45초에 10을 물러난다. 3초에 한 번. 물러나면 대검이 닿지 않는 규칙과 맞물려 '피하기'가 된다.
                 dashDistance = 10f, dashSeconds = 0.45f, dashCooldown = 3f,
                 bigShellTurn = 45f,
@@ -459,6 +467,10 @@ namespace Anseong.Skirmish
                             // 템포와 맷집(2026-12-02 측정): 그대로 두면 서툰 자동 조작(솜씨 50%)도 43초에 끝낸다. 대검을 들어 닿기까지 1.2초라 키 35m에 비해 빠르기도 했다.
                             // 예고·회복·서 있는 시간을 1.35배로 늘리고(닿기까지 1.6초), 받는 피해를 2.5로 나눈다.
                             tempo = 1.35f, toughness = 2.5f,
+                            // 아픔(2026-12-03 측정): 솜씨 60%인 자동 조작이 내구도 100으로 끝냈다. 맞는 피해를 1.6배로(일격 24, 큰 내려베기 64, 돌진 48).
+                            damageScale = 1.6f,
+                            // 튕겨나면 뒤로 6 밀려난다. 조종석 앞으로 고꾸라져 대검이 눈앞을 가로지르던 것을 없애고, 틈이 난 몸이 P2에게 보이게.
+                            recoil = 6f, recoilSeconds = 0.6f,
                         },
                     },
                 },

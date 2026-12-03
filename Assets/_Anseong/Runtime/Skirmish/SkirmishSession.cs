@@ -33,7 +33,7 @@ namespace Anseong.Skirmish
         int lastPunchSeq;
         Vector3 mechVelocity, dashDirection;
         float dashLeft, dashCool;
-        bool dashWas;
+        bool dashWas, turning;
         bool shieldBreakPending;
         GruntDuel back;         // 뒤에서 기다리는 돌격형
         int nextWave;           // 다음에 내보낼 돌격형 번호
@@ -394,6 +394,19 @@ namespace Anseong.Skirmish
                 if (z != p.z) mechVelocity.z = 0f;
                 home = new Vector3(x, p.y, z);
             }
+            // 몸 돌리기: 보스가 정면에서 벗어나면 느릿하게 따라 돈다. 다 돌 때까지는 멈추지 않고, 끝에서 느려진다.
+            if (s.mechTurnSpeed > 0f && grunt != null && grunt.Alive && st.phase == SkirmishPhase.Fighting)
+            {
+                var to = grunt.Position - home;
+                if (to.x * to.x + to.z * to.z > 1f)
+                {
+                    float want = Mathf.DeltaAngle(s.mechYaw, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+                    float gap = Mathf.Abs(Mathf.DeltaAngle(st.mechTurn, want));
+                    if (gap > s.mechTurnDeadzone) turning = true;
+                    else if (gap < 1f) turning = false;
+                    if (turning) st.mechTurn = Mathf.MoveTowardsAngle(st.mechTurn, want, Mathf.Min(s.mechTurnSpeed, 4f + gap * 2f) * dt);
+                }
+            }
             st.sideStep = SideStep(dt, move);
             st.mech = home + Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right * st.sideStep;
             st.guarding = mech.guard;
@@ -641,7 +654,7 @@ namespace Anseong.Skirmish
             if (acts == null || st.act >= acts.Length || grunt.Hp > ActHp(st.act)) return false;
             var act = acts[st.act];
             st.act++;
-            st.hull = s.mechHull;
+            st.hull = Mathf.Lerp(st.hull, s.mechHull, s.actRefill);
             // 재기동은 막마다 다시 채운다. 앞 막에서 한 번 쓰러졌다고 뒤의 막을 못 보고 끝나지 않게.
             st.rebootsLeft = Mathf.Max(st.rebootsLeft, s.reboots);
             st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);

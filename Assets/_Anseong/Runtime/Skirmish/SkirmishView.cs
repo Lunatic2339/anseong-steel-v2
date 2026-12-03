@@ -42,7 +42,7 @@ namespace Anseong.Skirmish
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         static readonly int RimColorId = Shader.PropertyToID("_RimColor");
         Renderer[] gruntRenderers;
-        float finaleLean;
+        float finaleLean, shownTurn;
         Quaternion bossTurn;
         bool bossTurnSet;
         MaterialPropertyBlock rimBlock;
@@ -149,7 +149,9 @@ namespace Anseong.Skirmish
             block ??= new MaterialPropertyBlock();
             if (gunnerBarrel != null && gunnerAim.sqrMagnitude > 1e-6f) gunnerBarrel.rotation = Quaternion.LookRotation(gunnerAim);
 
-            mech.SetPositionAndRotation(MechPosition ?? st.mech, Quaternion.Euler(0f, s.mechYaw, 0f));
+            // 몸이 도는 것은 틱 사이를 이어서 보여 준다.
+            shownTurn = Application.isPlaying ? Mathf.MoveTowardsAngle(shownTurn, st.mechTurn, 45f * Time.deltaTime) : st.mechTurn;
+            mech.SetPositionAndRotation(MechPosition ?? st.mech, Quaternion.Euler(0f, s.mechYaw + shownTurn, 0f));
             if (mechRightArm != null && mechAim.sqrMagnitude > 1e-6f) mechRightArm.rotation = Quaternion.LookRotation(mechAim);
             for (int i = 0; events != null && i < events.Count; i++)
             {

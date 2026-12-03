@@ -263,6 +263,8 @@ namespace Anseong.Skirmish
         public float sideStep;
         /// <summary>뒤로 빠지기를 다시 쓸 수 있을 때까지 남은 시간(초). 0이면 쓸 수 있다.</summary>
         public float dashCool;
+        /// <summary>로봇의 몸이 처음 방향(mechYaw)에서 돌아가 있는 각도(도, 오른쪽이 +).</summary>
+        public float mechTurn;
 
         /// <summary>
         /// 같은 특별한 공격을 연속으로 놓친 횟수(속임 베기, 큰 내려베기, 찌르며 돌진). 한 번 맞히면 0으로 돌아간다.

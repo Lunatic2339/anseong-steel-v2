@@ -22,6 +22,7 @@ namespace Anseong.Tests
             spec.brain = false;
             spec.tempo = 1f;
             spec.toughness = 1f;
+            spec.damageScale = 1f; spec.recoil = 0f;
             return spec;
         }
 
@@ -32,6 +33,8 @@ namespace Anseong.Tests
             Assert.IsTrue(spec.brain, "보스전의 보스는 판단을 켠 채로 나온다");
             spec.firstTimeScale = 1f;
             spec.brainSeed = seed;
+            // 판단을 재는 시험이다: 튕겨나 밀려나는 것은 끈다.
+            spec.recoil = 0f;
             spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Feint, GruntAttack.Thrust, GruntAttack.BigSlam, GruntAttack.AimHeli, GruntAttack.CallSwarm };
             return spec;
         }
@@ -136,6 +139,58 @@ namespace Anseong.Tests
             // 3초가 지나면 다시 된다.
             Step(false, 2.5f); Step(true, 0.5f);
             Assert.AreEqual(14f, Vector3.Dot(s.State.mech - from, away), 0.3f, "다시 빠지되 마당 끝(뒤로 14)에서 멈춘다");
+        }
+
+        [Test]
+        public void 로봇의_몸이_보스_쪽으로_천천히_돈다()
+        {
+            var settings = SkirmishSettings.BossAct1();
+            settings.droneEvery = 0f;
+            Assert.Greater(settings.mechTurnSpeed, 0f);
+            var s = new SkirmishSession(settings);
+            s.SetReady(true, true);
+            float before = 0f, fastest = 0f, widest = 0f;
+            for (float t = 0f; t < 60f; t += Dt)
+            {
+                s.SetMech(new MechInput { guard = true, guardSide = s.State.gruntSide }); s.SetGunner(default); s.Tick(Dt);
+                fastest = Mathf.Max(fastest, Mathf.Abs(Mathf.DeltaAngle(before, s.State.mechTurn)) / Dt);
+                before = s.State.mechTurn;
+                widest = Mathf.Max(widest, Mathf.Abs(s.State.mechTurn));
+                if (s.State.phase != SkirmishPhase.Fighting || !s.State.GruntAlive || s.State.gruntStep == GruntStep.Approach) continue;
+                var to = s.State.gruntPosition - s.State.mech;
+                float want = Mathf.DeltaAngle(settings.mechYaw, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+                // 보스의 걸음(초속 9, 거리 20쯤이면 1초에 25도)을 느린 몸이 다 따라가지는 못한다. 크게 뒤처지지만 않으면 된다.
+                Assert.Less(Mathf.Abs(Mathf.DeltaAngle(s.State.mechTurn, want)), 45f, $"t={t:0.0}");
+            }
+            Assert.LessOrEqual(fastest, settings.mechTurnSpeed + 0.01f, "정해진 빠르기보다 빨리 돌지 않는다");
+            Assert.Greater(widest, 10f, "보스가 둘레를 돌면 몸이 따라 돈다");
+        }
+
+        [Test]
+        public void 튕겨난_보스가_뒤로_밀려난다()
+        {
+            var settings = SkirmishSettings.BossAct1();
+            settings.droneEvery = 0f; settings.mechTurnSpeed = 0f;
+            var spec = settings.grunts[0].spec;
+            spec.brain = false; spec.tempo = 1f; spec.firstTimeScale = 1f; spec.attacks = new[] { GruntAttack.Slam };
+            Assert.Greater(spec.recoil, 0f);
+            var s = new SkirmishSession(settings);
+            s.SetReady(true, true);
+            float near = -1f, far = -1f;
+            bool was = false;
+            for (float t = 0f; t < 40f && far < 0f; t += Dt)
+            {
+                // 닿는 순간에 맞춰 막는다(딱 맞춰 막으면 보스가 튕겨난다).
+                bool guard = s.State.gruntStep == GruntStep.Strike && s.State.gruntImpactIn <= 0.15f;
+                s.SetMech(new MechInput { guard = guard, guardSide = s.State.gruntSide }); s.SetGunner(default); s.Tick(Dt);
+                bool now = s.State.gruntStep == GruntStep.Stagger;
+                float d = Vector3.Distance(s.State.gruntPosition, s.State.mech);
+                if (now && !was) near = d;
+                if (now && near >= 0f && s.State.gruntTimer < 0.3f) far = d;
+                was = now;
+            }
+            Assert.GreaterOrEqual(near, 0f, "튕겨나지 않았다");
+            Assert.AreEqual(spec.recoil, far - near, 1f);
         }
 
         [Test]
@@ -539,16 +594,18 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 체력_800에서_2막이_되고_내구도가_100으로_돌아온다()
+        public void 체력_800에서_2막이_되고_깎인_내구도의_절반이_돌아온다()
         {
             var s = Act1();
             // 처음 몇 초는 막지 않아 내구도를 깎아 둔다.
             Play(s, 6f, mech: false, gunner: false);
             Assert.Less(s.State.hull, 100f);
-            PlayUntil(s, st => st.act == 1, "2막");
+            float before = s.State.hull;
+            PlayUntil(s, st => { if (st.act == 0) before = st.hull; return st.act == 1; }, "2막");
 
             Assert.AreEqual(800f, s.State.gruntHp, "넘치는 피해는 버린다");
-            Assert.AreEqual(100f, s.State.hull);
+            Assert.Less(before, 100f);
+            Assert.AreEqual((before + 100f) * 0.5f, s.State.hull, 0.01f);
             Assert.AreEqual(GruntStep.Regroup, s.State.gruntStep);
             Assert.AreEqual(2f, s.State.gruntTimer, 0.05f, "2초 물러선다");
             Assert.IsFalse(s.State.shells.Any(x => x.kind == ShellKind.BigShell), "날아오던 드론은 치운다");
@@ -768,7 +825,9 @@ namespace Anseong.Tests
             var seen = Play(s, 900f, until: x => x.State.phase != SkirmishPhase.Fighting);
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
             CollectionAssert.Contains(seen, SkirmishEventKind.GruntBlocked);
-            Assert.Less(Vector3.Distance(new Vector3(122f, 0f, 632f), s.State.gruntPosition), 24f, "보스는 싸우던 자리 둘레에서(로봇 둘레를 돌며 싸운다) 뒤로 밀려나 쓰러진다");
+            // 싸움이 동서 통로를 옮겨 다닌다. 보스는 통로 안에서 쓰러진다.
+            var end = s.State.gruntPosition;
+            Assert.IsTrue(end.x > -175f && end.x < 280f && end.z > 590f && end.z < 690f, $"보스가 통로 밖에서 쓰러졌다: {end}");
         }
 
         // ── 특별한 공격 다섯 (기획안 4절의 표) ──
@@ -997,6 +1056,8 @@ namespace Anseong.Tests
             settings.grunts[0].spec.brain = false;
             settings.grunts[0].spec.tempo = 1f;
             settings.grunts[0].spec.toughness = 1f;
+            settings.grunts[0].spec.damageScale = 1f; settings.grunts[0].spec.recoil = 0f;
+            settings.actRefill = 1f; settings.mechTurnSpeed = 0f;
             settings.droneEvery = 0f;
             var s = new SkirmishSession(settings) { Solo = solo };
             s.SetReady(true, true);
