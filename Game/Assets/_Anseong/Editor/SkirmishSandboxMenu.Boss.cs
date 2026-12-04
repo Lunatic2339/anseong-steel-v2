@@ -25,6 +25,117 @@ namespace Anseong.EditorTools
         /// </summary>
         static bool BossSwordModel(Transform parent) => SwordModel(parent, BossSwordFolder, "BossSword", BossSwordLength, 0.13f) != null;
 
+        // ── 왼팔 포 (2026-12-05) ──
+        const string BossCannonFolder = "Assets/_Anseong/Art/BossMecha/Cannon/";
+        /// <summary>포의 길이(m). 대검이 26이다. 팔뚝보다 조금 길고 굵기는 팔뚝과 비슷한 "중간 크기"(선우 2026-12-05).</summary>
+        const float BossCannonLength = 11f;
+        /// <summary>포구가 손목에서 앞으로 나오는 거리(m), 포의 가운데가 팔뚝의 축에서 아래로 내려오는 거리(m).</summary>
+        const float BossCannonPastWrist = 4f, BossCannonDrop = 2.1f;
+        /// <summary>모델에서 포구가 긴 축의 어느 끝인가(-1 = 작은 쪽). 시안 그림에서 포구가 왼쪽이었다.</summary>
+        const float BossCannonMuzzleSign = -1f;
+
+        /// <summary>모델 하나의 재질(folder/name_base_color 등의 질감)을 만들거나 고쳐서 돌려준다: 바탕색, 쇠 느낌, 올록볼록, 빛나는 녹색.</summary>
+        static Material ModelMaterial(string folder, string name)
+        {
+            Texture2D Image(string part) => AssetDatabase.LoadAssetAtPath<Texture2D>(folder + name + "_" + part + ".png");
+            var normalImporter = AssetImporter.GetAtPath(folder + name + "_normal.png") as TextureImporter;
+            if (normalImporter != null && normalImporter.textureType != TextureImporterType.NormalMap)
+            {
+                normalImporter.textureType = TextureImporterType.NormalMap;
+                normalImporter.SaveAndReimport();
+            }
+            string materialPath = folder + name + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (material == null) { material = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(material, materialPath); }
+            material.shader = Shader.Find("Standard");
+            material.mainTexture = Image("base_color");
+            material.color = Color.white;
+            if (Image("metallic") != null) { material.SetTexture("_MetallicGlossMap", Image("metallic")); material.EnableKeyword("_METALLICGLOSSMAP"); }
+            material.SetFloat("_GlossMapScale", 0.5f);
+            material.SetFloat("_Glossiness", 0.45f);
+            if (Image("normal") != null) { material.SetTexture("_BumpMap", Image("normal")); material.EnableKeyword("_NORMALMAP"); }
+            if (Image("emission") != null)
+            {
+                material.SetTexture("_EmissionMap", Image("emission"));
+                material.SetColor("_EmissionColor", Color.white * 2.5f);
+                material.EnableKeyword("_EMISSION");
+                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        /// <summary>
+        /// 보스의 왼팔뚝 아래에 포 모델(Art/BossMecha/Cannon, 출처.md)을 붙이고 그 자리를 돌려준다. 모델이 없으면 null.
+        /// 자리의 +Z가 포구 쪽, +Y가 팔뚝 쪽이다. 팔뚝 뼈의 자식이라 팔이 움직이면 같이 간다.
+        /// 모델의 처음 자세(팔을 벌린 자세)에서 팔뚝의 아래쪽을 "아래"로 본다.
+        /// </summary>
+        static Transform BossCannon(GameObject boss)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BossCannonFolder + "BossCannon.fbx");
+            var animator = boss.GetComponent<Animator>();
+            if (asset == null || animator == null || !animator.isHuman) return null;
+            var lower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            var hand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            if (lower == null || hand == null) return null;
+            var along = (hand.position - lower.position).normalized;
+            var down = Vector3.down - along * Vector3.Dot(Vector3.down, along);
+            if (down.sqrMagnitude < 0.01f) down = Vector3.Cross(along, Vector3.right);
+            down.Normalize();
+
+            var mount = new GameObject("Boss cannon").transform;
+            mount.SetParent(lower, false);
+            mount.SetPositionAndRotation(hand.position + along * (BossCannonPastWrist - BossCannonLength * 0.5f) + down * BossCannonDrop,
+                Quaternion.LookRotation(along, -down));
+            // 뼈는 보스의 배율을 물려받는다. 자리 안에서는 1이 1m가 되게 되돌린다.
+            mount.localScale = Vector3.one / Mathf.Max(1e-4f, lower.lossyScale.x);
+
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            model.name = "Cannon model";
+            var points = new List<Vector3>();
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                if (filter.sharedMesh == null) continue;
+                var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                points.AddRange(filter.sharedMesh.vertices.Select(v => toRoot.MultiplyPoint3x4(v)));
+            }
+            if (points.Count == 0) { Object.DestroyImmediate(model); Object.DestroyImmediate(mount.gameObject); return null; }
+            var min = points.Aggregate(Vector3.Min); var max = points.Aggregate(Vector3.Max);
+            var size = max - min;
+            int longAxis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            // 위쪽(팔에 물리는 쪽): 고정쇠 둘이 튀어나온 면이다. 바깥 10% 두께 안의 점들이 긴 축을 가장 적게 덮는 면을 고른다.
+            int topAxis = -1; float topSign = 1f, least = float.MaxValue;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (axis == longAxis) continue;
+                foreach (float sign in new[] { 1f, -1f })
+                {
+                    var cells = new bool[24];
+                    foreach (var p in points)
+                    {
+                        float depth = sign > 0f ? (max[axis] - p[axis]) / size[axis] : (p[axis] - min[axis]) / size[axis];
+                        if (depth > 0.1f) continue;
+                        cells[Mathf.Clamp((int)((p[longAxis] - min[longAxis]) / size[longAxis] * 24f), 0, 23)] = true;
+                    }
+                    int covered = cells.Count(c => c);
+                    if (covered < least) { least = covered; topAxis = axis; topSign = sign; }
+                }
+            }
+            Vector3 Axis(int i, float sign) { var v = Vector3.zero; v[i] = sign; return v; }
+            var muzzle = Axis(longAxis, BossCannonMuzzleSign);
+            var top = Axis(topAxis, topSign);
+            float scale = BossCannonLength / size[longAxis];
+            model.transform.SetParent(mount, false);
+            var rotation = Quaternion.Inverse(Quaternion.LookRotation(muzzle, top));
+            model.transform.localRotation = rotation;
+            model.transform.localScale = Vector3.one * scale;
+            model.transform.localPosition = -(rotation * ((min + max) * 0.5f * scale));
+            var material = ModelMaterial(BossCannonFolder, "BossCannon");
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
+            Debug.Log($"{LogPrefix} BOSS_CANNON 길이 {BossCannonLength}, 모델 크기 {size.ToString("0.00")}, 긴 축 {longAxis}, 위 {topAxis}({topSign:+0;-0}), 고정쇠 면이 덮은 칸 {least}/24, 굵기 {size[topAxis] * scale:0.0}");
+            return mount;
+        }
+
         /// <summary>
         /// 검 모델(folder/name.fbx와 name_base_color 등의 질감)을 검 자리(parent)에 맞춰 넣고 그 렌더러를 돌려준다. 없으면 null.
         /// length는 손에서 날 끝까지, gripShare는 손잡이 가운데가 손잡이 끝에서 전체 길이의 얼마쯤에 있는가.
@@ -98,32 +209,7 @@ namespace Anseong.EditorTools
             model.transform.localScale = Vector3.one * scale;
             model.transform.localPosition = new Vector3(0f, 0f, -length * 0.5f) - rotation * (grip * scale);
 
-            // 재질: 바탕색, 쇠 느낌, 올록볼록, 빛나는 녹색.
-            Texture2D Image(string part) => AssetDatabase.LoadAssetAtPath<Texture2D>(folder + name + "_" + part + ".png");
-            var normalImporter = AssetImporter.GetAtPath(folder + name + "_normal.png") as TextureImporter;
-            if (normalImporter != null && normalImporter.textureType != TextureImporterType.NormalMap)
-            {
-                normalImporter.textureType = TextureImporterType.NormalMap;
-                normalImporter.SaveAndReimport();
-            }
-            string materialPath = folder + name + ".mat";
-            var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
-            if (material == null) { material = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(material, materialPath); }
-            material.shader = Shader.Find("Standard");
-            material.mainTexture = Image("base_color");
-            material.color = Color.white;
-            if (Image("metallic") != null) { material.SetTexture("_MetallicGlossMap", Image("metallic")); material.EnableKeyword("_METALLICGLOSSMAP"); }
-            material.SetFloat("_GlossMapScale", 0.5f);
-            material.SetFloat("_Glossiness", 0.45f);
-            if (Image("normal") != null) { material.SetTexture("_BumpMap", Image("normal")); material.EnableKeyword("_NORMALMAP"); }
-            if (Image("emission") != null)
-            {
-                material.SetTexture("_EmissionMap", Image("emission"));
-                material.SetColor("_EmissionColor", Color.white * 2.5f);
-                material.EnableKeyword("_EMISSION");
-                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            }
-            EditorUtility.SetDirty(material);
+            var material = ModelMaterial(folder, name);
             foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
             Debug.Log($"[Sword] {name}: long {longAxis}, grip at {(gripAtMin ? "min" : "max")}, edge at {(edgeAtMax ? "max" : "min")} of axis {wideAxis}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
@@ -332,6 +418,8 @@ namespace Anseong.EditorTools
 
             var puppet = root.gameObject.AddComponent<BossPuppet>();
             puppet.Bind(swordArm, shieldArm, sword, null, BossSwordLength);
+            // 왼팔뚝 아래의 포(모델이 있을 때만). 지금은 달려 있기만 하고 쏘는 규칙은 아직 없다.
+            BossCannon(instance);
             // 등 뒤의 불 셋(P2가 옆에서 본다. P1 눈에서는 몸통에 가려야 한다)과 헬기를 노릴 때의 붉은 선.
             var lightMaterial = Unlit("BossBackLight", Color.white);
             var lights = new Renderer[3];

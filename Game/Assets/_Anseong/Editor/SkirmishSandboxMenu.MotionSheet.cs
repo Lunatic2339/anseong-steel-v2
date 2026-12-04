@@ -68,6 +68,9 @@ namespace Anseong.EditorTools
                     plank.localScale = new Vector3(0.6f, 3.4f, BossSwordLength);
                 }
 
+                // 왼팔 포(모델이 있을 때만). 환경 변수 BOSS_NO_CANNON=1 이면 붙이지 않는다.
+                if (System.Environment.GetEnvironmentVariable("BOSS_NO_CANNON") != "1") BossCannon(boss);
+
                 var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
                 ground.transform.localScale = Vector3.one * 200f;
                 ground.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.32f, 0.33f, 0.35f) };
@@ -87,6 +90,9 @@ namespace Anseong.EditorTools
                 camera.farClipPlane = 800f;
                 // 보스는 +z를 보고 있다. 앞: 정면에서 조금 옆, 조금 위. 옆: 보스의 오른쪽에서(화면에서 보스가 왼쪽을 본다).
                 var look = new Vector3(0f, 27f, 0f);
+                // 가까이 보기: 환경 변수 BOSS_CAMERA="화면 반높이(m),보는 높이(m)" (예: "14,30").
+                var close = (System.Environment.GetEnvironmentVariable("BOSS_CAMERA") ?? "").Split(',');
+                if (close.Length == 2 && float.TryParse(close[0], out float half) && float.TryParse(close[1], out float lookY)) { camera.orthographicSize = half; look = new Vector3(0f, lookY, 0f); }
                 var views = video
                     ? new[] { Quaternion.Euler(0f, 35f, 0f) * new Vector3(0f, 12f, 200f), new Vector3(200f, 6f, 0f) }
                     : new[] { Quaternion.Euler(0f, 35f, 0f) * new Vector3(0f, 12f, 200f) };

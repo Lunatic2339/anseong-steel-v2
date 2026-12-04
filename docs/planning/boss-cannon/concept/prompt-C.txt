@@ -1,0 +1,7 @@
+Video game concept art: a prop for a giant robot boss character in a mecha action game. Design a huge fictional arm attachment for the giant green robot shown in the reference images: a heavy industrial accelerator unit that bolts under the robot's left forearm. Match the robot's design language exactly: olive and dark green armor plating with chipped paint, dark gunmetal mechanical parts, a small panel of green digital camouflage, white stencil markings, and the same neon green glowing lights.
+
+Show ONLY the unit: no robot, no arm, no hand. Strict flat orthographic side view, the long axis perfectly horizontal and straight, front end pointing left, rear end on the right, the whole unit inside the frame with margin, centered on a plain pure white background, no shadow, no text. Along the top side there is a flat mounting rail with two heavy clamp brackets where it bolts to the forearm.
+
+Shape: a thick round steel tube core visible between an upper and a lower armored rail beam. Five ring-shaped coil segments are spaced along the tube and glow neon green. A heavy square slotted collar at the front end. At the rear a bulky capacitor housing with cooling fins and armored cable conduits. Total length about four and a half times its height.
+
+Hard-surface 3D game asset concept render, studio lighting, weathered metal with scratches, soot and worn edges. Heavy, brutal, industrial, like steelworks machinery. Not a toy, not sleek, no ornament.

@@ -1,0 +1,1 @@
+Keep this exact machine unit unchanged: same shape, same parts, same colors, same green lights, same side view and same size in frame. Only replace the background: make it flat pure white (#FFFFFF) everywhere, with no glow, no halo, no vignette and no shadow around the object. Evenly lit so the dark metal parts are clearly separated from the white background.
