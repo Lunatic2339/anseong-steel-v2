@@ -268,7 +268,7 @@ namespace Anseong.MapShowcase.Editor
                     else lg.SetLODs(new[] { new LOD(0.008f, full) });
                     lg.RecalculateBounds();
                 }
-            // no fire at the hall or next to it: the film's shots of this place were laid out with nothing burning here ("-hallFire 1" puts the hall's back)
+            // the hall itself burns; the fire next to it is switched off (the film was laid out with nothing else burning here). "-hallFire 0" leaves the hall without fire
             var fires = GameObject.Find("SC_Fires"); int firesOff = 0;
             if (fires != null)
                 foreach (Transform t in fires.transform)
@@ -278,7 +278,7 @@ namespace Anseong.MapShowcase.Editor
                 }
             Debug.Log("SHOWCASE forecourt fires near the brick hall switched off " + firesOff);
             var fire = AssetDatabase.LoadAssetAtPath<GameObject>(R + "/Prefabs/SC_FX_Fire.prefab");
-            if (fire != null && F("-hallFire", 0f) > 0.5f)
+            if (fire != null && F("-hallFire", 1f) > 0.5f)
                 foreach (var f in new[] { new Vector4(5, 5, 0.75f, 0), new Vector4(-9, -6, 0.45f, 0) })
                 {
                     var go = (GameObject)PrefabUtility.InstantiatePrefab(fire, holder); go.name = "Blown hall fire";

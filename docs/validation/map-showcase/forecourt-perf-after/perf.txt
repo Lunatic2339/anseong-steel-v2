@@ -1,20 +1,20 @@
-lights (not directional) on: 16   particle systems on: 30   mesh renderers on: 2696
+lights (not directional) on: 18   particle systems on: 36   mesh renderers on: 2696
 seat            looking   renderers   triangles   materials   ms per eye
-P1 cockpit      north           369     424,649        19         7.1
-P1 cockpit      north-east      229     875,704        28         7.1
-P1 cockpit      east            160     991,036        42         7.1
-P1 cockpit      south-east      237     736,798        57         7.9
-P1 cockpit      south           497   1,207,074       116        13.1
-P1 cockpit      south-west      694   1,180,547        96        14.0
-P1 cockpit      west            675   1,009,651        41         8.5
-P1 cockpit      north-west      489     553,775        25         7.2
-P1 cockpit      WORST           694   1,207,074                  14.0   average ms 9.0
-P2 helicopter   north           385     508,288        22         6.8
-P2 helicopter   north-east      257   1,025,607        37         8.4
-P2 helicopter   east            172   1,214,024        45         7.1
-P2 helicopter   south-east      196     698,230        46         6.7
-P2 helicopter   south           450     976,268       112        12.8
-P2 helicopter   south-west      693   1,126,870       106        11.8
-P2 helicopter   west            699     987,978        42         8.3
-P2 helicopter   north-west      526     722,552        30         7.9
-P2 helicopter   WORST           699   1,214,024                  12.8   average ms 8.7
+P1 cockpit      north           369     424,649        19        22.8
+P1 cockpit      north-east      229     875,704        28         8.3
+P1 cockpit      east            160     991,036        42         8.3
+P1 cockpit      south-east      237     736,798        57         8.5
+P1 cockpit      south           497   1,207,074       116        13.2
+P1 cockpit      south-west      694   1,180,547        96        12.9
+P1 cockpit      west            675   1,009,651        41         9.2
+P1 cockpit      north-west      489     553,775        25         7.4
+P1 cockpit      WORST           694   1,207,074                  22.8   average ms 11.3
+P2 helicopter   north           385     508,288        22         7.4
+P2 helicopter   north-east      257   1,025,607        37         9.2
+P2 helicopter   east            172   1,214,024        45         9.2
+P2 helicopter   south-east      196     698,230        46         7.5
+P2 helicopter   south           450     976,268       112        12.0
+P2 helicopter   south-west      693   1,126,870       106        12.0
+P2 helicopter   west            699     987,978        42         8.7
+P2 helicopter   north-west      526     722,552        30         8.8
+P2 helicopter   WORST           699   1,214,024                  12.0   average ms 9.4
