@@ -113,7 +113,7 @@ namespace Anseong.Skirmish
             Debug.LogWarning($"[Skirmish] 공중포대 사수 나감(클라이언트 {clientId})", this);
         }
 
-        bool Solo => bootstrap == null || bootstrap.Mode == SessionMode.SoloBothArms;
+        bool Solo => settings.singlePlayer || bootstrap == null || bootstrap.Mode == SessionMode.SoloBothArms;
 
         void Update()
         {
@@ -187,7 +187,7 @@ namespace Anseong.Skirmish
             GunnerInput gunnerInput;
             if (!localIsMech) gunnerInput = local.UseBot ? SkirmishBots.Gunner(st, settings) : local.Gunner;
             else if (gunnerConnected) gunnerInput = Time.unscaledTime - remoteGunnerAt < gunnerStaleSeconds ? remoteGunner : default;
-            else gunnerInput = botFillsEmptySeat ? SkirmishBots.Gunner(st, settings) : default;
+            else gunnerInput = botFillsEmptySeat && !settings.singlePlayer ? SkirmishBots.Gunner(st, settings) : default;
             if (SkirmishMath.Direction(ref mechInput.aim)) mechAim = mechInput.aim;
             if (SkirmishMath.Direction(ref gunnerInput.aim)) gunnerAim = gunnerInput.aim;
             // 포가 없는 장면에서는 오른팔을 맞붙은 돌격형 쪽으로 보여 준다.
@@ -443,7 +443,8 @@ namespace Anseong.Skirmish
             }
             bool ended = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
             if (ended && autoEndedAt < 0f) autoEndedAt = Time.unscaledTime;
-            bool timedOut = Time.unscaledTime - autoStarted > 150f;
+            // 1인 보스전은 서툰 조작으로 3분을 넘긴다(2026-12-04 측정). 5분까지 기다린다.
+            bool timedOut = Time.unscaledTime - autoStarted > 300f;
             // 호스트는 끝난 뒤 2초 더 돌려 마지막 상태가 상대 PC에 닿게 한다. 받는 쪽은 바로 기록한다.
             float linger = IsSpawned && IsServer ? 2f : 0.3f;
             if (!timedOut && (autoEndedAt < 0f || Time.unscaledTime - autoEndedAt < linger)) return;

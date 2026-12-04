@@ -1,0 +1,73 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Anseong.EditorTools
+{
+    /// <summary>
+    /// 보스 동작 파일을 보스 모델에 입혀, 동작의 비율(0~1)마다 대검 끝이 어디에 있고 얼마나 빨리 움직이는지를 적는다(읽기만 한다).
+    /// 새 공격에 동작을 배정할 때 "다 든 지점(ready)"과 "닿는 지점(hit)"을 눈대중이 아니라 숫자로 정하려는 것이다.
+    /// 값은 키 35m 기준의 m. x = 보스의 오른쪽, y = 높이, z = 앞. 발은 오른발 끝(발차기용).
+    /// 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 동작을 고른다.
+    /// -executeMethod Anseong.EditorTools.BossMotionBlade.Run  →  Logs/boss-blade.txt
+    /// </summary>
+    public static class BossMotionBlade
+    {
+        const int Samples = 40;
+        const float SwordLength = 20f;
+
+        public static void Run()
+        {
+            try
+            {
+                const string Tab = "\t";
+                var lines = new List<string>();
+                var model = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Anseong/Art/BossMecha/BossMecha.fbx"));
+                var animator = model.GetComponent<Animator>();
+                Transform hand = animator.GetBoneTransform(HumanBodyBones.RightHand), head = animator.GetBoneTransform(HumanBodyBones.Head);
+                Transform leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot), rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
+                // 날은 주먹의 엄지 쪽으로 나간다(새끼손가락 뿌리에서 가운뎃손가락 뿌리 쪽). BossMotionPreview와 같은 기준.
+                var axis = hand.InverseTransformDirection(Find("middle1_base_r_042").position - Find("pinky1_base_r_046").position).normalized;
+                float perMetre = 35f * 0.93f / Mathf.Max(0.01f, head.position.y - Mathf.Min(leftFoot.position.y, rightFoot.position.y));
+
+                string only = System.Environment.GetEnvironmentVariable("BOSS_MOTION_FILTER");
+                var words = string.IsNullOrEmpty(only) ? new string[0] : only.Split(',');
+                foreach (var path in Directory.GetFiles(BossMotionImport.Folder, "*.fbx").OrderBy(p => p))
+                {
+                    foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path.Replace('\\', '/')))
+                    {
+                        if (!(o is AnimationClip clip) || clip.name.StartsWith("__preview")) continue;
+                        if (words.Length > 0 && !words.Any(w => clip.name.Contains(w))) continue;
+                        lines.Add($"# {clip.name}{Tab}{clip.length:0.00}s{Tab}root speed z {clip.averageSpeed.z:0.00}");
+                        lines.Add(string.Join(Tab, "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y"));
+                        Vector3 last = Vector3.zero;
+                        for (int i = 0; i <= Samples; i++)
+                        {
+                            float at = i / (float)Samples;
+                            clip.SampleAnimation(model, clip.length * Mathf.Min(at, 0.999f));
+                            var tip = (hand.position + hand.TransformDirection(axis).normalized * (SwordLength / perMetre)) * perMetre;
+                            float speed = i == 0 ? 0f : (tip - last).magnitude / (clip.length / Samples);
+                            last = tip;
+                            lines.Add(string.Join(Tab, at.ToString("0.000"), tip.x.ToString("0.0"), tip.y.ToString("0.0"), tip.z.ToString("0.0"), speed.ToString("0"),
+                                (hips.position.z * perMetre).ToString("0.0"), (hips.position.y * perMetre).ToString("0.0"),
+                                (rightFoot.position.y * perMetre).ToString("0.0"), (rightFoot.position.z * perMetre).ToString("0.0"), (leftFoot.position.y * perMetre).ToString("0.0")));
+                        }
+                    }
+                }
+                Object.DestroyImmediate(model);
+                Directory.CreateDirectory("Logs");
+                File.WriteAllLines("Logs/boss-blade.txt", lines);
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+    }
+}

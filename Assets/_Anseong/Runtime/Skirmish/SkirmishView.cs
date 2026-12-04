@@ -175,7 +175,12 @@ namespace Anseong.Skirmish
                 // 에디터에서 화면을 찍을 때는 LateUpdate가 돌지 않으므로 여기서 바로 자세를 잡는다.
                 if (!Application.isPlaying) mechArms.Apply(0f, true);
             }
-            if (gunnerRig != null) gunnerRig.position = SkirmishSession.GunnerAt(st, s);
+            if (gunnerRig != null)
+            {
+                // 1인 게임에는 헬기가 없다.
+                if (gunnerRig.gameObject.activeSelf == s.singlePlayer) gunnerRig.gameObject.SetActive(!s.singlePlayer);
+                gunnerRig.position = SkirmishSession.GunnerAt(st, s);
+            }
             // 준비 장면의 폐차 셋: 그 장면에서만 보이고, 맞히면 사라진다.
             for (int i = 0; i < wrecks.Length; i++)
             {

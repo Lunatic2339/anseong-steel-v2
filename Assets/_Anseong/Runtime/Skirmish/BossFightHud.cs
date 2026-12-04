@@ -95,21 +95,24 @@ namespace Anseong.Skirmish
         float resultWait;
 
         /// <summary>1막에서 이미 일어나는 일에 붙는 사령관 대사(기획안 대사 표 1-1, 3-1, 3-2). 상태만 보고 띄우므로 두 PC에서 같이 나온다.</summary>
+        /// <summary>1인 게임이다(헬기와 P2가 없다). P2에게 하는 말을 하지 않는다.</summary>
+        bool single;
+
         void Lines(SkirmishState st)
         {
             if (st.phase != SkirmishPhase.Fighting) return;
             if (!saidGuard && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Rise)
             { saidGuard = true; Say("기체, 막아라. 칼이 올라가는 쪽이다. 왼쪽, 오른쪽."); }
             if (!saidOpen && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Stagger)
-            { saidOpen = true; Say("열렸다. 지원, 지금이다! 기체, 베어라!"); }
+            { saidOpen = true; Say(single ? "열렸다. 지금 베어라!" : "열렸다. 지원, 지금이다! 기체, 베어라!"); }
             if (!saidDrone)
                 foreach (var shell in st.shells)
-                    if (shell.kind == ShellKind.BigShell) { saidDrone = true; Say("동쪽에서 자폭 드론. 지원, 쏴서 떨어뜨려라."); break; }
+                    if (shell.kind == ShellKind.BigShell) { saidDrone = true; Say(single ? "동쪽에서 자폭 드론. 그쪽으로 방패를 들어라." : "동쪽에서 자폭 드론. 지원, 쏴서 떨어뜨려라."); break; }
             // 막이 바뀔 때(대사 표 3-12, 3-13). 체력 줄도 같이 밝힌다.
             if (st.act != saidAct)
             {
                 if (st.act > saidAct) bright = brightSeconds;
-                if (st.act == 1 && saidAct == 0) Say("지원, 보스를 스캔해라. 약점이 뜨면 강한 탄을 꽂아라. 기체, 그동안 드론을 막아 줘라.", 4f);
+                if (st.act == 1 && saidAct == 0 && !single) Say("지원, 보스를 스캔해라. 약점이 뜨면 강한 탄을 꽂아라. 기체, 그동안 드론을 막아 줘라.", 4f);
                 saidAct = st.act;
             }
             // 둘이 주고받은 것은 둘 다 알게 한다.
@@ -126,11 +129,15 @@ namespace Anseong.Skirmish
                 saidAttacks |= 1 << (int)st.gruntAttack;
                 switch (st.gruntAttack)
                 {
-                    case GruntAttack.Feint: Say("속임수다. 앞에서는 안 보인다. 지원, 등 뒤의 불이다. 붉으면 왼쪽, 희면 오른쪽!", 4f); break;
+                    case GruntAttack.Feint: Say(single ? "속임수다. 드는 쪽을 믿지 마라. 칼이 넘어가는 쪽을 막아라!" : "속임수다. 앞에서는 안 보인다. 지원, 등 뒤의 불이다. 붉으면 왼쪽, 희면 오른쪽!", 4f); break;
+                    case GruntAttack.Kick: Say("발이 온다. 어느 쪽이든 막아라!", 3f); break;
+                    case GruntAttack.Sweep: Say("크게 쓸어 온다. 막아도 들어온다. 뒤로 빠져라!", 4f); break;
+                    case GruntAttack.JumpSlam: Say("뛴다. 서 있던 자리를 벗어나라!", 4f); break;
+                    case GruntAttack.Slide: Say("쫓아 들어온다. 오른쪽으로 막아라!", 4f); break;
                     case GruntAttack.AimHeli: Say("지원이 노려진다. 기체, 오른쪽으로 막아 줘라!", 4f); break;
                     case GruntAttack.CallSwarm: Say("드론을 부른다. 넷이다!", 4f); break;
-                    case GruntAttack.BigSlam: Say("큰 게 온다. 지원, 등 뒤의 불 셋이다. 세어 줘라!", 4f); break;
-                    case GruntAttack.Thrust: Say("저건 못 막는다. 기체, 옆으로 비켜라!", 4f); break;
+                    case GruntAttack.BigSlam: Say(single ? "큰 게 온다. 미리 막지 마라. 떨어지는 순간에 막아라!" : "큰 게 온다. 지원, 등 뒤의 불 셋이다. 세어 줘라!", 4f); break;
+                    case GruntAttack.Thrust: Say(single ? "저건 못 막는다. 옆으로 비켜라!" : "저건 못 막는다. 기체, 옆으로 비켜라!", 4f); break;
                 }
             }
             // 앞 장면의 대사(대사 표 0-1 ~ 2-1)와 끝의 대사(4-1).
@@ -141,16 +148,16 @@ namespace Anseong.Skirmish
                 saidStage = st.stage;
             }
             if (st.stage == SceneStage.Setup && subtitleLeft <= 0f && st.stageTimer > 4f && st.stageTimer < 4.5f)
-                Say("지원, 떠올라라. 자리에 닿으면 포를 잡아라. 기체, 방패를 들어 봐라. 왼쪽, 오른쪽. 검을 휘둘러 봐라.", 6f);
+                Say(single ? "방패를 들어 봐라. 왼쪽, 오른쪽. 검을 휘둘러 봐라." : "지원, 떠올라라. 자리에 닿으면 포를 잡아라. 기체, 방패를 들어 봐라. 왼쪽, 오른쪽. 검을 휘둘러 봐라.", 6f);
             if (!saidFast && st.stage == SceneStage.Drones)
                 foreach (var shell in st.shells)
                     if (shell.kind == ShellKind.BigShell && shell.velocity.magnitude > 24f)
-                    { saidFast = true; Say("하나 샜다. 지원, 어느 쪽인지 말해 줘라. 기체, 그쪽으로 막아라.", 4f); break; }
+                    { saidFast = true; Say(single ? "빠른 놈이 온다. 그쪽으로 막아라." : "하나 샜다. 지원, 어느 쪽인지 말해 줘라. 기체, 그쪽으로 막아라.", 4f); break; }
             // 포가 처음 튕겼을 때(2-2), 돌진을 처음 피했을 때(3-8).
             if (st.cannonBounced && !saidBounce && st.act == 0) Say("포가 튕긴다. 열릴 때까지 기다려라.");
             saidBounce = st.cannonBounced;
             bool back = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Thrust && st.gruntStep == GruntStep.Stagger;
-            if (back && !saidBack) { saidBack = true; Say("등을 보였다. 지금 쏴라!"); }
+            if (back && !saidBack) { saidBack = true; Say(single ? "등을 보였다. 지금 베어라!" : "등을 보였다. 지금 쏴라!"); }
             // 말이 안 통할 때(5-1 ~ 5-4): 같은 특별한 공격을 두 번 연속 놓쳤으면 이번에는 사령관이 답을 말한다. 예고 한 번에 한 번만.
             bool winding = st.gruntIndex >= 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             if (!winding) helped = false;
@@ -609,6 +616,9 @@ namespace Anseong.Skirmish
         /// <param name="note">가운데에 띄울 한 줄(접속 대기, 재기동, 결과). 없으면 빈 문자열.</param>
         public void Show(SkirmishState st, SkirmishSettings s, SkirmishSeat seat, bool vr, bool hide, string note, float dt)
         {
+            single = s.singlePlayer;
+            if (lampGunner != null && lampGunner.gameObject.activeSelf == single) lampGunner.gameObject.SetActive(!single);
+            if (resultGunner != null && resultGunner.gameObject.activeSelf == single) resultGunner.gameObject.SetActive(!single);
             if (canvas == null) Build();
             Active(canvas.gameObject, !hide);
             if (hide) return;

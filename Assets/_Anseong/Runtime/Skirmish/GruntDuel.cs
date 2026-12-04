@@ -50,6 +50,15 @@ namespace Anseong.Skirmish
         BigSlam,
         /// <summary>찌르며 돌진. 막을 수 없다. 옆으로 비켜 있으면 지나쳐서 등을 보인다.</summary>
         Thrust,
+        // 아래는 1인 보스의 공격(2026-12-04). 답이 서로 다르다.
+        /// <summary>발차기. 예고가 짧고 약하다. 어느 쪽으로든 막으면 되지만 막아도 틈은 나지 않는다. 틈 밖에서 두드리면 자주 나온다.</summary>
+        Kick,
+        /// <summary>회전 베기. 넓게 쓸어서 막아도 절반은 들어온다. 뒤로 빠져서 헛치게 하면 긴 틈이 난다. 딱 맞춰 막아도 틈이 난다.</summary>
+        Sweep,
+        /// <summary>뛰어 내려찍기. 뛰는 순간 로봇이 있던 자리로 떨어진다. 그 자리에서 벗어나면 헛치고 긴 틈이 난다. 멀리 있을 때 들어오는 수단이다.</summary>
+        JumpSlam,
+        /// <summary>미끄러져 들어오며 베기. 물러난 로봇을 쫓아 들어와 오른쪽으로 벤다. 뒤로 빠지는 것으로는 못 피한다. 오른쪽으로 막는다.</summary>
+        Slide,
     }
 
     public enum PunchResult : byte
@@ -238,6 +247,28 @@ namespace Anseong.Skirmish
         [Tooltip("로봇이 걸어 다니는 싸움: 돌진은 예고가 시작될 때 로봇이 있던 자리로 간다. 그 선에서 옆으로 dodgeDistance 넘게 걸어 나가 있으면 빗나간다.")]
         public bool dodgeByWalking;
 
+        [Header("1인 보스의 공격 (2026-12-04)")]
+        [Min(0f), Tooltip("발차기의 멈춤. 짧아야 끊는 맛이 난다.")] public float kickHold = 0.15f;
+        [Min(0f), Tooltip("발차기에 맞았을 때의 피해.")] public float kickDamage = 10f;
+        [Min(0f), Tooltip("회전 베기의 멈춤.")] public float sweepHold = 1.1f;
+        [Min(0f), Tooltip("회전 베기에 맞았을 때의 피해. 막고 있으면 절반.")] public float sweepDamage = 30f;
+        [Min(0.1f), Tooltip("회전 베기를 헛쳤을 때 열리는 틈(초).")] public float sweepStagger = 2.5f;
+        [Min(0f), Tooltip("뛰어 내려찍기의 멈춤(몸을 웅크리는 시간).")] public float jumpHold = 0.9f;
+        [Min(0.1f), Tooltip("뛰어서 떨어지기까지(초, 템포를 곱하기 전).")] public float jumpSeconds = 0.8f;
+        [Min(0f), Tooltip("뛰어 내려찍기에 맞았을 때의 피해. 막고 있으면 절반.")] public float jumpDamage = 40f;
+        [Min(0f), Tooltip("뛰는 순간 로봇이 있던 자리에서 이만큼(m) 넘게 벗어나 있으면 헛친다.")] public float jumpRadius = 9f;
+        [Min(0f), Tooltip("로봇이 있던 자리에서 이만큼(m) 앞에 내려앉는다.")] public float jumpLand = 16f;
+        [Min(0.1f), Tooltip("뛰어 내려찍기를 헛쳤을 때 열리는 틈(초).")] public float jumpStagger = 3f;
+        [Min(0f), Tooltip("미끄러져 들어오며 베기의 멈춤.")] public float slideHold = 0.6f;
+        [Min(0f), Tooltip("미끄러져 들어오는 거리(m)의 한도.")] public float slideLunge = 16f;
+        [Min(0.1f), Tooltip("미끄러져 들어오며 베는 데 걸리는 시간(초, 템포를 곱하기 전).")] public float slideSeconds = 0.5f;
+        [Tooltip("연속기: 묶음의 마지막이 아닌 일격은 그냥 막아서는 틈이 나지 않고 다음 일격이 이어진다. 딱 맞춰 막으면 그 자리에서 끊기고 틈이 난다.")]
+        public bool comboFlow;
+        [Min(0f), Tooltip("연속기 안에서 일격을 마치고 다음 일격으로 넘어가는 시간(초, 템포를 곱하기 전).")] public float comboRecover = 0.3f;
+        [Range(0.3f, 1f), Tooltip("연속기의 둘째 일격부터는 예고가 이만큼 짧다.")] public float comboTempo = 0.75f;
+        [Min(0f), Tooltip("맞은 뒤 이만큼(초) 안에 또 맞으면 그 피해는 절반이다. 연속기에서 한 번 틀렸다고 내구도가 한꺼번에 날아가지 않게. 0이면 없다.")]
+        public float comboMercy = 0f;
+
         [Min(0f), Tooltip("로봇이 맞았을 때의 피해에 곱한다(일격, 큰 내려베기, 돌진 모두).")]
         public float damageScale = 1f;
 
@@ -320,6 +351,8 @@ namespace Anseong.Skirmish
         public float MaxHp { get; private set; }
         /// <summary>예고 길이에 곱하는 값. 로봇 내구도가 낮을 때 교전 규칙이 올린다. 다음 예고부터 적용된다.</summary>
         public float TelegraphScale = 1f;
+        /// <summary>지금의 템포(1보다 크면 느리다). 처음에는 Spec.tempo. 막이 바뀌면 교전 규칙이 그 막의 값으로 바꾼다.</summary>
+        public float Tempo = 1f;
         /// <summary>체력이 이 값 아래로는 내려가지 않는다(보스: 한 방에 막 하나를 건너뛰지 않게). 교전 규칙이 막마다 정한다. 0 = 없음.</summary>
         public float HpFloor;
         /// <summary>틈 밖에서 막아 낸 피해가 쌓인 양. Spec.postureBreak에 닿으면 자세가 무너진다.</summary>
@@ -357,8 +390,8 @@ namespace Anseong.Skirmish
         /// <summary>P2가 보고 말해 줘야 하는 예고 중. 이 동안에는 자폭 드론을 띄우지 않는다.</summary>
         public bool NeedsCall => Telegraphing && !Breaker && (Attack == GruntAttack.Feint || Attack == GruntAttack.BigSlam || Attack == GruntAttack.AimHeli);
         /// <summary>공격이 닿을 때까지 남은 초. 예고 중이 아니면 0. 큰 내려베기의 불 셋이 이것을 보고 꺼진다.</summary>
-        public float ImpactIn => Step == GruntStep.Rise ? Timer + (holdFor + Settings.strikeSeconds) * phaseScale
-            : Step == GruntStep.Hold ? Timer + Settings.strikeSeconds * phaseScale
+        public float ImpactIn => Step == GruntStep.Rise ? Timer + (holdFor + strikeFor) * phaseScale
+            : Step == GruntStep.Hold ? Timer + strikeFor * phaseScale
             : Step == GruntStep.Strike ? Timer : 0f;
         /// <summary>돌진이 빗나가 로봇을 지나쳐 등을 보이고 있다.</summary>
         public bool Passed => passed;
@@ -367,6 +400,11 @@ namespace Anseong.Skirmish
         PilotSide feintSide;
         int feintCount, bigCount, onceUsed;
         float holdFor;              // 지금 예고의 멈춤 시간(배율 적용 전)
+        float strikeFor = 0.3f;     // 지금 예고의 내려치는 시간(배율 적용 전). 뛰어 내려찍기와 미끄러져 베기는 길다
+        int chainIndex;             // 지금 묶음에서 몇째 일격인가(0 = 첫 일격)
+        int pokesRecent;            // 틈 밖에서 두드린 횟수(발차기로 끊을지 정할 때 본다)
+        Vector3 leapFrom, leapTo, takeoffRobot;
+        float leapTotal;
         bool passed;
         int attackIndex, guardsDone;
         int attacksSeen;        // 한 번이라도 나온 공격(비트)
@@ -384,6 +422,7 @@ namespace Anseong.Skirmish
             Solo = solo;
             Position = start;
             Hp = MaxHp = solo && Spec.soloHp > 0f ? Spec.soloHp : Spec.hp;
+            Tempo = Spec.tempo;
             Step = GruntStep.Approach;
         }
 
@@ -451,6 +490,7 @@ namespace Anseong.Skirmish
             Stop = 0f; ShellWindup = 0f; Breaker = true; passed = false;
             Attack = GruntAttack.Slam;
             holdFor = Spec.holdSeconds;
+            strikeFor = Settings.strikeSeconds;
             phaseScale = Mathf.Max(1f, Spec.firstTimeScale);
             Step = GruntStep.Rise;
             Timer = Settings.riseSeconds * phaseScale;
@@ -511,6 +551,7 @@ namespace Anseong.Skirmish
             Events.Clear();
             lastRobot = robot;
             if (!Alive || dt <= 0f) return;
+            sinceHit += dt;
 
             // 자세: 안 맞으면 다시 잡는다. 다 쌓였으면 공격을 마치고 서 있을 때 무너진다(예고와 일격은 끊지 않는다. 막아야 하는 것은 그대로다).
             BlockShow = Mathf.Max(0f, BlockShow - dt);
@@ -607,6 +648,14 @@ namespace Anseong.Skirmish
             }
             else if (Step != GruntStep.Frozen && !(passed && Step == GruntStep.Stagger)) Chase(dt, robot);
 
+            // 뛰어 내려찍기와 미끄러져 베기는 내려치는 동안 몸이 실제로 간다(천천히 떠서 빨리 떨어진다 / 빨리 들어와서 선다).
+            if (Step == GruntStep.Strike && !Breaker && leapTotal > 0f && (Attack == GruntAttack.JumpSlam || Attack == GruntAttack.Slide))
+            {
+                float k = Mathf.Clamp01(1f - (Timer - dt) / leapTotal);
+                k = Attack == GruntAttack.JumpSlam ? k * k * (3f - 2f * k) : 1f - (1f - k) * (1f - k);
+                Position = Vector3.Lerp(leapFrom, leapTo, k);
+            }
+
             // 튕겨난 순간부터 뒤로 밀려난다(로봇의 조종석 앞으로 고꾸라지지 않게, 틈이 난 몸이 P2에게 보이게).
             bool staggered = Step == GruntStep.Stagger && !passed;
             if (staggered && !wasStaggered && Spec.recoil > 0f)
@@ -639,11 +688,11 @@ namespace Anseong.Skirmish
                         BeginTelegraph();
                         break;
                     case GruntStep.Rise: Enter(GruntStep.Hold, holdFor * phaseScale); break;
-                    case GruntStep.Hold: Enter(GruntStep.Strike, Settings.strikeSeconds * phaseScale); break;
+                    case GruntStep.Hold: Enter(GruntStep.Strike, strikeFor * phaseScale); BeginStrike(); break;
                     case GruntStep.Strike: Impact(guarding, guardSide); break;
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
-                        if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds * Spec.tempo); break; }
+                        if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds * Tempo); break; }
                         Enter(GruntStep.Idle, AfterAttack()); break;
                     case GruntStep.Recover:
                         // 공격을 마칠 때마다 로봇 둘레를 조금 돈다(왼쪽, 오른쪽 번갈아).
@@ -679,6 +728,7 @@ namespace Anseong.Skirmish
                     AddPosture(damage * (CoverLeft > 0f ? 2f : 1f));
                     BlockShow = Spec.postureBlockShow;
                 }
+                pokesRecent = Mathf.Min(pokesRecent + 1, 6);
                 Emit(GruntEventKind.PunchBounced);
                 return PunchResult.Bounced;
             }
@@ -900,6 +950,7 @@ namespace Anseong.Skirmish
         void Plan(GruntAttack[] pool)
         {
             Patterns++;
+            chainIndex = 0;
             options.Clear();
             var flat = Position - lastRobot; flat.y = 0f;
             bool far = flat.magnitude > Settings.engageDistance + 3f;
@@ -918,11 +969,11 @@ namespace Anseong.Skirmish
                 options.Add((sequence, move, pause, weight));
             }
             // 몰아치기: 왼쪽 오른쪽을 섞어 연달아.
-            Add(1f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
-            Add(1f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam);
+            Add(0.7f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
+            Add(0.7f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam);
             // 같은 쪽 두 번: 방금 들어간 쪽이면 더 자주.
-            Add(lastHit == GruntAttack.Slam ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Slam);
-            Add(lastHit == GruntAttack.Swing ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Swing);
+            Add(lastHit == GruntAttack.Slam ? 1.6f : 0.4f, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Slam);
+            Add(lastHit == GruntAttack.Swing ? 1.6f : 0.4f, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Swing);
             // 옆으로 돌아서 한 번.
             Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Slam);
             Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Swing);
@@ -942,6 +993,27 @@ namespace Anseong.Skirmish
                 Add(0.5f, MoveStyle.Lure, 0.2f, GruntAttack.Swing);
                 Add(0.4f, MoveStyle.Lure, 0.4f, GruntAttack.BigSlam);
             }
+            // ── 1인 보스의 묶음(2026-12-04). 공격 목록에 그 공격이 있는 막에서만 나온다. ──
+            // 세 번 연달아: 왼쪽 오른쪽을 섞는다. 마지막을 막아야 틈이 난다.
+            Add(0.9f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam);
+            Add(0.9f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Swing);
+            Add(0.6f, MoveStyle.Circle, 0.2f, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam);
+            // 발차기로 끊고 벤다. 틈 밖에서 두드릴수록 자주.
+            Add(0.8f + 0.5f * pokesRecent, MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Slam);
+            Add(0.4f + 0.4f * pokesRecent, MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Swing, GruntAttack.Slam);
+            Add(0.4f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Kick, GruntAttack.Swing);
+            // 잘 막으면 막아도 들어오는 회전 베기를 섞는다. 연속기의 끝에 붙이기도 한다.
+            Add(0.5f + 0.4f * blocksInRow, MoveStyle.Circle, 0.3f, GruntAttack.Sweep);
+            Add(0.3f + 0.3f * blocksInRow, MoveStyle.Press, 0.1f, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Sweep);
+            // 물러나서 피하면 미끄러져 들어오며 벤다.
+            Add(0.4f + 1f * whiffsRecent + (far ? 1.2f : 0f), MoveStyle.Press, 0.2f, GruntAttack.Slide, GruntAttack.Slam);
+            Add(0.3f + 0.8f * whiffsRecent + (far ? 1f : 0f), MoveStyle.Press, 0.2f, GruntAttack.Slide);
+            // 멀면 뛰어서 들어온다. 가까우면 한 발 물러났다가 뛴다.
+            Add(0.8f + (far ? 1.5f : 0f), MoveStyle.Back, 0.5f, GruntAttack.JumpSlam);
+            Add(0.5f + (far ? 0.8f : 0f), MoveStyle.Back, 0.4f, GruntAttack.JumpSlam, GruntAttack.Swing);
+            // 연속기의 끝이 딱 맞춰야 하는 큰 것.
+            Add(0.3f + 0.3f * blocksInRow, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.BigSlam);
+            if (Spec.lure > 0f && Spec.plantFeet) Add(0.5f, MoveStyle.Lure, 0.3f, GruntAttack.JumpSlam);
             // 자폭 떼는 가끔만.
             Add(patternsSinceSwarm >= 3 ? 0.35f : 0f, MoveStyle.Back, 0.6f, GruntAttack.CallSwarm);
 
@@ -966,6 +1038,7 @@ namespace Anseong.Skirmish
             lastLead = chosen.attacks[0];
             patternsSinceSwarm = Array.IndexOf(chosen.attacks, GruntAttack.CallSwarm) >= 0 ? 0 : patternsSinceSwarm + 1;
             // 기억은 조금씩 흐려진다.
+            pokesRecent = Mathf.Max(0, pokesRecent - 2);
             whiffsRecent = Mathf.Max(0, whiffsRecent - 1);
             shakesRecent = Mathf.Max(0, shakesRecent - 1);
         }
@@ -979,12 +1052,12 @@ namespace Anseong.Skirmish
             if (!Spec.brain)
             {
                 circleLeft = NextCircle();
-                return Settings.idleSeconds * Spec.tempo;
+                return Settings.idleSeconds * Tempo;
             }
             if (planned.Count > 0)
             {
                 circleLeft = 0f; retreatFor = 0f;
-                return Spec.comboGap * Spec.tempo;
+                return Spec.comboGap * Tempo;
             }
             var pool = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
@@ -992,6 +1065,8 @@ namespace Anseong.Skirmish
             circleLeft = nextMove == MoveStyle.Circle ? NextCircle() : 0f;
             retreatFor = nextMove == MoveStyle.Back && Spec.plantFeet ? 0.9f : 0f;
             lureFor = 0f;
+            // 뛰어 내려찍기와 미끄러져 베기는 걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 들어온다.
+            if (planned.Count > 0 && (planned.Peek() == GruntAttack.JumpSlam || planned.Peek() == GruntAttack.Slide)) skipSettle = true;
             if (nextMove == MoveStyle.Lure)
             {
                 // 로봇에게서 멀어지는 쪽, 왼쪽, 오른쪽 가운데 싸움터 안에서 가장 멀리 갈 수 있는 쪽으로 간다(벽에 막힌 쪽은 고르지 않는다).
@@ -1015,7 +1090,7 @@ namespace Anseong.Skirmish
                 if (far > Spec.lure * 0.5f) { lurePoint = best; lureFor = Spec.lureWait + far / Mathf.Max(0.1f, Spec.footSpeed); }
                 else circleLeft = NextCircle();
             }
-            return (Settings.idleSeconds + nextPause) * Spec.tempo;
+            return (Settings.idleSeconds + nextPause) * Tempo;
         }
 
         /// <summary>일어난 일을 기억한다(다음 묶음을 고를 때 쓴다).</summary>
@@ -1054,10 +1129,11 @@ namespace Anseong.Skirmish
                     // 안 따라왔다: 돌진이 있으면 돌진으로 들어가고, 없으면 걸어서 돌아간다.
                     lureFor = 0f;
                     var pool = attackList != null && attackList.Length > 0 ? attackList : Spec.attacks;
-                    if (pool != null && Array.IndexOf(pool, GruntAttack.Thrust) >= 0 && gap.magnitude <= Settings.engageDistance + Spec.thrustLunge + 8f)
+                    bool jump = pool != null && Array.IndexOf(pool, GruntAttack.JumpSlam) >= 0;
+                    if (jump || (pool != null && Array.IndexOf(pool, GruntAttack.Thrust) >= 0 && gap.magnitude <= Settings.engageDistance + Spec.thrustLunge + 8f))
                     {
                         planned.Clear();
-                        planned.Enqueue(GruntAttack.Thrust);
+                        planned.Enqueue(jump ? GruntAttack.JumpSlam : GruntAttack.Thrust);
                         Timer = 0f;
                         skipSettle = true;
                     }
@@ -1110,6 +1186,8 @@ namespace Anseong.Skirmish
         {
             telegraphRobot = lastRobot;
             Shake = 0f;
+            bool follow = false;
+            strikeFor = Settings.strikeSeconds;
             var attacks = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
             Attack = GruntAttack.Slam;
@@ -1118,6 +1196,8 @@ namespace Anseong.Skirmish
                 if (planned.Count == 0) Plan(attacks);
                 Attack = planned.Dequeue();
                 seenThisAct |= 1 << (int)Attack;
+                follow = Spec.comboFlow && chainIndex > 0;
+                chainIndex++;
             }
             else for (int tries = 0; tries < attacks.Length; tries++)
             {
@@ -1142,36 +1222,69 @@ namespace Anseong.Skirmish
                     holdFor = Spec.bigHolds != null && Spec.bigHolds.Length > 0 ? Spec.bigHolds[bigCount++ % Spec.bigHolds.Length] : Spec.holdSeconds;
                     break;
                 case GruntAttack.Thrust: holdFor = Spec.thrustHold; break;
+                case GruntAttack.Kick: holdFor = Spec.kickHold; break;
+                case GruntAttack.Sweep: holdFor = Spec.sweepHold; break;
+                case GruntAttack.JumpSlam: holdFor = Spec.jumpHold; strikeFor = Spec.jumpSeconds; break;
+                case GruntAttack.Slide: holdFor = Spec.slideHold; strikeFor = Spec.slideSeconds; break;
                 default: holdFor = Spec.holdSeconds; break;
             }
             int bit = 1 << (int)Attack;
-            phaseScale = Mathf.Max(0.1f, TelegraphScale) * Spec.tempo * ((attacksSeen & bit) == 0 ? Mathf.Max(1f, Spec.firstTimeScale) : 1f);
+            phaseScale = Mathf.Max(0.1f, TelegraphScale) * Tempo * ((attacksSeen & bit) == 0 ? Mathf.Max(1f, Spec.firstTimeScale) : 1f)
+                         * (follow ? Spec.comboTempo : 1f);
             attacksSeen |= bit;
             Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
             Emit(GruntEventKind.TelegraphStarted);
         }
 
+        /// <summary>내려치기 시작하는 순간: 뛰어 내려찍기는 지금 로봇이 있는 자리를 겨누고, 미끄러져 베기는 맞붙는 거리까지 들어온다.</summary>
+        void BeginStrike()
+        {
+            leapTotal = 0f;
+            if (Breaker || (Attack != GruntAttack.JumpSlam && Attack != GruntAttack.Slide)) return;
+            var gap = Position - lastRobot; gap.y = 0f;
+            var away = gap.sqrMagnitude > 1e-4f ? gap.normalized : Vector3.forward;
+            leapFrom = Position;
+            takeoffRobot = lastRobot;
+            if (Attack == GruntAttack.JumpSlam) leapTo = lastRobot + away * Mathf.Min(Spec.jumpLand, Mathf.Max(gap.magnitude, 1f));
+            else leapTo = Position - away * Mathf.Clamp(gap.magnitude - Settings.engageDistance, 0f, Spec.slideLunge);
+            leapTo.y = Position.y;
+            if (Bounds != null) leapTo = Bounds(leapTo);
+            leapTotal = Mathf.Max(0.02f, Timer);
+        }
+
+        /// <summary>헛쳐서 열린 틈: 튕겨난 것이 아니므로 뒤로 밀려나지 않는다.</summary>
+        void Open(float seconds)
+        {
+            planned.Clear();
+            Enter(GruntStep.Stagger, seconds);
+            wasStaggered = true;
+            Emit(GruntEventKind.Whiffed);
+        }
+
         void Impact(bool guarding, PilotSide guardSide)
         {
             var s = Settings;
+            if (leapTotal > 0f && !Breaker && (Attack == GruntAttack.JumpSlam || Attack == GruntAttack.Slide)) { Position = leapTo; leapTotal = 0f; }
+            bool chained = Spec.comboFlow && planned.Count > 0;
+            float recover = (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
             if (Breaker)
             {
                 Breaker = false;
-                Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                 Emit(GruntEventKind.WeaponsBroken);
                 return;
             }
             // 물러나 있으면 대검이 닿지 않는다. 피해도 없고 틈도 없다(틈은 막아야 난다).
-            if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam) && OutOfReach())
+            if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Kick || Attack == GruntAttack.Slide) && OutOfReach())
             {
-                Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                Enter(GruntStep.Recover, recover);
                 Emit(GruntEventKind.Whiffed);
                 return;
             }
             switch (Attack)
             {
                 case GruntAttack.CallSwarm:
-                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     Emit(GruntEventKind.SwarmCalled);
                     return;
                 case GruntAttack.AimHeli:
@@ -1182,7 +1295,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.Blocked);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     Emit(GruntEventKind.HeliShot);
                     return;
                 case GruntAttack.Thrust:
@@ -1198,9 +1311,43 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.ThrustPassed);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     Emit(GruntEventKind.RobotHit, Spec.thrustDamage * Spec.damageScale);
                     return;
+                case GruntAttack.Kick:
+                    // 어느 쪽으로든 막으면 된다. 막아도 틈은 나지 않는다(다음 일격이 바로 온다).
+                    Enter(GruntStep.Recover, (chained ? Spec.comboRecover : s.recoverSeconds * 0.6f) * Tempo);
+                    if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.kickDamage * Spec.damageScale);
+                    return;
+                case GruntAttack.Sweep:
+                    // 뒤로 빠져 있으면 크게 헛쳐서 긴 틈이 난다. 딱 맞춰 막아도 튕겨난다. 그냥 막으면 절반이 들어온다.
+                    if (OutOfReach()) { Open(Spec.sweepStagger); return; }
+                    if (guarding && guardHeldFor <= s.perfectWindow)
+                    {
+                        planned.Clear();
+                        Enter(GruntStep.Stagger, s.staggerSeconds + s.perfectBonus);
+                        Emit(GruntEventKind.PerfectBlocked);
+                        return;
+                    }
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
+                    Emit(GruntEventKind.RobotHit, Spec.sweepDamage * Spec.damageScale * (guarding ? 0.5f : 1f));
+                    return;
+                case GruntAttack.JumpSlam:
+                {
+                    // 뛰는 순간 로봇이 있던 자리에 떨어진다. 거기서 벗어났으면 헛치고 긴 틈이 난다.
+                    var moved = lastRobot - takeoffRobot; moved.y = 0f;
+                    if (moved.magnitude > Spec.jumpRadius) { Open(Spec.jumpStagger); return; }
+                    if (guarding && guardHeldFor <= s.perfectWindow)
+                    {
+                        planned.Clear();
+                        Enter(GruntStep.Stagger, Spec.bigStagger);
+                        Emit(GruntEventKind.PerfectBlocked);
+                        return;
+                    }
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
+                    Emit(GruntEventKind.RobotHit, Spec.jumpDamage * Spec.damageScale * (guarding ? 0.5f : 1f));
+                    return;
+                }
                 case GruntAttack.BigSlam:
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
                     if (guarding && (guardHeldFor <= s.perfectWindow || Shaken))
@@ -1209,18 +1356,27 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.PerfectBlocked);
                         return;
                     }
-                    Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.bigDamage * Spec.damageScale * (Shaken ? 0.5f : 1f));
                     return;
             }
             if (guarding && guardSide == Side)
             {
                 bool perfect = guardHeldFor <= s.perfectWindow || Shaken;
+                // 연속기의 가운데: 그냥 막아서는 끊기지 않는다. 다음 일격이 이어진다.
+                if (chained && !perfect)
+                {
+                    Enter(GruntStep.Recover, recover);
+                    Emit(GruntEventKind.Blocked);
+                    return;
+                }
+                // 딱 맞춰 막으면 연속기가 그 자리에서 끊긴다.
+                if (perfect && Spec.comboFlow) planned.Clear();
                 Enter(GruntStep.Stagger, s.staggerSeconds + (perfect ? s.perfectBonus : 0f));
                 Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
                 return;
             }
-            Enter(GruntStep.Recover, s.recoverSeconds * Spec.tempo);
+            Enter(GruntStep.Recover, recover);
             Emit(GruntEventKind.RobotHit, s.hitDamage * Spec.damageScale * (Shaken ? 0.5f : 1f));
         }
 
@@ -1235,8 +1391,15 @@ namespace Anseong.Skirmish
             Timer = seconds + Mathf.Min(0f, Timer);
         }
 
+        float sinceHit = 999f;
+
         void Emit(GruntEventKind kind, float amount = 0f)
         {
+            if (kind == GruntEventKind.RobotHit)
+            {
+                if (Spec.comboMercy > 0f && sinceHit < Spec.comboMercy) amount *= 0.5f;
+                sinceHit = 0f;
+            }
             Remember(kind);
             Events.Add(new GruntEvent { Kind = kind, Attack = Attack, Amount = amount });
         }
