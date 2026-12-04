@@ -188,7 +188,7 @@ namespace Anseong.MapShowcase.Editor
         static void BlownHall(Transform holder)
         {
             const string R = "Assets/MapShowcase";
-            float top = F("-brick", 40f); var bg = GameObject.Find("SC_BackgroundBuildings"); Transform old = null; var ob = new Bounds();
+            float top = F("-brick", 55f);   /* tall enough for the 35 m boss to stand up inside; also the proportions of the film storyboard */ var bg = GameObject.Find("SC_BackgroundBuildings"); Transform old = null; var ob = new Bounds();
             if (bg != null)
                 foreach (Transform t in bg.transform)
                 {
@@ -222,7 +222,8 @@ namespace Anseong.MapShowcase.Editor
                     {
                         var c = l2w.MultiplyPoint3x4((v[t[i]] + v[t[i + 1]] + v[t[i + 2]]) / 3f);
                         float ragged = 2.2f * Mathf.Sin(c.y * 0.9f) + 1.6f * Mathf.Sin(c.z * 1.7f + c.y * 0.4f);
-                        bool hole = c.x < west + 7f && Mathf.Abs(c.z - cz) < 14f + ragged - Mathf.Max(0f, c.y - 16f) * 0.9f && c.y < 25f + ragged;
+                        // tall enough for the 35 m boss to stand up inside and walk out: 30 wide at the ground, narrowing above 24, up to about 36
+                        bool hole = c.x < west + 2.5f && Mathf.Abs(c.z - cz) < 15f + ragged - Mathf.Max(0f, c.y - 26f) * 1.0f && c.y < 38f + ragged;
                         if (hole) { removed++; continue; }
                         keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]);
                     }
@@ -240,9 +241,14 @@ namespace Anseong.MapShowcase.Editor
                 var g = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.DestroyImmediate(g.GetComponent<Collider>()); g.name = name; g.transform.SetParent(hall.transform.parent, false);
                 g.transform.position = centre; g.transform.localScale = size; var r = g.GetComponent<MeshRenderer>(); r.sharedMaterial = dark; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            float deep = 32f, half = 17f, high = 27f;
+            float deep = 34f, half = 16f, high = 30f, ridge = 39.5f, ridgeHalf = 6f;   // the dark room follows the roof: lower at the sides, higher under the ridge
+            Slab("Blown hall inside ridge", new Vector3(west + deep / 2 + 2, ridge, cz), new Vector3(deep, 1, ridgeHalf * 2));
+            Slab("Blown hall inside ridge north", new Vector3(west + deep / 2 + 2, (high + ridge) / 2, cz + ridgeHalf), new Vector3(deep, ridge - high, 1));
+            Slab("Blown hall inside ridge south", new Vector3(west + deep / 2 + 2, (high + ridge) / 2, cz - ridgeHalf), new Vector3(deep, ridge - high, 1));
             Slab("Blown hall inside back", new Vector3(west + deep, high / 2, cz), new Vector3(1, high, half * 2));
-            Slab("Blown hall inside roof", new Vector3(west + deep / 2 + 2, high, cz), new Vector3(deep, 1, half * 2));
+            Slab("Blown hall inside roof north", new Vector3(west + deep / 2 + 2, high, cz + (half + ridgeHalf) / 2), new Vector3(deep, 1, half - ridgeHalf));
+            Slab("Blown hall inside roof south", new Vector3(west + deep / 2 + 2, high, cz - (half + ridgeHalf) / 2), new Vector3(deep, 1, half - ridgeHalf));
+            Slab("Blown hall inside back top", new Vector3(west + deep, (high + ridge) / 2, cz), new Vector3(1, ridge - high, ridgeHalf * 2));
             Slab("Blown hall inside north", new Vector3(west + deep / 2 + 2, high / 2, cz + half), new Vector3(deep, high, 1));
             Slab("Blown hall inside south", new Vector3(west + deep / 2 + 2, high / 2, cz - half), new Vector3(deep, high, 1));
 
