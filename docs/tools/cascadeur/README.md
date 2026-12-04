@@ -137,18 +137,98 @@ app.get_tools_manager().get_tool('FbxSceneLoader').get_fbx_loader(view).export_a
 - 이용권은 Monthly Pro이고 **2026-12-10에 끝난다**. FBX 내보내기는 유료 기능이다.
 - 고친 동작은 반드시 게임에서 연속 사진으로 확인한다(`CaptureBossAct1OnMap -motionStrips`, P1 눈부터).
 
-## 7. 아직 해 보지 않은 것
+## 7. 2026-12-05에 더 확인한 것 (전부 창 없이, 이 PC의 2026.2.3에서)
 
-쓸모 있어 보이는 순서다. 해 보면 3절로 옮긴다.
+선우가 "네가 쓸 수 있게 공부하고 문서로 남겨라"고 해서 기능별로 실제로 돌려 본 것이다. 실험 스크립트는 `Tools/cascadeur/lab_*.py`, 설치본이 내놓는 기능을 통째로 뽑는 것은 `probe_api.py`.
+
+| 무엇 | 결과 | 어떻게 |
+|---|---|---|
+| 메뉴 명령(`call_action`)이 창 없이 먹는가 | **먹는다.** 창 없는 실행에서도 그 자리에서 실행되고 값이 바뀐다 | `app.get_action_manager().call_action('View.FixFoot')`. 먼저 조작점과 타임라인 구간을 골라 둔다(명령은 인자가 없고 고른 것에 작용한다) |
+| 매 프레임 키를 핵심 키로 줄이기 | **된다.** 39프레임 13트랙의 키 507개가 78개(트랙마다 6개)로 줄고 관절은 0.0cm 움직임 | `View.AutoInterpolation_Keys`(0.05초). 이어서 `View.AutoInterpolation_Interpolations`를 불러도 구간은 FIXED로 남았다 |
+| 두 자세 사이를 AI로 채우기(Inbetweening) | **된다. 가장 쓸모 있다.** 17프레임을 지우고 8초 안에 채운다. 손의 프레임별 이동이 5~13cm로 고르게 이어진다 | 8절 |
+| 동작 둘을 한 파일로 잇기 | **된다.** 가로 베기 끝에서 대검이 그대로 올라가 쓸어 베기로 넘어간다(서 있는 자세로 돌아가지 않는다) | 9절, `Tools/cascadeur/join_clips.py` |
+| 발 미끄러짐 정리(Fulcrum Motion Cleaning) | 명령은 먹는다(발목이 2~3cm 움직임). **그러나 발을 땅에 붙이는 데는 쓸모가 없다**: 발바닥이 다 붙어 있는 시간이 11% 그대로였다. 디딘 발이 미끄러지는 것만 고치고, 발을 떼는 것은 그대로 둔다 | `View.FixFoot`. 발을 붙이는 것은 게임의 발 고정(`BossFootLock`)이 한다 |
+| 자세 잠금 풀기(AutoUnlock) | 먹는다. 골반 0.4cm, 다리 2.8cm쯤 달라진다(AutoPosing이 만든 근사 자세로 바뀜) | `AutoPosingTool.AutoUnlock` |
+| 손 하나만 옮기고 몸이 따라오게(AutoPosing) | **안 됐다.** 잠금을 풀고 오른손을 50cm 옮긴 뒤 `AutoPosingTool.Update`를 불러도 팔만 따라오고 허리와 어깨는 그대로다 | 화면에서 손으로 끌 때만 도는 것으로 보인다 |
+| AutoPosingTool.add / update를 세션으로 직접 부르기 | **프로그램이 죽는다**(Segmentation fault) | 쓰지 않는다 |
+| 물리 보정(AutoPhysics) | 명령은 오류 없이 돌지만 **아무것도 바뀌지 않는다** | `AutoPhysicsTool.Switch Auto Physics`, `.Snap to Auto Physics`. 계산이 화면과 같이 돌아야 하는 것으로 보인다. 창 없는 실행에서는 못 쓴다 |
+| 글로 방향 주기(`description_for_ai_interpolation`) | 넣어도 결과가 한 글자도 안 달라졌다 | 화면의 AI description, Style 메뉴로만 먹는 것으로 보인다 |
+| Meshy 리그(Mixamo 뼈대 28개)에 리그 틀 올리기 | 된다. 조작점 43개. `rotate_chain.py`가 그대로 돈다 | `MS_thrust`의 손목을 95도 돌려 대검을 앞으로 눕혔다 |
+
+### 꼭 알아 둘 함정
+
+- `modify_update`의 콜백은 `(모델 편집기, 갱신 편집기, 장면 갱신기)`를 받는다. `generate_update()`와 `run_update()`는 **셋째 것**에 있다. 둘째 것에 부르면 오류가 로그에만 찍히고 `modify_update`는 False를 돌려준다.
+- `View.Inbetweening_RunMotionGeneration`은 AI 보간을 돌리는 명령이 **아니다**. 다른 기능(Motion Generation)이다. AI로 채운 구간에 부르면 거의 멈춘 동작으로 덮어써서 끝 키에서 50cm씩 튄다.
+- 명령 이름은 설치본에서도, 공식 목록에서도 찾을 수 있다. 공식 목록 전문은 [명령-이름-목록.txt](명령-이름-목록.txt). 오타가 든 이름(`AutoPhysicsTool.Show all fucrum points`, `Timeline.Change.Intrepolation`)은 고치지 말고 그대로 쓴다.
+- 모르는 이름을 불러도 오류가 나지 않는다. 먹었는지는 값을 읽어서 확인한다.
+- 도구 목록은 `app.get_tools_manager().tools`로 얻는다. 2026.2.3에는 `MocapTool`, `FixFootTool`, `FixCollisionsTool`, `InbetweeningTool`, `Retargeting`, `AutoPhysicsTool`, `AutoPosingTool`, `AnimationUnbakingTool`, `AttractorTool` 등 35개가 있다. 대부분 함수가 없고 명령으로만 부른다.
+
+## 8. 두 자세 사이를 AI로 채우기 (Inbetweening)
+
+```python
+tool = app.get_tools_manager().get_tool('InbetweeningTool').editor(view)
+if not tool.get_update_parameter(): tool.set_update_parameter(True)     # "Update Inbetweening"(기본으로 켜져 있다)
+
+def cut(model, update, updater):
+    le = model.layers_editor()
+    for lid in lv.all_layer_ids():
+        for pos in range(first, last):          # 채울 구간의 키를 지운다. first - 1 과 last 에는 키가 남는다
+            le.unset_section(pos, lid)
+        def mod(section):
+            section.interval.interpolation = csc.layers.layer.Interpolation.AI
+        le.change_section(first - 1, lid, mod)  # 구간이 시작되는 키의 보간을 AI로
+    updater.generate_update()
+ds.modify_update('cut', cut)                    # 이 호출이 끝나면 사이가 채워져 있다
+```
+
+- 보간 종류를 AI로 바꾸면 그 자리에서 채워진다. 따로 부를 명령이 없다.
+- 채워진 뒤에도 구간의 보간 종류는 `Interpolation.AI`로 읽힌다. 내보낸 FBX에는 매 프레임 구워져 나간다.
+- 키와 키 사이는 120프레임까지다. 사람형과 AutoPosing 리그(리그 틀로 만든 것)가 있어야 한다.
+- **양 끝의 자세만 안다.** 가운데에 있던 휘두름은 모른다. 가로 베기의 가운데를 지우고 채우면 "들었다가 내려놓는" 움직임이 나온다. 그래서 새 공격을 만드는 데는 못 쓰고, **있는 자세와 자세를 잇는 데** 쓴다.
+- 무기를 모른다(공식 문서: 소품과 무기는 지원하지 않는다). 손의 방향은 양 끝 키의 것을 따라가므로 대검이 튀지는 않았다.
+- 걸린 시간: 14~17프레임에 8초(리그를 올리는 시간 포함).
+
+## 9. 동작 둘을 한 줄로 잇기
+
+```bash
+M=Game/Assets/_Anseong/Art/BossMecha/Motions
+bash Tools/cascadeur/run.sh Tools/cascadeur/join_clips.py \
+  A="$(pwd)/$M/GS_slash_1.fbx" B="$(pwd)/$M/GS_slash_3.fbx" OUT="$(pwd)/$M/ST_swing_sweep.fbx" REPORT="$(pwd)/Game/Logs/join.json" \
+  A_TO=24 B_FROM=14 B_LEN=56
+```
+
+- `A_TO`: A에서 마지막으로 쓰는 프레임(칼이 닿고 조금 지난 곳). `B_FROM`: B에서 처음으로 쓰는 프레임(다 들기 직전). `B_LEN`: B의 프레임 수.
+- 하는 일: A를 불러오고 → 타임라인을 늘리고 → B를 `A_TO + 1`부터 넣고(`import_animation_to_selected_frames`) → 리그를 올리고 → B의 앞머리(B_FROM 프레임)를 지운 자리를 AI로 채우고 → 내보낸다.
+- 결과의 길이는 `A_TO + 1 + B_LEN`. B의 프레임 f는 결과의 `A_TO + 1 + f`에 온다. 닿는 지점을 다시 셀 때 쓴다.
+- 보고 파일의 `right_hand_steps_cm`이 이은 자리의 프레임별 손 이동이다. 0에 가까운 값이 이어지다 큰 값이 나오면 멈췄다 튄 것이다.
+- 타임라인에서 한 프레임만 고르고 B를 넣으면 타임라인이 늘어나지 않고 B가 들어가지 않는다. 먼저 끝 프레임에 키를 넣고 `fit_animation_size_by_layers()`로 늘린다.
+- 리그를 올리기 **전에** 둘을 다 넣는다(리그를 만든 장면에 동작만 넣는 것은 11월에 실패했다).
+- 확인한 것(2026-12-05): 가로 베기(`GS_slash_1`) 뒤에 쓸어 베기(`GS_slash_3`). 보스에 입혀 찍은 사진은 `Game/Logs/BossMotions/cascadeur-lab/이어붙이기-결과.jpg`.
+- 아직 안 한 것: 닿는 지점을 다시 재는 것, 게임에 넣어 보는 것, 셋 이상을 잇는 것.
+
+## 10. 크레딧을 쓰는 기능 (AI Cloud): 지금 판에는 없다
+
+공식 문서를 조사한 것이다(2026-12-05). 돌려 보지는 못했다.
+
+- **2026.3부터 있다.** 이 PC는 2026.2.3이다. 최신은 2026.3.1(2026-12-03). 쓰려면 새 판을 깔아야 한다.
+- 여는 곳: Window 메뉴 → `AI Cloud`. 탭 넷:
+  - `Text to Motion`: 글로 동작을 만든다(모델은 Kimodo). **키 자세를 같이 줄 수 있다**: 글만 / 고른 구간의 처음과 끝 키 / 구간 안의 키 전부(20개까지). 고른 타임라인 구간에 들어간다.
+  - `Video Mocap`: 온몸이 나오는 영상(MP4, MOV, MKV, WEBM, AVI)을 올리면 장면의 캐릭터에 동작이 입혀진다.
+  - `Mesh`, `Rigging`: 그림에서 모델 만들기, 뼈대와 가중치 만들기.
+- **크레딧**(화면에는 `Coins available: N`으로 나온다): 구독에 딸려 오고 따로 살 수 없다. 주기마다(예: 달마다) 주어지고 **그 주기가 끝나면 사라진다. 구독이 끝나면 남은 것도 바로 사라진다.** 한 번에 몇이 드는지, 요금제마다 몇을 주는지는 공식 문서에 없다.
+- 생성이 시작되면 크레딧이 잡히고, 성공해야 빠진다. 결과가 마음에 안 든다고 돌려주지는 않는다.
+- **스크립트로 부르는 길이 문서에 없다**(함수, 명령 이름, 실행 인자 모두). 화면을 눌러야 한다.
+- 2026.3으로 올리면 달라지는 것: Python 3.14, 리그의 Relaxation이 새 방식(옛 리그는 다시 만들거나 Settings → Equilibrate → `Legacy Relaxation`), 리그 틀 도구가 Python 구현으로 바뀜. **이 문서의 스크립트를 새 판에서 다시 확인해야 한다.**
+- 2026.2.3에도 영상에서 동작을 뽑는 도구(`View.MocapTool`)가 있다. 이 PC에서 돌고 크레딧이 들지 않는다. 처음 쓸 때 700MB쯤 내려받는다. 창을 띄워야 하고(영상을 장면에 넣고 구간을 고른 뒤 버튼), 돌려 보지는 않았다.
+
+## 11. 아직 해 보지 않은 것
 
 | 무엇 | 왜 쓸모 있나 | 지금 아는 것 |
 |---|---|---|
-| 조작점 하나만 옮기고 온몸이 따라오게(AutoPosing) | 손 하나만 옮겨도 어깨와 허리가 자연스럽게 따라온다 | 리그는 AutoPosing을 켠 채 만들어진다. 스크립트로 값을 쓸 때 AutoPosing이 도는지는 모른다. 도구 편집기에 `activate, add, deactivate, update`가 있다 |
-| 매 프레임 키를 핵심 키로 줄이기(Animation Unbaking) | 키 몇 개만 고치고 나머지는 보간에 맡길 수 있다 | `ml/editable_animation.py`의 `run(scene)`. 구간과 캐릭터를 골라야 하고 확인 창이 뜰 수 있다 |
-| 원본 위에 덧입히는 레이어(Additive Layers) | 원본을 안 건드리고 고친 것만 얹는다 | `csc.additive_layers`가 있다. 2026.2의 알파 기능이다 |
-| 사이를 AI로 채우기(Inbetweening) | 키 자세 몇 개 사이를 만들어 준다 | 보간 종류를 `Interpolation.AI`로 바꾼다. 11월에 설정 뒤 앱이 멈췄다(메모리 부족 경고) |
-| 물리 보정(AutoPhysics) | 무게중심과 접지를 물리에 맞게 고친다 | 화면 조작으로만 적용해 봤고 뚜렷한 이득이 없었다. 2026.2부터 확인 창이 뜬다 |
-| 키 사이로 끌어당기기(Tween Machine) | 자세를 앞뒤 키 쪽으로 섞는다 | `csc.tools.attractor`가 있다 |
-| 조작점의 회전 쓰기 | 방향을 직접 정한다 | 지금까지는 위치만 썼다. 방향은 `*_DirectionPoint`의 위치로 냈다 |
-| 화면이나 영상 뽑기(RenderToFile) | Unity 없이 Cascadeur에서 바로 확인 | 스텁에 있다. 창 없는 실행에서 되는지 모른다 |
-| 두 동작을 이어 붙이기 | 치켜들기 뒤에 꿇어앉기 같은 조합을 한 파일로 | `import_animation_to_selected_frames`가 있다. 리그를 만든 장면에 동작만 넣는 것은 11월에 실패했다 |
+| 영상에서 동작 뽑기(지금 판의 Mocap) | 크레딧 없이 사람이 찍은 영상에서 동작을 얻는다 | 10절. 창이 있어야 한다 |
+| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧이 사라지기 전에 쓸 수 있다. 키 자세를 주고 글로 만들 수 있다 | 10절. 2026.3을 깔아야 한다 |
+| 다른 캐릭터로 옮겨 입히기(Retargeting) | Meshy 리그의 동작을 다른 뼈대로 | `View.Retargeting_Copy`, `View.Retargeting_Paste`. 두 캐릭터 모두 AutoPosing 리그가 있어야 한다. Pro 기능 |
+| 원본 위에 덧입히는 레이어 | 원본을 안 건드리고 고친 것만 얹는다 | `csc.additive_layers`가 있다 |
+| 키 사이로 끌어당기기(Tween Machine) | 자세를 앞뒤 키 쪽으로 섞는다 | `csc.tools.attractor.attract(args)` |
+| 화면이나 영상 뽑기(RenderToFile) | Unity 없이 바로 확인 | 창 없는 실행에서 되는지 모른다 |
+| 창을 띄운 채 물리 보정, 자동 자세 | 창 없이는 안 됐다 | 2절의 길(스크립트 서버)로 다시 해 볼 것 |

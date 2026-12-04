@@ -1,0 +1,555 @@
+===== c301.txt
+ [Home 
+ [Tools 
+ [Animation Tools 
+ [Python Scripting in Cascadeur 
+python-api-actions-id-list
+On this page
+Application
+Help
+Settings
+AutoPhysics Tool
+AutoPosing Tool
+Ballistic Trajectory Tool
+Default FBX Synchronization
+File
+Ghost Tool
+Mirror Tool
+Object Watching Tool
+Scene
+Selection Groups
+Trajectory Tool
+Tween Machine
+View
+Viewport
+Window
+Camera Orientation Tool
+Copier
+Home Screen
+Manipulators Controller
+Selectable
+Timeline
+Visible
+Visualiser State Controller
+Cascadeur's API has a "call_action" method, which allows calling the commands included in the [Main Menu.
+Here's an example of a script that performs the "Undo" command from the "Edit" menu:
+import csc
+def run(scene):
+    app = csc.app.get_application()
+    app.get_action_manager().call_action("Scene.Undo")
+run(scene)
+As you can see, the user has to call the "call_action" method through the Action Manager and use a specific ID belonging to the needed action. To use the "call_action" method, you would need to know the action's ID.
+Below you will find a list of the names and command IDs used with the "call_action" method.
+Note
+We plan to gradually remove this method's functionality in the future. Instead, the most utilised tools will be available in the API with an extended functionality.
+Application
+"Fix Scene" – Application.Fix scene  
+"Logs Folder" – Application.Logs folder  
+"New Scene" – Application.New scene  
+"Repeat Last action" – Application.Repeat last action  
+"Exit" – Application.Exit  
+"Home" – Application.Home  
+"Next Scene" – Application.Next scene  
+"Previous Scene" – Application.Previous scene  
+"Select All" – Application.Select all  
+Help
+"Discord" – Help.Community.Discord  
+"Facebook" – Help.Community.Facebook  
+"X" – Help.Community.X  
+"Youtube" – Help.Community.Youtube  
+"LinkedIn" – Help.Community.LinkedIn  
+"Instagram" – Help.Community.Instagram  
+"TikTok" – Help.Community.TikTok  
+"Contact Us" – Help.Contact us  
+"Documentation" – Help.Documentation  
+"Hotkeys" – Help.Hotkeys  
+"How To Begin" – Help.How to begin  
+"Report A Bug" – Help.Report a bug  
+"Roadmap" – Help.Roadmap  
+"Video Lessons" – Help.Video lessons  
+"About Cascadeur" – Help.About Cascadeur  
+"About FFmpeg" – Help.About FFmpeg  
+"About Free Type" – Help.About FreeType  
+"About Qt" – Help.About Qt  
+"Plans" – Help.Plans  
+"Sync License" – Help.Sync license  
+"Python API" – Help.Python API  
+"Discord Help Bot" – Help.Discord help bot  
+Settings
+"Reset All To Factory Settings" – Settings.Reset all to factory settings  
+"Save Current Settings As Default" – Settings.Save current settings as default  
+"Reset Workspace Changes" – Settings.Reset workspace changes  
+AutoPhysics Tool
+"Set Priority Frame" – AutoPhysicsTool.Set priority frame  
+"Snap To Auto Physics" – AutoPhysicsTool.Snap to Auto Physics  
+"Switch Auto Physics" – AutoPhysicsTool.Switch Auto Physics  
+"Switch Frozen Auto Physics" – AutoPhysicsTool.Switch Frozen Auto Physics  
+"Show All Fucrum Points" – AutoPhysicsTool.Show all fucrum points  
+AutoPosing Tool
+"Auto Posing" – AutoPosingTool.AutoPosing  
+"Auto Unlock" – AutoPosingTool.AutoUnlock  
+"Switch Additional Points Drawing" – AutoPosingTool.SwitchAdditionalPointsDrawing  
+"Switch Fingers Drawing" – AutoPosingTool.SwitchFingersDrawing  
+"Switch Lock" – AutoPosingTool.SwitchLock  
+"Update" – AutoPosingTool.Update  
+"Switch Lock On Interval" – AutoPosingTool.SwitchLockOnInterval  
+"Auto Unlock (Mute Certain Errors)" – AutoPosingTool.AutoUnlock_MuteCertainErrors  
+Ballistic Trajectory Tool
+"Add Ballistic Trajectory" – BallisticTrajectoryTool.Add ballistic trajectory  
+"Set Fixation Frame For Free Rotation" – BallisticTrajectoryTool.Set fixation frame for free rotation  
+"Snap Centers Of Mass To Selected Trajectory" – BallisticTrajectoryTool.Snap centers of mass to selected trajectory  
+"Snap Orientation To The Ghosts Of Free Rotation" – BallisticTrajectoryTool.Snap orientation to the ghosts of free rotation  
+"Switch Ballistic Ghosts" – BallisticTrajectoryTool.Switch ballistic ghosts  
+Default FBX Synchronization
+"Export Scene To Default FBX" – DefaultFbxSynchronization.Export scene to default FBX  
+"Import Animation From Default FBX" – DefaultFbxSynchronization.Import animation from default FBX  
+File
+"Export Selection Groups..." – File.Export.Selection groups...  
+"Import Selection Groups..." – File.Import.Selection groups...  
+"Export Animation From Selected Frames Fbx..." – File.Export.Animation from selected frames.Fbx...  
+"Export Animation Fbx..." – File.Export.Animation.Fbx...  
+"Export Fbx/Dae" – File.Export.Fbx/Dae  
+"Export Model Fbx..." – File.Export.Model.Fbx...  
+"Export Model Usd..." – File.Export.Model.Usd...  
+"Export Scene From Selected Frames Fbx..." – File.Export.Scene from selected frames.Fbx...  
+"Export Scene From Selected Objects Fbx..." – File.Export.Scene from selected objects.Fbx...  
+"Export Scene Fbx..." – File.Export.Scene.Fbx...  
+"Export Scene Usd..." – File.Export.Scene.Usd...  
+"Export Glb/Gltf" – File.Export.Glb  
+"Export Video..." – File.Export.Video...  
+"Add Model To Selected Fbx..." – File.Import.Add model to selected.Fbx...  
+"Add Model Fbx..." – File.Import.Add model.Fbx...  
+"Import Animation To Selected Frames Fbx..." – File.Import.Animation to selected frames.Fbx...  
+"Import Animation To Selected Objects Fbx..." – File.Import.Animation to selected objects.Fbx...  
+"Import Animation Fbx..." – File.Import.Animation.Fbx...  
+"Import Animation Usd..." – File.Import.Animation.Usd...  
+"Import Bones Id..." – File.Import.Bones id...  
+"Import Fbx/Dae" – File.Import.Fbx/Dae  
+"Import Model Fbx..." – File.Import.Model.Fbx...  
+"Import Model Usd..." – File.Import.Model.Usd...  
+"Import Scene To Current..." – File.Import.Scene to current...  
+"Import Scene Fbx..." – File.Import.Scene.Fbx...  
+"Import Scene Usd..." – File.Import.Scene.Usd...  
+"Import Glb/Gltf" – File.Import.Glb  
+"Open Autosave File..." – File.Open autosave file...  
+"Open" – File.Open...  
+"Convert Bytes To Casc With Selected Scene" – File.Resave.Convert bytes to casc with selected scene  
+"Resave Start Pose Twists Bytes Files" – File.Resave.Resave StartPose twists bytes files  
+"Resave Bytes Files" – File.Resave.Resave bytes files  
+"Resave Twists Bytes Files" – File.Resave.Resave twists bytes files  
+"Save" – File.Save  
+"Save As New Version" – File.Save as new version  
+"Save As..." – File.Save as...  
+"Save As... (no assets)" – File.Save as (no assets)  
+Ghost Tool
+"Disable Ghost" – GhostTool.Disable ghost  
+"Disable Ghost Outline" – GhostTool.Disable ghost outline  
+"Ghosts For Selected Frames" – GhostTool.Ghosts for selected frames  
+"Keyframe Ghosts" – GhostTool.Keyframe ghosts  
+"Neighbor Frame Ghosts" – GhostTool.Neighbor frame ghosts  
+"Next Frames Ghosts" – GhostTool.Next frames ghosts  
+"Previous Frames Ghosts" – GhostTool.Previous frames ghosts  
+Mirror Tool
+"Mirror On Current Frame" – MirrorTool.Mirror on current frame  
+"Mirror On Interval" – MirrorTool.Mirror on interval  
+"Mirror Pelvis Position" – MirrorTool.Mirror pelvis position  
+"Planes Set By 3 Objects" – MirrorTool.Planes.Set by 3 objects  
+"Planes XY" – MirrorTool.Planes.XY  
+"Planes XZ" – MirrorTool.Planes.XZ  
+"Planes YZ" – MirrorTool.Planes.YZ  
+Object Watching Tool
+"Switch Camera Mode" – ObjectWatchingTool.Switch camera mode  
+"Track Object With Camera" – ObjectWatchingTool.Track object with camera  
+"Track Selection With Camera" – ObjectWatchingTool.Track selection with camera  
+Scene
+"Change Fix In Objects" – Scene.Change fix in objects  
+"Delete Objects" – Scene.Delete objects  
+"Redo" – Scene.Redo  
+"Undo" – Scene.Undo  
+"Edit Mode Change" – Scene.Edit mode.Change  
+"Edit Mode Current Frame" – Scene.Edit mode.Current frame  
+"Edit Mode Neighbors" – Scene.Edit mode.Neighbors  
+"Edit Mode Selection" – Scene.Edit mode.Selection  
+"Fixing Interpolation On Change Interval" – Scene.Fixing interpolation on change interval  
+"Pivot Mode Change" – Scene.Pivot mode.Change  
+"Pivot Mode Fixed Pivot" – Scene.Pivot mode.Fixed pivot  
+"Pivot Mode Moving Pivot" – Scene.Pivot mode.Moving pivot  
+"Set Fixed Interpolation On Change" – Scene.Set fixed interpolation on change  
+"Set Key On Change" – Scene.Set key on change  
+"Inbetween Interpolation Switcher" – Scene.Inbetween interpolation switcher  
+Selection Groups
+"Bind Group 0" – SelectionGroups.Bind.Group 0  
+"Bind Group 1" – SelectionGroups.Bind.Group 1  
+"Bind Group 2" – SelectionGroups.Bind.Group 2  
+"Bind Group 3" – SelectionGroups.Bind.Group 3  
+"Bind Group 4" – SelectionGroups.Bind.Group 4  
+"Bind Group 5" – SelectionGroups.Bind.Group 5  
+"Bind Group 6" – SelectionGroups.Bind.Group 6  
+"Bind Group 7" – SelectionGroups.Bind.Group 7  
+"Bind Group 8" – SelectionGroups.Bind.Group 8  
+"Bind Group 9" – SelectionGroups.Bind.Group 9  
+"Bind Group Additional1 0" – SelectionGroups.Bind.Group Additional1 0  
+"Bind Group Additional1 1" – SelectionGroups.Bind.Group Additional1 1  
+"Bind Group Additional1 2" – SelectionGroups.Bind.Group Additional1 2  
+"Bind Group Additional1 3" – SelectionGroups.Bind.Group Additional1 3  
+"Bind Group Additional1 4" – SelectionGroups.Bind.Group Additional1 4  
+"Bind Group Additional1 5" – SelectionGroups.Bind.Group Additional1 5  
+"Bind Group Additional1 6" – SelectionGroups.Bind.Group Additional1 6  
+"Bind Group Additional1 7" – SelectionGroups.Bind.Group Additional1 7  
+"Bind Group Additional1 8" – SelectionGroups.Bind.Group Additional1 8  
+"Bind Group Additional1 9" – SelectionGroups.Bind.Group Additional1 9  
+"Bind Group Additional2 0" – SelectionGroups.Bind.Group Additional2 0  
+"Bind Group Additional2 1" – SelectionGroups.Bind.Group Additional2 1  
+"Bind Group Additional2 2" – SelectionGroups.Bind.Group Additional2 2  
+"Bind Group Additional2 3" – SelectionGroups.Bind.Group Additional2 3  
+"Bind Group Additional2 4" – SelectionGroups.Bind.Group Additional2 4  
+"Bind Group Additional2 5" – SelectionGroups.Bind.Group Additional2 5  
+"Bind Group Additional2 6" – SelectionGroups.Bind.Group Additional2 6  
+"Bind Group Additional2 7" – SelectionGroups.Bind.Group Additional2 7  
+"Bind Group Additional2 8" – SelectionGroups.Bind.Group Additional2 8  
+"Bind Group Additional2 9" – SelectionGroups.Bind.Group Additional2 9  
+"MultiSelection Group 0" – SelectionGroups.MultiSelection.Group 0  
+"MultiSelection Group 1" – SelectionGroups.MultiSelection.Group 1  
+"MultiSelection Group 2" – SelectionGroups.MultiSelection.Group 2  
+"MultiSelection Group 3" – SelectionGroups.MultiSelection.Group 3  
+"MultiSelection Group 4" – SelectionGroups.MultiSelection.Group 4  
+"MultiSelection Group 5" – SelectionGroups.MultiSelection.Group 5  
+"MultiSelection Group 6" – SelectionGroups.MultiSelection.Group 6  
+"MultiSelection Group 7" – SelectionGroups.MultiSelection.Group 7  
+"MultiSelection Group 8" – SelectionGroups.MultiSelection.Group 8  
+"MultiSelection Group 9" – SelectionGroups.MultiSelection.Group 9  
+"MultiSelection Group Additional1 0" – SelectionGroups.MultiSelection.Group Additional1 0  
+"MultiSelection Group Additional1 1" – SelectionGroups.MultiSelection.Group Additional1 1  
+"MultiSelection Group Additional1 2" – SelectionGroups.MultiSelection.Group Additional1 2  
+"MultiSelection Group Additional1 3" – SelectionGroups.MultiSelection.Group Additional1 3  
+"MultiSelection Group Additional1 4" – SelectionGroups.MultiSelection.Group Additional1 4  
+"MultiSelection Group Additional1 5" – SelectionGroups.MultiSelection.Group Additional1 5  
+"MultiSelection Group Additional1 6" – SelectionGroups.MultiSelection.Group Additional1 6  
+"MultiSelection Group Additional1 7" – SelectionGroups.MultiSelection.Group Additional1 7  
+"MultiSelection Group Additional1 8" – SelectionGroups.MultiSelection.Group Additional1 8  
+"MultiSelection Group Additional1 9" – SelectionGroups.MultiSelection.Group Additional1 9  
+"MultiSelection Group Additional2 0" – SelectionGroups.MultiSelection.Group Additional2 0  
+"MultiSelection Group Additional2 1" – SelectionGroups.MultiSelection.Group Additional2 1  
+"MultiSelection Group Additional2 2" – SelectionGroups.MultiSelection.Group Additional2 2  
+"MultiSelection Group Additional2 3" – SelectionGroups.MultiSelection.Group Additional2 3  
+"MultiSelection Group Additional2 4" – SelectionGroups.MultiSelection.Group Additional2 4  
+"MultiSelection Group Additional2 5" – SelectionGroups.MultiSelection.Group Additional2 5  
+"MultiSelection Group Additional2 6" – SelectionGroups.MultiSelection.Group Additional2 6  
+"MultiSelection Group Additional2 7" – SelectionGroups.MultiSelection.Group Additional2 7  
+"MultiSelection Group Additional2 8" – SelectionGroups.MultiSelection.Group Additional2 8  
+"MultiSelection Group Additional2 9" – SelectionGroups.MultiSelection.Group Additional2 9  
+"SingleSelection Group 0" – SelectionGroups.SingleSelection.Group 0  
+"SingleSelection Group 1" – SelectionGroups.SingleSelection.Group 1  
+"SingleSelection Group 2" – SelectionGroups.SingleSelection.Group 2  
+"SingleSelection Group 3" – SelectionGroups.SingleSelection.Group 3  
+"SingleSelection Group 4" – SelectionGroups.SingleSelection.Group 4  
+"SingleSelection Group 5" – SelectionGroups.SingleSelection.Group 5  
+"SingleSelection Group 6" – SelectionGroups.SingleSelection.Group 6  
+"SingleSelection Group 7" – SelectionGroups.SingleSelection.Group 7  
+"SingleSelection Group 8" – SelectionGroups.SingleSelection.Group 8  
+"SingleSelection Group 9" – SelectionGroups.SingleSelection.Group 9  
+"SingleSelection Group Additional1 0" – SelectionGroups.SingleSelection.Group Additional1 0  
+"SingleSelection Group Additional1 1" – SelectionGroups.SingleSelection.Group Additional1 1  
+"SingleSelection Group Additional1 2" – SelectionGroups.SingleSelection.Group Additional1 2  
+"SingleSelection Group Additional1 3" – SelectionGroups.SingleSelection.Group Additional1 3  
+"SingleSelection Group Additional1 4" – SelectionGroups.SingleSelection.Group Additional1 4  
+"SingleSelection Group Additional1 5" – SelectionGroups.SingleSelection.Group Additional1 5  
+"SingleSelection Group Additional1 6" – SelectionGroups.SingleSelection.Group Additional1 6  
+"SingleSelection Group Additional1 7" – SelectionGroups.SingleSelection.Group Additional1 7  
+"SingleSelection Group Additional1 8" – SelectionGroups.SingleSelection.Group Additional1 8  
+"SingleSelection Group Additional1 9" – SelectionGroups.SingleSelection.Group Additional1 9  
+"SingleSelection Group Additional2 0" – SelectionGroups.SingleSelection.Group Additional2 0  
+"SingleSelection Group Additional2 1" – SelectionGroups.SingleSelection.Group Additional2 1  
+"SingleSelection Group Additional2 2" – SelectionGroups.SingleSelection.Group Additional2 2  
+"SingleSelection Group Additional2 3" – SelectionGroups.SingleSelection.Group Additional2 3  
+"SingleSelection Group Additional2 4" – SelectionGroups.SingleSelection.Group Additional2 4  
+"SingleSelection Group Additional2 5" – SelectionGroups.SingleSelection.Group Additional2 5  
+"SingleSelection Group Additional2 6" – SelectionGroups.SingleSelection.Group Additional2 6  
+"SingleSelection Group Additional2 7" – SelectionGroups.SingleSelection.Group Additional2 7  
+"SingleSelection Group Additional2 8" – SelectionGroups.SingleSelection.Group Additional2 8  
+"SingleSelection Group Additional2 9" – SelectionGroups.SingleSelection.Group Additional2 9  
+Trajectory Tool
+"All Trajectories" – TrajectoryTool.All trajectories  
+"Edge Trajectories" – TrajectoryTool.Edge trajectories  
+"Fixed Axis Free Rotation" – TrajectoryTool.Fixed axis.Free rotation  
+"Fixed Axis Rotation In X-Plane" – TrajectoryTool.Fixed axis.Rotation in X-plane  
+"Fixed Axis Rotation In Y-Plane" – TrajectoryTool.Fixed axis.Rotation in Y-plane  
+"Fixed Axis Rotation In Z-Plane" – TrajectoryTool.Fixed axis.Rotation in Z-plane  
+"Object And Edge Trajectories" – TrajectoryTool.Object and edge trajectories  
+"Parent Trajectories" – TrajectoryTool.Parent trajectories  
+"Rotated Axis X-Axis Rotated" – TrajectoryTool.Rotated axis.X-axis rotated  
+"Rotated Axis Y-Axis Rotated" – TrajectoryTool.Rotated axis.Y-axis rotated  
+"Rotated Axis Z-Axis Rotated" – TrajectoryTool.Rotated axis.Z-axis rotated  
+"Rotation Display Mode Global" – TrajectoryTool.Rotation display mode.Global  
+"Rotation Display Mode Global With Translation" – TrajectoryTool.Rotation display mode.Global with translation  
+"Rotation Display Mode Local" – TrajectoryTool.Rotation display mode.Local  
+"Rotation Hierarchy Mode" – TrajectoryTool.Rotation hierarchy mode  
+"Set Left Border Trajectory Interval" – TrajectoryTool.Set left border trajectory interval  
+"Set Right Border Trajectory Interval" – TrajectoryTool.Set right border trajectory interval  
+"Set Trajectory Interval" – TrajectoryTool.Set trajectory interval  
+"Show Fixed Set Of Trajectories" – TrajectoryTool.Show fixed set of trajectories  
+"Show Fixed Set Of Trajectories GUI" – TrajectoryTool.Show fixed set of trajectories GUI  
+"Switch Trajectory Activity" – TrajectoryTool.Switch trajectory activity  
+"Switch Trajectory Fixed Mode" – TrajectoryTool.Switch trajectory fixed mode  
+"Trajectory Edit Mode" – TrajectoryTool.Trajectory edit mode  
+"Using Only Key Frames" – TrajectoryTool.Using only key frames  
+"Translate Mode" – TrajectoryTool.Translate mode  
+"Rotate Mode" – TrajectoryTool.Rotate mode  
+"Direction Mode" – TrajectoryTool.Direction mode  
+"Reset Selected Tangents" – TrajectoryTool.Reset Selected Tangents  
+Tween Machine
+"Attract To Average Position Current Frame" – TweenMachine.Attract to average position.Current frame  
+"Attract To Average Position Current Frame (Hard)" – TweenMachine.Attract to average position.Current frame (hard)  
+"Attract To Average Position Selected Frames" – TweenMachine.Attract to average position.Selected frames  
+"Attract To Average Position Selected Frames (Hard)" – TweenMachine.Attract to average position.Selected frames (hard)  
+"Attract To Inertial Position Current Frame" – TweenMachine.Attract to inertial position.Current frame  
+"Attract To Inertial Position Current Frame (Hard)" – TweenMachine.Attract to inertial position.Current frame (hard)  
+"Attract To Inertial Position Selected Frames" – TweenMachine.Attract to inertial position.Selected frames  
+"Attract To Inertial Position Selected Frames (Hard)" – TweenMachine.Attract to inertial position.Selected frames (hard)  
+"Attract To Interpolation Position Current Frame" – TweenMachine.Attract to interpolation position.Current frame  
+"Attract To Interpolation Position Current Frame (Hard)" – TweenMachine.Attract to interpolation position.Current frame (hard)  
+"Attract To Interpolation Position Selected Frames" – TweenMachine.Attract to interpolation position.Selected frames  
+"Attract To Interpolation Position Selected Frames (Hard)" – TweenMachine.Attract to interpolation position.Selected frames (hard)  
+"Attract To Inverse Inertial Position Current Frame" – TweenMachine.Attract to inverse inertial position.Current frame  
+"Attract To Inverse Inertial Position Current Frame (Hard)" – TweenMachine.Attract to inverse inertial position.Current frame (hard)  
+"Attract To Inverse Inertial Position Selected Frames" – TweenMachine.Attract to inverse inertial position.Selected frames  
+"Attract To Inverse Inertial Position Selected Frames (Hard)" – TweenMachine.Attract to inverse inertial position.Selected frames (hard)  
+"Attract To Next Position Current Frame" – TweenMachine.Attract to next position.Current frame  
+"Attract To Next Position Current Frame (Hard)" – TweenMachine.Attract to next position.Current frame (hard)  
+"Attract To Next Position Selected Frames" – TweenMachine.Attract to next position.Selected frames  
+"Attract To Next Position Selected Frames (Hard)" – TweenMachine.Attract to next position.Selected frames (hard)  
+"Attract To Previous Position Current Frame" – TweenMachine.Attract to previous position.Current frame  
+"Attract To Previous Position Current Frame (Hard)" – TweenMachine.Attract to previous position.Current frame (hard)  
+"Attract To Previous Position Selected Frames" – TweenMachine.Attract to previous position.Selected frames  
+"Attract To Previous Position Selected Frames (Hard)" – TweenMachine.Attract to previous position.Selected frames (hard)  
+"Tween Machine" – TweenMachine.Tween machine  
+View
+"Align To Camera" – View.Align to camera  
+"Align To Camera Lock" – View.Align to camera lock  
+"Animation Unbaking" – View.Animation unbaking  
+"Auto Interpolation Interpolations" – View.AutoInterpolation_Interpolations  
+"Clear Custom Tangents On Current Frame" – Timeline.Clear custom tangents on current frame  
+"Clear Custom Tangents On Selected Interval" – Timeline.Clear custom tangents on selected interval  
+"Auto Interpolation Keys" – View.AutoInterpolation_Keys  
+"Center Camera" – View.Center camera  
+"Composition" – View.Composition  
+"Fulcrum Motion Cleaning" – View.FixFoot  
+"Fulcrum Motion Cleaning (keep key frames)" – View.FixFoot_KeepKeyFrames  
+"Hide Not Selected" – View.Hide not selected  
+"Hide Selected" – View.Hide selected  
+"Isometric Grid" – View.Isometric Grid  
+"Make All Visible" – View.Make all visible  
+"Mocap Tool" – View.MocapTool  
+"Motion Generation Run" – View.MotionGeneration_Run  
+"Silhouette Mode" – View.Silhouette mode  
+"Audio" – View.Audio  
+"Bind Texture" – View.Bind texture  
+"Reference video" – View.Bind video  
+"Retargeting Copy" – View.Retargeting_Copy  
+"Retargeting Paste" – View.Retargeting_Paste  
+"Unbind Texture" – View.Unbind texture  
+Viewport
+"FOV Decrease" – Viewport.FOV decrease  
+"FOV Increase" – Viewport.FOV increase  
+"Four Viewports" – Viewport.Four Viewports  
+"One Viewport" – Viewport.One Viewport  
+"Set Default FOV" – Viewport.Set default FOV  
+"Two Viewports" – Viewport.Two Viewports  
+Window
+"Node Editor" – Window.Node editor  
+"Control Picker" – Window.Control picker  
+"Event Log" – Window.Event log  
+"Graph Editor" – Window.Graph editor  
+"Object Properties" – Window.Object properties  
+"Outliner" – Window.Outliner  
+"Physics Settings" – Window.Physics settings  
+"Tween Machine" – Window.Tween Machine  
+"Python Console" – Window.Python console  
+"Rigging Tools" – Window.Rigging tools  
+"Scene Settings" – Window.Scene settings  
+"Timeline" – Window.Timeline  
+"Timeline Tool Bar" – Window.Timeline tool bar  
+"Tool Bar" – Window.Tool bar  
+"Viewport" – Window.Viewport  
+"Hotkeys Window" – Window.Hotkeys window  
+"Settings Window" – Window.Settings window  
+"Timeline Input Settings" – Window.Timeline input settings  
+"Viewport Input Settings" – Window.Viewport input settings  
+Camera Orientation Tool
+"Look From Above" – CameraOrientationTool.Look from above  
+"Look From Below" – CameraOrientationTool.Look from below  
+"Look From Left" – CameraOrientationTool.Look from left  
+"Look From Right" – CameraOrientationTool.Look from right  
+"Switch Projection" – CameraOrientationTool.Switch projection  
+Copier
+"Copy" – Copier.Copy  
+"Copy Interval" – Copier.Copy interval  
+"Copy Timeline Interval" – Copier.Copy timeline interval  
+"Copy Tracks Hierarchy" – Copier.Copy tracks hierarchy  
+"Paste" – Copier.Paste  
+"Paste Interval" – Copier.Paste interval  
+"Paste Into Interval" – Copier.Paste into interval  
+"Paste Timeline Interval" – Copier.Paste timeline interval  
+"Paste Tracks Hierarchy" – Copier.Paste tracks hierarchy  
+Home Screen
+"Show Sync License Dialog" – HomeScreen.ShowSyncLicenseDialog  
+Manipulators Controller
+"Change Coordinate System" – ManipulatorsController.Change coordinate system  
+"Decrease Radius" – ManipulatorsController.Decrease radius  
+"Decrease Sensitivity" – ManipulatorsController.Decrease sensitivity  
+"Global" – ManipulatorsController.Global  
+"Increase Radius" – ManipulatorsController.Increase radius  
+"Increase Sensitivity" – ManipulatorsController.Increase sensitivity  
+"Local" – ManipulatorsController.Local  
+"Relative" – ManipulatorsController.Relative  
+"Rotate" – ManipulatorsController.Rotate  
+"Rotate Manipulator Tail" – ManipulatorsController.RotateManipulator.Tail  
+"Rotate Manipulator Tail Global" – ManipulatorsController.RotateManipulator.Tail.Global  
+"Rotate Manipulator Tail Local" – ManipulatorsController.RotateManipulator.Tail.Local  
+"Scale" – ManipulatorsController.Scale  
+"Select" – ManipulatorsController.Select  
+"Select Axis X" – ManipulatorsController.Select axis X  
+"Select Axis Y" – ManipulatorsController.Select axis Y  
+"Select Axis Z" – ManipulatorsController.Select axis Z  
+"Select Screen Plane" – ManipulatorsController.Select screen plane  
+"Translate" – ManipulatorsController.Translate  
+"Translator Move Down" – ManipulatorsController.Translator.Move Down  
+"Translator Move Left" – ManipulatorsController.Translator.Move Left  
+"Translator Move Right" – ManipulatorsController.Translator.Move Right  
+"Translator Move Up" – ManipulatorsController.Translator.Move Up  
+Selectable
+"Auto Posing" – Selectable.Auto Posing  
+"Ballistic Trajectories" – Selectable.Ballistic Trajectories  
+"Boxes" – Selectable.Boxes  
+"Camera Objects" – Selectable.Camera Objects  
+"Centers Of Mass" – Selectable.Centers of Mass  
+"Colliders" – Selectable.Colliders  
+"Direction Controllers" – Selectable.Direction Controllers  
+"Edges" – Selectable.Edges  
+"Joints" – Selectable.Joints  
+"Linked Scenes Meshes" – Selectable.Linked scenes meshes  
+"Locator" – Selectable.Locator  
+"Points" – Selectable.Points  
+"Proto Visualizer" – Selectable.ProtoVisualizer  
+"Rigid Bodies" – Selectable.Rigid Bodies  
+"Shaded Meshes" – Selectable.Shaded Meshes  
+"Spline IK" – Selectable.Spline IK  
+"Objects Trajectories" – Selectable.Objects Trajectories  
+Timeline
+"Add Folder" – Timeline.Add folder  
+"Add Frame(S)" – Timeline.Add frame(s)  
+"Add Objects To Track" – Timeline.Add objects to track  
+"Add Track" – Timeline.Add track  
+"Add|Remove Key" – Timeline.Add|Remove key  
+"Add|Remove Key On Interval" – Timeline.Add|Remove key on Interval  
+"Add|Remove Key On All Tracks" – Timeline.Add|Remove key on all tracks  
+"Bezier Clamped Bezier Clamped On Current Frame" – Timeline.Bezier clamped.Bezier clamped on current frame  
+"Bezier Clamped Bezier Clamped On Selected Interval" – Timeline.Bezier clamped.Bezier clamped on selected interval  
+"Bezier Viscous Bezier Viscous On Current Frame" – Timeline.Bezier viscous.Bezier viscous on current frame  
+"Bezier Viscous Bezier Viscous On Selected Interval" – Timeline.Bezier viscous.Bezier viscous on selected interval  
+"Bezier On Current Frame" – Timeline.Bezier.Bezier on current frame  
+"Bezier On Selected Interval" – Timeline.Bezier.Bezier on selected interval  
+"Change IK|FK Key" – Timeline.Change IK|FK key  
+"Change IK|FK Key On Interval" – Timeline.Change IK|FK key on interval  
+"Change interpolation" – Timeline.Change.Intrepolation  
+"Change Fulcrum" – Timeline.Change fulcrum  
+"Change Label" – Timeline.Change label  
+"Change To FK Key" – Timeline.Change to FK key  
+"Change To FK Key On Interval" – Timeline.Change to FK key on interval  
+"Change To GR Key" – Timeline.Change to GR key  
+"Change To GR Key On Interval" – Timeline.Change to GR key on interval  
+"Change To IK Key" – Timeline.Change to IK key  
+"Change To IK Key On Interval" – Timeline.Change to IK key on interval  
+"Change To Fulcrum Key" – Timeline.Change to fulcrum key  
+"Change To Fulcrum Key On Interval" – Timeline.Change to fulcrum key on interval  
+"Create Cycle" – Timeline.Create cycle  
+"Create Cycle With Position And Rotation Offsets" – Timeline.Create cycle with position and rotation offsets  
+"Create Cycle With Position Offset" – Timeline.Create cycle with position offset  
+"Decrease Scroll Bar Max Frame" – Timeline.Decrease scroll bar max frame  
+"Expand Selection Left" – Timeline.Expand selection left  
+"Expand Selection Right" – Timeline.Expand selection right  
+"Fixed On Current Frame" – Timeline.Fixed.Fixed on current frame  
+"Fixed On Selected Interval" – Timeline.Fixed.Fixed on selected interval  
+"IK FK Type FK Type On Current Frame" – Timeline.IK FK type.FK type on current frame  
+"IK FK Type FK Type On Selected Interval" – Timeline.IK FK type.FK type on selected interval  
+"IK FK Type GR Type On Current Frame" – Timeline.IK FK type.GR type on current frame  
+"IK FK Type GR Type On Selected Interval" – Timeline.IK FK type.GR type on selected interval  
+"IK FK Type IK FK Type On Current Frame" – Timeline.IK FK type.IK FK type on current frame  
+"IK FK Type IK FK Type On Selected Interval" – Timeline.IK FK type.IK FK type on selected interval  
+"IK FK Type IK Type On Current Frame" – Timeline.IK FK type.IK type on current frame  
+"IK FK Type IK Type On Selected Interval" – Timeline.IK FK type.IK type on selected interval  
+"Increase Scroll Bar Max Frame" – Timeline.Increase scroll bar max frame  
+"Interval Iterative Process" – Timeline.Interval iterative process  
+"Invert Frame Indicator Hotkeys" – Timeline.Invert frame indicator hotkeys  
+"Iterative Process" – Timeline.Iterative process  
+"Keyframe Play" – Timeline.Keyframe play  
+"Linear On Current Frame" – Timeline.Linear.Linear on current frame  
+"Linear On Selected Interval" – Timeline.Linear.Linear on selected interval  
+"Loop Mode" – Timeline.Loop mode  
+"Merge Tracks" – Timeline.Merge tracks  
+"Move Frames Left" – Timeline.Move frames left  
+"Move Frames Right" – Timeline.Move frames right  
+"Move Selected Tracks Down" – Timeline.Move selected tracks down  
+"Move Selected Tracks Up" – Timeline.Move selected tracks up  
+"Narrow Selection Left" – Timeline.Narrow selection left  
+"Narrow Selection Right" – Timeline.Narrow selection right  
+"Next Frame" – Timeline.Next frame  
+"Next Key Frame" – Timeline.Next key frame  
+"Play" – Timeline.Play  
+"Previous Frame" – Timeline.Previous frame  
+"Previous Key Frame" – Timeline.Previous key frame  
+"Remove Cycles" – Timeline.Remove cycles  
+"Remove Frames" – Timeline.Remove frames  
+"Remove Track" – Timeline.Remove track  
+"Resize Cycles" – Timeline.Resize cycles  
+"Select All Tracks" – Timeline.Select all tracks  
+"Set Cycle Inactive Frames" – Timeline.Set cycle inactive frames  
+"Set Timeline By Selected" – Timeline.Set timeline by selected  
+"Step On Current Frame" – Timeline.Step.Step on current frame  
+"Step On Selected Interval" – Timeline.Step.Step on selected interval  
+"Switch Label" – Timeline.Switch label  
+"To First Frame" – Timeline.To first frame  
+"To Last Frame" – Timeline.To last frame  
+"Tracks Stretching Mode" – Timeline.Tracks stretching mode  
+"Resize Interval" – Timeline.Resize interval  
+Visible
+"Always Show Selected Objects" – Visible.Always show selected objects  
+"Auto Posing" – Visible.Auto Posing  
+"Auto Physics Fulcrum Points" – Visible.AutoPhysics Fulcrum Points  
+"Auto Physics Ghosts" – Visible.AutoPhysics Ghosts  
+"Auto Physics Trajectories Center Mass" – Visible.AutoPhysics Trajectories Center Mass  
+"Ballistic Trajectories" – Visible.Ballistic Trajectories  
+"Boxes" – Visible.Boxes  
+"Camera Objects" – Visible.Camera Objects  
+"Centers Of Mass" – Visible.Centers of Mass  
+"Centers Of Mass Grounder" – Visible.Centers of Mass Grounder  
+"Colliders" – Visible.Colliders  
+"Edges" – Visible.Edges  
+"Joints" – Visible.Joints  
+"Linked Scenes Meshes" – Visible.Linked scenes meshes  
+"Locator" – Visible.Locator  
+"Manipulators" – Visible.Manipulators  
+"Objects Trajectories" – Visible.Objects Trajectories  
+"Pivot" – Visible.Pivot  
+"Points" – Visible.Points  
+"Proto Visualizer" – Visible.ProtoVisualizer  
+"Rigid Bodies" – Visible.Rigid Bodies  
+"Shaded Meshes" – Visible.Shaded Meshes  
+"Spline IK" – Visible.Spline IK  
+"Textures" – Visible.Textures  
+"Wireframe Meshes" – Visible.Wireframe Meshes  
+"XRay" – Visible.X-Ray  
+Visualiser State Controller
+"Auto Posing Mode" – VisualizerStateController.AllModes.AutoPosing mode  
+"Box Controller Mode" – VisualizerStateController.AllModes.Box controller mode  
+"Joint Mode" – VisualizerStateController.AllModes.Joint mode  
+"Mesh Mode" – VisualizerStateController.AllModes.Mesh mode  
+"Point Controller Mode" – VisualizerStateController.AllModes.Point controller mode  
+"Rigging View Mode" – VisualizerStateController.AllModes.Rigging view mode  
+"View Mode" – VisualizerStateController.AllModes.View mode  
+"Switch Edit Modes" – VisualizerStateController.GroupModes.Switch edit modes  
+"Switch Extra Edit Modes" – VisualizerStateController.GroupModes.Switch extra edit modes  
+"Switch Node Edit Modes" – VisualizerStateController.GroupModes.Switch node edit modes  
+"Switch View|Edit Modes" – VisualizerStateController.GroupModes.Switch view|edit modes   
+ [
+ [
