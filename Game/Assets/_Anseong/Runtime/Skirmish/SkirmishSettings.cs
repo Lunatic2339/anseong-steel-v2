@@ -455,6 +455,8 @@ namespace Anseong.Skirmish
                             attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide },
                             // 연속기: 가운데 일격은 막아도 끊기지 않고, 마지막을 막거나 딱 맞춰 막아야 틈이 난다.
                             comboFlow = true,
+                            // 맞고 나서 2.5초 안에 또 맞은 것은 절반만 들어온다(2026-12-04 측정: 없으면 솜씨 30%인 자동 조작이 보스를 한 번도 못 깎고 쓰러졌다).
+                            comboMercy = 2.5f,
                             openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true, specialsOnce = false,
                             // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 2.5초 틈이 열린다.
                             // 검 한 번이 40이라 여섯 번, P2의 포가 같이 쏘면 더 빨리. 공격을 마치고 서 있을 때만 무너지므로 보스의 공격은 그대로 막아야 한다.
@@ -475,9 +477,11 @@ namespace Anseong.Skirmish
                             lure = 30f, lureWait = 4f,
                             // 템포와 맷집(2026-12-02 측정): 그대로 두면 서툰 자동 조작(솜씨 50%)도 43초에 끝낸다. 대검을 들어 닿기까지 1.2초라 키 35m에 비해 빠르기도 했다.
                             // 예고·회복·서 있는 시간을 1.35배로 늘리고(닿기까지 1.6초), 받는 피해를 2.5로 나눈다.
-                            tempo = 1.35f, toughness = 2.5f,
+                            // 1인 게임(2026-12-04 측정): P2의 포와 강한 탄이 없으니 맷집을 2.5에서 1.5로 내린다.
+                            tempo = 1.35f, toughness = 1.5f,
                             // 아픔(2026-12-03 측정): 솜씨 60%인 자동 조작이 내구도 100으로 끝냈다. 맞는 피해를 1.6배로(일격 24, 큰 내려베기 64, 돌진 48).
-                            damageScale = 1.6f,
+                            // 1인 게임(2026-12-04 측정): 연속기가 생겨 한 번 틀리면 두세 대를 잇달아 맞는다. 1.6배 그대로면 솜씨 60%인 자동 조작이 37초에 쓰러졌다. 1배로 되돌린다(일격 15, 큰 내려베기 40, 돌진 30).
+                            damageScale = 1f,
                             // 튕겨나면 뒤로 6 밀려난다. 조종석 앞으로 고꾸라져 대검이 눈앞을 가로지르던 것을 없애고, 틈이 난 몸이 P2에게 보이게.
                             recoil = 6f, recoilSeconds = 0.6f,
                         },

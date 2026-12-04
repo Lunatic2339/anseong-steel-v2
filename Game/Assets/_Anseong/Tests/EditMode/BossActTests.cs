@@ -24,7 +24,7 @@ namespace Anseong.Tests
             spec.toughness = 1f;
             spec.damageScale = 1f; spec.recoil = 0f;
             spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam };
-            spec.comboFlow = false;
+            spec.comboFlow = false; spec.comboMercy = 0f;
             return spec;
         }
 
@@ -303,6 +303,32 @@ namespace Anseong.Tests
             Assert.AreEqual(0, hits);
             Assert.Greater(flowed, 5);
             Assert.Greater(opened, 5);
+        }
+
+        [Test]
+        public void 잇달아_맞으면_뒤의_것은_절반만_들어온다()
+        {
+            var spec = ThinkingSpec(5);
+            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
+            spec.lure = 0f; spec.damageScale = 1f;
+            Assert.Greater(spec.comboMercy, 0f);
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null);
+            float since = 999f; int full = 0, half = 0;
+            for (float t = 0f; t < 60f; t += Dt)
+            {
+                g.Tick(Dt, Robot, false, PilotSide.Left);
+                since += Dt;
+                foreach (var e in g.Events)
+                {
+                    if (e.Kind != GruntEventKind.RobotHit) continue;
+                    bool soon = since < spec.comboMercy - Dt;
+                    if (since > spec.comboMercy + Dt || soon) Assert.AreEqual(soon ? 7.5f : 15f, e.Amount, 0.01f);
+                    if (soon) half++; else full++;
+                    since = 0f;
+                }
+            }
+            Assert.Greater(full, 3);
+            Assert.Greater(half, 3);
         }
 
         [Test]

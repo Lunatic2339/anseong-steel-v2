@@ -266,6 +266,8 @@ namespace Anseong.Skirmish
         public bool comboFlow;
         [Min(0f), Tooltip("연속기 안에서 일격을 마치고 다음 일격으로 넘어가는 시간(초, 템포를 곱하기 전).")] public float comboRecover = 0.3f;
         [Range(0.3f, 1f), Tooltip("연속기의 둘째 일격부터는 예고가 이만큼 짧다.")] public float comboTempo = 0.75f;
+        [Min(0f), Tooltip("맞은 뒤 이만큼(초) 안에 또 맞으면 그 피해는 절반이다. 연속기에서 한 번 틀렸다고 내구도가 한꺼번에 날아가지 않게. 0이면 없다.")]
+        public float comboMercy = 0f;
 
         [Min(0f), Tooltip("로봇이 맞았을 때의 피해에 곱한다(일격, 큰 내려베기, 돌진 모두).")]
         public float damageScale = 1f;
@@ -549,6 +551,7 @@ namespace Anseong.Skirmish
             Events.Clear();
             lastRobot = robot;
             if (!Alive || dt <= 0f) return;
+            sinceHit += dt;
 
             // 자세: 안 맞으면 다시 잡는다. 다 쌓였으면 공격을 마치고 서 있을 때 무너진다(예고와 일격은 끊지 않는다. 막아야 하는 것은 그대로다).
             BlockShow = Mathf.Max(0f, BlockShow - dt);
@@ -966,11 +969,11 @@ namespace Anseong.Skirmish
                 options.Add((sequence, move, pause, weight));
             }
             // 몰아치기: 왼쪽 오른쪽을 섞어 연달아.
-            Add(1f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
-            Add(1f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam);
+            Add(0.7f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
+            Add(0.7f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam);
             // 같은 쪽 두 번: 방금 들어간 쪽이면 더 자주.
-            Add(lastHit == GruntAttack.Slam ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Slam);
-            Add(lastHit == GruntAttack.Swing ? 1.6f : 0.6f, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Swing);
+            Add(lastHit == GruntAttack.Slam ? 1.6f : 0.4f, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Slam);
+            Add(lastHit == GruntAttack.Swing ? 1.6f : 0.4f, MoveStyle.Press, 0.2f, GruntAttack.Swing, GruntAttack.Swing);
             // 옆으로 돌아서 한 번.
             Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Slam);
             Add(0.7f, MoveStyle.Circle, 0.5f, GruntAttack.Swing);
@@ -996,7 +999,7 @@ namespace Anseong.Skirmish
             Add(0.9f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Swing);
             Add(0.6f, MoveStyle.Circle, 0.2f, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam);
             // 발차기로 끊고 벤다. 틈 밖에서 두드릴수록 자주.
-            Add(0.5f + 0.5f * pokesRecent, MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Slam);
+            Add(0.8f + 0.5f * pokesRecent, MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Slam);
             Add(0.4f + 0.4f * pokesRecent, MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Swing, GruntAttack.Slam);
             Add(0.4f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Kick, GruntAttack.Swing);
             // 잘 막으면 막아도 들어오는 회전 베기를 섞는다. 연속기의 끝에 붙이기도 한다.
@@ -1006,8 +1009,8 @@ namespace Anseong.Skirmish
             Add(0.4f + 1f * whiffsRecent + (far ? 1.2f : 0f), MoveStyle.Press, 0.2f, GruntAttack.Slide, GruntAttack.Slam);
             Add(0.3f + 0.8f * whiffsRecent + (far ? 1f : 0f), MoveStyle.Press, 0.2f, GruntAttack.Slide);
             // 멀면 뛰어서 들어온다. 가까우면 한 발 물러났다가 뛴다.
-            Add(0.4f + (far ? 1.5f : 0f), MoveStyle.Back, 0.5f, GruntAttack.JumpSlam);
-            Add(0.3f + (far ? 0.8f : 0f), MoveStyle.Back, 0.4f, GruntAttack.JumpSlam, GruntAttack.Swing);
+            Add(0.8f + (far ? 1.5f : 0f), MoveStyle.Back, 0.5f, GruntAttack.JumpSlam);
+            Add(0.5f + (far ? 0.8f : 0f), MoveStyle.Back, 0.4f, GruntAttack.JumpSlam, GruntAttack.Swing);
             // 연속기의 끝이 딱 맞춰야 하는 큰 것.
             Add(0.3f + 0.3f * blocksInRow, MoveStyle.Press, 0.2f, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.BigSlam);
             if (Spec.lure > 0f && Spec.plantFeet) Add(0.5f, MoveStyle.Lure, 0.3f, GruntAttack.JumpSlam);
@@ -1388,8 +1391,15 @@ namespace Anseong.Skirmish
             Timer = seconds + Mathf.Min(0f, Timer);
         }
 
+        float sinceHit = 999f;
+
         void Emit(GruntEventKind kind, float amount = 0f)
         {
+            if (kind == GruntEventKind.RobotHit)
+            {
+                if (Spec.comboMercy > 0f && sinceHit < Spec.comboMercy) amount *= 0.5f;
+                sinceHit = 0f;
+            }
             Remember(kind);
             Events.Add(new GruntEvent { Kind = kind, Attack = Attack, Amount = amount });
         }
