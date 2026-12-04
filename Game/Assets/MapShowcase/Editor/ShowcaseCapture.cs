@@ -86,6 +86,14 @@ namespace Anseong.MapShowcase.Editor
                 views.Add(new View { name = "f6-film-road-to-brick", pos = new Vector3(150, 12, 632), look = new Vector3(290, 18, 645) });
                 views.Add(new View { name = "f7-film-from-brick-west", pos = new Vector3(250, 30, 632), look = new Vector3(100, 25, 640) });
                 views.Add(new View { name = "f8-overview", pos = new Vector3(150, 190, 520), look = new Vector3(150, 0, 640) }); }
+            // the brick hall the boss bursts out of, from the intro film's camera places (teammate's storyboard S2, S4_1..4)
+            if (Arg("-extra", "0") == "4") { views.Clear();
+                views.Add(new View { name = "h1-s2-high-southwest", pos = new Vector3(185, 75, 575), look = new Vector3(282, 8, 656) });
+                views.Add(new View { name = "h2-s4_1-front", pos = new Vector3(205, 12, 660), look = new Vector3(280, 18, 660) });
+                views.Add(new View { name = "h3-s4_2", pos = new Vector3(196, 30, 690), look = new Vector3(282, 14, 660) });
+                views.Add(new View { name = "h4-s4_3", pos = new Vector3(185, 48, 715), look = new Vector3(282, 10, 660) });
+                views.Add(new View { name = "h5-s4_4", pos = new Vector3(150, 95, 760), look = new Vector3(282, 0, 660) });
+                views.Add(new View { name = "h6-hole-close", pos = new Vector3(232, 8, 648), look = new Vector3(270, 14, 660) }); }
             // particle effects do not run in batch mode: step them forward so fires and smoke columns show in the stills
             foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);

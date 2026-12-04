@@ -167,18 +167,10 @@ namespace Anseong.MapShowcase.Editor
                 if (t.name.StartsWith("Z3C reserve power") || t.name.StartsWith("Z3C last defensive line")) { t.gameObject.SetActive(false); boxes++; }
             Debug.Log("SHOWCASE forecourt blockout boxes hidden " + boxes);
 
-            // 1c. the red brick hall at the east end of the road: the boss (35 tall) walks out from behind it in the intro film,
-            //     and its head should show over the roof first, so the hall is kept lower than the boss
-            float brick = F("-brick", 28f); var bg = GameObject.Find("SC_BackgroundBuildings");
-            if (bg != null)
-                foreach (Transform t in bg.transform)
-                {
-                    var rs = t.GetComponentsInChildren<Renderer>(true).Where(r => r.name != "SC_ContactShadow").ToArray(); if (rs.Length == 0) continue;
-                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-                    if (b.center.x < 255 || b.center.x > 330 || b.center.z < 620 || b.center.z > 700 || b.size.y < 5) continue;
-                    float top = b.max.y - t.position.y; var ls = t.localScale; t.localScale = new Vector3(ls.x, ls.y * (brick - t.position.y) / top, ls.z);
-                    Debug.Log("SHOWCASE forecourt brick hall " + t.name + " top " + b.max.y.ToString("F1") + " -> " + brick);
-                }
+            // 1c. the red brick hall at the east end of the road. In the intro film the boss arrives as a missile that blows the hall's
+            //     west gable open, then bursts out of it towards the robot. So the map shows the hall after the hit: full model (the film
+            //     looks at it from close by), tall enough to hide the 35 m boss, a ragged hole in the west gable, a dark inside, rubble, fire.
+            BlownHall(root.transform);
 
             // 2. floodlights on the furnace's south wall, so it is the brightest thing in the robot pilot's left view under the overcast sky
             //    (aimed north and up from the foot of the wall: they do not reach the fighters on the road)
@@ -191,6 +183,93 @@ namespace Anseong.MapShowcase.Editor
                 l.shadows = LightShadows.None; l.renderMode = LightRenderMode.ForcePixel;
             }
             Debug.Log("SHOWCASE forecourt: props back " + back + " cleared " + off + " wall light " + wash);
+        }
+
+        static void BlownHall(Transform holder)
+        {
+            const string R = "Assets/MapShowcase";
+            float top = F("-brick", 40f); var bg = GameObject.Find("SC_BackgroundBuildings"); Transform old = null; var ob = new Bounds();
+            if (bg != null)
+                foreach (Transform t in bg.transform)
+                {
+                    var rs = t.GetComponentsInChildren<Renderer>(true).Where(r => r.name != "SC_ContactShadow").ToArray(); if (rs.Length == 0) continue;
+                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                    if (b.center.x < 255 || b.center.x > 330 || b.center.z < 620 || b.center.z > 700 || b.size.y < 5) continue;
+                    old = t; ob = b;
+                }
+            var pf = AssetDatabase.LoadAssetAtPath<GameObject>(R + "/Prefabs/B04_SteelHall.prefab");
+            if (old == null || pf == null) { Debug.LogWarning("SHOWCASE forecourt: brick hall or its full model not found"); return; }
+            old.gameObject.SetActive(false);   // the light stand-in copy
+            var hall = (GameObject)PrefabUtility.InstantiatePrefab(pf, holder); hall.name = "Brick hall (blown open)";
+            // same footprint as the stand-in, turned so the gable with the two big doors faces west, towards the robot (as in the film's storyboard)
+            Bounds HB() { var rs = hall.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); return b; }
+            float yaw = F("-hallYaw", 0f); hall.transform.localScale = Vector3.one; hall.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0, yaw, 0));
+            var hb = HB(); bool swap = Mathf.Abs(Mathf.Sin(yaw * Mathf.Deg2Rad)) > 0.7f; float sx = ob.size.x / hb.size.x, sz = ob.size.z / hb.size.z, sy = (top + 0.3f) / hb.size.y;
+            hall.transform.localScale = swap ? new Vector3(sz, sy, sx) : new Vector3(sx, sy, sz);
+            hb = HB(); hall.transform.position += new Vector3(ob.center.x - hb.center.x, -0.3f - hb.min.y, ob.center.z - hb.center.z); hb = HB();
+            float west = hb.min.x, cz = hb.center.z;
+
+            // the hole: drop the triangles of the west gable inside a ragged outline about 30 wide and 31 tall
+            int removed = 0, n = 0;
+            foreach (var mf in hall.GetComponentsInChildren<MeshFilter>())
+            {
+                var src = mf.sharedMesh; var m = Object.Instantiate(src); m.name = "SC_BrickHall_Blown" + (n == 0 ? "" : n.ToString());
+                var v = src.vertices; var l2w = mf.transform.localToWorldMatrix;
+                for (int sub = 0; sub < src.subMeshCount; sub++)
+                {
+                    var t = src.GetTriangles(sub); var keep = new List<int>(t.Length);
+                    for (int i = 0; i < t.Length; i += 3)
+                    {
+                        var c = l2w.MultiplyPoint3x4((v[t[i]] + v[t[i + 1]] + v[t[i + 2]]) / 3f);
+                        float ragged = 2.2f * Mathf.Sin(c.y * 0.9f) + 1.6f * Mathf.Sin(c.z * 1.7f + c.y * 0.4f);
+                        bool hole = c.x < west + 7f && Mathf.Abs(c.z - cz) < 14f + ragged - Mathf.Max(0f, c.y - 16f) * 0.9f && c.y < 25f + ragged;
+                        if (hole) { removed++; continue; }
+                        keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]);
+                    }
+                    m.SetTriangles(keep, sub);
+                }
+                m.RecalculateBounds(); var mp = R + "/Meshes/" + m.name + ".asset"; AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(m, mp); mf.sharedMesh = m; n++;
+            }
+
+            // a dark room behind the hole, so the opening does not show the sky through the far wall
+            var darkPath = R + "/Materials/SC_BlownInterior.mat"; var dark = AssetDatabase.LoadAssetAtPath<Material>(darkPath);
+            if (dark == null) { dark = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(dark, darkPath); }
+            dark.color = new Color(.035f, .03f, .03f); dark.SetFloat("_Glossiness", 0f); dark.SetFloat("_Metallic", 0f); dark.SetFloat("_SpecularHighlights", 0f); dark.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); EditorUtility.SetDirty(dark);
+            void Slab(string name, Vector3 centre, Vector3 size)
+            {
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.DestroyImmediate(g.GetComponent<Collider>()); g.name = name; g.transform.SetParent(hall.transform.parent, false);
+                g.transform.position = centre; g.transform.localScale = size; var r = g.GetComponent<MeshRenderer>(); r.sharedMaterial = dark; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            float deep = 32f, half = 17f, high = 27f;
+            Slab("Blown hall inside back", new Vector3(west + deep, high / 2, cz), new Vector3(1, high, half * 2));
+            Slab("Blown hall inside roof", new Vector3(west + deep / 2 + 2, high, cz), new Vector3(deep, 1, half * 2));
+            Slab("Blown hall inside north", new Vector3(west + deep / 2 + 2, high / 2, cz + half), new Vector3(deep, high, 1));
+            Slab("Blown hall inside south", new Vector3(west + deep / 2 + 2, high / 2, cz - half), new Vector3(deep, high, 1));
+
+            // rubble spilling out of the hole, and what still burns
+            var wreck = AssetDatabase.LoadAssetAtPath<GameObject>(R + "/Prefabs/Prop_Wreckage.prefab"); var wreckLow = AssetDatabase.LoadAssetAtPath<GameObject>(R + "/Prefabs/Prop_Wreckage_Low.prefab");
+            if (wreck != null)
+                foreach (var w in new[] { new Vector4(-7, 0, 15, 1.5f), new Vector4(-15, 8, 140, 1.25f), new Vector4(-13, -9, 250, 1.3f), new Vector4(4, 1, 75, 1.4f), new Vector4(-3, -11, 320, 1.0f), new Vector4(-4, 12, 200, 0.9f) })
+                {
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(wreck, holder); go.name = "Blown hall rubble";
+                    go.transform.position = new Vector3(west + w.x, -0.3f, cz + w.y); go.transform.rotation = Quaternion.Euler(0, w.z, 0); go.transform.localScale = Vector3.one * w.w;
+                    var lg = go.AddComponent<LODGroup>(); var full = go.GetComponentsInChildren<Renderer>();
+                    if (wreckLow != null)
+                    {
+                        var low = (GameObject)PrefabUtility.InstantiatePrefab(wreckLow, go.transform); low.transform.localPosition = Vector3.zero; low.transform.localRotation = Quaternion.identity; low.transform.localScale = Vector3.one;
+                        lg.SetLODs(new[] { new LOD(0.10f, full), new LOD(0.008f, low.GetComponentsInChildren<Renderer>()) });
+                    }
+                    else lg.SetLODs(new[] { new LOD(0.008f, full) });
+                    lg.RecalculateBounds();
+                }
+            var fire = AssetDatabase.LoadAssetAtPath<GameObject>(R + "/Prefabs/SC_FX_Fire.prefab");
+            if (fire != null)
+                foreach (var f in new[] { new Vector4(5, 5, 0.75f, 0), new Vector4(-9, -6, 0.45f, 0) })
+                {
+                    var go = (GameObject)PrefabUtility.InstantiatePrefab(fire, holder); go.name = "Blown hall fire";
+                    go.transform.position = new Vector3(west + f.x, 0.5f, cz + f.y); go.transform.localScale = Vector3.one * f.z;
+                }
+            Debug.Log("SHOWCASE forecourt brick hall blown open: top " + ob.max.y.ToString("F1") + " -> " + top + ", west wall X " + west.ToString("F1") + ", centre Z " + cz.ToString("F1") + ", hole triangles " + removed);
         }
 
         static float F(string key, float def) { return float.Parse(ShowcaseCapture.Arg(key, def.ToString(System.Globalization.CultureInfo.InvariantCulture)), System.Globalization.CultureInfo.InvariantCulture); }
