@@ -15,6 +15,7 @@ namespace Anseong.EditorTools
     ///   boss X Z 방향 동작이름 지점(0~1) [띄울 높이]   보스를 세우고 동작의 한 순간을 입힌다.  boss off 는 숨김
     ///   robot X Z 방향                               우리 로봇을 세운다.                      robot off 는 숨김
     ///   cockpit on|off                               조종석 틀과 계기를 로봇 눈 자리에 놓는다(조종석 안에서 찍을 때)
+    ///   hall intact|blown                            벽돌 건물을 터지기 전 / 터진 뒤 모습으로
     ///   shutter 0~1                                  격납고 셔터(0 닫힘, 1 다 열림)
     ///   shothead 이름 dX dY dZ 화각                    보스 머리를 보고 한 장. 눈 자리는 머리에서 잰 거리
     ///   shot 이름 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각     지금 상태로 한 장(가로 1920×1080)
@@ -88,28 +89,71 @@ namespace Anseong.EditorTools
             sword.SetPositionAndRotation(hand.position + along * (Get<float>("swordLength") * 0.5f), Quaternion.LookRotation(along, edge));
         }
 
-        /// <summary>격납고 문(폭 24, 높이 37.5, 북쪽 면)에 셔터를 단다. open 0은 다 닫힘, 1은 다 열림.</summary>
+        /// <summary>
+        /// 격납고 문(폭 24, 높이 37.5, 북쪽 면)에 말아 올리는 셔터를 단다. open 0은 다 닫힘, 1은 다 열림.
+        /// 판은 받아 둔 차고 셔터 재질(modular_factory_facade의 garage, 색·요철·금속성 그림 포함)을 쓴다. 그림에서 셔터가 있는 아래쪽 띠만
+        /// 잘라 가로 둘, 세로로 12.5m씩 쌓는다(가로 살과 판 사이 이음매, 맨 아래 바닥대가 그대로 나온다). 열리면 아래쪽부터 위로 말려 올라간다.
+        /// 양옆에는 셔터가 타고 오르는 홈대, 위에는 말린 셔터가 들어가는 통을 단다.
+        /// </summary>
         static void HangarShutter(float open)
         {
             var old = GameObject.Find("Storyboard shutter");
             if (old != null) Object.DestroyImmediate(old);
-            if (open >= 0.999f) return;
             var root = new GameObject("Storyboard shutter");
-            var light = new Material(Shader.Find("Standard")) { color = new Color(0.42f, 0.44f, 0.45f) };
-            var dark = new Material(Shader.Find("Standard")) { color = new Color(0.30f, 0.31f, 0.33f) };
-            foreach (var m in new[] { light, dark }) { m.SetFloat("_Metallic", 0.5f); m.SetFloat("_Glossiness", 0.35f); }
-            const float height = 37.5f, width = 25f, slat = 1.25f, z = 1.6f;
-            float bottom = height * open;
-            int n = 0;
-            for (float y = bottom; y < height; y += slat, n++)
+            const float height = 37.5f, width = 25f, z = 3.3f, panel = 12.5f;
+            const float vBottom = 0.012f, vTop = 0.572f;   // 그림에서 셔터가 차지하는 세로 범위
+            var steel = new Material(Shader.Find("Standard")) { color = new Color(0.16f, 0.17f, 0.18f) };
+            steel.SetFloat("_Metallic", 0.7f); steel.SetFloat("_Glossiness", 0.4f);
+            void Bar(string name, Vector3 centre, Vector3 size)
             {
                 var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 Object.DestroyImmediate(piece.GetComponent<Collider>());
+                piece.name = name;
                 piece.transform.SetParent(root.transform, false);
-                piece.transform.position = new Vector3(0f, y + slat * 0.5f, z + (n % 2 == 0 ? 0f : 0.12f));
-                piece.transform.localScale = new Vector3(width, slat, 0.35f);
-                piece.GetComponent<Renderer>().sharedMaterial = n % 2 == 0 ? light : dark;
+                piece.transform.position = centre; piece.transform.localScale = size;
+                piece.GetComponent<Renderer>().sharedMaterial = steel;
             }
+            Bar("Guide rail west", new Vector3(-width * 0.5f - 0.3f, height * 0.5f, z), new Vector3(0.9f, height, 1.1f));
+            Bar("Guide rail east", new Vector3(width * 0.5f + 0.3f, height * 0.5f, z), new Vector3(0.9f, height, 1.1f));
+            Bar("Roll housing", new Vector3(0f, height + 1.1f, z), new Vector3(width + 2.4f, 2.6f, 2.6f));
+            if (open >= 0.999f) return;
+
+            var material = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/ExternalReferenceCandidate/Materials/SOURCE_modular_factory_facade__modular_factory_facade_garage.mat");
+            if (material == null) { Debug.LogWarning($"{LogPrefix} 셔터 재질을 찾지 못했습니다"); material = steel; }
+            else
+            {
+                // 금속성이 높으면 흐린 하늘 아래에서 거의 검게 나온다(보스와 같은 문제). 사진용 사본에서 낮춘다.
+                material = new Material(material);
+                material.SetTexture("_MetallicGlossMap", null); material.DisableKeyword("_METALLICGLOSSMAP");
+                material.SetFloat("_Metallic", 0.1f); material.SetFloat("_Glossiness", 0.3f);
+            }
+            float bottom = height * open;
+            var vertices = new List<Vector3>(); var uvs = new List<Vector2>(); var triangles = new List<int>();
+            // 문은 +z(북쪽)를 본다. 그쪽에서 보이게 감는다.
+            for (float y = bottom; y < height - 0.001f; y += panel)
+            {
+                float top = Mathf.Min(y + panel, height);
+                float vEnd = Mathf.Lerp(vBottom, vTop, (top - y) / panel);
+                for (int half = 0; half < 2; half++)
+                {
+                    float x0 = -width * 0.5f + half * width * 0.5f, x1 = x0 + width * 0.5f;
+                    int i = vertices.Count;
+                    vertices.Add(new Vector3(x0, y, z)); vertices.Add(new Vector3(x1, y, z)); vertices.Add(new Vector3(x1, top, z)); vertices.Add(new Vector3(x0, top, z));
+                    // 바깥(+z)에서 보면 x가 뒤집혀 보이므로 그림도 뒤집어 붙인다.
+                    uvs.Add(new Vector2(1f, vBottom)); uvs.Add(new Vector2(0f, vBottom)); uvs.Add(new Vector2(0f, vEnd)); uvs.Add(new Vector2(1f, vEnd));
+                    triangles.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+                }
+            }
+            var mesh = new Mesh { name = "Storyboard shutter" };
+            mesh.SetVertices(vertices); mesh.SetUVs(0, uvs); mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
+            var sheet = new GameObject("Shutter curtain");
+            sheet.transform.SetParent(root.transform, false);
+            sheet.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var sheetRenderer = sheet.AddComponent<MeshRenderer>();
+            sheetRenderer.sharedMaterial = material;
+            // 판은 한 겹이라 뒤에서도 막히게 안쪽에 어두운 판을 댄다.
+            Bar("Shutter back", new Vector3(0f, (bottom + height) * 0.5f, z - 0.2f), new Vector3(width, height - bottom, 0.1f));
         }
 
         public static void CaptureStoryboard()
@@ -180,6 +224,20 @@ namespace Anseong.EditorTools
                             foreach (var canvas in canvases) canvas.SetActive(on);
                             input.PlaceCockpit(on ? mech.position + mech.rotation * LastMechEye : Vector3.zero, on);
                             break;
+                        case "hall":
+                        {
+                            // 벽돌 건물을 터지기 전(intact)이나 터진 뒤(blown)로 바꾼다. 맵에는 터진 모습이 들어 있다.
+                            bool intact = w[1] == "intact";
+                            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/MapShowcase/Meshes/" + (intact ? "B04_SteelHall_Mesh0" : "SC_BrickHall_Blown") + ".asset");
+                            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            {
+                                if (t.name == "Brick hall (blown open)" && mesh != null)
+                                    foreach (var filter in t.GetComponentsInChildren<MeshFilter>()) filter.sharedMesh = mesh;
+                                else if (t.name == "Blown hall rubble" || t.name.StartsWith("Blown hall inside")) t.gameObject.SetActive(!intact);
+                            }
+                            log.Add($"hall {(intact ? "intact" : "blown")} mesh={(mesh != null)}");
+                            break;
+                        }
                         case "shutter":
                             HangarShutter(F(w[1]));
                             break;

@@ -128,6 +128,29 @@ namespace Anseong.Skirmish
             animator = bossAnimator; hand = swordHand; bladeAxis = blade; edgeAxis = edge; sword = swordRoot; swordLength = length;
         }
 
+        [Header("목 (받은 동작은 사람의 목 움직임을 담고 있다. 목이 짧은 보스가 그대로 따라 하면 머리가 몸통 안으로 파묻힌다)")]
+        [SerializeField] Transform neck;
+        [SerializeField] Transform head;
+        [SerializeField] Quaternion neckRest = Quaternion.identity, headRest = Quaternion.identity;
+        [SerializeField, Range(0f, 1f), Tooltip("목과 머리가 동작을 얼마나 따라가는가. 0이면 모델의 처음 자세로 고정, 1이면 동작 그대로.")]
+        float neckFreedom = 0.15f;
+
+        /// <summary>목과 머리 뼈를 알려 준다. 부르는 순간의 자세(모델의 처음 자세)를 기준으로 삼는다.</summary>
+        public void BindNeck(Transform neckBone, Transform headBone)
+        {
+            neck = neckBone; head = headBone;
+            if (neck != null) neckRest = neck.localRotation;
+            if (head != null) headRest = head.localRotation;
+        }
+
+        /// <summary>동작이 돌린 목과 머리를 처음 자세 쪽으로 되돌린다. 동작이 뼈를 다 옮긴 뒤(LateUpdate)에 부른다.</summary>
+        void HoldNeck()
+        {
+            if (neckFreedom >= 1f) return;
+            if (neck != null) neck.localRotation = Quaternion.Slerp(neckRest, neck.localRotation, neckFreedom);
+            if (head != null) head.localRotation = Quaternion.Slerp(headRest, head.localRotation, neckFreedom);
+        }
+
         Move For(GruntAttack attack, GruntStep step, PilotSide side, float impactIn, bool single)
         {
             switch (attack)
@@ -358,6 +381,7 @@ namespace Anseong.Skirmish
             if (!Application.isPlaying)
             {
                 graph.Evaluate(0f);
+                HoldNeck();
                 PlaceSword();
             }
         }
@@ -411,6 +435,7 @@ namespace Anseong.Skirmish
 
         void LateUpdate()
         {
+            HoldNeck();
             PlaceSword();
             Trace();
         }
