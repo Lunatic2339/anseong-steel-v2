@@ -71,6 +71,22 @@ namespace Anseong.Skirmish
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
         }
 
+        /// <summary>실행 인자 -bossOnly Shot,ChargedShot: 보스가 그 공격만 쓴다(패턴 하나만 따로 볼 때). 포는 처음부터 쓰고 쉬지 않는다.</summary>
+        void ApplyBossOnly()
+        {
+            var only = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-bossOnly");
+            if (string.IsNullOrEmpty(only) || settings.grunts == null) return;
+            var list = new List<GruntAttack>();
+            foreach (var word in only.Split(',')) if (System.Enum.TryParse(word.Trim(), true, out GruntAttack attack)) list.Add(attack);
+            if (list.Count == 0) return;
+            foreach (var wave in settings.grunts)
+            {
+                wave.spec.attacks = list.ToArray();
+                wave.spec.shotAfterPatterns = 0; wave.spec.shotRest = 0;
+                if (wave.acts != null) foreach (var act in wave.acts) act.attacks = list.ToArray();
+            }
+        }
+
         public override void OnNetworkSpawn()
         {
             bootstrap = FindAnyObjectByType<SessionBootstrap>();
@@ -78,6 +94,7 @@ namespace Anseong.Skirmish
             StatesReceived = GunnerInputsReceived = 0;
             if (IsServer)
             {
+                ApplyBossOnly();
                 session = new SkirmishSession(settings);
                 mechBefore = session.State.mech;
                 gunnerConnected = forcedStart = soloAsGunner = false;

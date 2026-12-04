@@ -160,6 +160,29 @@ namespace Anseong.Skirmish
                 if (st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead) { Dust(st.gruntPosition, 6f, 7); Ring(st.gruntPosition, 11f); }
             }
 
+            // 날아가는 포탄: 불이 꼬리처럼 남는다. 모으는 동안에는 포구에 빛이 맺힌다.
+            trailIn -= dt;
+            if (trailIn <= 0f)
+            {
+                trailIn = 0.03f;
+                foreach (var shell in st.shells)
+                {
+                    if (shell.kind < ShellKind.CannonShell) continue;
+                    bool big = shell.kind != ShellKind.CannonShell;
+                    Glow(shell.position, big ? 3.2f : 1.8f, 0.28f, big ? ChargeColor : FireColor);
+                }
+                bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
+                if (st.gruntIndex >= 0 && st.gruntAiming && telegraph && GruntDuel.IsShot(st.gruntAttack))
+                {
+                    bool big = st.gruntAttack == GruntAttack.ChargedShot;
+                    chargeFor += 0.03f;
+                    var muzzle = bossMotion != null && bossMotion.CannonMuzzle.HasValue ? bossMotion.CannonMuzzle.Value : st.gruntMuzzle;
+                    Glow(muzzle, big ? Mathf.Min(1.2f + chargeFor * 1.6f, 5f) : 1.1f, 0.12f, big ? ChargeColor : new Color(1f, 0.25f, 0.15f, 1f));
+                    if (big && Random.value < 0.5f) Sparks(muzzle, Vector3.up, 2, 10f);
+                }
+                else chargeFor = 0f;
+            }
+
             if (events == null) return;
             for (int i = 0; i < events.Count; i++)
             {
@@ -209,6 +232,19 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.ShellMissed:
                     case SkirmishEventKind.WreckHit: Explosion(e.To, 5f); break;
                     case SkirmishEventKind.ShellBlocked: Explosion(e.From, 4f); break;
+                    // 보스의 포가 나갔다: 포구의 섬광과 불꽃, 연기. 모아 쏜 것은 발밑에서 먼지까지 인다.
+                    case SkirmishEventKind.BossCannonFired:
+                    {
+                        bool big = e.Id == 1;
+                        var muzzle = bossMotion != null && bossMotion.CannonMuzzle.HasValue ? bossMotion.CannonMuzzle.Value : e.From;
+                        Flash(muzzle, big ? 14f : 8f, big ? ChargeColor : HotColor);
+                        Sparks(muzzle, e.To - e.From, big ? 120 : 50, big ? 70f : 55f);
+                        Smoke(muzzle, big ? 5f : 3.2f, big ? 6 : 3, SmokeColor);
+                        if (big) { Dust(st.gruntPosition, 8f, 10); Ring(st.gruntPosition, 22f); }
+                        break;
+                    }
+                    case SkirmishEventKind.ShellReflected: Sparks(e.From, e.To - e.From, 170, 62f); Flash(e.From, 13f, ChargeColor); break;
+                    case SkirmishEventKind.ReflectedHit: Explosion(e.To, 11f); Debris(e.To, e.From - e.To, 10, 20f, 1.2f); break;
                     // 대검이 땅을 쳤다(헛침), 돌진이 지나갔다, 쓰러졌다: 땅에서 먼지와 파편이 인다.
                     case SkirmishEventKind.GruntWhiffed:
                         Dust(e.To, 9f, 12); Ring(e.To, 20f);
@@ -226,6 +262,22 @@ namespace Anseong.Skirmish
                         break;
                 }
             }
+        }
+
+        float trailIn, chargeFor;
+        static readonly Color ChargeColor = new Color(0.55f, 1f, 0.6f, 1f);
+
+        /// <summary>그 자리에 잠깐 맺혔다 사라지는 빛(포탄의 꼬리, 포구에 모이는 빛).</summary>
+        void Glow(Vector3 at, float size, float seconds, Color color)
+        {
+            var ps = Any(flashSystems);
+            if (ps == null) return;
+            var p = new ParticleSystem.EmitParams
+            {
+                position = at, velocity = Vector3.zero, startLifetime = seconds, startSize = size * 3.5f * scale, startColor = color,
+                rotation = Random.Range(0f, 360f),
+            };
+            ps.Emit(p, 1);
         }
 
         static Vector3 Ground(Vector3 at, SkirmishState st) => new Vector3(at.x, st.mech.y, at.z);

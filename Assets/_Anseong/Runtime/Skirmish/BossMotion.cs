@@ -74,6 +74,34 @@ namespace Anseong.Skirmish
         public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
         [Tooltip("1인 보스의 공격: 발차기, 회전 베기, 뛰어 내려찍기, 미끄러져 들어오며 베기. 지점은 BossMotionBlade로 잰 값이다.")]
         public Move kick = new Move(), sweep = new Move(), jumpSlam = new Move(), slide = new Move();
+        [Header("왼팔 포 (Meshy의 글→동작으로 만든 동작 하나를 나눠 쓴다. 지점은 BossMotionBlade로 잰 값이다)")]
+        [Tooltip("팔을 들어 겨눈다(start → ready). 쏜 순간부터 반동을 받고(recoilFrom → recoilUntil) 다시 겨눈 채 선다(recoilUntil).")]
+        public Move cannon = new Move();
+        [Range(0f, 1f)] public float recoilFrom = 0.25f, recoilUntil = 0.85f;
+        [Min(0.1f), Tooltip("반동을 트는 빠르기(1 = 원래 빠르기). 모아 쏜 것은 이보다 느리게 튼다.")] public float recoilSpeed = 1.3f;
+        [Range(0f, 60f), Tooltip("포가 조준선이 가리키는 자리를 향하도록 왼팔 윗마디를 돌려 맞추는 한도(도). 동작이 겨눈 방향에서 이만큼까지만 고친다.")]
+        public float aimLimit = 35f;
+        [Min(0f), Tooltip("포의 가운데에서 포구까지(m).")] public float cannonHalfLength = 5.5f;
+        Transform cannonMount, leftUpperArm;
+        bool cannonLooked, cannonWasUp, cannonFired;
+        float cannonTime, cannonRaise, cannonRaiseSeconds = 1f, aimWeight, aimWant;
+        Vector3 aimAt;
+        /// <summary>포구의 자리(포 모델이 달려 있을 때).</summary>
+        public Vector3? CannonMuzzle => cannonMount != null ? cannonMount.position + cannonMount.forward * cannonHalfLength : (Vector3?)null;
+
+        /// <summary>포가 조준선이 가리키는 자리를 향하게 왼팔 윗마디를 조금 돌린다(겨누는 방향은 입력이다. 자세는 동작 그대로다).</summary>
+        void AimCannon(float dt)
+        {
+            aimWeight = Mathf.MoveTowards(aimWeight, aimWant, dt / 0.25f);
+            if (aimWeight <= 0.001f || cannonMount == null || leftUpperArm == null) return;
+            var want = aimAt - cannonMount.position;
+            if (want.sqrMagnitude < 1f) return;
+            Quaternion.FromToRotation(cannonMount.forward, want.normalized).ToAngleAxis(out float angle, out var axis);
+            if (angle > 180f) angle -= 360f;
+            angle = Mathf.Clamp(angle, -aimLimit, aimLimit) * aimWeight;
+            leftUpperArm.rotation = Quaternion.AngleAxis(angle, axis) * leftUpperArm.rotation;
+        }
+
         [Min(0f), Tooltip("1인 게임의 속임 베기: 닿기 이만큼(초) 전까지는 반대쪽 베기의 드는 동작을 보여 주고, 그때부터 진짜 쪽으로 대검을 넘긴다. P1이 칼이 넘어가는 것을 보고 막는다.")]
         public float feintSwitch = 0.9f;
         [Range(0f, 1f), Tooltip("튕겨난 동안 멈춰 있는 지점(비틀거림 동작 길이에 대한 비율).")] public float staggerHold = 0.4f;
@@ -175,6 +203,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.Sweep: return sweep.Has ? sweep : swing;
                 case GruntAttack.JumpSlam: return jumpSlam.Has ? jumpSlam : bigSlam.Has ? bigSlam : slam;
                 case GruntAttack.Slide: return slide.Has ? slide : swing;
+                case GruntAttack.Shot:
+                case GruntAttack.ChargedShot: return cannon;
                 default: return null;
             }
         }
@@ -185,7 +215,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -245,6 +275,39 @@ namespace Anseong.Skirmish
             if (!rising) riseClip = -1;
 
             var move = For(st.gruntAttack, step, st.gruntSide, st.gruntImpactIn, s.singlePlayer);
+            // 왼팔 포: 드는 동안, 쏜 뒤, 다음 발 사이까지 한 동작으로 이어 간다(공격 하나하나의 단계로 끊으면 발마다 팔이 내려갔다 올라온다).
+            if (!cannonLooked)
+            {
+                cannonLooked = true;
+                foreach (var t in animator.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") cannonMount = t;
+                leftUpperArm = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
+            }
+            bool telegraphing = step == GruntStep.Rise || step == GruntStep.Hold || step == GruntStep.Strike;
+            bool cannonUp = !dead && !finale && st.gruntAiming && GruntDuel.IsShot(st.gruntAttack) && cannon.Has;
+            if (cannonUp)
+            {
+                float length = cannon.clip.length;
+                if (!cannonWasUp)
+                {
+                    cannonTime = length * cannon.start; cannonRaise = 0f; cannonFired = false;
+                    cannonRaiseSeconds = Mathf.Max(0.4f, (st.gruntImpactIn - s.grunt.strikeSeconds) * 0.6f);
+                }
+                // 쏜 순간(내려치는 단계가 끝남): 반동의 처음으로 간다.
+                if (lastStep == GruntStep.Strike && step != GruntStep.Strike) { cannonTime = length * recoilFrom; cannonFired = true; }
+                if (cannonFired)
+                    cannonTime = Mathf.Min(cannonTime + dt * recoilSpeed * (st.gruntAttack == GruntAttack.ChargedShot ? 0.7f : 1f), length * recoilUntil);
+                else
+                {
+                    cannonRaise += dt;
+                    float p = Mathf.Clamp01(cannonRaise / cannonRaiseSeconds);
+                    p = p * p * (3f - 2f * p);
+                    cannonTime = Mathf.Lerp(length * cannon.start, length * cannon.ready, p);
+                }
+                aimAt = st.gruntAim;
+            }
+            // 겨누는 동안에는 조준선을 온전히 따라가고, 쏜 뒤의 반동은 동작에 맡긴다.
+            aimWant = !cannonUp ? 0f : telegraphing ? 1f : 0.3f;
+            cannonWasUp = cannonUp;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             traceAttack = st.gruntAttack;
 #endif
@@ -253,6 +316,7 @@ namespace Anseong.Skirmish
                 deathTime += dt;
                 Set(death, deathTime, false);
             }
+            else if (cannonUp) Set(cannon.clip, cannonTime, false);
             else if (finale)
             {
                 // 마무리: 대검을 들고(Raise, Catch), 받혀 내려온 채 멈추고(Open), 가슴이 터져 비틀거리고(Together), 일격에 넘어가기 시작한다(Blow).
@@ -382,6 +446,7 @@ namespace Anseong.Skirmish
             {
                 graph.Evaluate(0f);
                 HoldNeck();
+                AimCannon(dt);
                 PlaceSword();
             }
         }
@@ -436,6 +501,7 @@ namespace Anseong.Skirmish
         void LateUpdate()
         {
             HoldNeck();
+            AimCannon(Time.deltaTime);
             PlaceSword();
             Trace();
         }

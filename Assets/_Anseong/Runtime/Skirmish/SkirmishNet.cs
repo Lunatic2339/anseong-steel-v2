@@ -57,6 +57,8 @@ namespace Anseong.Skirmish
         public ushort StatBlocks, StatPerfect, StatDrones;
         public float SlowMotion;
         public float GruntShell, BackHp, BackShell, RebootTimer;
+        public bool GruntAiming;
+        public Vector3 GruntAim, GruntMuzzle;
         public sbyte BackIndex;
         public Vector3 BackPosition;
         public byte BackStep, RebootsLeft;
@@ -98,6 +100,7 @@ namespace Anseong.Skirmish
             s.SerializeValue(ref Stage); s.SerializeValue(ref Tried); s.SerializeValue(ref StageTimer); s.SerializeValue(ref Lift);
             s.SerializeValue(ref StatSeconds); s.SerializeValue(ref StatTaken); s.SerializeValue(ref StatGunnerDamage);
             s.SerializeValue(ref StatBlocks); s.SerializeValue(ref StatPerfect); s.SerializeValue(ref StatDrones);
+            s.SerializeValue(ref GruntAiming); s.SerializeValue(ref GruntAim); s.SerializeValue(ref GruntMuzzle);
             s.SerializeValue(ref ShellCount);
             if (ShellCount > MaxShells) ShellCount = MaxShells;
             if (s.IsReader)
@@ -142,6 +145,7 @@ namespace Anseong.Skirmish
                 Stage = (byte)st.stage, Tried = st.tried, StageTimer = st.stageTimer, Lift = st.lift,
                 StatSeconds = st.statSeconds, StatTaken = st.statTaken, StatGunnerDamage = st.statGunnerDamage,
                 StatBlocks = (ushort)st.statBlocks, StatPerfect = (ushort)st.statPerfect, StatDrones = (ushort)st.statDrones,
+                GruntAiming = st.gruntAiming, GruntAim = st.gruntAim, GruntMuzzle = st.gruntMuzzle,
                 ShellCount = (byte)count,
                 ShellId = new int[count], ShellKind = new byte[count],
                 ShellPosition = new Vector3[count], ShellVelocity = new Vector3[count],
@@ -182,6 +186,7 @@ namespace Anseong.Skirmish
             st.stage = (SceneStage)Stage; st.tried = Tried; st.stageTimer = StageTimer; st.lift = Lift;
             st.statSeconds = StatSeconds; st.statTaken = StatTaken; st.statGunnerDamage = StatGunnerDamage;
             st.statBlocks = StatBlocks; st.statPerfect = StatPerfect; st.statDrones = StatDrones;
+            st.gruntAiming = GruntAiming; st.gruntAim = GruntAim; st.gruntMuzzle = GruntMuzzle;
             st.shells.Clear();
             for (int i = 0; i < ShellCount; i++)
                 st.shells.Add(new SkirmishShell
@@ -256,6 +261,15 @@ namespace Anseong.Skirmish
                 bool guard = big ? st.gruntImpactIn <= (good ? 0.2f : 1.2f)
                     : jump || sweep ? !good || (st.dashCool > 0f && st.gruntImpactIn <= 0.2f)
                     : telegraph ? attack != GruntAttack.Thrust && attack != GruntAttack.CallSwarm : incoming != null;
+                // 포: 보통 탄은 방패를 들고 받는다. 모아 쏜 것은 잘할 때는 닿기 직전에 들어서 되돌려 보내고, 못할 때는 미리 들어서 절반을 맞는다.
+                var cannonShell = st.shells.FirstOrDefault(x => x.kind == ShellKind.CannonShell || x.kind == ShellKind.ChargedShell);
+                if (cannonShell != null || telegraph && GruntDuel.IsShot(attack))
+                {
+                    bool chargedShell = cannonShell != null && cannonShell.kind == ShellKind.ChargedShell;
+                    float eta = cannonShell != null
+                        ? Vector3.Distance(cannonShell.position, SkirmishSession.Chest(st, s)) / Mathf.Max(1f, cannonShell.velocity.magnitude) : 99f;
+                    guard = chargedShell ? !good || eta <= 0.2f : telegraph && attack == GruntAttack.ChargedShot ? !good : true;
+                }
                 bool step = good && telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
                 bool atShell = incoming != null && !telegraph;
                 // 보스가 멀어지면(유인, 밀려남) 걸어서 따라간다. 내려치는 순간에는 서 있는다.

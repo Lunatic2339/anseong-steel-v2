@@ -229,6 +229,7 @@ namespace Anseong.Skirmish
                 if (shown) weakMarker.position = st.weakPoint;
             }
             SyncShells(st);
+            ShowCannon(st, s, now);
             ShowTracers(events, now);
 
             if (furnaceLight != null)
@@ -354,10 +355,14 @@ namespace Anseong.Skirmish
                 stale.Remove(shell.id);
                 if (!shells.TryGetValue(shell.id, out var t))
                 {
-                    var template = shell.kind == ShellKind.BigShell ? bigShellTemplate
-                        : shell.kind == ShellKind.FurnaceShell ? furnaceShellTemplate : missileTemplate;
-                    t = Instantiate(template, transform);
-                    t.gameObject.SetActive(true);
+                    if (shell.kind >= ShellKind.CannonShell) t = Streak(shell.kind);
+                    else
+                    {
+                        var template = shell.kind == ShellKind.BigShell ? bigShellTemplate
+                            : shell.kind == ShellKind.FurnaceShell ? furnaceShellTemplate : missileTemplate;
+                        t = Instantiate(template, transform);
+                        t.gameObject.SetActive(true);
+                    }
                     shells.Add(shell.id, t);
                 }
                 t.position = shell.position;
@@ -368,6 +373,104 @@ namespace Anseong.Skirmish
                 var go = shells[id].gameObject;
                 shells.Remove(id);
                 if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
+            }
+        }
+
+        // ── 보스의 왼팔 포: 조준선, 포탄의 빛줄기, 모으는 동안 달아오르는 포 ──
+        LineRenderer aimLine;
+        Material glowMaterial;
+        Transform bossCannon;
+        Renderer[] cannonRenderers;
+        bool cannonLooked;
+        float aimTotal;
+        static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        static readonly Color ShellColor = new Color(1f, 0.62f, 0.25f, 1f), ChargedColor = new Color(0.55f, 1f, 0.6f, 1f);
+        Material Glow() => glowMaterial != null ? glowMaterial : glowMaterial = new Material(Shader.Find("Sprites/Default")) { hideFlags = HideFlags.HideAndDontSave };
+
+        /// <summary>포탄은 모양 대신 날아가는 방향으로 늘어진 빛줄기로 그린다(불과 섬광은 SkirmishEffects가 얹는다).</summary>
+        Transform Streak(ShellKind kind)
+        {
+            bool charged = kind != ShellKind.CannonShell;
+            var line = new GameObject(charged ? "Charged shell" : "Cannon shell").AddComponent<LineRenderer>();
+            line.gameObject.hideFlags = HideFlags.DontSave;
+            line.transform.SetParent(transform, false);
+            line.sharedMaterial = Glow();
+            line.useWorldSpace = false;
+            line.positionCount = 2;
+            line.SetPosition(0, Vector3.zero);
+            line.SetPosition(1, Vector3.back * (charged ? 26f : 16f));
+            line.numCapVertices = 6;
+            line.startWidth = charged ? 3.2f : 1.7f; line.endWidth = 0.1f;
+            var color = charged ? ChargedColor : ShellColor;
+            line.startColor = Color.Lerp(color, Color.white, 0.6f);
+            line.endColor = new Color(color.r, color.g, color.b, 0f);
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return line.transform;
+        }
+
+        /// <summary>포구의 자리: 포 모델이 달려 있으면 그 끝, 없으면 규칙이 쓰는 어림 자리.</summary>
+        Vector3 Muzzle(SkirmishState st) => bossMotion != null && bossMotion.CannonMuzzle.HasValue ? bossMotion.CannonMuzzle.Value : st.gruntMuzzle;
+
+        void ShowCannon(SkirmishState st, SkirmishSettings s, float now)
+        {
+            bool present = st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead;
+            bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
+            bool aiming = present && st.gruntAiming && telegraph && GruntDuel.IsShot(st.gruntAttack);
+            bool charged = st.gruntAttack == GruntAttack.ChargedShot;
+            bool locked = st.gruntStep == GruntStep.Strike;
+            // 예고가 얼마나 지났나(0~1). 모아 쏘기는 이것으로 세 단계를 보여 준다.
+            if (!aiming) aimTotal = 0f; else aimTotal = Mathf.Max(aimTotal, st.gruntImpactIn);
+            float progress = aiming && aimTotal > 0.01f ? 1f - Mathf.Clamp01(st.gruntImpactIn / aimTotal) : 0f;
+            int stage = !aiming || !charged ? 0 : Mathf.Min(3, 1 + Mathf.FloorToInt(progress * 3f));
+
+            if (aimLine == null && aiming)
+            {
+                aimLine = new GameObject("Boss aim line").AddComponent<LineRenderer>();
+                aimLine.gameObject.hideFlags = HideFlags.DontSave;
+                aimLine.transform.SetParent(transform, false);
+                aimLine.sharedMaterial = Glow();
+                aimLine.useWorldSpace = true;
+                aimLine.positionCount = 2;
+                aimLine.numCapVertices = 4;
+                aimLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            if (aimLine != null)
+            {
+                if (aimLine.gameObject.activeSelf != aiming) aimLine.gameObject.SetActive(aiming);
+                if (aiming)
+                {
+                    var from = Muzzle(st);
+                    var direction = (st.gruntAim - from).normalized;
+                    // 멈춘 순간(곧 나간다)에는 희게 번쩍인다. 그 전에는 붉고, 닿을 때가 가까울수록 진해진다.
+                    float pulse = 0.75f + 0.25f * Mathf.Sin(now * (charged ? 22f : 14f));
+                    var color = locked ? new Color(1f, 0.95f, 0.85f, 1f) : new Color(1f, 0.12f, 0.06f, Mathf.Lerp(0.45f, 0.9f, progress) * pulse);
+                    // 선은 겨눈 자리에서 끝난다. 조종석 가까이에서는 가늘고 흐리다(눈앞을 붉은 띠가 가로지르지 않게).
+                    float width = (charged ? Mathf.Lerp(0.35f, 1.1f, progress) : 0.3f) * (locked ? 1.8f : 1f);
+                    aimLine.startColor = color; aimLine.endColor = new Color(color.r, color.g, color.b, color.a * 0.25f);
+                    aimLine.startWidth = width; aimLine.endWidth = width * 0.3f;
+                    aimLine.SetPosition(0, from);
+                    aimLine.SetPosition(1, st.gruntAim - direction * 2f);
+                }
+            }
+
+            // 포의 빛: 겨누면 밝아지고, 모으는 동안 세 단계로 달아오른다.
+            if (!cannonLooked && grunt != null)
+            {
+                cannonLooked = true;
+                foreach (var t in grunt.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") bossCannon = t;
+                if (bossCannon != null) cannonRenderers = bossCannon.GetComponentsInChildren<Renderer>(true);
+            }
+            if (cannonRenderers != null)
+            {
+                float glow = !aiming ? 2.5f : !charged ? 4f : stage == 1 ? 4f : stage == 2 ? 7f : 11f;
+                if (aiming && charged) glow *= 0.85f + 0.15f * Mathf.Sin(now * 30f);
+                block ??= new MaterialPropertyBlock();
+                foreach (var r in cannonRenderers)
+                {
+                    r.GetPropertyBlock(block);
+                    block.SetColor(EmissionColorId, Color.white * glow);
+                    r.SetPropertyBlock(block);
+                }
             }
         }
 

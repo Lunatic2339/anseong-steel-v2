@@ -418,7 +418,7 @@ namespace Anseong.EditorTools
 
             var puppet = root.gameObject.AddComponent<BossPuppet>();
             puppet.Bind(swordArm, shieldArm, sword, null, BossSwordLength);
-            // 왼팔뚝 아래의 포(모델이 있을 때만). 지금은 달려 있기만 하고 쏘는 규칙은 아직 없다.
+            // 왼팔뚝 아래의 포(모델이 있을 때만). 겨누고 쏘는 동작은 BossMotion.cannon, 규칙은 GruntAttack.Shot과 ChargedShot.
             BossCannon(instance);
             // 등 뒤의 불 셋(P2가 옆에서 본다. P1 눈에서는 몸통에 가려야 한다)과 헬기를 노릴 때의 붉은 선.
             var lightMaterial = Unlit("BossBackLight", Color.white);
@@ -523,6 +523,10 @@ namespace Anseong.EditorTools
             motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
             // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
             motion.slide = new BossMotion.Move { clip = Clip("GS_slide_attack_1"), ready = 0.42f, hit = 0.66f };
+            // 왼팔 포(2026-12-05): Meshy의 글→동작으로 만든 것(docs/planning/boss-motions-meshy). 잰 값: 0.2에서 팔이 앞을 겨누고(왼팔뚝의 앞 성분 0.94),
+            // 0.25~0.6에 반동으로 포구가 들리고 엉덩이가 2m 물러났다가, 0.85에 다시 수평으로 겨눈다. 그 뒤는 팔을 내린다.
+            motion.cannon = new BossMotion.Move { clip = Clip("MS_cannon_fire"), start = 0f, ready = 0.2f, hit = 0.2f };
+            motion.recoilFrom = 0.25f; motion.recoilUntil = 0.85f;
             // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
             // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
             motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.25f, hit = 0.25f, holdUntil = 0.65f, holdSpeed = 0.4f };
@@ -667,11 +671,14 @@ namespace Anseong.EditorTools
                 SkirmishEffects effects = null;
                 // 로봇을 이 방향으로 걷게 한다(없으면 자동 조작대로). 보스가 따라 걷는 모습을 찍을 때 쓴다.
                 Vector3? walkTo = null;
+                bool standOpen = false;
                 void Tick()
                 {
                     var mech = SkirmishBots.Mech(session.State, settings);
                     if (!attack) mech.punchDamage = 0f;
                     if (walkTo.HasValue) mech.move = walkTo.Value;
+                    // 포격을 찍을 때: 막지 않고 서 있는다(조종석에서 방패에 가리지 않게).
+                    if (standOpen) { mech.guard = false; mech.move = Vector3.zero; mech.dash = false; }
                     if (SkirmishMath.Direction(ref mech.aim)) aim = mech.aim;
                     session.SetMech(mech);
                     session.SetGunner(attack ? SkirmishBots.Gunner(session.State, settings) : default);
@@ -750,6 +757,10 @@ namespace Anseong.EditorTools
                     Shot(name + "-side", mech + facing * new Vector3(-70f, 24f, 11f), mech + facing * new Vector3(0f, 19f, 11f), 60f);
                 }
 
+                // 환경 변수 BOSS_STRIP=cannon: 아래의 장면 사진(둘이 하던 때의 순서라 1인 게임에서는 중간에 멈춘다)을 건너뛰고 포격의 연속 사진만 찍는다.
+                bool cannonOnly = System.Environment.GetEnvironmentVariable("BOSS_STRIP") == "cannon";
+                if (!cannonOnly)
+                {
                 Until(st => st.gruntStep == GruntStep.Idle, "보스가 섬");
                 Three("1-stance");
                 Until(st => st.gruntAttack == GruntAttack.Slam && st.gruntStep == GruntStep.Hold, "왼쪽 베기 예고");
@@ -889,6 +900,7 @@ namespace Anseong.EditorTools
                     Intro("0e-fight-begins");
                 }
 
+                }
                 // 특별한 공격 다섯: 그 공격만 하는 싸움을 따로 돌려 예고를 찍는다(막기만 하고 치지 않는다).
                 int round = 0;
                 void Special(params GruntAttack[] attacks)
@@ -904,6 +916,8 @@ namespace Anseong.EditorTools
                     attack = false;
                 }
                 bool Telegraph(SkirmishState st, GruntAttack what) => st.gruntAttack == what && st.gruntStep == GruntStep.Hold;
+                if (!cannonOnly)
+                {
                 Special(GruntAttack.Feint);
                 Until(st => Telegraph(st, GruntAttack.Feint), "속임 베기 예고(오른쪽 = 흰 불)");
                 Three("9a-feint-white");
@@ -929,6 +943,7 @@ namespace Anseong.EditorTools
                 for (int i = 0; i < 5; i++) Tick();
                 Three("9e-thrust-passed");
 
+                }
                 // 동작을 촘촘히 보기(-motionStrips): 공격 하나를 예고부터 끝까지 0.1초마다 옆과 P1 눈에서 찍고,
                 // 한 틱(0.02초) 사이에 뼈가 크게 튄 순간을 적는다(동작이 바뀌는 자리에서 자세가 끊기는지 숫자로 보려는 것).
                 // 에디터에서는 동작 사이를 섞지 않고 바로 바꾸므로 여기 나오는 튐은 가장 나쁜 경우다.
@@ -1004,6 +1019,56 @@ namespace Anseong.EditorTools
                         walkTo = null;
                         jumps.Add($"{name}\tfeet " + string.Join(" ", rates));
                     }
+                    // 왼팔 포(2026-12-05): 물러나서 세 발과 모아 쏘기. 로봇은 막지 않고 서 있는다. 0.2초마다 찍는다.
+                    void CannonStrip()
+                    {
+                        Special(GruntAttack.Shot, GruntAttack.ChargedShot);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "cannon 시작");
+                        session.ForceBossPattern(GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+                        standOpen = true;
+                        Until(st => st.gruntAiming, "cannon 겨누기 시작");
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0;
+                        for (int tick = 0; tick < 700; tick++)
+                        {
+                            if (tick % 10 == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                var eye = mid + facing * new Vector3(72f, 10f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/cannon-side-{frame:00}", eye, mid, 55f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                                Shot($"strips/cannon-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
+                                frame++;
+                            }
+                            var stepBefore = session.State.gruntStep;
+                            Tick();
+                            float worst = 0f; string which = "";
+                            for (int i = 0; i < bones.Length; i++)
+                            {
+                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                                if (angle > worst) { worst = angle; which = bones[i].name; }
+                                before[i] = bones[i].localRotation;
+                            }
+                            if (worst > 20f) jumps.Add($"cannon	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (tick > 100 && !session.State.gruntAiming && session.State.shells.Count == 0 && session.State.gruntStep == GruntStep.Idle) break;
+                        }
+                        standOpen = false;
+                        jumps.Add($"cannon	frames={frame}");
+                    }
+                    // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
+                    if (cannonOnly)
+                    {
+                        CannonStrip();
+                        File.WriteAllLines(folder + "/strips/jumps-cannon.txt", jumps);
+                    }
+                    else
+                    {
                     // 발놀림: 막혀 튕겨난 보스가 일어나 로봇 둘레를 옆으로 돌고 다음 공격을 드는 데까지.
                     {
                         Special(GruntAttack.Slam);
@@ -1037,7 +1102,9 @@ namespace Anseong.EditorTools
                     Strip("swarm", GruntAttack.CallSwarm, GruntAttack.Slam);
                     Strip("bigslam", GruntAttack.BigSlam);
                     Strip("thrust", GruntAttack.Thrust);
+                    CannonStrip();
                     File.WriteAllLines(folder + "/strips/jumps.txt", jumps);
+                    }
                 }
 
                 RenderTexture.active = null;

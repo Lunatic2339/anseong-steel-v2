@@ -39,6 +39,12 @@ namespace Anseong.Skirmish
         FurnaceShell,
         /// <summary>공중포대의 유도 미사일.</summary>
         Missile,
+        /// <summary>보스의 왼팔 포가 쏜 포탄. 조준선이 멈춘 자리로 곧게 날아온다. 방패로 막거나 걸어서 벗어난다.</summary>
+        CannonShell,
+        /// <summary>보스가 모아 쏜 포탄. 그냥 막으면 절반이 들어오고, 딱 맞춰 막으면 되돌아간다.</summary>
+        ChargedShell,
+        /// <summary>P1이 받아쳐 보스에게 되돌아가는 포탄.</summary>
+        ReflectedShell,
     }
 
     public enum SkirmishEventKind : byte
@@ -115,6 +121,12 @@ namespace Anseong.Skirmish
         StageChanged,
         /// <summary>준비 장면에서 P2가 폐차를 맞힘. Id가 폐차 번호.</summary>
         WreckHit,
+        /// <summary>보스의 왼팔 포가 나감. Id 1 = 모아 쏜 것. From이 포구, To가 겨눈 자리.</summary>
+        BossCannonFired,
+        /// <summary>P1이 모아 쏜 포탄을 딱 맞춰 받아쳐 되돌려 보냄. From이 받아친 자리, To가 보스.</summary>
+        ShellReflected,
+        /// <summary>되돌아간 포탄이 보스에게 맞음. To가 맞은 자리.</summary>
+        ReflectedHit,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -232,6 +244,9 @@ namespace Anseong.Skirmish
         public bool GruntAlive => gruntIndex >= 0 && gruntStep != GruntStep.Dead;
         /// <summary>맞붙은 돌격형이 큰 탄을 겨누는 중이면 발사까지 남은 초(서 있는 적).</summary>
         public float gruntShell;
+        /// <summary>보스가 왼팔 포를 들고 있다(겨누는 중, 쏜 직후, 다음 발 사이). 조준선은 예고 단계에서만 보인다. gruntAim이 조준선이 가리키는 자리(로봇의 가슴 높이), gruntMuzzle이 포구.</summary>
+        public bool gruntAiming;
+        public Vector3 gruntAim, gruntMuzzle;
 
         /// <summary>뒤에서 기다리는 돌격형 번호. 없으면 -1.</summary>
         public int backIndex = -1;
