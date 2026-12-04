@@ -16,6 +16,7 @@ namespace Anseong.EditorTools
     ///   robot X Z 방향                               우리 로봇을 세운다.                      robot off 는 숨김
     ///   cockpit on|off                               조종석 틀과 계기를 로봇 눈 자리에 놓는다(조종석 안에서 찍을 때)
     ///   hall intact|blown                            벽돌 건물을 터지기 전 / 터진 뒤 모습으로
+    ///   light X Y Z 범위 세기 | light off             사진에만 쓰는 불 하나(어두운 건물 안)
     ///   shutter 0~1                                  격납고 셔터(0 닫힘, 1 다 열림)
     ///   shothead 이름 dX dY dZ 화각                    보스 머리를 보고 한 장. 눈 자리는 머리에서 잰 거리
     ///   shot 이름 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각     지금 상태로 한 장(가로 1920×1080)
@@ -233,9 +234,24 @@ namespace Anseong.EditorTools
                             {
                                 if (t.name == "Brick hall (blown open)" && mesh != null)
                                     foreach (var filter in t.GetComponentsInChildren<MeshFilter>()) filter.sharedMesh = mesh;
-                                else if (t.name == "Blown hall rubble" || t.name.StartsWith("Blown hall inside")) t.gameObject.SetActive(!intact);
+                                else if (t.name == "Blown hall rubble" || t.name == "Blown hall fire" || t.name.StartsWith("Blown hall inside")) t.gameObject.SetActive(!intact);
                             }
+                            // 껐다 켠 불은 처음부터 다시 타기 시작한다. 앞으로 돌려 놓는다.
+                            if (!intact)
+                                foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                                    if (ps.transform.parent != null && ps.transform.parent.name == "Blown hall fire") ps.Simulate(26f, true, true);
                             log.Add($"hall {(intact ? "intact" : "blown")} mesh={(mesh != null)}");
+                            break;
+                        }
+                        case "light":
+                        {
+                            // 사진에만 쓰는 불 하나(맵에는 없다). 어두운 건물 안의 보스가 보이게. light off 는 끈다.
+                            var had = GameObject.Find("Storyboard light");
+                            if (had != null) Object.DestroyImmediate(had);
+                            if (w[1] == "off") break;
+                            var lamp = new GameObject("Storyboard light").AddComponent<Light>();
+                            lamp.type = LightType.Point; lamp.shadows = LightShadows.None; lamp.color = new Color(1f, 0.95f, 0.88f);
+                            lamp.transform.position = new Vector3(F(w[1]), F(w[2]), F(w[3])); lamp.range = F(w[4]); lamp.intensity = F(w[5]);
                             break;
                         }
                         case "shutter":
