@@ -1,0 +1,236 @@
+using System;
+using UnityEngine;
+
+namespace Anseong.Skirmish
+{
+    /// <summary>
+    /// 보스의 발을 땅에 묶는다(2026-12-05 선우: "발바닥 전체가 바닥에 딱 붙고 몸 위주로 움직여야 한다").
+    /// 받은 동작은 사람의 검술이라 벨 때마다 발을 떼고 옮긴다. 여기서는 동작을 다 입힌 뒤에, 묶인 발의 발바닥을 디딘 자리에 평평하게 놓고
+    /// 다리(윗마디, 아랫마디)를 그 자리에 맞춰 굽힌다. 몸통과 팔은 동작 그대로다. 자세를 새로 짓지 않는다: 발의 자리만 정한다.
+    /// 묶인 채로는 다리가 닿지 않거나(몸이 밀려났다) 몸이 발에서 너무 돌아갔을 때만 한 발씩 옮겨 디딘다(무겁게, 낮게).
+    /// 몸을 한 바퀴 돌리며 베는 동작처럼 골반이 빠르게 도는 동안은 묶을 수 없어서 풀어 준다.
+    /// <see cref="BossMotion"/>이 어느 발을 묶을지 정하고(<see cref="Want"/>), 뼈가 다 움직인 뒤(LateUpdate)에 <see cref="Apply"/>를 부른다.
+    /// </summary>
+    [Serializable]
+    public class BossFootLock
+    {
+        [Tooltip("끄면 동작 그대로 둔다.")] public bool enabled = true;
+        [Min(0.05f), Tooltip("묶고 푸는 데 걸리는 시간(초).")] public float blendSeconds = 0.3f;
+        [Range(0.8f, 1f), Tooltip("골반에서 디딘 자리까지가 다리 길이의 이 비율을 넘으면 골반을 그쪽으로 당긴다(다리가 펴져 늘어나지 않게).")] public float reach = 0.96f;
+        [Min(0f), Tooltip("골반을 당길 수 있는 한도(m). 이보다 더 멀면 발을 옮겨 디딘다.")] public float pull = 2.5f;
+        [Range(10f, 180f), Tooltip("발끝이 몸의 정면에서 이만큼(도) 넘게 돌아가 있으면 옮겨 디딘다.")] public float twist = 70f;
+        [Min(0.05f), Tooltip("옮겨 디디는 데 걸리는 시간(초)과 그때 발이 뜨는 높이(m).")] public float stepSeconds = 0.5f;
+        [Min(0f)] public float stepHeight = 1.4f;
+        [Min(10f), Tooltip("골반이 이보다 빨리(도/초) 돌면(몸을 돌리며 베는 동작) 그동안은 발을 풀어 준다. 옮겨 디디는 것으로는 따라가지 못해 다리가 꼬인다. 절반 아래로 느려지면 다시 묶는다.")]
+        public float spinRate = 170f;
+
+        [Serializable]
+        public class Foot
+        {
+            public Transform upper, lower, foot, toes;
+            [Tooltip("모델의 처음 자세(발바닥이 평평하다)에서 보스 기준 발의 방향, 발가락의 자세, 발목의 높이(m), 발의 자리.")]
+            public Quaternion restInRoot = Quaternion.identity, toesRest = Quaternion.identity;
+            public float ankleHeight;
+            public Vector3 home;
+            [NonSerialized] public float weight, want;
+            [NonSerialized] public bool planted;
+            [NonSerialized] public Vector3 at, stepFrom, stepTo;
+            [NonSerialized] public Quaternion rotation = Quaternion.identity, stepFromRotation = Quaternion.identity, stepToRotation = Quaternion.identity;
+            [NonSerialized] public float stepTime = -1f;
+            public bool Stepping => stepTime >= 0f;
+            public bool Bound => upper != null && lower != null && foot != null;
+        }
+
+        public Foot left = new Foot(), right = new Foot();
+        [SerializeField] Transform hips;
+        float spinFade = 1f, spinSpeed;
+        Vector3 lastHipForward;
+        bool spinning;
+        /// <summary>옮겨 디딘 횟수(발소리와 먼지).</summary>
+        public int Steps { get; private set; }
+        /// <summary>지금 발이 묶여 있는 정도(0~1, 두 발 가운데 큰 쪽). 확인용.</summary>
+        public float Weight => Mathf.Max(left.weight, right.weight) * spinFade;
+
+        /// <summary>
+        /// 그 발의 발바닥 전체가 지금 땅에 닿아 있나(확인용. 발 고정을 꺼도 잴 수 있다):
+        /// 발목이 서 있을 때의 높이에서 tolerance(m) 안이고, 발바닥이 4도 넘게 기울지 않았고, 발가락이 꺾이지 않았다.
+        /// </summary>
+        public bool IsFlat(Foot f, Transform root, float tolerance = 0.5f)
+        {
+            if (!f.Bound || root == null) return false;
+            if (Mathf.Abs(f.foot.position.y - (root.position.y + f.ankleHeight)) > tolerance) return false;
+            if (Vector3.Angle(f.foot.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.up), Vector3.up) > 4f) return false;
+            return f.toes == null || Quaternion.Angle(f.toes.localRotation, f.toesRest) < 8f;
+        }
+
+        /// <summary>뼈를 알려 준다. 부르는 순간의 자세(모델의 처음 자세: 발바닥이 평평하게 땅에 있다)를 기준으로 삼는다. root는 보스의 발밑(땅 높이, 보스가 보는 방향).</summary>
+        public void Bind(Animator animator, Transform root)
+        {
+            if (animator == null || !animator.isHuman || root == null) return;
+            hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            BindFoot(left, animator, root, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes);
+            BindFoot(right, animator, root, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes);
+        }
+
+        static void BindFoot(Foot f, Animator animator, Transform root, HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones foot, HumanBodyBones toes)
+        {
+            f.upper = animator.GetBoneTransform(upper); f.lower = animator.GetBoneTransform(lower);
+            f.foot = animator.GetBoneTransform(foot); f.toes = animator.GetBoneTransform(toes);
+            if (!f.Bound) return;
+            f.restInRoot = Quaternion.Inverse(root.rotation) * f.foot.rotation;
+            if (f.toes != null) f.toesRest = f.toes.localRotation;
+            f.ankleHeight = f.foot.position.y - root.position.y;
+            f.home = Quaternion.Inverse(root.rotation) * (f.foot.position - root.position);
+        }
+
+        /// <summary>이번 프레임에 묶을 발. 걷는 동안, 뛰거나 미끄러져 들어오는 공격, 쓰러질 때는 풀어 둔다.</summary>
+        public void Want(bool leftFoot, bool rightFoot)
+        {
+            left.want = leftFoot ? 1f : 0f;
+            right.want = rightFoot ? 1f : 0f;
+        }
+
+        static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+
+        /// <summary>골반이 보는 쪽(두 다리가 붙은 자리를 잇는 선에 수직).</summary>
+        Vector3 HipForward(Transform root)
+        {
+            var across = Flat(right.upper.position - left.upper.position);
+            var forward = Vector3.Cross(across, Vector3.up);
+            return forward.sqrMagnitude > 1e-6f ? forward.normalized : root.forward;
+        }
+
+        /// <summary>발이 지금 가리키는 쪽(땅에 눕힌 것).</summary>
+        static Vector3 FootForward(Foot f, Transform root)
+        {
+            // 처음 자세에서 보스의 정면을 가리키던 발 기준의 방향.
+            var local = Quaternion.Inverse(f.restInRoot) * Vector3.forward;
+            var forward = Flat(f.foot.rotation * local);
+            return forward.sqrMagnitude > 1e-6f ? forward.normalized : root.forward;
+        }
+
+        static Quaternion FlatRotation(Foot f, Vector3 forward) => Quaternion.LookRotation(forward, Vector3.up) * f.restInRoot;
+
+        /// <summary>지금 동작이 발을 둔 자리에 그대로 묶는다(발바닥은 평평하게, 높이는 땅).</summary>
+        static void PlantHere(Foot f, Transform root)
+        {
+            var p = f.foot.position;
+            f.at = new Vector3(p.x, root.position.y + f.ankleHeight, p.z);
+            f.rotation = FlatRotation(f, FootForward(f, root));
+            f.planted = true;
+            f.stepTime = -1f;
+        }
+
+        /// <summary>뼈가 다 움직인 뒤에 부른다.</summary>
+        public void Apply(Transform root, float dt)
+        {
+            if (!enabled || hips == null || !left.Bound || !right.Bound || root == null) return;
+            float rate = dt / Mathf.Max(0.01f, blendSeconds);
+            var hipForward = HipForward(root);
+            // 골반이 빠르게 도는 동안(돌면서 베는 동작)은 묶지 않는다. 다리가 꼬인다. 천천히 트는 것은 묶은 채로 한 발씩 옮겨 디뎌 따라간다.
+            if (dt > 0f && lastHipForward != Vector3.zero)
+                spinSpeed = Mathf.Lerp(spinSpeed, Vector3.Angle(lastHipForward, hipForward) / dt, Mathf.Clamp01(dt * 15f));
+            lastHipForward = hipForward;
+            // 빠르게 돌아도 조금만 도는 것(가로 베기의 허리, 포의 반동)은 묶은 채로 받는다. 묶인 발에서 많이 돌아갔을 때만 푼다.
+            float offFeet = 0f;
+            foreach (var f in new[] { left, right })
+                if (f.planted) offFeet = Mathf.Max(offFeet, Vector3.Angle(Flat(f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward)), hipForward));
+            if (spinSpeed > spinRate && offFeet > twist * 0.8f) spinning = true; else if (spinSpeed < spinRate * 0.5f) spinning = false;
+            // 시간이 멈춰 있으면(dt = 0) 실행 중에는 그대로 두고, 에디터에서 사진을 찍을 때만 바로 맞춘다.
+            float jump = Application.isPlaying ? 0f : 1f;
+            spinFade = Mathf.MoveTowards(spinFade, spinning ? 0f : 1f, dt > 0f ? rate * 1.5f : jump);
+            foreach (var f in new[] { left, right })
+            {
+                f.weight = Mathf.MoveTowards(f.weight, f.want, dt > 0f ? rate : jump);
+                if ((f.weight <= 0f && f.want <= 0f) || spinFade <= 0f) f.planted = false;
+                else if (f.want > 0f && !f.planted && spinFade > 0f) PlantHere(f, root);
+            }
+            if (!left.planted && !right.planted) return;
+
+            // 다리가 닿지 않으면 골반을 디딘 자리 쪽으로 당긴다.
+            var shift = Vector3.zero;
+            foreach (var f in new[] { left, right })
+            {
+                if (!f.planted) continue;
+                float leg = Vector3.Distance(f.upper.position, f.lower.position) + Vector3.Distance(f.lower.position, f.foot.position);
+                var to = f.at - f.upper.position;
+                float over = to.magnitude - leg * reach;
+                if (over > 0f) shift += to.normalized * over * f.weight * spinFade;
+            }
+            shift = Vector3.ClampMagnitude(shift, pull);
+            if (shift.sqrMagnitude > 1e-8f) hips.position += shift;
+
+            // 그래도 닿지 않거나 몸이 발에서 너무 돌아갔으면 한 발씩 옮겨 디딘다.
+            foreach (var f in new[] { left, right })
+            {
+                var other = f == left ? right : left;
+                if (!f.planted) continue;
+                if (f.Stepping)
+                {
+                    f.stepTime += dt / Mathf.Max(0.05f, stepSeconds);
+                    float k = Mathf.Clamp01(f.stepTime);
+                    float ease = k * k * (3f - 2f * k);
+                    f.at = Vector3.Lerp(f.stepFrom, f.stepTo, ease) + Vector3.up * (stepHeight * Mathf.Sin(Mathf.PI * k));
+                    f.rotation = Quaternion.Slerp(f.stepFromRotation, f.stepToRotation, ease);
+                    if (k >= 1f) { f.stepTime = -1f; Steps++; }
+                    continue;
+                }
+                if (f.weight < 0.99f || other.Stepping) continue;
+                float leg = Vector3.Distance(f.upper.position, f.lower.position) + Vector3.Distance(f.lower.position, f.foot.position);
+                bool far = Vector3.Distance(f.upper.position, f.at) > leg * Mathf.Lerp(reach, 1f, 0.5f);
+                var toes = f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward);
+                bool turned = Vector3.Angle(Flat(toes), hipForward) > twist;
+                if (!far && !turned) continue;
+                // 옮겨 디딜 자리: 지금 골반 아래, 처음 자세의 발 너비로, 몸이 보는 쪽을 향해.
+                var facing = Quaternion.LookRotation(hipForward, Vector3.up);
+                var under = Flat((left.upper.position + right.upper.position) * 0.5f);
+                var home = under + facing * new Vector3(f.home.x, 0f, f.home.z - (left.home.z + right.home.z) * 0.5f);
+                f.stepFrom = f.at; f.stepFromRotation = f.rotation;
+                f.stepTo = new Vector3(home.x, root.position.y + f.ankleHeight, home.z);
+                f.stepToRotation = FlatRotation(f, hipForward);
+                f.stepTime = 0f;
+            }
+
+            foreach (var f in new[] { left, right })
+            {
+                float w = f.planted ? f.weight * spinFade : 0f;
+                if (w <= 0.001f) continue;
+                Solve(f, f.at, f.rotation, w * w * (3f - 2f * w), root, hipForward);
+            }
+        }
+
+        /// <summary>다리 두 마디를 굽혀 발목을 target에 놓고 발을 rotation으로 돌린다. 무릎이 굽는 쪽은 동작의 것을 따른다.</summary>
+        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward)
+        {
+            Vector3 a = f.upper.position, b = f.lower.position, c = f.foot.position;
+            var animated = f.foot.rotation;
+            var goal = Vector3.Lerp(c, target, w);
+            float ab = Vector3.Distance(a, b), bc = Vector3.Distance(b, c);
+            var reachTo = goal - a;
+            float d = Mathf.Clamp(reachTo.magnitude, Mathf.Abs(ab - bc) + 0.01f, ab + bc - 0.01f);
+            var direction = reachTo.sqrMagnitude > 1e-8f ? reachTo.normalized : Vector3.down;
+            var leg = c - a;
+            var legDirection = leg.sqrMagnitude > 1e-8f ? leg.normalized : Vector3.down;
+            var pole = (b - a) - Vector3.Project(b - a, legDirection);
+            // 동작에서 다리가 거의 펴져 있으면 무릎이 굽는 쪽이 뚜렷하지 않아 프레임마다 뒤집힐 수 있다. 그럴수록 "몸이 보는 쪽"을 따른다.
+            float trust = Mathf.Clamp01(pole.magnitude / Mathf.Max(0.01f, ab * 0.2f));
+            var steady = hipForward - Vector3.Project(hipForward, direction);
+            steady = steady.sqrMagnitude > 1e-6f ? steady.normalized : root.forward;
+            if (pole.sqrMagnitude < 1e-6f) pole = steady;
+            pole = Quaternion.FromToRotation(legDirection, direction) * pole.normalized;
+            pole -= Vector3.Project(pole, direction);
+            pole = pole.sqrMagnitude > 1e-8f ? pole.normalized : steady;
+            pole = (pole * trust + steady * (1f - trust)).normalized;
+            // 무릎은 몸의 뒤쪽으로 굽지 않는다.
+            float behind = 0.1f - Vector3.Dot(pole, steady);
+            if (behind > 0f) pole = (pole + steady * (behind * 2f)).normalized;
+            float along = (ab * ab - bc * bc + d * d) / (2f * d);
+            float side = Mathf.Sqrt(Mathf.Max(0f, ab * ab - along * along));
+            var knee = a + direction * along + pole * side;
+            f.upper.rotation = Quaternion.FromToRotation(b - a, knee - a) * f.upper.rotation;
+            f.lower.rotation = Quaternion.FromToRotation(f.foot.position - f.lower.position, a + direction * d - f.lower.position) * f.lower.rotation;
+            f.foot.rotation = Quaternion.Slerp(animated, rotation, w);
+            if (f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, w);
+        }
+    }
+}

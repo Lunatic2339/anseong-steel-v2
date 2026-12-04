@@ -475,6 +475,8 @@ namespace Anseong.EditorTools
             motion.Bind(animator, hand, blade, edge, sword, BossSwordLength);
             // 목과 머리는 모델의 처음 자세에 거의 고정한다(사람의 목 움직임을 그대로 받으면 머리가 몸통 안으로 파묻힌다).
             motion.BindNeck(animator.GetBoneTransform(HumanBodyBones.Neck), animator.GetBoneTransform(HumanBodyBones.Head));
+            // 발 고정: 지금(모델의 처음 자세, 발바닥이 땅에 평평하다)의 발 자리와 방향을 기준으로 삼는다.
+            motion.feet.Bind(animator, root);
             motion.idle = idle;
             motion.walk = aForward ? a : b;
             motion.walkBack = aForward ? b : a;
@@ -758,7 +760,9 @@ namespace Anseong.EditorTools
                 }
 
                 // 환경 변수 BOSS_STRIP=cannon: 아래의 장면 사진(둘이 하던 때의 순서라 1인 게임에서는 중간에 멈춘다)을 건너뛰고 포격의 연속 사진만 찍는다.
-                bool cannonOnly = System.Environment.GetEnvironmentVariable("BOSS_STRIP") == "cannon";
+                // BOSS_STRIP=slam,swing,sweep,kick,bigslam,cannon 처럼 여럿을 적을 수 있다.
+                var onlyStrips = (System.Environment.GetEnvironmentVariable("BOSS_STRIP") ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+                bool cannonOnly = onlyStrips.Length > 0;
                 if (!cannonOnly)
                 {
                 Until(st => st.gruntStep == GruntStep.Idle, "보스가 섬");
@@ -951,10 +955,39 @@ namespace Anseong.EditorTools
                 {
                     Directory.CreateDirectory(folder + "/strips");
                     var jumps = new List<string>();
-                    var bossMotion = Object.FindAnyObjectByType<BossMotion>();
-                    var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>();
-                    var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>() : new Transform[0];
+                    // 보스가 아직 나오지 않았으면 꺼져 있다. 꺼진 것도 찾는다.
+                    var bossMotion = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
+                    // 환경 변수 BOSS_FEET_FREE=1: 발 고정을 끄고 찍는다(견주어 볼 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1") bossMotion.feet.enabled = false;
+                    var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+                    var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>(true) : new Transform[0];
                     var before = new Quaternion[bones.Length];
+                    // 발바닥이 붙어 있는지: 틱마다 두 발이 다 평평하게 닿아 있었는지와, 닿은 채로 발이 땅 위를 움직인 거리를 센다.
+                    int flatTicks = 0, allTicks = 0; float slid = 0f;
+                    var lastAnkle = new Vector3[2]; var wasFlat = new bool[2];
+                    void FeetTick()
+                    {
+                        if (bossMotion == null) return;
+                        var lockFeet = bossMotion.feet;
+                        bool all = true;
+                        for (int f = 0; f < 2; f++)
+                        {
+                            var foot = f == 0 ? lockFeet.left : lockFeet.right;
+                            bool flat = lockFeet.IsFlat(foot, bossMotion.transform);
+                            if (!foot.Bound) continue;
+                            var at = foot.foot.position; at.y = 0f;
+                            if (flat && wasFlat[f]) slid += Vector3.Distance(at, lastAnkle[f]);
+                            lastAnkle[f] = at; wasFlat[f] = flat;
+                            all &= flat;
+                        }
+                        allTicks++;
+                        if (all) flatTicks++;
+                    }
+                    void FeetReport(string name)
+                    {
+                        jumps.Add($"{name}	두 발바닥이 다 붙어 있던 시간 {(allTicks > 0 ? 100f * flatTicks / allTicks : 0f):0}%	붙은 채 움직인 거리 {slid:0.0}m	({allTicks * 0.02f:0.0}초)");
+                        flatTicks = allTicks = 0; slid = 0f; wasFlat[0] = wasFlat[1] = false;
+                    }
                     void Strip(string name, params GruntAttack[] attacks)
                     {
                         Special(attacks);
@@ -988,10 +1021,12 @@ namespace Anseong.EditorTools
                                 before[i] = bones[i].localRotation;
                             }
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            FeetTick();
                             if (session.State.gruntStep != GruntStep.Rise && session.State.gruntStep != GruntStep.Hold) left = true;
                             if (left && (session.State.gruntStep == GruntStep.Idle || session.State.gruntStep == GruntStep.Rise)) break;
                         }
                         jumps.Add($"{name}	frames={frame}");
+                        FeetReport(name);
                     }
                     // 발: 로봇이 뒤로, 그다음 옆으로 걸을 때 보스가 따라오는 모습. 발 동작을 튼 빠르기도 같이 적는다.
                     void Walk(string name, Vector3 direction)
@@ -1056,16 +1091,22 @@ namespace Anseong.EditorTools
                                 before[i] = bones[i].localRotation;
                             }
                             if (worst > 20f) jumps.Add($"cannon	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            FeetTick();
                             if (tick > 100 && !session.State.gruntAiming && session.State.shells.Count == 0 && session.State.gruntStep == GruntStep.Idle) break;
                         }
                         standOpen = false;
                         jumps.Add($"cannon	frames={frame}");
+                        FeetReport("cannon");
                     }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
-                        CannonStrip();
-                        File.WriteAllLines(folder + "/strips/jumps-cannon.txt", jumps);
+                        foreach (var which in onlyStrips)
+                        {
+                            if (which == "cannon") CannonStrip();
+                            else if (System.Enum.TryParse(which, true, out GruntAttack one)) Strip(which, one);
+                        }
+                        File.WriteAllLines(folder + "/strips/jumps-" + string.Join("-", onlyStrips) + (System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1" ? "-free" : "") + ".txt", jumps);
                     }
                     else
                     {
