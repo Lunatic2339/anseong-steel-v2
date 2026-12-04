@@ -380,7 +380,11 @@ namespace Anseong.Skirmish
                         // 속임 베기의 쪽과 큰 내려베기의 때는 P2가 불러 줘야 한다. 여기서는 알려 주지 않는다.
                         switch (st.gruntAttack)
                         {
-                            case GruntAttack.Feint: state = "속임수\n지원을 들어라"; break;
+                            case GruntAttack.Feint: state = s.singlePlayer ? "속임수\n칼을 봐라" : "속임수\n지원을 들어라"; break;
+                            case GruntAttack.Kick: state = "발차기\n막아라"; break;
+                            case GruntAttack.Sweep: state = "회전 베기\n뒤로 빠져라"; break;
+                            case GruntAttack.JumpSlam: state = "뛰어 내려찍기\n벗어나라"; break;
+                            case GruntAttack.Slide: state = "쫓아온다\n오른쪽 막아라"; break;
                             case GruntAttack.AimHeli: state = "헬기 조준\n오른쪽 막아라"; break;
                             case GruntAttack.CallSwarm: state = "드론 떼\n온다"; break;
                             case GruntAttack.BigSlam: state = "큰 일격\n맞춰 막아라"; break;

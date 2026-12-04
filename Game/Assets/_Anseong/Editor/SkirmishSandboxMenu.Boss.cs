@@ -423,6 +423,15 @@ namespace Anseong.EditorTools
                 ? new BossMotion.Move { clip = overhead, ready = 0.15f, hit = 0.5f, holdUntil = 0.3f, holdSpeed = 0.25f }
                 : new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.3f, hit = 0.62f };
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
+            // 1인 보스의 공격(2026-12-04). 지점은 BossMotionBlade로 잰 값(Logs/boss-blade.txt)이다.
+            // 발차기: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
+            motion.kick = new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
+            // 회전 베기: 동작의 앞쪽 첫 베기(0.25)는 쓰지 않고, 몸을 돌려 크게 쓸어 내는 둘째 베기(칼끝이 가장 빠른 0.60~0.65)만 쓴다.
+            motion.sweep = new BossMotion.Move { clip = Clip("GS_high_spin_attack_1"), start = 0.3f, ready = 0.47f, hit = 0.64f };
+            // 뛰어 내려찍기: 0.30에 발이 뜨고 0.55에 칼끝이 가장 빠르다(내려앉으며 벤다).
+            motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
+            // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
+            motion.slide = new BossMotion.Move { clip = Clip("GS_slide_attack_1"), ready = 0.42f, hit = 0.66f };
             // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
             // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
             motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.25f, hit = 0.25f, holdUntil = 0.65f, holdSpeed = 0.4f };

@@ -250,7 +250,11 @@ namespace Anseong.Skirmish
                 bool big = telegraph && attack == GruntAttack.BigSlam;
                 bool good = Good(st, 1);
                 // 실수: 큰 내려베기를 미리 막아 버린다(틈이 안 난다), 돌진을 못 피한다.
+                // 뛰어 내려찍기도 잘할 때는 딱 맞추거나 빠지고, 못할 때는 미리 막아 절반을 맞는다.
+                bool jump = telegraph && attack == GruntAttack.JumpSlam, sweep = telegraph && attack == GruntAttack.Sweep;
+                // 빠질 수 없을 때(방금 빠졌다)는 딱 맞춰 막는다.
                 bool guard = big ? st.gruntImpactIn <= (good ? 0.2f : 1.2f)
+                    : jump || sweep ? !good || (st.dashCool > 0f && st.gruntImpactIn <= 0.2f)
                     : telegraph ? attack != GruntAttack.Thrust && attack != GruntAttack.CallSwarm : incoming != null;
                 bool step = good && telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
                 bool atShell = incoming != null && !telegraph;
@@ -259,6 +263,8 @@ namespace Anseong.Skirmish
                 // 세 번에 한 번쯤은 보통 일격을 막지 않고 뒤로 확 빠져서 헛치게 한다(빠지기가 있는 장면에서만).
                 bool dash = s.dashDistance > 0f && good && telegraph && (attack == GruntAttack.Slam || attack == GruntAttack.Swing)
                             && st.gruntImpactIn <= 0.45f && Chance(st, 5, 0.34f);
+                // 회전 베기는 닿기 직전에 뒤로 빠지고, 뛰어 내려찍기는 뛰어오른 뒤에 그 자리를 벗어난다.
+                dash |= s.dashDistance > 0f && good && st.dashCool <= 0f && (sweep && st.gruntImpactIn <= 0.5f || jump && st.gruntStep == GruntStep.Strike && st.gruntImpactIn <= 0.7f);
                 if (dash) guard = false;
                 return new MechInput
                 {

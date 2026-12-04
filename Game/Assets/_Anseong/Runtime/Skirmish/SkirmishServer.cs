@@ -113,7 +113,7 @@ namespace Anseong.Skirmish
             Debug.LogWarning($"[Skirmish] 공중포대 사수 나감(클라이언트 {clientId})", this);
         }
 
-        bool Solo => bootstrap == null || bootstrap.Mode == SessionMode.SoloBothArms;
+        bool Solo => settings.singlePlayer || bootstrap == null || bootstrap.Mode == SessionMode.SoloBothArms;
 
         void Update()
         {

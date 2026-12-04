@@ -72,6 +72,10 @@ namespace Anseong.Skirmish
         public Move slam = new Move(), swing = new Move(), bigSlam = new Move(), thrust = new Move();
         [Tooltip("속임 베기의 예고(대검을 몸 앞에 세움), 헬기를 노림(앞으로 가리킴), 자폭 떼 부르기(들었다가 땅으로 내리침). 받은 동작 파일에서 고른 것이다.")]
         public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
+        [Tooltip("1인 보스의 공격: 발차기, 회전 베기, 뛰어 내려찍기, 미끄러져 들어오며 베기. 지점은 BossMotionBlade로 잰 값이다.")]
+        public Move kick = new Move(), sweep = new Move(), jumpSlam = new Move(), slide = new Move();
+        [Min(0f), Tooltip("1인 게임의 속임 베기: 닿기 이만큼(초) 전까지는 반대쪽 베기의 드는 동작을 보여 주고, 그때부터 진짜 쪽으로 대검을 넘긴다. P1이 칼이 넘어가는 것을 보고 막는다.")]
+        public float feintSwitch = 0.9f;
         [Range(0f, 1f), Tooltip("튕겨난 동안 멈춰 있는 지점(비틀거림 동작 길이에 대한 비율).")] public float staggerHold = 0.4f;
         [Range(0f, 1f), Tooltip("마무리의 일격을 맞고 넘어가기 시작해 멈춰 있는 지점(쓰러짐 동작 길이에 대한 비율).")] public float blowHold = 0.3f;
 
@@ -124,11 +128,17 @@ namespace Anseong.Skirmish
             animator = bossAnimator; hand = swordHand; bladeAxis = blade; edgeAxis = edge; sword = swordRoot; swordLength = length;
         }
 
-        Move For(GruntAttack attack, GruntStep step, PilotSide side)
+        Move For(GruntAttack attack, GruntStep step, PilotSide side, float impactIn, bool single)
         {
             switch (attack)
             {
                 case GruntAttack.Feint:
+                    if (single && slam.Has && swing.Has)
+                    {
+                        // 1인 게임: 등 뒤의 불을 봐 줄 사람이 없다. 반대쪽으로 드는 척하다가 진짜 쪽으로 대검을 넘긴다.
+                        bool real = step == GruntStep.Strike || step == GruntStep.Recover || impactIn <= feintSwitch;
+                        return (side == PilotSide.Left) == real ? slam : swing;
+                    }
                     if (!feint.Has) return null;
                     // 예고는 세운 자세, 베는 순간부터는 실제로 오는 쪽의 베기.
                     return step == GruntStep.Strike || step == GruntStep.Recover ? (side == PilotSide.Left ? slam : swing) : feint;
@@ -138,6 +148,10 @@ namespace Anseong.Skirmish
                 case GruntAttack.Swing: return swing;
                 case GruntAttack.BigSlam: return bigSlam.Has ? bigSlam : slam;
                 case GruntAttack.Thrust: return thrust;
+                case GruntAttack.Kick: return kick;
+                case GruntAttack.Sweep: return sweep.Has ? sweep : swing;
+                case GruntAttack.JumpSlam: return jumpSlam.Has ? jumpSlam : bigSlam.Has ? bigSlam : slam;
+                case GruntAttack.Slide: return slide.Has ? slide : swing;
                 default: return null;
             }
         }
@@ -148,7 +162,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -207,7 +221,7 @@ namespace Anseong.Skirmish
             bool rising = step == GruntStep.Rise || step == GruntStep.Hold || (!dead && st.finale != FinaleStep.None);
             if (!rising) riseClip = -1;
 
-            var move = For(st.gruntAttack, step, st.gruntSide);
+            var move = For(st.gruntAttack, step, st.gruntSide, st.gruntImpactIn, s.singlePlayer);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             traceAttack = st.gruntAttack;
 #endif

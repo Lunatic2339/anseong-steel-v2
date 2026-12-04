@@ -182,6 +182,8 @@ namespace Anseong.Skirmish
         [Header("보스전 앞 장면 (기획안 5절의 장면 0, 1, 2. 모두 실제 초)")]
         [Tooltip("켜면 보스가 나오기 전에 준비, 자폭 드론 여섯, 등장 영상 자리를 거친다. 운영자가 N으로 넘길 수 있다.")]
         public bool intro;
+        [Tooltip("1인 게임(2026-12-04 선우): 헬기와 P2가 없다. 규칙은 혼자 하는 갈래로 돌고, 헬기의 모습과 소리, P2에게 하는 말을 끈다.")]
+        public bool singlePlayer;
         [Tooltip("P2의 헬기가 떠오르기 시작하는 자리(로봇 오른발 옆).")]
         public Vector3 gunnerStart;
         [Min(0f), Tooltip("떠오르는 데 걸리는 시간. 0이면 처음부터 제자리에 있다(멀미가 나면 0으로).")]
@@ -373,6 +375,7 @@ namespace Anseong.Skirmish
             {
                 mechStart = mech,
                 mechYaw = yaw,
+                singlePlayer = true,
                 // 로봇이 걷는다(2026-12-01 선우): 앞뒤와 옆으로 스틱 이동. 방향은 사람이 몸을 돌려 정한다. 옆으로 튕겨 비키는 한 걸음은 뺀다.
                 // 마당: 로봇의 처음 자리에서 왼쪽 18, 오른쪽 6, 뒤로 14, 앞으로 10.
                 // 오른쪽(헬기 쪽)이 좁은 까닭: 헬기 바로 밑으로 들어가면 P2의 눈에서 기수에 가려 로봇도 보스도 안 보인다(2026-12-02 P2 화면에서 확인).
@@ -411,7 +414,8 @@ namespace Anseong.Skirmish
                 gruntHeight = 35f,
                 gruntRadius = 8f,
                 lowHullBelow = 30f,
-                droneEvery = 12f,
+                // 1인 게임: 싸우는 동안에는 자폭 드론이 오지 않는다(떨어뜨릴 사람이 없다). 보스가 나오기 전의 드론 장면은 그대로다.
+                droneEvery = 0f,
                 droneFrom = mech + facing * new Vector3(-25f, 45f, 170f),
                 grunts = new[]
                 {
@@ -420,23 +424,25 @@ namespace Anseong.Skirmish
                         start = mech + facing * new Vector3(0f, 0f, 22f), endAtHp = 60f, finale = true,
                         acts = new[]
                         {
-                            // 같은 특별한 공격이 두 번 이어지지 않게 기본 공격 사이에 끼운다. 헬기를 노림과 자폭 떼는 한 번씩만 나온다.
+                            // 막마다 쓸 수 있는 공격이 늘고 템포가 빨라진다(2026-12-04, 1인 보스). 목록은 순서가 아니라 '이 막에서 쓸 수 있는 공격'이다.
+                            // 2막: 속임 베기, 뛰어 내려찍기, 딱 맞춰야 하는 큰 내려베기가 더해진다.
                             new GruntAct
                             {
-                                belowHp = 800f, droneEvery = 10f,
+                                belowHp = 800f, tempo = 1.25f,
                                 attacks = new[]
                                 {
-                                    GruntAttack.Slam, GruntAttack.Feint, GruntAttack.Swing, GruntAttack.AimHeli, GruntAttack.Slam, GruntAttack.Feint,
-                                    GruntAttack.CallSwarm, GruntAttack.Swing, GruntAttack.Feint, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Feint,
+                                    GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
+                                    GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam,
                                 },
                             },
+                            // 3막: 검과 방패를 잃은 로봇에게 전부 쓴다. 막을 수 없는 돌진이 더해지고 가장 빠르다.
                             new GruntAct
                             {
-                                belowHp = 400f, droneEvery = 6f, breakWeapons = true,
+                                belowHp = 400f, tempo = 1.12f, breakWeapons = true,
                                 attacks = new[]
                                 {
-                                    GruntAttack.Slam, GruntAttack.BigSlam, GruntAttack.Swing, GruntAttack.Thrust, GruntAttack.Feint,
-                                    GruntAttack.Slam, GruntAttack.BigSlam, GruntAttack.Swing, GruntAttack.Feint, GruntAttack.Thrust,
+                                    GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
+                                    GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Thrust,
                                 },
                             },
                         },
@@ -445,7 +451,10 @@ namespace Anseong.Skirmish
                             hp = 1200f, soloHp = 900f,
                             // 예고 1.2초 = 올림 0.4 + 멈춤 0.5 + 내려침 0.3.
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
-                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam },
+                            // 1막: 좌우 베기와 그 연속기, 끊는 발차기, 뒤로 빠져야 하는 회전 베기, 쫓아 들어오는 미끄러져 베기.
+                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide },
+                            // 연속기: 가운데 일격은 막아도 끊기지 않고, 마지막을 막거나 딱 맞춰 막아야 틈이 난다.
+                            comboFlow = true,
                             openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true, specialsOnce = false,
                             // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 2.5초 틈이 열린다.
                             // 검 한 번이 40이라 여섯 번, P2의 포가 같이 쏘면 더 빨리. 공격을 마치고 서 있을 때만 무너지므로 보스의 공격은 그대로 막아야 한다.
@@ -486,6 +495,8 @@ namespace Anseong.Skirmish
         public float belowHp = 1f;
         [Min(0f), Tooltip("이 막에서 자폭 드론이 오는 간격(초). 0이면 droneEvery 그대로.")]
         public float droneEvery;
+        [Min(0f), Tooltip("이 막의 템포(1보다 크면 느리다). 0이면 처음 값 그대로.")]
+        public float tempo;
         [Tooltip("이 막의 공격 순서. 비어 있으면 앞의 것을 그대로 쓴다.")]
         public GruntAttack[] attacks = new GruntAttack[0];
         [Tooltip("이 막에 들어갈 때 물러서는 대신 한 번 크게 내려쳐 로봇의 검과 방패를 부순다(피해 없음).")]

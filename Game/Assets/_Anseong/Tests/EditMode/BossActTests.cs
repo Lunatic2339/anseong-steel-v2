@@ -23,6 +23,8 @@ namespace Anseong.Tests
             spec.tempo = 1f;
             spec.toughness = 1f;
             spec.damageScale = 1f; spec.recoil = 0f;
+            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam };
+            spec.comboFlow = false;
             return spec;
         }
 
@@ -193,6 +195,160 @@ namespace Anseong.Tests
             Assert.AreEqual(spec.recoil, far - near, 1f);
         }
 
+        // ── 1인 보스의 공격(2026-12-04) ──
+
+        static GruntDuel One(GruntAttack attack, float away = 22f)
+        {
+            var spec = BossSpec();
+            spec.attacks = new[] { attack };
+            spec.firstTimeScale = 1f;
+            return new GruntDuel(Robot + Vector3.forward * away, spec, null) ;
+        }
+
+        /// <summary>닿는 순간까지 돌리고 그 틱의 사건을 돌려준다. robot은 그 순간까지 로봇이 있을 자리를 정한다.</summary>
+        static List<GruntEventKind> ToImpact(GruntDuel g, System.Func<GruntDuel, Vector3> robot, System.Func<GruntDuel, bool> guard, PilotSide side = PilotSide.Right)
+        {
+            for (float t = 0f; t < 30f; t += Dt)
+            {
+                bool striking = g.Step == GruntStep.Strike;
+                g.Tick(Dt, robot(g), guard(g), side);
+                if (striking && g.Step != GruntStep.Strike) return g.Events.Select(e => e.Kind).ToList();
+            }
+            Assert.Fail("닿지 않음. 상태: " + g.Step);
+            return null;
+        }
+
+        [Test]
+        public void 발차기는_어느_쪽으로든_막으면_되고_막아도_틈은_나지_않는다()
+        {
+            var g = One(GruntAttack.Kick);
+            var seen = ToImpact(g, _ => Robot, _ => true, PilotSide.Left);
+            CollectionAssert.Contains(seen, GruntEventKind.Blocked);
+            Assert.AreEqual(GruntStep.Recover, g.Step);
+            g = One(GruntAttack.Kick);
+            ToImpact(g, _ => Robot, _ => false);
+            Assert.AreEqual(g.Spec.kickDamage, g.Events.First(e => e.Kind == GruntEventKind.RobotHit).Amount, 0.01f);
+        }
+
+        [Test]
+        public void 회전_베기는_막아도_절반이_들어오고_뒤로_빠지면_긴_틈이_난다()
+        {
+            var g = One(GruntAttack.Sweep);
+            ToImpact(g, _ => Robot, _ => true);
+            Assert.AreEqual(g.Spec.sweepDamage * 0.5f, g.Events.First(e => e.Kind == GruntEventKind.RobotHit).Amount, 0.01f);
+            // 닿기 0.3초 전에 10을 물러난다.
+            g = One(GruntAttack.Sweep);
+            var at = g.Position;
+            var seen = ToImpact(g, x => x.Step == GruntStep.Strike && x.ImpactIn < 0.3f ? Robot + Vector3.back * 10f : Robot, _ => false);
+            CollectionAssert.Contains(seen, GruntEventKind.Whiffed);
+            Assert.AreEqual(GruntStep.Stagger, g.Step);
+            Assert.AreEqual(g.Spec.sweepStagger, g.Timer, 0.05f);
+            for (int i = 0; i < 20; i++) g.Tick(Dt, Robot + Vector3.back * 10f, false, PilotSide.Left);
+            Assert.Less(Vector3.Distance(at, g.Position), 0.5f, "헛친 것이지 튕겨난 것이 아니다: 밀려나지 않는다");
+        }
+
+        [Test]
+        public void 뛰어_내려찍기는_뛰는_순간의_자리로_떨어지고_벗어나면_헛친다()
+        {
+            // 멀리(45)서 뛰어 들어온다.
+            var g = One(GruntAttack.JumpSlam, 45f);
+            var seen = ToImpact(g, _ => Robot, _ => false);
+            CollectionAssert.Contains(seen, GruntEventKind.RobotHit);
+            Assert.AreEqual(g.Spec.jumpDamage, g.Events.First(e => e.Kind == GruntEventKind.RobotHit).Amount, 0.01f);
+            Assert.AreEqual(g.Spec.jumpLand, Vector3.Distance(g.Position, Robot), 0.5f, "로봇 앞에 내려앉는다");
+            // 뛰어오른 뒤에 옆으로 10을 벗어난다.
+            g = One(GruntAttack.JumpSlam, 45f);
+            seen = ToImpact(g, x => x.Step == GruntStep.Strike ? Robot + Vector3.right * 10f : Robot, _ => false);
+            CollectionAssert.Contains(seen, GruntEventKind.Whiffed);
+            CollectionAssert.DoesNotContain(seen, GruntEventKind.RobotHit);
+            Assert.AreEqual(GruntStep.Stagger, g.Step);
+            Assert.AreEqual(g.Spec.jumpLand, Vector3.Distance(g.Position, Robot), 0.5f, "뛰는 순간 로봇이 있던 자리로 떨어졌다");
+        }
+
+        [Test]
+        public void 미끄러져_베기는_물러난_로봇을_쫓아_들어와서_닿는다()
+        {
+            // 보스가 대검을 드는 것을 보고 로봇이 12를 물러난다. 보통 베기면 닿지 않는다.
+            var back = Robot + Vector3.back * 12f;
+            System.Func<GruntDuel, Vector3> retreat = x => x.Telegraphing ? back : Robot;
+            var g = One(GruntAttack.Swing);
+            CollectionAssert.Contains(ToImpact(g, retreat, _ => false), GruntEventKind.Whiffed);
+            g = One(GruntAttack.Slide);
+            var seen = ToImpact(g, retreat, _ => true, PilotSide.Right);
+            CollectionAssert.DoesNotContain(seen, GruntEventKind.Whiffed);
+            Assert.AreEqual(GruntStep.Stagger, g.Step, "오른쪽으로 막으면 튕겨난다");
+            Assert.AreEqual(22f, Vector3.Distance(g.Position, back), 0.5f, "맞붙는 거리까지 들어왔다");
+        }
+
+        [Test]
+        public void 연속기의_가운데는_막아도_끊기지_않고_마지막을_막아야_틈이_난다()
+        {
+            var spec = ThinkingSpec(5);
+            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
+            spec.lure = 0f;
+            Assert.IsTrue(spec.comboFlow);
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null);
+            int flowed = 0, opened = 0, hits = 0;
+            for (float t = 0f; t < 120f; t += Dt)
+            {
+                bool striking = g.Step == GruntStep.Strike;
+                int left = g.PlannedLeft;
+                // 미리 막고 있는다(딱 맞춘 것이 아니다).
+                g.Tick(Dt, Robot, true, g.Side);
+                if (!striking || g.Step == GruntStep.Strike) continue;
+                hits += g.Events.Count(e => e.Kind == GruntEventKind.RobotHit);
+                if (g.Step == GruntStep.Recover) { flowed++; Assert.Greater(left, 0, "틈이 나지 않은 것은 묶음의 가운데였다"); }
+                if (g.Step == GruntStep.Stagger) { opened++; Assert.AreEqual(0, left, "틈이 난 것은 묶음의 마지막이었다"); }
+            }
+            Assert.AreEqual(0, hits);
+            Assert.Greater(flowed, 5);
+            Assert.Greater(opened, 5);
+        }
+
+        [Test]
+        public void 연속기를_딱_맞춰_막으면_그_자리에서_끊긴다()
+        {
+            var spec = ThinkingSpec(5);
+            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
+            spec.lure = 0f;
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null);
+            int parried = 0;
+            for (float t = 0f; t < 60f; t += Dt)
+            {
+                bool striking = g.Step == GruntStep.Strike;
+                // 닿기 0.15초 전에 막는다.
+                g.Tick(Dt, Robot, striking && g.ImpactIn <= 0.15f, g.Side);
+                if (!striking || g.Step == GruntStep.Strike) continue;
+                Assert.AreEqual(GruntStep.Stagger, g.Step);
+                Assert.AreEqual(0, g.PlannedLeft);
+                parried++;
+            }
+            Assert.Greater(parried, 5);
+        }
+
+        [Test]
+        public void 일인_보스는_막마다_쓸_수_있는_공격이_늘고_빨라진다()
+        {
+            var settings = SkirmishSettings.BossAct1();
+            Assert.IsTrue(settings.singlePlayer);
+            var wave = settings.grunts[0];
+            CollectionAssert.DoesNotContain(wave.spec.attacks, GruntAttack.AimHeli);
+            Assert.Greater(wave.acts[0].attacks.Length, wave.spec.attacks.Length);
+            Assert.Greater(wave.acts[1].attacks.Length, wave.acts[0].attacks.Length);
+            foreach (var act in wave.acts) CollectionAssert.DoesNotContain(act.attacks, GruntAttack.AimHeli);
+            Assert.Less(wave.acts[0].tempo, wave.spec.tempo);
+            Assert.Less(wave.acts[1].tempo, wave.acts[0].tempo);
+            // 실제 판: 1막에서 새 공격이 다 나온다.
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, wave.spec, null, true);
+            var seen = new HashSet<GruntAttack>();
+            for (float t = 0f; t < 180f; t += Dt)
+            {
+                g.Tick(Dt, Robot, true, g.Side);
+                foreach (var e in g.Events) if (e.Kind == GruntEventKind.TelegraphStarted) seen.Add(e.Attack);
+            }
+            CollectionAssert.IsSubsetOf(wave.spec.attacks, seen.ToList());
+        }
+
         [Test]
         public void P2가_짚은_땅이_3초_남는다()
         {
@@ -231,7 +387,7 @@ namespace Anseong.Tests
             // 벽: 로봇 둘레 좌우 40, 앞 80, 뒤 10.
             g.Bounds = p => new Vector3(Mathf.Clamp(p.x, Robot.x - 40f, Robot.x + 40f), p.y, Mathf.Clamp(p.z, Robot.z - 10f, Robot.z + 80f));
             float farthest = 0f;
-            for (float t = 0f; t < 120f; t += Dt)
+            for (float t = 0f; t < 240f; t += Dt)
             {
                 g.Tick(Dt, Robot, true, g.Side);
                 var p = g.Position;
@@ -396,11 +552,13 @@ namespace Anseong.Tests
             return t;
         }
 
-        static SkirmishSession Act1(bool solo = false)
+        static SkirmishSession Act1(bool solo = false, float refill = 1f)
         {
             // 규칙의 숫자를 재는 시험이다: 맷집 1(피해가 그대로 들어간다).
             var plain = SkirmishSettings.BossAct1();
             plain.grunts[0].spec.toughness = 1f;
+            // 막이 바뀌는 순간의 수치를 재는 시험이다: 내구도는 가득 채운다.
+            plain.actRefill = refill;
             var s = new SkirmishSession(plain) { Solo = solo };
             s.SetReady(true, true);
             return s;
@@ -596,7 +754,7 @@ namespace Anseong.Tests
         [Test]
         public void 체력_800에서_2막이_되고_깎인_내구도의_절반이_돌아온다()
         {
-            var s = Act1();
+            var s = Act1(refill: 0.5f);
             // 처음 몇 초는 막지 않아 내구도를 깎아 둔다.
             Play(s, 6f, mech: false, gunner: false);
             Assert.Less(s.State.hull, 100f);
@@ -646,6 +804,8 @@ namespace Anseong.Tests
         {
             var settings = SkirmishSettings.BossAct1();
             settings.grunts[0].spec.toughness = 1f;
+            // 둘이 하는 판의 규칙이다(1인 게임의 보스전에는 드론이 없다).
+            settings.droneEvery = 12f; settings.grunts[0].acts[0].droneEvery = 10f;
             // 말이 필요한 예고 중에는 드론이 뜨지 않으니 기본 공격만 남기고 본다.
             settings.grunts[0].acts[0].attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
             var s = new SkirmishSession(settings);
@@ -1301,6 +1461,8 @@ namespace Anseong.Tests
         {
             var settings = SkirmishSettings.BossAct1();
             settings.grunts[0].spec.toughness = 1f;
+            // 둘이 하는 판의 규칙이다(1인 게임의 보스전에는 드론이 없다).
+            settings.droneEvery = 12f;
             // 보스의 공격은 빼고 드론만 본다.
             settings.grunt.idleSeconds = 1000f;
             var s = new SkirmishSession(settings);
@@ -1316,6 +1478,7 @@ namespace Anseong.Tests
         {
             var settings = SkirmishSettings.BossAct1();
             settings.grunts[0].spec.toughness = 1f;
+            settings.droneEvery = 12f;
             settings.grunt.idleSeconds = 1000f;
             var s = new SkirmishSession(settings);
             s.SetReady(true, true);

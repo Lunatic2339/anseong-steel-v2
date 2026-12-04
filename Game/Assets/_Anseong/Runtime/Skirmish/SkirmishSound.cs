@@ -197,7 +197,7 @@ namespace Anseong.Skirmish
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
             bool fightStage = st.stage == SceneStage.None || st.stage == SceneStage.Fight;
             Loop(musicSource, music, playMusic && boss && fighting && fightStage, st.mech, true, musicVolume, dt, 0.5f);
-            Loop(rotorSource, heliRotor, true, SkirmishSession.GunnerAt(st, s), gunner, gunner ? 0.55f : 1f, dt, 1f);
+            Loop(rotorSource, heliRotor, !s.singlePlayer, SkirmishSession.GunnerAt(st, s), gunner, gunner ? 0.55f : 1f, dt, 1f);
             Loop(cannonSource, cannonLoop, Time.time < cannonUntil, s.gunnerPost, gunner, gunner ? 0.7f : 1f, dt, 12f);
             Loop(alarmSource, jamAlarm, gunner && st.cannonJam > 0f, s.gunnerPost, true, 1f, dt, 8f);
             // 가장 가까운 드론 하나의 소리만 낸다.

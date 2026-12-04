@@ -637,6 +637,8 @@ namespace Anseong.Skirmish
             bool more = acts != null && st.act < acts.Length;
             if (acts != null && st.act > 0 && st.act <= acts.Length && acts[st.act - 1].attacks != null && acts[st.act - 1].attacks.Length > 0)
                 grunt.SetAttacks(acts[st.act - 1].attacks);
+            // 막마다 템포가 다를 수 있다(뒤로 갈수록 빨라진다).
+            grunt.Tempo = acts != null && st.act > 0 && st.act <= acts.Length && acts[st.act - 1].tempo > 0f ? acts[st.act - 1].tempo : wave.spec.tempo;
             // 한 방에 선을 넘겨도 체력은 다음 막의 선(마지막 막은 싸움이 끝나는 선)에서 멈춘다.
             grunt.HpFloor = more ? ActHp(st.act) : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
             droneTimer = DroneInterval;
