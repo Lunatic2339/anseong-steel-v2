@@ -1,7 +1,7 @@
 robot (100.00, 0.00, 632.00)  boss (122.00, 0.00, 632.00)  heli (111.00, 40.00, 595.00)
 == inside the area that has to stay empty (radius 25 around robot and boss, road 100 east of the boss, half width 8)
    nothing
-   lights inside: SC_Forecourt/Blown hall fire/Glow (257, 4, 654) range 48 int 2.4, SC_Forecourt/Furnace wall floodlight 68 (68, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 99 (99, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 130 (130, 3, 645) range 120 int 1.5
+   lights inside: SC_Forecourt/Furnace wall floodlight 68 (68, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 99 (99, 3, 645) range 120 int 1.5, SC_Forecourt/Furnace wall floodlight 130 (130, 3, 645) range 120 int 1.5
 == furnace south wall  (X 40..160, Z 660..700)
    top 91.4  bottom -0.6  X 52..146  Z 679..749  B08_BlastFurnace/model
 == red brick building the boss walks out from behind  (X 255..330, Z 620..700)
