@@ -15,6 +15,7 @@ namespace Anseong.EditorTools
     ///   boss X Z 방향 동작이름 지점(0~1) [띄울 높이]   보스를 세우고 동작의 한 순간을 입힌다.  boss off 는 숨김
     ///   robot X Z 방향                               우리 로봇을 세운다.                      robot off 는 숨김
     ///   cockpit on|off                               조종석 틀과 계기를 로봇 눈 자리에 놓는다(조종석 안에서 찍을 때)
+    ///   hall intact|blown                            벽돌 건물을 터지기 전 / 터진 뒤 모습으로
     ///   shutter 0~1                                  격납고 셔터(0 닫힘, 1 다 열림)
     ///   shothead 이름 dX dY dZ 화각                    보스 머리를 보고 한 장. 눈 자리는 머리에서 잰 거리
     ///   shot 이름 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각     지금 상태로 한 장(가로 1920×1080)
@@ -223,6 +224,20 @@ namespace Anseong.EditorTools
                             foreach (var canvas in canvases) canvas.SetActive(on);
                             input.PlaceCockpit(on ? mech.position + mech.rotation * LastMechEye : Vector3.zero, on);
                             break;
+                        case "hall":
+                        {
+                            // 벽돌 건물을 터지기 전(intact)이나 터진 뒤(blown)로 바꾼다. 맵에는 터진 모습이 들어 있다.
+                            bool intact = w[1] == "intact";
+                            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/MapShowcase/Meshes/" + (intact ? "B04_SteelHall_Mesh0" : "SC_BrickHall_Blown") + ".asset");
+                            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            {
+                                if (t.name == "Brick hall (blown open)" && mesh != null)
+                                    foreach (var filter in t.GetComponentsInChildren<MeshFilter>()) filter.sharedMesh = mesh;
+                                else if (t.name == "Blown hall rubble" || t.name.StartsWith("Blown hall inside")) t.gameObject.SetActive(!intact);
+                            }
+                            log.Add($"hall {(intact ? "intact" : "blown")} mesh={(mesh != null)}");
+                            break;
+                        }
                         case "shutter":
                             HangarShutter(F(w[1]));
                             break;
