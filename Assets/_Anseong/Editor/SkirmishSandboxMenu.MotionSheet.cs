@@ -1,0 +1,172 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Anseong.EditorTools
+{
+    public static partial class SkirmishSandboxMenu
+    {
+        /// <summary>
+        /// 받아 둔 보스 동작을 전부, 게임에서 쓰는 보스 모델(제 재질, 키 35, 대검 모델)에 입혀 동작마다 여덟 장면씩 찍는다.
+        /// 어떤 동작이 있고 각 동작이 실제로 어떤 모양인지 한눈에 보려는 것이다(읽기만 한다. 장면과 설정은 바꾸지 않는다).
+        /// 몸이 앞으로 가는 동작은 카메라가 따라가서 늘 가운데에 보인다.
+        /// 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 동작을 고를 수 있다.
+        /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureBossMotionSheets  →  Logs/BossMotions/clips/동작이름.png
+        /// </summary>
+        public static void CaptureBossMotionSheets() => BossMotionShots(false);
+
+        /// <summary>
+        /// 같은 것을 영상용으로: 동작마다 1초에 24장씩, 앞에서 본 것(왼쪽)과 옆에서 본 것(오른쪽)을 한 장에 붙여 찍는다.
+        /// 영상으로 묶는 것은 Tools/boss-motion-video.py 가 한다.
+        /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureBossMotionVideo  →  Logs/BossMotions/frames/동작이름/0000.jpg
+        /// </summary>
+        public static void CaptureBossMotionVideo() => BossMotionShots(true);
+
+        static void BossMotionShots(bool video)
+        {
+            const float Height = 35f, Rate = 24f;
+            int cell = video ? 480 : 320;
+            try
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.55f, 0.57f, 0.6f);
+
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BossModel);
+                var boss = Object.Instantiate(asset);
+                UseBuiltInMaterials(boss);
+                if (!MeasureHeight(boss, out float min, out float max)) throw new System.Exception("보스 모델의 높이를 잴 수 없음");
+                float scale = Height / (max - min);
+                boss.transform.localScale = Vector3.one * scale;
+                boss.transform.position = new Vector3(0f, -min * scale, 0f);
+                var home = boss.transform.position;
+
+                var all = boss.GetComponentsInChildren<Transform>(true);
+                var animator = boss.GetComponent<Animator>();
+                var hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                var hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                var pinky = BossBone(all, "pinky1_base_r");
+                var middle = BossBone(all, "middle1_base_r");
+                var blade = hand.InverseTransformDirection(middle.position - pinky.position).normalized;
+                var edge = hand.InverseTransformDirection(middle.position - hand.position).normalized;
+
+                var sword = new GameObject("Boss sword").transform;
+                if (!BossSwordModel(sword))
+                {
+                    var plank = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+                    plank.SetParent(sword, false);
+                    plank.localScale = new Vector3(0.6f, 3.4f, BossSwordLength);
+                }
+
+                var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                ground.transform.localScale = Vector3.one * 200f;
+                ground.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.32f, 0.33f, 0.35f) };
+
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.intensity = 1.2f;
+                sun.shadows = LightShadows.Soft;
+                sun.transform.rotation = Quaternion.Euler(40f, 150f, 0f);
+
+                var camera = new GameObject("Camera").AddComponent<Camera>();
+                camera.orthographic = true;
+                camera.orthographicSize = 36f;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(0.62f, 0.67f, 0.72f);
+                camera.nearClipPlane = 1f;
+                camera.farClipPlane = 800f;
+                // 보스는 +z를 보고 있다. 앞: 정면에서 조금 옆, 조금 위. 옆: 보스의 오른쪽에서(화면에서 보스가 왼쪽을 본다).
+                var look = new Vector3(0f, 27f, 0f);
+                var views = video
+                    ? new[] { Quaternion.Euler(0f, 35f, 0f) * new Vector3(0f, 12f, 200f), new Vector3(200f, 6f, 0f) }
+                    : new[] { Quaternion.Euler(0f, 35f, 0f) * new Vector3(0f, 12f, 200f) };
+
+                var clips = new List<AnimationClip>();
+                foreach (var path in Directory.GetFiles(BossMotionImport.Folder, "*.fbx").OrderBy(p => p))
+                    foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path.Replace('\\', '/')))
+                        if (o is AnimationClip c && !c.name.StartsWith("__preview")) clips.Add(c);
+                string only = System.Environment.GetEnvironmentVariable("BOSS_MOTION_FILTER");
+                if (!string.IsNullOrEmpty(only))
+                {
+                    var words = only.Split(',');
+                    clips = clips.Where(c => words.Any(w => c.name.Contains(w))).ToList();
+                }
+
+                string folder = video ? "Logs/BossMotions/frames" : "Logs/BossMotions/clips";
+                if (video && Directory.Exists(folder)) Directory.Delete(folder, true);
+                Directory.CreateDirectory(folder);
+                if (!video) foreach (var old in Directory.GetFiles(folder, "*.png")) File.Delete(old);
+                var rt = new RenderTexture(cell, cell, 24, RenderTextureFormat.ARGB32);
+                rt.antiAliasing = 4;
+                camera.targetTexture = rt;
+                var index = new List<string> { "clip\tseconds\tloop\tforward_m_per_s\tframes" };
+                foreach (var clip in clips)
+                {
+                    int frames = video ? Mathf.Max(2, Mathf.RoundToInt(clip.length * Rate) + 1) : 8;
+                    Texture2D shot = null;
+                    if (video) Directory.CreateDirectory($"{folder}/{clip.name}");
+                    else shot = new Texture2D(cell * frames, cell, TextureFormat.RGB24, false);
+                    for (int f = 0; f < frames; f++)
+                    {
+                        float time = video ? Mathf.Min(f / Rate, clip.length * 0.999f) : clip.length * f / (frames - 1) * 0.999f;
+                        boss.transform.SetPositionAndRotation(home, Quaternion.identity);
+                        clip.SampleAnimation(boss, time);
+                        var along = hand.TransformDirection(blade).normalized;
+                        sword.SetPositionAndRotation(hand.position + along * (BossSwordLength * 0.5f), Quaternion.LookRotation(along, hand.TransformDirection(edge)));
+                        // 창 없는 Unity에서는 뼈를 돌려도 스킨이 다시 계산되지 않는다. 지금 자세를 굳은 메시로 바꿔 그린다.
+                        var frozen = new List<GameObject>();
+                        foreach (var skin in boss.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        {
+                            var mesh = new Mesh();
+                            skin.BakeMesh(mesh, true);
+                            var copy = new GameObject("Frozen");
+                            copy.transform.SetParent(skin.transform, false);
+                            copy.AddComponent<MeshFilter>().sharedMesh = mesh;
+                            copy.AddComponent<MeshRenderer>().sharedMaterials = skin.sharedMaterials;
+                            skin.enabled = false;
+                            frozen.Add(copy);
+                        }
+                        if (video) shot = new Texture2D(cell * views.Length, cell, TextureFormat.RGB24, false);
+                        // 몸이 간 만큼 카메라가 따라간다.
+                        var centre = new Vector3(hips.position.x, 0f, hips.position.z);
+                        for (int v = 0; v < views.Length; v++)
+                        {
+                            camera.transform.position = centre + look + views[v];
+                            camera.transform.rotation = Quaternion.LookRotation(-views[v]);
+                            camera.Render();
+                            RenderTexture.active = rt;
+                            shot.ReadPixels(new Rect(0, 0, cell, cell), (video ? v : f) * cell, 0);
+                        }
+                        foreach (var copy in frozen) { Object.DestroyImmediate(copy.GetComponent<MeshFilter>().sharedMesh); Object.DestroyImmediate(copy); }
+                        if (video)
+                        {
+                            shot.Apply();
+                            File.WriteAllBytes($"{folder}/{clip.name}/{f:0000}.jpg", shot.EncodeToJPG(88));
+                            Object.DestroyImmediate(shot);
+                        }
+                    }
+                    RenderTexture.active = null;
+                    if (!video)
+                    {
+                        shot.Apply();
+                        File.WriteAllBytes($"{folder}/{clip.name}.png", shot.EncodeToPNG());
+                        Object.DestroyImmediate(shot);
+                    }
+                    index.Add($"{clip.name}\t{clip.length:0.00}\t{(clip.isLooping ? 1 : 0)}\t{clip.averageSpeed.z * Height / 1.8f:0.0}\t{frames}");
+                }
+                File.WriteAllLines($"{folder}/index.tsv", index);
+                camera.targetTexture = null;
+                Debug.Log($"{LogPrefix} BOSS_MOTION_SHEETS {clips.Count}개 ({(video ? "영상용" : "사진판")})");
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+    }
+}
