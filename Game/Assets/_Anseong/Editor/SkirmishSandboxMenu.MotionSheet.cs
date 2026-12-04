@@ -48,6 +48,13 @@ namespace Anseong.EditorTools
                 var animator = boss.GetComponent<Animator>();
                 var hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
                 var hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                // 목과 머리: 게임(BossMotion)과 같이 처음 자세에 거의 고정한다. 환경 변수 BOSS_NECK_FREE=1 이면 동작 그대로 둔다.
+                var neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+                var head = animator.GetBoneTransform(HumanBodyBones.Head);
+                var neckRest = neck != null ? neck.localRotation : Quaternion.identity;
+                var headRest = head != null ? head.localRotation : Quaternion.identity;
+                float neckFree = float.TryParse(System.Environment.GetEnvironmentVariable("BOSS_NECK_FREE"), out float free) ? free : 0.15f;
+                Debug.Log($"{LogPrefix} BOSS_NECK 목 {(neck != null ? neck.name : "없음")}, 머리 {(head != null ? head.name : "없음")}, 따라가는 정도 {neckFree}");
                 var pinky = BossBone(all, "pinky1_base_r");
                 var middle = BossBone(all, "middle1_base_r");
                 var blade = hand.InverseTransformDirection(middle.position - pinky.position).normalized;
@@ -96,17 +103,20 @@ namespace Anseong.EditorTools
                 }
 
                 string folder = video ? "Logs/BossMotions/frames" : "Logs/BossMotions/clips";
-                if (video && Directory.Exists(folder)) Directory.Delete(folder, true);
+                if (video && string.IsNullOrEmpty(only) && Directory.Exists(folder)) Directory.Delete(folder, true);
                 Directory.CreateDirectory(folder);
                 if (!video) foreach (var old in Directory.GetFiles(folder, "*.png")) File.Delete(old);
                 var rt = new RenderTexture(cell, cell, 24, RenderTextureFormat.ARGB32);
                 rt.antiAliasing = 4;
                 camera.targetTexture = rt;
-                var index = new List<string> { "clip\tseconds\tloop\tforward_m_per_s\tframes" };
+                var index = new List<string> { "clip\tseconds\tloop\tforward_m_per_s\tframes\thead_move_free_m\thead_move_held_m" };
+                // 머리가 가슴에 대해 얼마나 움직이는가(m): 목을 동작 그대로 둘 때와 고정할 때.
+                var chest = animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Chest);
                 foreach (var clip in clips)
                 {
                     int frames = video ? Mathf.Max(2, Mathf.RoundToInt(clip.length * Rate) + 1) : 8;
                     Texture2D shot = null;
+                    var freeBox = new Bounds(); var heldBox = new Bounds(); bool boxed = false;
                     if (video) Directory.CreateDirectory($"{folder}/{clip.name}");
                     else shot = new Texture2D(cell * frames, cell, TextureFormat.RGB24, false);
                     for (int f = 0; f < frames; f++)
@@ -114,6 +124,14 @@ namespace Anseong.EditorTools
                         float time = video ? Mathf.Min(f / Rate, clip.length * 0.999f) : clip.length * f / (frames - 1) * 0.999f;
                         boss.transform.SetPositionAndRotation(home, Quaternion.identity);
                         clip.SampleAnimation(boss, time);
+                        // 머리 꼭대기쯤(머리뼈에서 위로 3m)이 가슴 기준으로 어디에 있는가.
+                        Vector3 Top() => chest.InverseTransformPoint(head.position + head.up * 3f) * chest.lossyScale.x;
+                        var freeAt = head != null && chest != null ? Top() : Vector3.zero;
+                        if (neck != null) neck.localRotation = Quaternion.Slerp(neckRest, neck.localRotation, neckFree);
+                        if (head != null) head.localRotation = Quaternion.Slerp(headRest, head.localRotation, neckFree);
+                        var heldAt = head != null && chest != null ? Top() : Vector3.zero;
+                        if (!boxed) { freeBox = new Bounds(freeAt, Vector3.zero); heldBox = new Bounds(heldAt, Vector3.zero); boxed = true; }
+                        else { freeBox.Encapsulate(freeAt); heldBox.Encapsulate(heldAt); }
                         var along = hand.TransformDirection(blade).normalized;
                         sword.SetPositionAndRotation(hand.position + along * (BossSwordLength * 0.5f), Quaternion.LookRotation(along, hand.TransformDirection(edge)));
                         // 창 없는 Unity에서는 뼈를 돌려도 스킨이 다시 계산되지 않는다. 지금 자세를 굳은 메시로 바꿔 그린다.
@@ -155,7 +173,7 @@ namespace Anseong.EditorTools
                         File.WriteAllBytes($"{folder}/{clip.name}.png", shot.EncodeToPNG());
                         Object.DestroyImmediate(shot);
                     }
-                    index.Add($"{clip.name}\t{clip.length:0.00}\t{(clip.isLooping ? 1 : 0)}\t{clip.averageSpeed.z * Height / 1.8f:0.0}\t{frames}");
+                    index.Add($"{clip.name}\t{clip.length:0.00}\t{(clip.isLooping ? 1 : 0)}\t{clip.averageSpeed.z * Height / 1.8f:0.0}\t{frames}\t{freeBox.size.magnitude:0.0}\t{heldBox.size.magnitude:0.0}");
                 }
                 File.WriteAllLines($"{folder}/index.tsv", index);
                 camera.targetTexture = null;

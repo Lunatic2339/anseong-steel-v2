@@ -385,6 +385,8 @@ namespace Anseong.EditorTools
             var blade = hand.InverseTransformDirection(middle.position - pinky.position).normalized;
             var edge = hand.InverseTransformDirection(middle.position - hand.position).normalized;
             motion.Bind(animator, hand, blade, edge, sword, BossSwordLength);
+            // 목과 머리는 모델의 처음 자세에 거의 고정한다(사람의 목 움직임을 그대로 받으면 머리가 몸통 안으로 파묻힌다).
+            motion.BindNeck(animator.GetBoneTransform(HumanBodyBones.Neck), animator.GetBoneTransform(HumanBodyBones.Head));
             motion.idle = idle;
             motion.walk = aForward ? a : b;
             motion.walkBack = aForward ? b : a;
