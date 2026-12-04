@@ -74,11 +74,24 @@ GROUPS = [
         ("GS_death_1", "쓰러짐", "비틀거리다 앞으로 엎어진다", "쓰러질 때"),
         ("GS_death_2", "쓰러짐 2", "대검을 짚고 무릎을 꿇었다가 쓰러진다", "안 씀"),
     ]),
+    ("6. Meshy로 만든 것 (2026-12-05, 글로 적어 만든 동작)", [
+        ("MS_cannon_fire", "포 쏘기", "왼팔을 들어 앞을 겨누고, 반동을 받고, 다시 겨눈 뒤 내린다", "포 겨누기와 쏘기"),
+        ("MS_thrust", "찌르기", "길게 내디디며 두 팔을 앞으로 뻗는다. 대검이 위를 향하던 것을 Cascadeur로 손목을 돌려 앞을 향하게 고쳤다", "안 씀(모아 돌진에 쓸 것)"),
+        ("MS_parried_up", "쳐내짐 (위로)", "내려치던 대검이 위로 튕겨 올라가고 뒤로 비틀거린다", "안 씀(쳐내기에 쓸 것)"),
+        ("MS_parried_side2", "쳐내짐 (옆으로, 애매함)", "팔이 옆으로 크게 벌어지며 비틀거린다. 끝에 몸이 옆으로 돌아가서 앞부분만 쓸 수 있다", "안 씀"),
+        ("MS_upslash2", "올려베기", "몸을 낮췄다가 일어서며 오른팔을 아래에서 머리 위로 올려 벤다. 든 채로 오래 있어서 앞부분만 쓴다", "안 씀(방패 깨기에 쓸 것)"),
+        ("MS_throw", "던지기", "왼쪽 땅에서 집어 올려 앞으로 나가며 던진다", "안 씀(구조물 던지기에 쓸 것)"),
+        ("MS_roar", "포효", "두 팔을 벌렸다가 몸을 앞으로 숙이며 온몸을 떤다", "안 씀(난무의 시작, 막 전환에 쓸 것)"),
+        ("MS_clash_press", "힘겨루기 누르기", "넓게 버티고 서서 대검을 몸 앞에서 아래로 여러 번 눌러 댄다", "안 씀(막 전환에 쓸 것)"),
+    ]),
 ]
 
 
 def main():
     frames_dir, out = sys.argv[1], sys.argv[2]
+    # 셋째 인자: 묶음 이름의 앞 글자(예: "6."). 주면 그 묶음만 영상으로 만든다.
+    only = sys.argv[3] if len(sys.argv) > 3 else None
+    groups = [g for g in GROUPS if not only or g[0].startswith(only)]
     bold = ImageFont.truetype("C:/Windows/Fonts/malgunbd.ttf", 28)
     text = ImageFont.truetype("C:/Windows/Fonts/malgun.ttf", 20)
     small = ImageFont.truetype("C:/Windows/Fonts/malgun.ttf", 16)
@@ -105,9 +118,9 @@ def main():
         d.text((62, 270), sub, font=text, fill=(190, 195, 205))
         put(im, int(FPS * 1.6))
 
-    total = sum(len(g[1]) for g in GROUPS)
+    total = sum(len(g[1]) for g in groups)
     card("보스 동작 현황", f"받아 둔 동작 {total}개를 게임의 보스 모델에 입힌 것. 왼쪽은 앞에서, 오른쪽은 옆에서 본 모습")
-    for group, clips in GROUPS:
+    for group, clips in groups:
         card(group, f"{len(clips)}개")
         for name, korean, what, used in clips:
             listed.add(name)

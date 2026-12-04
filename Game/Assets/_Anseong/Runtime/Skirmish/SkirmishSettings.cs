@@ -107,6 +107,14 @@ namespace Anseong.Skirmish
         [Tooltip("요격에 필요한 기관포 명중 수.")]
         [Min(1)] public int bigShellHits = 2;
         [Min(0f)] public float bigShellDamage = 25f;
+        [Header("보스의 왼팔 포 (2026-12-05)")]
+        [Min(1f), Tooltip("포탄의 빠르기(m/s). 보통 탄, 모아 쏜 탄.")] public float bossShellSpeed = 90f;
+        [Min(1f)] public float bossChargedSpeed = 130f;
+        [Min(0f), Tooltip("포탄에 맞았을 때의 피해. 모아 쏜 탄은 막아도 절반이 들어온다.")] public float bossShellDamage = 12f;
+        [Min(0f)] public float bossChargedDamage = 40f;
+        [Min(0.1f), Tooltip("포탄이 로봇의 가슴에서 이 거리(m) 안으로 지나가면 닿은 것이다. 보통 탄, 모아 쏜 탄.")] public float bossShellContact = 4.5f;
+        [Min(0.1f)] public float bossChargedContact = 6.5f;
+        [Min(0f), Tooltip("받아친 포탄이 보스에게 주는 피해.")] public float bossReflectDamage = 120f;
         [Tooltip("탄이 메카 가슴에서 이 거리(m) 안에 오면 맞거나 막힌다.")]
         public float bigShellContact = 4f;
 
@@ -433,6 +441,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot,
                                 },
                             },
                             // 3막: 검과 방패를 잃은 로봇에게 전부 쓴다. 막을 수 없는 돌진이 더해지고 가장 빠르다.
@@ -443,6 +452,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Thrust,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot,
                                 },
                             },
                         },
@@ -452,7 +462,8 @@ namespace Anseong.Skirmish
                             // 예고 1.2초 = 올림 0.4 + 멈춤 0.5 + 내려침 0.3.
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
                             // 1막: 좌우 베기와 그 연속기, 끊는 발차기, 뒤로 빠져야 하는 회전 베기, 쫓아 들어오는 미끄러져 베기.
-                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide },
+                            // 왼팔 포(2026-12-05): 근접 묶음을 몇 번 친 뒤에 50m까지 물러나서 쏜다. 세 발씩 끊어 쏘고 모아 쏘기로 끝낸다.
+                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.Shot, GruntAttack.ChargedShot },
                             // 연속기: 가운데 일격은 막아도 끊기지 않고, 마지막을 막거나 딱 맞춰 막아야 틈이 난다.
                             comboFlow = true,
                             // 맞고 나서 2.5초 안에 또 맞은 것은 절반만 들어온다(2026-12-04 측정: 없으면 솜씨 30%인 자동 조작이 보스를 한 번도 못 깎고 쓰러졌다).

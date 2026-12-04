@@ -973,9 +973,41 @@ namespace Anseong.Skirmish
             Emit(SkirmishEventKind.ShellFired, shell.id, from, to);
         }
 
+        /// <summary>보스가 다음에 칠 묶음을 정해 준다(시험, 확인용).</summary>
+        public void ForceBossPattern(params GruntAttack[] sequence) { if (grunt != null && grunt.Alive) grunt.Force(sequence); }
+
+        /// <summary>보스의 왼팔 포구(규칙이 쓰는 어림 자리: 가슴 높이, 로봇 쪽으로 10, 보스의 왼쪽으로 6).</summary>
+        Vector3 BossMuzzle()
+        {
+            var toward = SkirmishMath.Flat(State.mech - grunt.Position);
+            if (toward == Vector3.zero) toward = Vector3.forward;
+            return grunt.Position + Vector3.up * (Settings.gruntHeight * 0.62f) + toward * 10f + Vector3.Cross(toward, Vector3.up) * 6f;
+        }
+
+        /// <summary>조준선이 가리키는 자리(로봇의 가슴 높이).</summary>
+        Vector3 BossAim() => grunt.AimPoint + Vector3.up * Settings.mechChestHeight;
+
+        /// <summary>보스의 포탄이 조준선이 멈춘 자리로 곧게 나간다. 로봇이 그 선에서 벗어나 있으면 지나쳐서 뒤에서 터진다.</summary>
+        void FireBossCannon(bool charged)
+        {
+            var s = Settings;
+            Vector3 from = BossMuzzle(), to = BossAim();
+            float speed = charged ? s.bossChargedSpeed : s.bossShellSpeed;
+            var shell = new SkirmishShell
+            {
+                id = nextShellId++, kind = charged ? ShellKind.ChargedShell : ShellKind.CannonShell, position = from,
+                velocity = (to - from).normalized * speed, target = -1,
+                life = Vector3.Distance(from, to) / speed + 0.45f,
+            };
+            State.shells.Add(shell);
+            Emit(SkirmishEventKind.BossCannonFired, charged ? 1 : 0, from, to);
+        }
+
         void CopyGrunt()
         {
             var st = State;
+            st.gruntAiming = grunt.CannonUp;
+            if (st.gruntAiming) { st.gruntAim = BossAim(); st.gruntMuzzle = BossMuzzle(); }
             st.gruntPosition = grunt.Position; st.gruntHp = grunt.Hp; st.gruntStep = grunt.Step;
             st.gruntTimer = grunt.Timer; st.gruntAttack = grunt.Attack; st.gruntShell = grunt.ShellWindup;
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
@@ -1042,6 +1074,7 @@ namespace Anseong.Skirmish
                     break;
                 }
                 case GruntEventKind.Evaded: Emit(SkirmishEventKind.GruntEvaded, st.gruntIndex, center, MechChest); break;
+                case GruntEventKind.CannonFired: FireBossCannon(e.Amount > 0.5f); break;
                 case GruntEventKind.Covered: Emit(SkirmishEventKind.GruntCovered, st.gruntIndex, center, Settings.gunnerPost); break;
                 case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
                 case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, st.gruntIndex, center, MechChest); break;
@@ -1349,6 +1382,79 @@ namespace Anseong.Skirmish
                             done = true;
                         }
                         break;
+
+                    case ShellKind.CannonShell:
+                    case ShellKind.ChargedShell:
+                    {
+                        bool charged = shell.kind == ShellKind.ChargedShell;
+                        var before = shell.position;
+                        shell.position += shell.velocity * dt;
+                        // 빠른 탄이라 한 틱에 지나친 것도 본다: 지난 자리와 지금 자리 사이에서 가슴에 가장 가까운 점.
+                        var path = shell.position - before;
+                        float along = path.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(MechChest - before, path) / path.sqrMagnitude) : 0f;
+                        var nearest = before + path * along;
+                        if (Vector3.Distance(nearest, MechChest) <= (charged ? s.bossChargedContact : s.bossShellContact))
+                        {
+                            var incoming = SkirmishMath.Flat(-shell.velocity);
+                            bool blocked = st.guarding && st.guardDirection.sqrMagnitude > 0f &&
+                                           Vector3.Angle(st.guardDirection, incoming) <= s.guardDegrees;
+                            if (blocked && charged && grunt != null && grunt.Alive && grunt.GuardHeldFor <= s.grunt.perfectWindow)
+                            {
+                                // 딱 맞춰 받아쳤다: 포탄이 보스에게 되돌아간다.
+                                var back = grunt.Position + Vector3.up * (s.gruntHeight * 0.55f);
+                                shell.kind = ShellKind.ReflectedShell;
+                                shell.position = nearest;
+                                shell.velocity = (back - nearest).normalized * s.bossChargedSpeed;
+                                shell.life = 4f;
+                                st.slowMotion = s.perfectSlowSeconds;
+                                Emit(SkirmishEventKind.GruntPerfectBlock, (int)GruntAttack.ChargedShot, nearest, MechChest);
+                                Emit(SkirmishEventKind.ShellReflected, shell.id, nearest, back);
+                                break;
+                            }
+                            float damage = charged ? s.bossChargedDamage * (blocked ? 0.5f : 1f) : blocked ? 0f : s.bossShellDamage;
+                            if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, nearest, MechChest);
+                            if (damage > 0f)
+                            {
+                                st.hull = Mathf.Max(0f, st.hull - damage);
+                                Emit(SkirmishEventKind.MechHit, shell.id, nearest, MechChest);
+                            }
+                            done = true;
+                        }
+                        else if (shell.life <= 0f)
+                        {
+                            Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
+                            done = true;
+                        }
+                        break;
+                    }
+
+                    case ShellKind.ReflectedShell:
+                    {
+                        if (grunt == null || !grunt.Alive || shell.life <= 0f)
+                        {
+                            Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
+                            done = true;
+                            break;
+                        }
+                        var chest = grunt.Position + Vector3.up * (s.gruntHeight * 0.55f);
+                        float speed = shell.velocity.magnitude;
+                        if (Vector3.Distance(shell.position, chest) <= speed * dt + s.gruntRadius * 0.5f)
+                        {
+                            Emit(SkirmishEventKind.ReflectedHit, shell.id, shell.position, chest);
+                            if (grunt.Reflected(s.bossReflectDamage, grunt.Spec.reflectStagger))
+                            {
+                                Emit(SkirmishEventKind.EnemyStaggered, GruntTarget, chest, chest);
+                                CopyGrunt();
+                            }
+                            done = true;
+                        }
+                        else
+                        {
+                            shell.velocity = (chest - shell.position).normalized * speed;
+                            shell.position += shell.velocity * dt;
+                        }
+                        break;
+                    }
 
                     case ShellKind.FurnaceShell:
                         shell.position += shell.velocity * dt;

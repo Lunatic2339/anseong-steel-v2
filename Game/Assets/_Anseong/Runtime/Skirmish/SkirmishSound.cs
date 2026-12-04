@@ -280,6 +280,10 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GruntBlocked: Clash(block, e.To, !gunner, 0.9f); break;
                     case SkirmishEventKind.GruntPerfectBlock: Clash(block, e.To, !gunner, 1f, 1.2f, 1.25f); break;
                     case SkirmishEventKind.ShellBlocked: Play(block, e.To, !gunner, 0.8f); Play(explodeSmall, e.From, false); break;
+                    // 보스의 포: 쏘는 소리는 터지는 소리를 높게, 모아 쏜 것은 낮고 크게.
+                    case SkirmishEventKind.BossCannonFired: Play(explodeLarge, e.From, false, e.Id == 1 ? 1.1f : 0.75f, e.Id == 1 ? 0.8f : 1.3f); break;
+                    case SkirmishEventKind.ShellReflected: Clash(block, e.From, !gunner, 1f, 1.2f, 1.4f); break;
+                    case SkirmishEventKind.ReflectedHit: Play(explodeLarge, e.To, false, 1.1f, 0.9f); break;
                     case SkirmishEventKind.MechHit: Play(mechHit, e.To, !gunner); break;
                     case SkirmishEventKind.PunchHit: Clash(st.swordBroken ? fistHit : swordHit, e.To, false, 0.8f); break;
                     case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;

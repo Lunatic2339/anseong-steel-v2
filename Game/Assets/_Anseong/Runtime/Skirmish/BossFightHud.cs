@@ -134,6 +134,8 @@ namespace Anseong.Skirmish
                     case GruntAttack.Sweep: Say("크게 쓸어 온다. 막아도 들어온다. 뒤로 빠져라!", 4f); break;
                     case GruntAttack.JumpSlam: Say("뛴다. 서 있던 자리를 벗어나라!", 4f); break;
                     case GruntAttack.Slide: Say("쫓아 들어온다. 오른쪽으로 막아라!", 4f); break;
+                    case GruntAttack.Shot: Say("포를 겨눈다. 방패를 들어라. 계속 걸으면 빗나간다!", 4f); break;
+                    case GruntAttack.ChargedShot: Say("모아 쏜다. 닿는 순간에 방패를 들어 되돌려 보내라!", 4f); break;
                     case GruntAttack.AimHeli: Say("지원이 노려진다. 기체, 오른쪽으로 막아 줘라!", 4f); break;
                     case GruntAttack.CallSwarm: Say("드론을 부른다. 넷이다!", 4f); break;
                     case GruntAttack.BigSlam: Say(single ? "큰 게 온다. 미리 막지 마라. 떨어지는 순간에 막아라!" : "큰 게 온다. 지원, 등 뒤의 불 셋이다. 세어 줘라!", 4f); break;
