@@ -156,6 +156,17 @@ namespace Anseong.Skirmish
             animator = bossAnimator; hand = swordHand; bladeAxis = blade; edgeAxis = edge; sword = swordRoot; swordLength = length;
         }
 
+        [Header("발 고정 (공격하는 동안 두 발바닥을 디딘 자리에 묶고 몸으로 움직인다)")]
+        public BossFootLock feet = new BossFootLock();
+        int feetSteps;
+
+        void LockFeet(float dt)
+        {
+            feet.Apply(transform, dt);
+            // 옮겨 디딘 발도 발소리와 먼지를 낸다.
+            if (feet.Steps != feetSteps) { Footfalls += feet.Steps - feetSteps; feetSteps = feet.Steps; }
+        }
+
         [Header("목 (받은 동작은 사람의 목 움직임을 담고 있다. 목이 짧은 보스가 그대로 따라 하면 머리가 몸통 안으로 파묻힌다)")]
         [SerializeField] Transform neck;
         [SerializeField] Transform head;
@@ -413,6 +424,11 @@ namespace Anseong.Skirmish
                     else if (!Feet(dt)) Set(idle, loopTime, true);
                     break;
             }
+            // 발 고정: 걷는 동안, 몸이 실제로 가는 공격(뛰어 내려찍기, 미끄러져 베기, 돌진), 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
+            bool attacking = telegraphing || step == GruntStep.Recover;
+            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust);
+            bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || (finale && st.finale == FinaleStep.Blow);
+            feet.Want(!loose, !loose && !(attacking && st.gruntAttack == GruntAttack.Kick));
             lastBlock = st.gruntBlock;
             lastStep = step;
             lastFinale = st.finale;
@@ -445,6 +461,7 @@ namespace Anseong.Skirmish
             if (!Application.isPlaying)
             {
                 graph.Evaluate(0f);
+                LockFeet(dt);
                 HoldNeck();
                 AimCannon(dt);
                 PlaceSword();
@@ -500,6 +517,7 @@ namespace Anseong.Skirmish
 
         void LateUpdate()
         {
+            LockFeet(Time.deltaTime);
             HoldNeck();
             AimCannon(Time.deltaTime);
             PlaceSword();
