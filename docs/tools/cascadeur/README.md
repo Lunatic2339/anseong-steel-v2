@@ -267,14 +267,28 @@ python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_export.py OUT="$M/A
 - 보스 동작(`GS_idle_1.fbx`)을 불러와 `casc_rig.rig_mixamo`(새 판 길)로 리그를 올리면 AI Cloud가 대상으로 알아본다: `collect_targets`가 이름 공간 `mixamorig`에 조작점 43개를 찾는다. 4.7초 걸렸다.
 - AI Cloud 패널의 모델 객체는 탭마다 하나씩 이미 만들어져 있다. 패널을 열 필요가 없다. 잡는 법: `[o for o in gc.get_objects() if type(o).__name__ == 'AICloudModel']`. 처음에는 `m.start()`를 한 번 부른다(패널을 연 것과 같다: 잔액과 대상을 읽는다).
 - 구간은 `ds.get_layers_selector().set_full_selection_by_parts(레이어 전부, 첫 프레임, 끝 프레임)`으로 고르고, 키 자세 방식은 `m.save_preference('key_mode', 'none' | 'first_last' | 'all')`, 요청은 `m.submit_kimodo(글, 30, 시드)`.
-- **값: 2초(61프레임, 30fps), 키 자세 없이 6크레딧.** 요청을 만든 뒤 `%LOCALAPPDATA%/Cascadeur/ai_cloud/settings.json`의 `current_job_credits`에 적힌다. 길이와 키 자세에 따라 값이 달라지는지는 아직 모른다.
+- **값은 길이로 정해진다(30fps).** 2초(61프레임) 6크레딧, 2.5초(75프레임) 7, 4.5초(135프레임) 9, 5초(150프레임) 9. 키 자세를 주어도 값은 같다. 요청을 만든 뒤 `%LOCALAPPDATA%/Cascadeur/ai_cloud/settings.json`의 `current_job_credits`에 적힌다.
 - 요청을 만들면 1초 안에 "Start the AI cloud job?" 창이 뜬다. **이 창이 떠 있는 동안에는 서버의 스크립트가 하나도 돌지 않는다**(`health`의 `modal_dialog`에 창 제목이 나온다). 사람이 Start나 Cancel을 눌러야 풀린다. 30분이 지나면 저절로 취소된다.
 - 확인 창을 띄우지 않고 스크립트로 값만 읽거나 바로 시작하게 하는 것(모델의 `_show_price_dialog`를 바꿔치기)은 Claude Code의 권한 검사에서 막혔다. 돌아가지 않는다. 그래서 **요청마다 선우가 창에서 Start를 눌러야 한다.**
 
+### 실제로 받아 본 결과 (2026-12-05)
+
+- Start를 누르면 20초 안팎에 결과가 장면에 들어온다(모델의 상태가 `Motion added to the scene: N frames`). 그대로 `aicloud_export.py`로 FBX를 내보내 Unity에서 쟀다. 뼈대가 `GS_` 동작과 같아서(Mixamo, 발가락 뼈 있음) 들여오는 데 손댈 것이 없다.
+- 키 자세 방식 `first_last`: `aicloud_prepare.py`의 `KEYS="0:0,134:0"`처럼 첫 장과 끝 장에 서 있는 자세를 두면, 결과가 서 있는 자세에서 시작해 서 있는 자세로 끝난다. 대검을 든 자세에서 시작하므로 Meshy와 달리 손목을 따로 돌릴 필요가 없다.
+- 품질: "숙여서 집고 → 일어서며 던지고 → 선다"처럼 움직임이 이어지는 글은 나온다(`AC_throw_a`, 발을 거의 떼지 않고 몸으로 움직인다). "팔을 들고 버틴다"가 중심인 글에 양 끝을 서 있는 자세로 묶으면 5초 내내 서 있는 자세 그대로 나온다(`cannon_charged_a`. 버렸다). Meshy와 같은 약점이다. 키 자세 없이(`none`) 뽑으면 움직임은 크게 나오지만 시작 자세가 서 있는 자세와 달라 앞뒤를 이어야 한다.
+- 결과 파일은 `%LOCALAPPDATA%/Cascadeur/ai_cloud/results/motion/<작업>/result.json`에 가장 최근 것 하나만 남는다(관절 43개의 자리, `[프레임, 43, 3]`).
+
+### 여러 개를 차례로 돌리기
+
+```bash
+python Tools/cascadeur/aicloud_batch.py docs/planning/boss-motions-aicloud/jobs-1.json [이름 ...]
+```
+
+일감 파일에 이름, 글, 프레임 수, 시드, 키 자세 방식을 적는다(형식은 스크립트 머리말). 일감마다 장면 준비 → 요청 → 확인 창(선우가 Start) → 결과 기다림 → `<out>/<이름>.fbx`와 `.casc`로 내보냄을 차례로 하고, `<out>/log.jsonl`에 글, 값, 걸린 시간을 적는다. 이미 FBX가 있는 일감은 건너뛴다(같은 것을 두 번 사지 않는다). 확인 창에 30분 안에 답이 없으면 멈춘다. 결과가 쓸 만하면 `Motions/AC_<이름>.fbx`로 복사하고 `출처-AICloud.md`에 적는다.
+
 ### 아직 못 한 것
 
-- Start를 눌러 실제로 동작을 받는 것, 걸리는 시간, 결과의 품질, FBX로 내보내 Unity에서 재는 것. 선우의 한도 답과 Start를 기다리고 있다.
-- 키 자세 방식(`first_last`, `all`). `aicloud_prepare.py`의 `KEYS=`는 써 놓기만 했고 돌려 보지 못했다.
+- 키 자세 방식 `all`(가운데에도 자세를 주는 것: 겨눈 자세를 가운데 키로 주면 "버티는" 동작이 나오는지).
 - 새 판의 물리 보정(`AutoPhysicTool.apply`), 옮겨 입히기(`RetargetingTool`).
 
 ## 11. 아직 해 보지 않은 것
@@ -282,7 +296,7 @@ python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_export.py OUT="$M/A
 | 무엇 | 왜 쓸모 있나 | 지금 아는 것 |
 |---|---|---|
 | 영상에서 동작 뽑기(지금 판의 Mocap) | 크레딧 없이 사람이 찍은 영상에서 동작을 얻는다 | 10절. 창이 있어야 한다 |
-| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧 5000이 12월 10일에 사라진다. 키 자세를 주고 글로 만들 수 있다 | 10절. 요청을 만들어 값을 읽는 데까지 했다(2초에 6크레딧). 시작은 선우가 창에서 누른다 |
+| AI Cloud의 영상 모캡 | 크레딧 5000이 12월 10일에 사라진다 | 글 → 동작은 10절에서 끝까지 했다. 영상 모캡은 안 해 봤다 |
 | 다른 캐릭터로 옮겨 입히기(Retargeting) | Meshy 리그의 동작을 다른 뼈대로 | `View.Retargeting_Copy`, `View.Retargeting_Paste`. 두 캐릭터 모두 AutoPosing 리그가 있어야 한다. Pro 기능 |
 | 원본 위에 덧입히는 레이어 | 원본을 안 건드리고 고친 것만 얹는다 | `csc.additive_layers`가 있다 |
 | 키 사이로 끌어당기기(Tween Machine) | 자세를 앞뒤 키 쪽으로 섞는다 | `csc.tools.attractor.attract(args)` |
