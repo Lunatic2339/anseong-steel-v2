@@ -51,3 +51,16 @@ bash Tools/cascadeur/run.sh Tools/cascadeur/rotate_chain.py IN=<고치기 전.fb
 ## 지점을 재는 법
 
 `Unity -batchmode -executeMethod Anseong.EditorTools.BossMotionBlade.Run`(환경 변수 `BOSS_MOTION_FILTER=MS_`)이 동작의 비율마다 대검 끝의 자리와 왼팔뚝(포)의 방향을 `Logs/boss-blade.txt`에 적는다.
+
+`MS_stomp_low.fbx` (2026-12-05): `MS_stomp`(땅 울림의 발 구르기)가 무릎을 엉덩이보다 36cm 위로 치켜드는 스모식 들기라(선우: "다리가 너무 많이 올라갔다, 육중하니까 적당히만") Cascadeur로 고쳤다.
+허벅지를 수평에서 조금 아래까지 내리고 발은 무릎을 따라 옮긴 뒤(71도), 정강이를 무릎 둘레로 세웠다(34도). 2~8프레임에 들어가고 24~31프레임에 원래로 돌아온다(33프레임에 디딘다).
+발 드는 높이(사람 크기): 92cm → 41cm. 켜져 있는 Cascadeur의 스크립트 서버로 새 장면에서 했다.
+
+```bash
+M=Game/Assets/_Anseong/Art/BossMecha/Motions; W="FROM=2 FULL=8 UNTIL=24 OUT_BY=31"
+python Tools/cascadeur/server.py run Tools/cascadeur/lower_limb.py IN=$M/MS_stomp.fbx OUT=<중간.fbx> REPORT=<보고1.json> PIVOT=RightUpLeg_MainPoint   CHAIN=RightLeg_MainPoint,RightLeg_AdditionalPoint CARRY_BY=RightLeg_MainPoint   CARRY=RightFoot_MainPoint,RightFoot_Self0Point,RightToeBase_MainPoint,RightToeBase_DirectionPoint,RightToeBase_AdditionalPoint ANGLE=-71 TIP=RightLeg_MainPoint $W
+python Tools/cascadeur/server.py run Tools/cascadeur/lower_limb.py IN=<중간.fbx> OUT=$M/MS_stomp_low.fbx REPORT=<보고2.json> PIVOT=RightLeg_MainPoint   CHAIN=RightFoot_MainPoint,RightFoot_Self0Point,RightToeBase_MainPoint,RightToeBase_DirectionPoint,RightToeBase_AdditionalPoint ANGLE=-34 TIP=RightFoot_MainPoint $W
+```
+
+`MS_stomp`의 0.75~0.775(56~57프레임)에는 오른발이 6m를 건너뛰는 깨진 구간이 있다(`MS_stomp_low`도 같다). 게임은 0.72에서 끝낸다.
+
