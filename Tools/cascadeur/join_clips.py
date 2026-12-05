@@ -52,13 +52,8 @@ try:
     size = ds.data_viewer().get_animation_size()
     report['joined_size'] = size
 
-    import rig_mode.on as rig_on
-    import rig_mode.off as rig_off
-    rig_on.run_raw(ds, None, with_dialogs=False)
-    editor = app.get_tools_manager().get_tool('RiggingToolWindowTool').editor(view)
-    editor.set_is_create_autoposing(True)
-    editor.create_from_qrt_by_fileName('C:/Program Files/Cascadeur/resources/autorig_templates/Mixamo_Namespace_Template_New.qrigcasc')
-    rig_off.run(ds, True)
+    import casc_rig
+    casc_rig.rig_mixamo(app, view, ds)      # 판에 따라 다른 길로 리그 틀을 올린다(casc_rig.py)
     mv = ds.model_viewer(); bv = ds.behaviour_viewer(); lv = ds.layers_viewer()
     size = ds.data_viewer().get_animation_size()
 
@@ -98,7 +93,7 @@ try:
         # 보간 종류를 AI로 바꾸면 "Update Inbetweening"(기본으로 켜져 있다)이 그 자리에서 사이를 채운다. 따로 부를 명령은 없다.
         # View.Inbetweening_RunMotionGeneration 은 다른 기능(Motion Generation)이라 부르면 채운 것이 망가진다(2026-12-05 확인).
         tool = app.get_tools_manager().get_tool('InbetweeningTool').editor(view)
-        if not tool.get_update_parameter():
+        if hasattr(tool, 'get_update_parameter') and not tool.get_update_parameter():   # 2026.3에는 이 함수가 없다
             tool.set_update_parameter(True)
         report['cut_ok'] = ds.modify_update('cut seam', cut)
         if kind == 'AI':

@@ -18,13 +18,8 @@ try:
     view = app.get_scene_manager().current_scene()
     app.get_tools_manager().get_tool('FbxSceneLoader').get_fbx_loader(view).import_scene(A['IN'])
     ds = view.domain_scene()
-    import rig_mode.on as rig_on
-    import rig_mode.off as rig_off
-    rig_on.run_raw(ds, None, with_dialogs=False)
-    editor = app.get_tools_manager().get_tool('RiggingToolWindowTool').editor(view)
-    editor.set_is_create_autoposing(True)
-    editor.create_from_qrt_by_fileName('C:/Program Files/Cascadeur/resources/autorig_templates/Mixamo_Namespace_Template_New.qrigcasc')
-    rig_off.run(ds, True)
+    import casc_rig
+    casc_rig.rig_mixamo(app, view, ds)      # 판에 따라 다른 길로 리그 틀을 올린다(casc_rig.py)
 
     f0 = int(A.get('FROM', 9)); f1 = int(A.get('TO', 26)); kind = A.get('KIND', 'AI')
     mv = ds.model_viewer(); bv = ds.behaviour_viewer(); lv = ds.layers_viewer()
@@ -62,7 +57,7 @@ try:
     ds.get_layers_selector().set_full_selection_by_parts(list(lv.all_layer_ids()), f0, f1)
     ds.set_current_frame(f0)
     tool = app.get_tools_manager().get_tool('InbetweeningTool').editor(view)
-    report['update_parameter'] = tool.get_update_parameter()
+    report['update_parameter'] = tool.get_update_parameter() if hasattr(tool, 'get_update_parameter') else None
     t0 = time.time()
     for action in [a for a in A.get('ACTION', '').split(';') if a]:
         try:

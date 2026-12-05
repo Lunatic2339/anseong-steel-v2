@@ -18,13 +18,8 @@ try:
     view = app.get_scene_manager().current_scene()
     app.get_tools_manager().get_tool('FbxSceneLoader').get_fbx_loader(view).import_scene(A['IN'])
     ds = view.domain_scene()
-    import rig_mode.on as rig_on
-    import rig_mode.off as rig_off
-    rig_on.run_raw(ds, None, with_dialogs=False)
-    editor = app.get_tools_manager().get_tool('RiggingToolWindowTool').editor(view)
-    editor.set_is_create_autoposing(True)
-    editor.create_from_qrt_by_fileName('C:/Program Files/Cascadeur/resources/autorig_templates/Mixamo_Namespace_Template_New.qrigcasc')
-    rig_off.run(ds, True)
+    import casc_rig
+    casc_rig.rig_mixamo(app, view, ds)      # 판에 따라 다른 길로 리그 틀을 올린다(casc_rig.py)
 
     def snapshot(label):
         mv = ds.model_viewer(); bv = ds.behaviour_viewer(); dv = ds.data_viewer(); lv = ds.layers_viewer()
