@@ -43,6 +43,8 @@ namespace Anseong.Skirmish
 
         /// <summary>보스전 장면을 만드는 메뉴가 켠다.</summary>
         public void SetCuesOnly(bool value) => cuesOnly = value;
+        /// <summary>보스 둘레의 표시만 그리는가(보스전).</summary>
+        public bool CuesOnly => cuesOnly;
 
         [Header("색")]
         [SerializeField] Color main = new Color(0.35f, 0.95f, 1f, 0.9f);
@@ -391,14 +393,7 @@ namespace Anseong.Skirmish
         {
             if (cockpit == null) return;
             if (left == null) Build();
-            if (target.gameObject.activeSelf && !asPilot) target.gameObject.SetActive(false);
-            if (!asPilot) { wasPilot = false; return; }   // 패널과 알림은 조종석의 자식이라 조종석과 함께 꺼진다.
-
-            float dt = Mathf.Clamp(now - lastNow, 0f, 0.1f);
-            lastNow = now;
-            // 켜질 때: 가운데에서 옆으로 펼쳐진다. 에디터에서 찍을 때는 바로 다 켠다.
-            if (!wasPilot) { boot = 0f; shownHull = lastHull = st.hull; }
-            wasPilot = true;
+            // 보스전에서는 조종석이 켜져 있어도 패널을 그리지 않으니, 자리에 앉지 않았을 때도 먼저 꺼 둔다.
             if (left.gameObject.activeSelf == cuesOnly)
             {
                 left.gameObject.SetActive(!cuesOnly); right.gameObject.SetActive(!cuesOnly); alert.gameObject.SetActive(!cuesOnly);
@@ -407,6 +402,14 @@ namespace Anseong.Skirmish
                 // 글자는 보스의 머리 위에 띄운다(아래쪽은 방패와 보스 체력 줄, 자막이 차지한다).
                 targetText.rectTransform.anchoredPosition = new Vector2(0f, cuesOnly ? 640f : -520f);
             }
+            if (target.gameObject.activeSelf && !asPilot) target.gameObject.SetActive(false);
+            if (!asPilot) { wasPilot = false; return; }   // 패널과 알림은 조종석의 자식이라 조종석과 함께 꺼진다.
+
+            float dt = Mathf.Clamp(now - lastNow, 0f, 0.1f);
+            lastNow = now;
+            // 켜질 때: 가운데에서 옆으로 펼쳐진다. 에디터에서 찍을 때는 바로 다 켠다.
+            if (!wasPilot) { boot = 0f; shownHull = lastHull = st.hull; }
+            wasPilot = true;
             boot = Application.isPlaying ? Mathf.MoveTowards(boot, 1f, dt / bootSeconds) : 1f;
             float open = Mathf.SmoothStep(0f, 1f, boot);
             left.localScale = right.localScale = new Vector3(Mathf.Lerp(0.02f, 1f, open), Mathf.Lerp(0.6f, 1f, open), 1f) * 0.001f;

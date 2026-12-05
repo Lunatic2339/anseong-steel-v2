@@ -288,16 +288,21 @@ namespace Anseong.EditorTools
             var arms = robot.AddComponent<SkirmishMechArms>();
             arms.Bind(mech, left, right, robot.GetComponentsInChildren<MonoBehaviour>(true).FirstOrDefault(c => c != null && c.GetType().Name == "ShieldController"));
             // 조종사가 방패를 든 동안 자기 화면에서만 쓰는 비치는 재질(방패가 보스를 가리지 않게).
-            // 기본 렌더링(맵 프로젝트)과 URP(v2) 양쪽에 다 있는, 색 하나로 비치게 그리는 셰이더를 쓴다.
+            // 면은 거의 비우고 가장자리만 빛내는 셰이더(맨 앞의 한 겹만 그린다)를 쓴다. 없는 프로젝트(v2, URP)에서는
+            // 양쪽에 다 있는, 색 하나로 비치게 그리는 셰이더로 대신한다(겹쳐 그려지는 면이 많아서 아주 옅게 둔다).
             string ghostPath = $"{DebugFolder}/Skirmish_ShieldGhost.mat";
+            var ghostShader = Shader.Find("Anseong/ShieldGhost");
+            bool rimGhost = ghostShader != null;
+            if (!rimGhost) ghostShader = Shader.Find("Sprites/Default");
             var ghost = AssetDatabase.LoadAssetAtPath<Material>(ghostPath);
             if (ghost == null)
             {
-                ghost = new Material(Shader.Find("Sprites/Default"));
+                ghost = new Material(ghostShader);
                 AssetDatabase.CreateAsset(ghost, ghostPath);
             }
-            ghost.shader = Shader.Find("Sprites/Default");
-            ghost.color = new Color(0.55f, 0.9f, 1f, 0.07f);   // 겹쳐 그려지는 면이 많아서 한 면은 아주 옅게 둔다
+            ghost.shader = ghostShader;
+            ghost.renderQueue = -1;   // 셰이더가 정한 차례를 따른다
+            ghost.color = rimGhost ? new Color(0.55f, 0.9f, 1f, 0.55f) : new Color(0.55f, 0.9f, 1f, 0.07f);
             EditorUtility.SetDirty(ghost);
             arms.BindShieldGhost(ghost);
             Debug.Log($"{LogPrefix} ROBOT_FIT 원래 높이 {max - min:F2} m → {RobotHeight} m (배율 {scale:F4}), 눈 {eye}, 차폐판 {(arms != null)}");
