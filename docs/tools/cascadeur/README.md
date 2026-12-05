@@ -206,27 +206,55 @@ bash Tools/cascadeur/run.sh Tools/cascadeur/join_clips.py \
 - 확인한 것(2026-12-05): 가로 베기(`GS_slash_1`) 뒤에 쓸어 베기(`GS_slash_3`). 보스에 입혀 찍은 사진은 `Game/Logs/BossMotions/cascadeur-lab/이어붙이기-결과.jpg`.
 - 아직 안 한 것: 닿는 지점을 다시 재는 것, 게임에 넣어 보는 것, 셋 이상을 잇는 것.
 
-## 10. 크레딧을 쓰는 기능 (AI Cloud): 지금 판에는 없다
+## 10. 크레딧을 쓰는 기능 (AI Cloud)와 2026.3.1
 
-공식 문서를 조사한 것이다(2026-12-05). 돌려 보지는 못했다.
+2026-12-05에 2026.3.1을 깔았다(선우 승인). 깔려 있는 것은 `C:/Program Files/Cascadeur`(2026.3.1), 옛 판은 `C:/Users/anthony/cascadeur-2026.2.3`에 통째로 복사해 두었다.
 
-- **2026.3부터 있다.** 이 PC는 2026.2.3이다. 최신은 2026.3.1(2026-12-03). 쓰려면 새 판을 깔아야 한다.
-- 여는 곳: Window 메뉴 → `AI Cloud`. 탭 넷:
-  - `Text to Motion`: 글로 동작을 만든다(모델은 Kimodo). **키 자세를 같이 줄 수 있다**: 글만 / 고른 구간의 처음과 끝 키 / 구간 안의 키 전부(20개까지). 고른 타임라인 구간에 들어간다.
-  - `Video Mocap`: 온몸이 나오는 영상(MP4, MOV, MKV, WEBM, AVI)을 올리면 장면의 캐릭터에 동작이 입혀진다.
-  - `Mesh`, `Rigging`: 그림에서 모델 만들기, 뼈대와 가중치 만들기.
-- **크레딧**(화면에는 `Coins available: N`으로 나온다): 구독에 딸려 오고 따로 살 수 없다. 주기마다(예: 달마다) 주어지고 **그 주기가 끝나면 사라진다. 구독이 끝나면 남은 것도 바로 사라진다.** 한 번에 몇이 드는지, 요금제마다 몇을 주는지는 공식 문서에 없다.
-- 생성이 시작되면 크레딧이 잡히고, 성공해야 빠진다. 결과가 마음에 안 든다고 돌려주지는 않는다.
-- **스크립트로 부르는 길이 문서에 없다**(함수, 명령 이름, 실행 인자 모두). 화면을 눌러야 한다.
-- 2026.3으로 올리면 달라지는 것: Python 3.14, 리그의 Relaxation이 새 방식(옛 리그는 다시 만들거나 Settings → Equilibrate → `Legacy Relaxation`), 리그 틀 도구가 Python 구현으로 바뀜. **이 문서의 스크립트를 새 판에서 다시 확인해야 한다.**
-- 2026.2.3에도 영상에서 동작을 뽑는 도구(`View.MocapTool`)가 있다. 이 PC에서 돌고 크레딧이 들지 않는다. 처음 쓸 때 700MB쯤 내려받는다. 창을 띄워야 하고(영상을 장면에 넣고 구간을 고른 뒤 버튼), 돌려 보지는 않았다.
+### 판 고르기
+
+- `run.sh`는 기본으로 **옛 판(2026.2.3)**을 쓴다. 이 폴더의 스크립트를 확인한 판이다. `CASCADEUR_VERSION=new`를 주면 2026.3.1로 돈다.
+- 2026.3.1은 Python 3.14다. 리그 틀을 올리는 함수(`create_from_qrt_by_fileName`)가 없어져서, `casc_rig.py`가 판에 따라 다른 길로 올린다(새 판은 `prototypes.rigs.qrt.biped.Biped`를 직접 돌린다. 설치본의 `test/test_cases/quick_rig.py`가 하는 방식).
+- 동작 잇기(`join_clips.py`)는 두 판에서 같은 결과가 나왔다.
+- **새 판에서 리그를 올리면 왼팔꿈치가 한 프레임에서 44cm 달라졌다**(`GS_slash_1`의 24프레임. 다른 관절은 2cm 안). 옛 판은 0.5cm였다. 그래서 있는 동작을 고치는 일은 아직 옛 판으로 한다.
+
+### 새 판에서 정식 함수로 생긴 것 (옛 판에서는 명령으로만 되거나 안 되던 것)
+
+`probe_api.py`를 두 판에서 돌려 견준 것이다. 아직 돌려 보지는 않았다.
+
+| 무엇 | 함수 |
+|---|---|
+| 물리 보정 켜고 적용(창을 거치지 않음) | `AutoPhysicTool.turn_on()`, `.apply(all_frames, add_border_keys=False)` |
+| 발 미끄러짐 정리, 몸끼리 파고듦 정리 | `FixFootTool.run()`, `.run_keep_key_frames()`, `FixCollisionsTool.run()` |
+| AI 보간 돌리기, 스타일 이름 | `InbetweeningTool.run()`, `.get_style_names()`, `.run_motion_generation()` |
+| 모캡 정리 | `MocapTool.run_cleaning()` |
+| 다른 리그로 옮겨 입히기 | `RetargetingTool.copy()`, `.paste()` |
+| 자동 자세의 조작점 잠금, 값 쓰기 | `AutoPosingTool.switch_lock(ids)`, `.is_locked(ids)`, `csc.domain.store_entity_data(session, id, EntityDataType.Position, ...)` |
+| 구간 복사와 붙여넣기 | `AnimationDataCopier`, `AnimationWithLayersCopier` |
+| 설정 바꾸기 | `view.get_setting_handler().set_bool_value(묶음, 이름, 값)` (이름을 모르면 조용히 무시된다) |
+| 값 여러 프레임 한 번에 | `DataEditor.set_data_values`, `DataViewer.get_data_values` |
+| 실행 취소 | `ds.get_command_manager().undo()` |
+
+없어진 것: `RiggingWindow.create_from_qrt_by_fileName` 등 리그 틀 함수, `InbetweeningTool.get/set_update_parameter`, `csc.sf3`.
+
+### AI Cloud
+
+- 남은 크레딧: **5000** (2026-12-05). 읽는 법: `CASCADEUR_VERSION=new bash Tools/cascadeur/run.sh Tools/cascadeur/ai_credits.py OUT=<결과.json>` (읽기만 한다).
+- 화면: Window 메뉴 → `AI Cloud`. 탭은 `Text to Motion`(Kimodo), `Video Mocap`, `Mesh`, `Rigging`.
+- 글 → 동작의 조건(설치본의 `models/ai_cloud/ai_cloud_model.py`에서 읽은 것): 장면에 AutoPosing 리그가 있는 캐릭터가 있어야 하고, 타임라인에서 고른 구간(2프레임 이상, **10초 이하**)에 만들어진다. 키 자세는 셋 중 하나: 글만 / 구간의 처음과 끝 키 / 구간 안의 키 전부(20개까지).
+- **값은 요청을 만들면 서버가 알려 준다.** 요청을 만들면 크레딧이 잡히고 값을 보여 주는 확인 창이 뜬다. Start를 눌러야 올라가고, Cancel을 누르면 풀린다. 30분 안에 확인하지 않으면 취소된다. 한 번에 얼마인지는 아직 모른다(요청을 만들어 봐야 안다).
+- 크레딧은 주기마다 사라지고 구독이 끝나면 바로 사라진다(구독은 2026-12-10까지).
+
+### 아직 못 한 것과 까닭
+
+- 새 판에는 에이전트용 스크립트 서버가 있다(`resources/scripts/python/scripts/mcp/script_server/README.md`). 환경 변수 `CASCADEUR_MCP_AUTOSTART=1`로 켜면 `127.0.0.1:8765`에서 스크립트를 받는다. 이것으로 창이 떠 있는 Cascadeur에 장면을 준비하고 AI Cloud를 부를 생각이었다.
+- **2026-12-05에 그렇게 띄우는 명령이 Claude Code의 권한 검사에서 막혔다.** 우회하지 않았다. 선우가 정할 일이다: 권한을 열어 주거나, 선우가 Cascadeur를 직접 띄워 메뉴(Scripts → MCP → Start script server)로 서버를 켜 주거나, AI Cloud 화면을 직접 누르거나.
 
 ## 11. 아직 해 보지 않은 것
 
 | 무엇 | 왜 쓸모 있나 | 지금 아는 것 |
 |---|---|---|
 | 영상에서 동작 뽑기(지금 판의 Mocap) | 크레딧 없이 사람이 찍은 영상에서 동작을 얻는다 | 10절. 창이 있어야 한다 |
-| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧이 사라지기 전에 쓸 수 있다. 키 자세를 주고 글로 만들 수 있다 | 10절. 2026.3을 깔아야 한다 |
+| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧 5000이 12월 10일에 사라진다. 키 자세를 주고 글로 만들 수 있다 | 10절. 2026.3.1은 깔았고, 부르는 길이 권한에서 막혀 있다 |
 | 다른 캐릭터로 옮겨 입히기(Retargeting) | Meshy 리그의 동작을 다른 뼈대로 | `View.Retargeting_Copy`, `View.Retargeting_Paste`. 두 캐릭터 모두 AutoPosing 리그가 있어야 한다. Pro 기능 |
 | 원본 위에 덧입히는 레이어 | 원본을 안 건드리고 고친 것만 얹는다 | `csc.additive_layers`가 있다 |
 | 키 사이로 끌어당기기(Tween Machine) | 자세를 앞뒤 키 쪽으로 섞는다 | `csc.tools.attractor.attract(args)` |
