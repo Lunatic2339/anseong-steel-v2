@@ -65,13 +65,13 @@ for job in spec['jobs']:
     if not wait_no_modal(1700):
         print(name, '30분 안에 답이 없어 그만둠'); break
     answered = time.time()
-    # 끝날 때까지: 모든 모델이 idle 이 되면 끝난 것
+    # 끝날 때까지: 지금 탭의 모델이 idle 이 되면 끝난 것. 다른 탭의 모델은 보지 않는다
+    # (예전 요청을 붙든 채 'tracking'에 머무는 모델이 있으면 영영 안 끝난 것으로 보였다).
     final = None
     while time.time() - answered < 900:
-        ms = models()
-        busy = [m for m in ms if m['phase'] != 'idle']
-        if not busy:
-            final = next((m for m in ms if m['current_tab']), ms[0] if ms else None); break
+        cur = next((m for m in models() if m['current_tab']), None)
+        if cur and cur['phase'] == 'idle' and (cur['status'].startswith('Motion added') or cur['kind'] == 'failure' or time.time() - answered > 15):
+            final = cur; break
         time.sleep(3)
     took = time.time() - answered
     status = final['status'] if final else '끝나지 않음'
