@@ -972,6 +972,10 @@ namespace Anseong.EditorTools
                     var before = new Quaternion[bones.Length];
                     // 발바닥이 붙어 있는지: 틱마다 두 발이 다 평평하게 닿아 있었는지와, 닿은 채로 발이 땅 위를 움직인 거리를 센다.
                     int flatTicks = 0, allTicks = 0; float slid = 0f;
+                    // 엉덩이가 보스의 자리(규칙이 정한 자리)에서 로봇 쪽으로 가장 멀리 나간 거리. 동작이 몸을 실제로 얼마나 내보내는지 본다.
+                    float hipsOut = 0f;
+                    var hipsBone = bossMotion != null && bossMotion.GetComponentInChildren<Animator>(true) is Animator bossAnimator && bossAnimator.isHuman
+                        ? bossAnimator.GetBoneTransform(HumanBodyBones.Hips) : null;
                     var lastAnkle = new Vector3[2]; var wasFlat = new bool[2];
                     void FeetTick()
                     {
@@ -990,11 +994,16 @@ namespace Anseong.EditorTools
                         }
                         allTicks++;
                         if (all) flatTicks++;
+                        if (hipsBone != null)
+                        {
+                            var ahead = session.State.mech - session.State.gruntPosition; ahead.y = 0f;
+                            if (ahead.sqrMagnitude > 1f) hipsOut = Mathf.Max(hipsOut, Vector3.Dot(hipsBone.position - session.State.gruntPosition, ahead.normalized));
+                        }
                     }
                     void FeetReport(string name)
                     {
-                        jumps.Add($"{name}	두 발바닥이 다 붙어 있던 시간 {(allTicks > 0 ? 100f * flatTicks / allTicks : 0f):0}%	붙은 채 움직인 거리 {slid:0.0}m	({allTicks * 0.02f:0.0}초)");
-                        flatTicks = allTicks = 0; slid = 0f; wasFlat[0] = wasFlat[1] = false;
+                        jumps.Add($"{name}	두 발바닥이 다 붙어 있던 시간 {(allTicks > 0 ? 100f * flatTicks / allTicks : 0f):0}%	붙은 채 움직인 거리 {slid:0.0}m	엉덩이가 앞으로 가장 멀리 나간 거리 {hipsOut:0.0}m	({allTicks * 0.02f:0.0}초)");
+                        flatTicks = allTicks = 0; slid = 0f; hipsOut = 0f; wasFlat[0] = wasFlat[1] = false;
                     }
                     void Strip(string name, params GruntAttack[] attacks)
                     {

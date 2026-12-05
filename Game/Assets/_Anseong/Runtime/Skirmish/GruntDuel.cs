@@ -765,6 +765,9 @@ namespace Anseong.Skirmish
                     case GruntStep.Idle:
                         // 자리를 잡을 때까지 기다린다(너무 오래 걸리면 그대로 시작한다).
                         if (lureFor > 0f) { Timer += 0.1f; break; }
+                        // 칠 줄이 없으면(싸움의 첫 줄, 가드를 푼 뒤) 여기서 먼저 고른다. 물러나 서는 줄이면 물러난 뒤에 예고를 시작하게.
+                        if (Spec.brain && planned.Count == 0)
+                            Plan(attackList != null && attackList.Length > 0 ? attackList : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam });
                         if (Spec.plantFeet && !skipSettle && !Settled(robot) && settling < Spec.settleSeconds) { settling += 0.1f; Timer += 0.1f; break; }
                         settling = 0f; skipSettle = false;
                         BeginTelegraph();
