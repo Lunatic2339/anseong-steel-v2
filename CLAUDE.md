@@ -21,7 +21,7 @@
 
 | 세션 | 맡는 것 | 주로 고치는 곳 |
 |---|---|---|
-| 오케스트레이터 | 조율, 팀원 의뢰서와 전달, 이 문서 | `team-handoff-*`, `CLAUDE.md`, `Tools/unity-turn.sh` |
+| 오케스트레이터 | 기획(모자란 것을 채우고 정하는 일), 조율, 팀원 의뢰서와 전달, 이 문서. 기획이 바뀌면 걸리는 세션에 바로 알린다 | 기획안, `team-handoff-*`, `CLAUDE.md`, `Tools/unity-turn.sh` |
 | `boss-patterns` | 보스 공격의 규칙: 원거리 패턴, 묶음 고르기, 동작을 공격에 배정 | `GruntDuel.cs`, `SkirmishSession.cs`의 보스·포탄 부분, `Editor/SkirmishSandboxMenu.Boss.cs`, `Tests`의 `Boss*` |
 | `motion-make` | 동작 파일: 원거리·반응 동작 만들기(Cascadeur, Meshy), 팀원이 낸 근접 동작을 받아 재기, 동작 재생(멈칫거림, 발 고정) | `Art/BossMecha/Motions/`, `Tools/cascadeur/`, `docs/tools/`, `BossMotion.cs`, `BossFootLock.cs`, `Editor/BossMotion*.cs` |
 | `fx-sound` | 맞는 맛: 입자 효과, 타격 멈춤, 카메라 반응, 소리와 음악, 컨트롤러 진동 | `SkirmishEffects.cs`, `SkirmishSound.cs`, `MechCameraFeel.cs`, `Audio/`, 효과 자산 |
