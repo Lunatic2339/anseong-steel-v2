@@ -144,6 +144,30 @@ namespace Anseong.Skirmish
         [Min(0.05f), Tooltip("쓰러짐 동작을 트는 빠르기. 키 35m의 몸은 사람보다 느리게 넘어간다.")] public float deathSpeed = 1f;
         [Min(0.01f), Tooltip("무릎 꿇은 자세에서 쓰러짐으로 넘어가는 시간(초).")] public float blendFall = 0.5f;
         [Min(0.1f), Tooltip("마무리: 받아낸 대검을 방패 위로 내리찍는 시간(초, 실제 시간).")] public float finaleSlam = 1f;
+        [Tooltip("마무리의 일격을 맞는 순간부터 쓰러짐 동작을 튼다(맞고 뒤로 밀려 비틀비틀 물러나다 쓰러지는 동작 하나). 끄면 대검을 짚고 주저앉았다가 쓰러진다.")]
+        public bool deathOnBlow;
+        [Tooltip("쓰러짐 동작이 뒤로 물러나는 거리(사람 크기 m, 동작 시간에 따라. 동작의 루트 이동 RootT.z). 게임은 동작의 이동을 쓰지 않으므로 몸을 이만큼 옮겨 발걸음과 맞춘다.")]
+        public AnimationCurve deathTravel = new AnimationCurve();
+        /// <summary>쓰러지는 동안 몸을 동작의 이동만큼 옮긴다(화면 쪽은 그동안 보스 자리를 옮기지 않는다).</summary>
+        public bool TravelsOnDeath => Ready && deathTravel != null && deathTravel.length > 1 && death != null;
+        Vector3 bodyBase;
+        bool travelling;
+
+        /// <summary>쓰러지는 동안 모델을 쓰러짐 동작이 물러나는 만큼 뒤로 옮긴다. 그 밖에는 제자리.</summary>
+        void ApplyTravel(bool on)
+        {
+            var body = animator.transform;
+            if (body == transform) return;
+            if (!travelling) bodyBase = body.localPosition;
+            travelling = on && TravelsOnDeath;
+            if (travelling)
+            {
+                float t = Mathf.Clamp(deathTime, 0f, death.length);
+                float metres = (deathTravel.Evaluate(t) - deathTravel.Evaluate(0f)) * humanScale;
+                body.localPosition = bodyBase + new Vector3(0f, 0f, metres);
+            }
+            else body.localPosition = bodyBase;
+        }
 
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
@@ -429,6 +453,13 @@ namespace Anseong.Skirmish
                         Set(stagger, Mathf.Min(staggerTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                         break;
                     default:
+                        // 일격: 맞는 순간부터 쓰러짐 동작(맞고 밀려 비틀비틀 물러나다 뒤로 쓰러짐)을 튼다. 쓰러지는 순간(Dead)에도 끊지 않고 이어 간다.
+                        if (deathOnBlow && death != null)
+                        {
+                            deathTime += dt * deathSpeed;
+                            Set(death, deathTime, false);
+                            break;
+                        }
                         // 일격: 대검을 땅에 짚고 주저앉아 버틴다. 쓰러지는 순간(Dead)부터 쓰러짐 동작이 무릎 꿇은 자세에서 이어 간다.
                         if (kneel != null)
                         {
@@ -531,6 +562,7 @@ namespace Anseong.Skirmish
                     else if (!Feet(dt)) Set(idle, loopTime, true);
                     break;
             }
+            ApplyTravel(dead || (finale && st.finale == FinaleStep.Blow && deathOnBlow));
             // 발 고정: 걷는 동안, 몸이 실제로 가는 공격(뛰어 내려찍기, 미끄러져 베기, 돌진), 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
             bool attacking = telegraphing || step == GruntStep.Recover;
             bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.TurnCut)
@@ -552,7 +584,8 @@ namespace Anseong.Skirmish
                 // 무릎 꿇기는 앞 자세에서 천천히 내려앉는다. 꿇기 → 버티기 → 일어서기와 맞기는 같은 몸 안의 일이라 짧게 잇는다.
                 bool kneelInside = kneeling && step == shownStep;
                 blendNow = intoStagger ? (kneeling ? blendKneel : blendHit) : kneelInside ? blendHit : outOfStagger ? blendRise : calm ? blendCalm : blend;
-                if (finale && st.finale == FinaleStep.Blow && kneel != null) blendNow = blendKneel;
+                // 일격을 맞는 순간은 빨리(펑), 주저앉는 것은 천천히.
+                if (finale && st.finale == FinaleStep.Blow) blendNow = deathOnBlow ? blendHit : kneel != null ? blendKneel : blendNow;
                 if (dead && shownStep != GruntStep.Dead) blendNow = blendFall;
                 if (blendOverride > 0f) blendNow = blendOverride;
                 shown = current;

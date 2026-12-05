@@ -478,6 +478,14 @@ namespace Anseong.EditorTools
         /// 받은 동작 파일(Art/BossMecha/Motions, git에 없음)이 있으면 온몸 동작을 붙인다. 없으면 붙이지 않는다(팔 자세만 남는다).
         /// 어느 파일을 어느 공격에 쓰는지와, 그 동작에서 예고 자세가 잡히는 지점·칼이 닿는 지점을 여기서 정한다.
         /// </summary>
+        /// <summary>사람형 동작의 루트 곡선 하나(RootT.x/y/z 등)를 복사해 돌려준다. 없으면 null.</summary>
+        static AnimationCurve RootCurve(AnimationClip clip, string property)
+        {
+            foreach (var b in AnimationUtility.GetCurveBindings(clip))
+                if (b.propertyName == property) return new AnimationCurve(AnimationUtility.GetEditorCurve(clip, b).keys);
+            return null;
+        }
+
         /// <summary>사람형 동작이 처음부터 끝까지 몸을 얼마나 돌리는가(도, 오른쪽이 +). 루트 회전 곡선(RootQ)에서 읽는다. 읽지 못하면 0.</summary>
         static float RootYaw(AnimationClip clip)
         {
@@ -550,7 +558,17 @@ namespace Anseong.EditorTools
             // 쓰러짐(2026-12-05): 마무리의 일격을 맞으면 대검을 짚고 주저앉았다가(자세 무너짐 동작), 쓰러질 때 GS_death_2의 무릎 꿇고 대검을 세워 짚은 지점(0.5)에서
             // 앞으로 엎어진다. 쓰러질 때 15m 밀려나서 엎어진 머리는 로봇 앞 7m쯤에 떨어진다. 몸이 커서 사람의 절반 빠르기로 넘어간다.
             // 무릎 꿇기 동작이 없으면 예전처럼 둘 가운데 뒤로 넘어가는 쪽을 처음부터 쓴다.
-            if (d2 != null && Clip("GS_crouching_4") != null) { motion.death = d2; motion.deathFrom = 0.5f; motion.deathSpeed = 0.5f; }
+            // 2026-12-05 선우: "격파당하는 순간은 엄청 강한 펀치다. 펑 맞고 뒤로 밀리면서 주춤주춤 뒷걸음치다 그대로 쓰러지는". Mixamo의 Standing React Death Backward(MX_react_death_backward):
+            // 맞고 움츠렸다가 팔이 튀어 오르고, 뒤로 비틀비틀 몇 걸음 물러나다 등으로 쓰러진다(3.6초, 사람 크기로 뒤로 1.1m = 보스 크기 21m).
+            // 일격을 맞는 순간부터 틀고, 동작의 루트 이동만큼 몸을 옮긴다. 몸이 커서 사람의 0.6배 빠르기로.
+            var fall = Clip("MX_react_death_backward");
+            var travel = fall != null ? RootCurve(fall, "RootT.z") : null;
+            if (fall != null && travel != null)
+            {
+                motion.death = fall; motion.deathFrom = 0f; motion.deathSpeed = 0.6f; motion.deathOnBlow = true; motion.deathTravel = travel;
+                Debug.Log($"{LogPrefix} BOSS_MOTION 쓰러짐 {fall.name}: 뒤로 {(travel.Evaluate(fall.length) - travel.Evaluate(0f)) * motion.humanScale:0.0}m");
+            }
+            else if (d2 != null && Clip("GS_crouching_4") != null) { motion.death = d2; motion.deathFrom = 0.5f; motion.deathSpeed = 0.5f; }
             else motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
             motion.staggerHold = 0.55f;
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).

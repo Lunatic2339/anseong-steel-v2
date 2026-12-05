@@ -259,7 +259,9 @@ namespace Anseong.Skirmish
             bool dead = st.gruntStep == GruntStep.Dead;
             // 마무리 한 방에 밀려나는 것은 순간 이동하지 않고 미끄러지게 한다.
             float glide = 60f * (Application.isPlaying ? Time.deltaTime : 1f);
-            grunt.position = dead ? Vector3.MoveTowards(grunt.position, st.gruntPosition, glide) : st.gruntPosition;
+            // 쓰러짐 동작이 스스로 물러나면(BossMotion.TravelsOnDeath) 자리는 그대로 두고 동작이 몸을 옮긴다(발걸음과 맞게).
+            bool carried = dead && bossMotion != null && bossMotion.TravelsOnDeath;
+            grunt.position = carried ? grunt.position : dead ? Vector3.MoveTowards(grunt.position, st.gruntPosition, glide) : st.gruntPosition;
             // 로봇이 옆으로 비켜도 따라 돌지 않는다(비키기 전의 자리를 본다).
             var facing = st.mech - Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right * st.sideStep - st.gruntPosition;
             facing.y = 0f;
