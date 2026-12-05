@@ -137,7 +137,7 @@ namespace Anseong.EditorTools
                         feet.Bind(animator, boss.transform);
                         feet.Want(true, true);
                     }
-                    else shot = new Texture2D(cell * frames, cell, TextureFormat.RGB24, false);
+                    if (!video) shot = new Texture2D(cell * frames, cell, TextureFormat.RGB24, false);
                     for (int f = 0; f < frames; f++)
                     {
                         float time = video ? Mathf.Min(f / Rate, clip.length * 0.999f) : clip.length * f / (frames - 1) * 0.999f;

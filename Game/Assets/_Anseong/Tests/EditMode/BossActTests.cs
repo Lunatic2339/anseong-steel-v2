@@ -277,9 +277,10 @@ namespace Anseong.Tests
             var g = One(GruntAttack.Swing);
             CollectionAssert.Contains(ToImpact(g, retreat, _ => false), GruntEventKind.Whiffed);
             g = One(GruntAttack.Slide);
-            var seen = ToImpact(g, retreat, _ => true, PilotSide.Right);
+            // 대검을 오른손에 쥔 보스의 앞손 베기라 로봇의 왼쪽에서 들어온다(GruntDuel.IncomingSide).
+            var seen = ToImpact(g, retreat, _ => true, PilotSide.Left);
             CollectionAssert.DoesNotContain(seen, GruntEventKind.Whiffed);
-            Assert.AreEqual(GruntStep.Stagger, g.Step, "오른쪽으로 막으면 튕겨난다");
+            Assert.AreEqual(GruntStep.Stagger, g.Step, "왼쪽으로 막으면 튕겨난다");
             Assert.AreEqual(22f, Vector3.Distance(g.Position, back), 0.5f, "맞붙는 거리까지 들어왔다");
         }
 

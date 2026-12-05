@@ -57,7 +57,7 @@ namespace Anseong.Skirmish
         Sweep,
         /// <summary>뛰어 내려찍기. 뛰는 순간 로봇이 있던 자리로 떨어진다. 그 자리에서 벗어나면 헛치고 긴 틈이 난다. 멀리 있을 때 들어오는 수단이다.</summary>
         JumpSlam,
-        /// <summary>미끄러져 들어오며 베기. 물러난 로봇을 쫓아 들어와 오른쪽으로 벤다. 뒤로 빠지는 것으로는 못 피한다. 오른쪽으로 막는다.</summary>
+        /// <summary>미끄러져 들어오며 베기. 물러난 로봇을 쫓아 들어와 벤다. 뒤로 빠지는 것으로는 못 피한다. 로봇의 왼쪽에서 오므로 왼쪽으로 막는다.</summary>
         Slide,
         // 아래는 왼팔 포(2026-12-05). 보스가 멀리 물러나서 쏜다. 포탄은 교전 규칙이 실제로 날린다.
         /// <summary>포 한 발. 조준선이 로봇을 느리게 따라오다가 멈추고 나간다. 방패로 막거나, 계속 걸어서 조준선을 벗어난다.</summary>
@@ -73,7 +73,7 @@ namespace Anseong.Skirmish
         /// <summary>구조물 던지기. 물러나서 땅의 구조물을 집어 던진다. 높이 떠서 던지는 순간 로봇이 있던 자리에 떨어진다. 걸어서 그 자리를 벗어나거나, 가까이 왔을 때 검(주먹)을 휘둘러 쳐서 떨어뜨린다. 막으면 절반.</summary>
         Throw,
         // 아래는 기획 문서 7절의 줄에 쓰는 낱 동작(2026-12-05). 판정은 아직 가로 베기·내려치기와 같고, 동작과 오는 쪽이 다르다.
-        /// <summary>낮은 자세 베기. 아래에서 올라와 든 방패의 밑을 노린다. 오른쪽으로 막는다.</summary>
+        /// <summary>낮은 자세 베기. 아래에서 올라와 든 방패의 밑을 노린다. 로봇의 왼쪽에서 오므로 왼쪽으로 막는다.</summary>
         LowCut,
         /// <summary>반대쪽 가로 베기. 로봇의 왼쪽에서 수평으로 온다. 왼쪽으로 막는다.</summary>
         Backhand,
@@ -530,6 +530,9 @@ namespace Anseong.Skirmish
         /// <summary>방금 막아 냈다(화면에서 막는 자세를 보여 줄 남은 시간).</summary>
         public float BlockShow { get; private set; }
         float postureQuiet, postureResting;
+        bool postureBroke;
+        /// <summary>자세가 무너져 열린 틈이다(대검을 짚고 무릎을 꿇는다). 쳐내져 튕겨난 것, 헛친 것과 화면에서 다르게 보인다.</summary>
+        public bool Broken => postureBroke && Step == GruntStep.Stagger;
         /// <summary>운영자가 막을 넘길 때: 체력을 이 값까지 내린다(더 낮으면 그대로).</summary>
         public void ForceHp(float hp) => Hp = Mathf.Min(Hp, Mathf.Max(0f, hp));
         /// <summary>검과 방패를 부수는 일격을 예고하거나 내려치는 중. 끊을 수 없고 피해가 없다.</summary>
@@ -538,7 +541,7 @@ namespace Anseong.Skirmish
         /// <summary>로봇이 지금 옆으로 비켜 있는 거리. 교전 규칙이 매 틱 넣는다(돌진 판정에 쓴다).</summary>
         public float Dodge;
         /// <summary>지금 공격을 막아야 하는 쪽(속임 베기는 숨겨진 답). 큰 내려베기는 어느 쪽이든 된다.</summary>
-        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : Attack == GruntAttack.Slam || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Backhand ? PilotSide.Left : PilotSide.Right;
+        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : Attack == GruntAttack.BigSlam ? PilotSide.Left : IncomingSide(Attack);
         /// <summary>예고하는 중(팔을 올림, 멈춤, 내려침).</summary>
         public bool Telegraphing => Step == GruntStep.Rise || Step == GruntStep.Hold || Step == GruntStep.Strike;
         /// <summary>P2가 보고 말해 줘야 하는 예고 중. 이 동안에는 자폭 드론을 띄우지 않는다.</summary>
@@ -747,7 +750,12 @@ namespace Anseong.Skirmish
             return before - Hp;
         }
 
-        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Slam || attack == GruntAttack.Backhand ? PilotSide.Left : PilotSide.Right;
+        /// <summary>
+        /// 일격이 로봇의 어느 쪽으로 오는가(막는 쪽). 보스는 대검을 오른손에 쥐어서, 크게 휘두르는 베기(앞손 베기)는 보스의 오른쪽 = 로봇의 왼쪽에서 들어온다.
+        /// 동작에서 잰 것이다(Logs/motion-blade-all.txt의 칼끝 x): 내려치기·반대쪽 가로 베기(GS_slash_1), 낮은 자세 베기(GS_slash_5), 미끄러져 베기(GS_slide_attack_1)는 왼쪽,
+        /// 몸을 돌려 손등 쪽으로 쓰는 가로 베기·돌아서며 가로 베기(GS_slash_4)는 오른쪽.
+        /// </summary>
+        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Slam || attack == GruntAttack.Backhand || attack == GruntAttack.LowCut || attack == GruntAttack.Slide ? PilotSide.Left : PilotSide.Right;
 
         /// <summary>이 상태에서 주먹이 들어가는 비율. 0이면 닿지 않거나 튕긴다.</summary>
         public float PunchMultiplier()
@@ -784,10 +792,12 @@ namespace Anseong.Skirmish
             BlockShow = Mathf.Max(0f, BlockShow - dt);
             postureResting = Mathf.Max(0f, postureResting - dt);
             postureQuiet += dt;
+            if (Step != GruntStep.Stagger) postureBroke = false;
             if (postureQuiet > Spec.postureHold) Posture = Mathf.Max(0f, Posture - Spec.postureDecay * dt);
             if (Spec.postureBreak > 0f && Posture >= Spec.postureBreak && (Step == GruntStep.Idle || Step == GruntStep.Recover) && !Breaker && !Finishing)
             {
                 Posture = 0f;
+                postureBroke = true;
                 postureResting = Spec.postureRest;
                 brokeSinceLine = true;
                 Step = GruntStep.Stagger;

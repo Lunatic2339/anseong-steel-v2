@@ -1150,7 +1150,7 @@ namespace Anseong.Skirmish
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
             st.gruntLine = grunt.Line; st.gruntBeat = (byte)Mathf.Clamp(grunt.BeatIndex, 0, 255); st.gruntKind = grunt.Kind;
             st.gruntCharge = (byte)grunt.ChargeStage; st.gruntRed = grunt.Red;
-            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow;
+            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow; st.gruntBroken = grunt.Broken;
             st.gruntShake = grunt.Step == GruntStep.Rise || grunt.Step == GruntStep.Hold || grunt.Step == GruntStep.Strike ? grunt.Shake : 0f;
         }
 

@@ -478,6 +478,21 @@ namespace Anseong.EditorTools
         /// 받은 동작 파일(Art/BossMecha/Motions, git에 없음)이 있으면 온몸 동작을 붙인다. 없으면 붙이지 않는다(팔 자세만 남는다).
         /// 어느 파일을 어느 공격에 쓰는지와, 그 동작에서 예고 자세가 잡히는 지점·칼이 닿는 지점을 여기서 정한다.
         /// </summary>
+        /// <summary>사람형 동작이 처음부터 끝까지 몸을 얼마나 돌리는가(도, 오른쪽이 +). 루트 회전 곡선(RootQ)에서 읽는다. 읽지 못하면 0.</summary>
+        static float RootYaw(AnimationClip clip)
+        {
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            AnimationCurve Curve(string property)
+            {
+                foreach (var b in bindings) if (b.propertyName == property) return AnimationUtility.GetEditorCurve(clip, b);
+                return null;
+            }
+            var x = Curve("RootQ.x"); var y = Curve("RootQ.y"); var z = Curve("RootQ.z"); var w = Curve("RootQ.w");
+            if (x == null || y == null || z == null || w == null) return 0f;
+            Quaternion At(float t) => new Quaternion(x.Evaluate(t), y.Evaluate(t), z.Evaluate(t), w.Evaluate(t));
+            return Mathf.DeltaAngle(At(0f).eulerAngles.y, At(clip.length).eulerAngles.y);
+        }
+
         static void Motion(Transform root, GameObject instance, Transform[] all, Transform hand, Transform sword)
         {
             AnimationClip Clip(string name)
@@ -537,14 +552,47 @@ namespace Anseong.EditorTools
             motion.staggerHold = 0.55f;
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
-            motion.slam = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.33f, hit = 0.62f };
-            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.2f, hit = 0.36f };
+            // 내려치기와 가로 베기(2026-12-05 바꿈). 칼끝이 어느 쪽에서 들어오는지를 재 보니(Logs/motion-blade-all.txt, x = 보스의 오른쪽) 예전 배정은 막는 쪽과 거꾸로였다:
+            // GS_slash_1은 보스의 오른쪽(로봇의 왼쪽)에서 들어오는데 오른쪽으로 막는 가로 베기에, GS_slash_4는 몸을 돌려 로봇의 오른쪽에서 들어오는데 왼쪽으로 막는 내려치기에 붙어 있었다.
+            // 지점도 다시 잡았다. 예전 가로 베기는 칼이 보스 등 뒤에 있을 때(0.36) 막기 판정이 났고, 앞을 가르는 것은 거두는 동안(0.45~0.55)에 보였다.
+            // 내려치기 = GS_slash_1: 대검을 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m, 높이 39m에서 52m로 내려오며 왼쪽으로).
+            motion.slam = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            // 가로 베기 = GS_slash_4의 앞 토막: 몸을 틀어 대검을 어깨 위로 든 자세(0.28)에서 한 바퀴 돌며 수평으로 앞을 가른다(0.44에 칼끝이 앞 33m).
+            // 뒤에 붙은 내리찍기(0.55~0.85)는 쓰지 않는다(0.5에서 끝낸다).
+            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
+            // 반대쪽 가로 베기(로봇의 왼쪽에서 온다)는 내려치기와 같은 앞손 베기, 돌아서며 가로 베기(오른쪽)는 가로 베기와 같은 돌려 베기. 같은 쪽에서 오는 것은 같은 몸짓으로 보인다.
+            motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            motion.turnCut = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
+            // 낮은 자세 베기 = GS_slash_5: 낮춘 자세에서 대검을 아래로 끌어 모았다가(0.2) 아래에서 비스듬히 올려 벤다(0.36에 칼끝이 앞 39m, 높이 37m. 로봇의 왼쪽에서 들어온다).
+            motion.lowCut = new BossMotion.Move { clip = Clip("GS_slash_5"), ready = 0.2f, hit = 0.36f };
+            // 자세 무너짐: 낮은 자세에서 대검을 땅에 짚고 주저앉고(GS_crouching_4), 짚은 채 버티고(5), 낮은 자세로 일어선다(6). 꿇은 채 맞으면 GS_impact_4.
+            motion.kneel = Clip("GS_crouching_4");
+            motion.kneelHold = Clip("GS_crouching_5");
+            motion.kneelRise = Clip("GS_crouching_6");
+            motion.hitKneel = Clip("GS_impact_4");
+            // 튕겨나 있는 동안 맞을 때: 배를 맞은 듯 굽혔다 펴기(GS_impact_2), 가슴을 맞은 듯 팔이 벌어지기(GS_impact_3)를 번갈아.
+            motion.hitStand = new[] { Clip("GS_impact_2"), Clip("GS_impact_3") }.Where(c => c != null).ToArray();
+            // 달리기: 빠르게 다가올 때(달려들기 16m/s) 앞으로 달리기(GS_run_2), 포를 쏘러 크게 물러날 때(14m/s) 빠른 뒷걸음(GS_run_1). 빠르기는 동작 파일에서 읽는다.
+            motion.run = Clip("GS_run_2");
+            motion.runBack = Clip("GS_run_1");
+            if (motion.run != null) motion.runSpeed = Mathf.Abs(motion.run.averageSpeed.z);
+            if (motion.runBack != null) motion.runBackSpeed = Mathf.Abs(motion.runBack.averageSpeed.z);
+            // 제자리 돌기: 도는 쪽과 빠르기는 동작의 루트 회전에서 잰다(BossMotionImport가 이 둘만 도는 것을 자세에 넣지 않는다).
+            foreach (var turn in new[] { Clip("GS_turn_1"), Clip("GS_turn_2") })
+            {
+                if (turn == null) continue;
+                float yaw = RootYaw(turn);
+                if (Mathf.Abs(yaw) < 20f) { Debug.LogWarning($"{LogPrefix} BOSS_MOTION 돌기 {turn.name}의 도는 각도를 읽지 못함({yaw:0}도). 쓰지 않는다."); continue; }
+                if (yaw > 0f) { motion.turnRight = turn; motion.turnRightRate = yaw / turn.length; }
+                else { motion.turnLeft = turn; motion.turnLeftRate = -yaw / turn.length; }
+                Debug.Log($"{LogPrefix} BOSS_MOTION 돌기 {turn.name}: {yaw:0}도, {Mathf.Abs(yaw) / turn.length:0}도/초");
+            }
             // 큰 내려베기와 마무리의 마지막 내려베기: 대검을 머리 위로 곧게 치켜들고 버티다가 앞의 땅까지 내리친다(GS_casting_1).
             // 날의 방향을 프레임마다 재서 고른 것이다(Tools/cascadeur/probe_blade.py): 20~40프레임에 팔이 머리 위, 72프레임에 앞으로 내려와 있다.
             var overhead = Clip("GS_casting_1");
             motion.bigSlam = overhead != null
                 ? new BossMotion.Move { clip = overhead, ready = 0.15f, hit = 0.5f, holdUntil = 0.3f, holdSpeed = 0.25f }
-                : new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.3f, hit = 0.62f };
+                : motion.slam;
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
             // 1인 보스의 공격(2026-12-04). 지점은 BossMotionBlade로 잰 값(Logs/boss-blade.txt)이다.
             // 발차기: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
@@ -1193,12 +1241,54 @@ namespace Anseong.EditorTools
                         forceLine = null;
                         return true;
                     }
+                    // 자세 무너짐(BOSS_STRIP=break): 서 있는 보스의 자세 피해를 다 채워 무너뜨리고, 무릎 꿇기 → 꿇은 채 맞기(로봇이 친다) → 일어서기를 찍는다.
+                    void BreakStrip()
+                    {
+                        Special(GruntAttack.Slam);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "자세 무너짐 시작");
+                        var grunt = session.Grunt;
+                        typeof(GruntDuel).GetProperty(nameof(GruntDuel.Posture)).GetSetMethod(true).Invoke(grunt, new object[] { grunt.Spec.postureBreak + 5f });
+                        Until(st => st.gruntBroken, "자세 무너짐");
+                        attack = true;
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0, after = 0;
+                        for (int tick = 0; tick < 600 && after < 50; tick++)
+                        {
+                            if (tick % 5 == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                var eye = mid + facing * new Vector3(62f, 6f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/break-side-{frame:00}", eye, mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/break-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                frame++;
+                            }
+                            var stepBefore = session.State.gruntStep;
+                            Tick();
+                            float worst = 0f; string which = "";
+                            for (int i = 0; i < bones.Length; i++)
+                            {
+                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                                if (angle > worst) { worst = angle; which = bones[i].name; }
+                                before[i] = bones[i].localRotation;
+                            }
+                            if (worst > 20f) jumps.Add($"break	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (session.State.gruntStep != GruntStep.Stagger) after++;
+                        }
+                        attack = false;
+                        jumps.Add($"break	frames={frame}");
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
                         foreach (var which in onlyStrips)
                         {
                             if (which == "cannon") CannonStrip();
+                            else if (which == "break") BreakStrip();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
                             else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }

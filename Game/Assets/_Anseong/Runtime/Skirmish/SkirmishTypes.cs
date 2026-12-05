@@ -264,6 +264,8 @@ namespace Anseong.Skirmish
         public float gruntShake;
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
         public float gruntPosture;
+        /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
+        public bool gruntBroken;
         /// <summary>보스가 방금 막아 냈다(막는 자세를 보여 줄 남은 시간, 초).</summary>
         public float gruntBlock;
         public int gruntsDown;

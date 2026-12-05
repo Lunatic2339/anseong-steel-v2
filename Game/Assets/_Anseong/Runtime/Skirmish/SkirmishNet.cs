@@ -46,7 +46,7 @@ namespace Anseong.Skirmish
         public byte GruntStep, GruntAttack, GruntsDown;
         public bool ShieldOpen, ShieldBroken, SwordBroken;
         public byte Act, GruntSide, GruntLine, GruntBeat, GruntKind, GruntCharge;
-        public bool GruntRed;
+        public bool GruntRed, GruntBroken;
         public float GruntImpactIn, CannonJam, SideStep, GruntPosture, GruntBlock, GruntShake, DashCool, MechTurn;
         public byte Finale;
         public float FinaleProgress;
@@ -93,7 +93,7 @@ namespace Anseong.Skirmish
             s.SerializeValue(ref BackIndex); s.SerializeValue(ref BackPosition); s.SerializeValue(ref BackStep); s.SerializeValue(ref RebootsLeft);
             s.SerializeValue(ref WeakTimer); s.SerializeValue(ref WeakPoint); s.SerializeValue(ref MarkTimer); s.SerializeValue(ref GunnerMark); s.SerializeValue(ref HeliPost); s.SerializeValue(ref HeliMoved);
             s.SerializeValue(ref SwordBroken); s.SerializeValue(ref Act); s.SerializeValue(ref GruntSide);
-            s.SerializeValue(ref GruntLine); s.SerializeValue(ref GruntBeat); s.SerializeValue(ref GruntKind); s.SerializeValue(ref GruntCharge); s.SerializeValue(ref GruntRed);
+            s.SerializeValue(ref GruntLine); s.SerializeValue(ref GruntBeat); s.SerializeValue(ref GruntKind); s.SerializeValue(ref GruntCharge); s.SerializeValue(ref GruntRed); s.SerializeValue(ref GruntBroken);
             s.SerializeValue(ref GruntImpactIn); s.SerializeValue(ref CannonJam); s.SerializeValue(ref SideStep);
             s.SerializeValue(ref GruntPosture); s.SerializeValue(ref GruntBlock); s.SerializeValue(ref GruntShake); s.SerializeValue(ref DashCool); s.SerializeValue(ref MechTurn);
             s.SerializeValue(ref Finale); s.SerializeValue(ref FinaleProgress);
@@ -140,7 +140,7 @@ namespace Anseong.Skirmish
                 BackIndex = (sbyte)st.backIndex, BackPosition = st.backPosition, BackStep = (byte)st.backStep, RebootsLeft = (byte)st.rebootsLeft,
                 WeakTimer = st.weakTimer, WeakPoint = st.weakPoint, MarkTimer = st.markTimer, GunnerMark = st.gunnerMark, HeliPost = st.heliPost, HeliMoved = st.heliMoved,
                 SwordBroken = st.swordBroken, Act = (byte)st.act, GruntSide = (byte)st.gruntSide,
-                GruntLine = (byte)st.gruntLine, GruntBeat = st.gruntBeat, GruntKind = st.gruntKind, GruntCharge = st.gruntCharge, GruntRed = st.gruntRed,
+                GruntLine = (byte)st.gruntLine, GruntBeat = st.gruntBeat, GruntKind = st.gruntKind, GruntCharge = st.gruntCharge, GruntRed = st.gruntRed, GruntBroken = st.gruntBroken,
                 GruntImpactIn = st.gruntImpactIn, CannonJam = st.cannonJam, SideStep = st.sideStep,
                 GruntPosture = st.gruntPosture, GruntBlock = st.gruntBlock, GruntShake = st.gruntShake, DashCool = st.dashCool, MechTurn = st.mechTurn,
                 Finale = (byte)st.finale, FinaleProgress = st.finaleProgress, FinaleMech = st.finaleMech, FinaleGunner = st.finaleGunner,
@@ -182,7 +182,7 @@ namespace Anseong.Skirmish
             st.backIndex = BackIndex; st.backPosition = BackPosition; st.backStep = (GruntStep)BackStep; st.rebootsLeft = RebootsLeft;
             st.weakTimer = WeakTimer; st.weakPoint = WeakPoint; st.markTimer = MarkTimer; st.gunnerMark = GunnerMark; st.heliPost = HeliPost; st.heliMoved = HeliMoved;
             st.swordBroken = SwordBroken; st.act = Act; st.gruntSide = (Anseong.Pilot.PilotSide)GruntSide;
-            st.gruntLine = (BossLine)GruntLine; st.gruntBeat = GruntBeat; st.gruntKind = GruntKind; st.gruntCharge = GruntCharge; st.gruntRed = GruntRed;
+            st.gruntLine = (BossLine)GruntLine; st.gruntBeat = GruntBeat; st.gruntKind = GruntKind; st.gruntCharge = GruntCharge; st.gruntRed = GruntRed; st.gruntBroken = GruntBroken;
             st.gruntImpactIn = GruntImpactIn; st.cannonJam = CannonJam; st.sideStep = SideStep;
             st.gruntPosture = GruntPosture; st.gruntBlock = GruntBlock; st.gruntShake = GruntShake; st.dashCool = DashCool; st.mechTurn = MechTurn;
             st.finale = (FinaleStep)Finale; st.finaleProgress = FinaleProgress; st.finaleMech = FinaleMech; st.finaleGunner = FinaleGunner;

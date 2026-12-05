@@ -465,7 +465,7 @@ namespace Anseong.Skirmish
                             case GruntAttack.Kick: state = "발차기\n막아라"; break;
                             case GruntAttack.Sweep: state = "회전 베기\n뒤로 빠져라"; break;
                             case GruntAttack.JumpSlam: state = "뛰어 내려찍기\n벗어나라"; break;
-                            case GruntAttack.Slide: state = "쫓아온다\n오른쪽 막아라"; break;
+                            case GruntAttack.Slide: state = "쫓아온다\n왼쪽 막아라"; break;
                             case GruntAttack.Shot: state = "포격\n막거나 걸어라"; break;
                             case GruntAttack.ChargedShot: state = "모아 쏘기\n맞춰 막아라"; break;
                             case GruntAttack.AimHeli: state = "헬기 조준\n오른쪽 막아라"; break;

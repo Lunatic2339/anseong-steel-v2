@@ -97,7 +97,7 @@ namespace Anseong.Tests
         [Test]
         public void 새_낱_동작은_오는_쪽이_정해져_있다()
         {
-            Assert.AreEqual(PilotSide.Right, GruntDuel.IncomingSide(GruntAttack.LowCut));
+            Assert.AreEqual(PilotSide.Left, GruntDuel.IncomingSide(GruntAttack.LowCut));
             Assert.AreEqual(PilotSide.Left, GruntDuel.IncomingSide(GruntAttack.Backhand));
             Assert.AreEqual(PilotSide.Right, GruntDuel.IncomingSide(GruntAttack.TurnCut));
             Assert.AreEqual(BossStance.Low, GruntDuel.StanceOf(BossLine.ShieldBreak));
