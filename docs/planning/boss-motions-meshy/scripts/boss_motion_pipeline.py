@@ -78,6 +78,23 @@ MOTIONS = {
     'plunge': (3.5, 'A heavy giant lifts a two-handed sword high in front of its chest with the blade pointing down, then drives '
                     'it straight down into the ground in front of its feet, dropping its weight and bending its knees, leans on '
                     'it for a moment, then pulls it out and stands up. Feet planted wide, feet do not move, facing forward.'),
+    # 넷째 판(2026-12-05): 발을 떼지 않게 다시 쓴 것. 첫 던지기는 뛰며 돌아섰고, 옆 튕겨남은 몸이 옆으로 돌아간 채 끝났고, 내리꽂기는 뛰어올랐다 엎드렸다.
+    'throw_planted': (4, 'A heavy giant twists its torso to the left and reaches down low with its LEFT hand to grab a heavy object '
+                         'beside its left foot, lifts it up to shoulder height, leans back, then hurls it straight forward with a '
+                         'big overhand swing of the left arm, torso snapping forward, and returns to standing. Feet planted wide, '
+                         'feet do not move, no stepping, no jumping. The RIGHT arm stays low at its side.'),
+    'parried_side3': (2.5, 'A heavy giant stands facing forward when its right arm is suddenly knocked hard to its right side: '
+                           'the right arm flies out wide and back, the torso twists to the right and leans back, it sways heavily '
+                           'for a moment, then pulls the arm back in and squares up. Feet planted wide, feet do not move, it '
+                           'keeps facing forward.'),
+    'plunge2': (3.5, 'A heavy giant grips a sword with both hands in front of its chest, blade pointing straight down, raises both '
+                     'hands above its head, then stabs straight down into the ground right in front of its feet, bending forward '
+                     'and sinking its knees with the impact, holds, then straightens up. Feet planted wide, feet never leave the '
+                     'ground, no jumping, facing forward.'),
+    'cannon_charged3': (4, 'A heavy giant raises its LEFT arm straight forward at shoulder height and keeps pushing it forward, '
+                           'body leaning in and trembling. Then the left arm is blasted upward and back over its shoulder, the '
+                           'torso whips back, and it slowly swings the arm back down to its side. Feet planted wide, feet do not '
+                           'move, facing forward. The RIGHT arm stays low at its side.'),
 }
 
 
