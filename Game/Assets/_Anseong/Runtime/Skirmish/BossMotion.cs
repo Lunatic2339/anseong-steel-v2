@@ -353,14 +353,44 @@ namespace Anseong.Skirmish
             neck = neckBone; head = headBone;
             if (neck != null) neckRest = neck.localRotation;
             if (head != null) headRest = head.localRotation;
+            // 처음 자세에서 머리가 보는 쪽(보스의 정면)을 머리뼈 기준으로 적어 둔다.
+            if (head != null) { headForward = Quaternion.Inverse(head.rotation) * transform.forward; headForwardKnown = true; }
         }
 
         /// <summary>동작이 돌린 목과 머리를 처음 자세 쪽으로 되돌린다. 동작이 뼈를 다 옮긴 뒤(LateUpdate)에 부른다.</summary>
         void HoldNeck()
         {
-            if (neckFreedom >= 1f) return;
-            if (neck != null) neck.localRotation = Quaternion.Slerp(neckRest, neck.localRotation, neckFreedom);
-            if (head != null) head.localRotation = Quaternion.Slerp(headRest, head.localRotation, neckFreedom);
+            if (neckFreedom < 1f)
+            {
+                if (neck != null) neck.localRotation = Quaternion.Slerp(neckRest, neck.localRotation, neckFreedom);
+                if (head != null) head.localRotation = Quaternion.Slerp(headRest, head.localRotation, neckFreedom);
+            }
+            LookAtRobot();
+        }
+
+        [Header("시선 (머리가 로봇의 조종석을 본다)")]
+        [Range(0f, 1f), Tooltip("머리를 로봇 쪽으로 돌리는 정도. 목을 처음 자세에 묶어 두면 상체를 숙이는 동작마다 땅을 봤다(2026-12-05 선우).")] public float lookWeight = 0.85f;
+        [Range(0f, 90f), Tooltip("머리를 돌리는 한도(도).")] public float lookLimit = 50f;
+        [Min(0f), Tooltip("로봇의 조종석 높이(m, 로봇 자리에서).")] public float lookHeight = 28f;
+        [SerializeField] Vector3 headForward = Vector3.forward;
+        [SerializeField] bool headForwardKnown;
+        Vector3 lookTarget;
+        float lookNow;
+        bool lookOn;
+
+        /// <summary>머리를 로봇의 조종석 쪽으로 돌린다(한도 안에서). 쓰러지거나 무릎 꿇을 때는 서서히 풀어 동작대로 둔다.</summary>
+        void LookAtRobot()
+        {
+            if (head == null || !headForwardKnown) return;
+            lookNow = Mathf.MoveTowards(lookNow, lookOn ? lookWeight : 0f, Time.deltaTime > 0f ? Time.deltaTime * 2f : 1f);
+            if (lookNow <= 0.001f) return;
+            var current = head.rotation * headForward;
+            var want = lookTarget - head.position;
+            if (want.sqrMagnitude < 1f) return;
+            Quaternion.FromToRotation(current, want.normalized).ToAngleAxis(out float angle, out var axis);
+            if (angle > 180f) angle -= 360f;
+            angle = Mathf.Clamp(angle, -lookLimit, lookLimit) * lookNow;
+            head.rotation = Quaternion.AngleAxis(angle, axis) * head.rotation;
         }
 
         Move For(GruntAttack attack, GruntStep step, PilotSide side, float impactIn, bool single)
@@ -481,6 +511,8 @@ namespace Anseong.Skirmish
             if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
             var breaker = (BreakerStage)st.gruntBreaker;
+            lookTarget = st.mech + Vector3.up * lookHeight;
+            lookOn = !dead && !kneeling && !(finale && st.finale == FinaleStep.Blow);
             // 힘겨루기가 끝나 검이 부러진 뒤에는 내려베기를 거두지 않고 서 있기로 천천히 돌아온다.
             if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) afterClash = true;
             if (step != GruntStep.Recover) afterClash = false;
