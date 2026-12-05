@@ -639,7 +639,8 @@ namespace Anseong.Skirmish
         void SkipAct()
         {
             var st = State;
-            if (grunt == null || !grunt.Alive || st.gruntIndex < 0 || st.finale != FinaleStep.None || grunt.Step == GruntStep.Approach) return;
+            // 막 전환의 달려오기(Breaker)는 처음 다가오는 것과 달리 넘길 수 있다.
+            if (grunt == null || !grunt.Alive || st.gruntIndex < 0 || st.finale != FinaleStep.None || grunt.Step == GruntStep.Approach && !grunt.Breaker) return;
             var wave = Settings.grunts[st.gruntIndex];
             float target = wave.acts != null && st.act < wave.acts.Length
                 ? ActHp(st.act)
@@ -720,7 +721,7 @@ namespace Anseong.Skirmish
         /// <summary>맞붙은 동안 자폭 드론이 하나씩 로봇 가슴으로 온다. 큰 탄과 같은 규칙이다(P2가 2발로 요격, P1이 막으면 피해 없음).</summary>
         void TickDrones(float dt)
         {
-            if (DroneEvery <= 0f || grunt == null || !grunt.Alive || grunt.Step == GruntStep.Approach) return;
+            if (DroneEvery <= 0f || grunt == null || !grunt.Alive || grunt.Step == GruntStep.Approach && !grunt.Breaker) return;
             // P2가 보고 말해 줘야 하는 예고 중에는 띄우지 않는다.
             if (grunt.NeedsCall) return;
             droneTimer -= dt;
@@ -765,7 +766,8 @@ namespace Anseong.Skirmish
             if (!wave.finale) return false;
             if (st.finale == FinaleStep.None)
             {
-                if (grunt.Step == GruntStep.Approach) return false;
+                // 처음 다가오는 동안은 기다린다. 막 전환의 달려오기(Breaker)는 다르다: 운영자가 넘기면 그 사이에도 마무리로 간다(아니면 막이 그냥 끝나 버린다).
+                if (grunt.Step == GruntStep.Approach && !grunt.Breaker) return false;
                 fightSeconds += real;
                 float end = wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
                 bool late = s.finaleAfterSeconds > 0f && fightSeconds >= s.finaleAfterSeconds
@@ -1150,7 +1152,7 @@ namespace Anseong.Skirmish
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
             st.gruntLine = grunt.Line; st.gruntBeat = (byte)Mathf.Clamp(grunt.BeatIndex, 0, 255); st.gruntKind = grunt.Kind;
             st.gruntCharge = (byte)grunt.ChargeStage; st.gruntRed = grunt.Red;
-            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow; st.gruntBroken = grunt.Broken;
+            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow; st.gruntBroken = grunt.Broken; st.gruntBreaker = (byte)grunt.BreakerAt;
             st.gruntShake = grunt.Step == GruntStep.Rise || grunt.Step == GruntStep.Hold || grunt.Step == GruntStep.Strike ? grunt.Shake : 0f;
         }
 

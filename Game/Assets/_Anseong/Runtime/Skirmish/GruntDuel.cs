@@ -113,6 +113,22 @@ namespace Anseong.Skirmish
         ShootRush = 13,
     }
 
+    /// <summary>막 전환(기획 문서 10절)의 단계: 물러나기 → 포효 → 달려오기 → 두 손으로 내리찍기 → 힘겨루기 → 검이 부러짐.</summary>
+    public enum BreakerStage : byte
+    {
+        None,
+        /// <summary>뒤로 크게 물러난다.</summary>
+        Retreat,
+        /// <summary>제자리에서 포효한다.</summary>
+        Roar,
+        /// <summary>로봇에게 달려온다.</summary>
+        Charge,
+        /// <summary>두 손으로 대검을 머리 위로 들었다가 내리찍는다(보통 예고 단계: 올림, 멈춤, 내려침).</summary>
+        Slam,
+        /// <summary>방패에 대검을 눌러 힘겨루기를 한다. 끝에 로봇의 검이 부러진다.</summary>
+        Clash,
+    }
+
     /// <summary>줄을 시작하기 전의 자세. 어느 줄인지 알리는 것이다(문서 5절).</summary>
     public enum BossStance : byte
     {
@@ -322,6 +338,16 @@ namespace Anseong.Skirmish
         public float postureRest = 5f;
         [Min(0f), Tooltip("막아 낸 뒤 막는 자세를 유지하는 시간(초). 화면용.")]
         public float postureBlockShow = 0.6f;
+
+        [Header("막 전환 (기획 문서 10절: 물러나 포효하고 달려와 두 손으로 내리찍고, 힘겨루기 끝에 검이 부러진다)")]
+        [Min(0f), Tooltip("맞붙는 거리에서 이만큼 더 물러난다(m).")] public float breakerBack = 30f;
+        [Min(0.1f), Tooltip("물러나는 빠르기(m/s). 크게 빠지는 뒷걸음.")] public float breakerBackSpeed = 14f;
+        [Min(0.1f), Tooltip("물러나는 데 쓰는 가장 긴 시간(초). 벽에 막혀도 넘어가게.")] public float breakerBackMax = 4f;
+        [Min(0f), Tooltip("포효하는 시간(초).")] public float breakerRoar = 4.5f;
+        [Min(0.1f), Tooltip("달려오는 빠르기(m/s).")] public float breakerChargeSpeed = 18f;
+        [Min(0.1f), Tooltip("달려오는 데 쓰는 가장 긴 시간(초).")] public float breakerChargeMax = 5f;
+        [Min(0f), Tooltip("힘겨루기 시간(초). 끝에 로봇의 검이 부러진다.")] public float breakerClash = 2.5f;
+        [Range(0f, 1f), Tooltip("힘겨루기 내내 막고 버티면 2막을 보스의 자세 게이지가 이만큼 찬 채로 시작한다(기획 문서 10절).")] public float breakerHeldPosture = 0.5f;
 
         [Header("보스의 특별한 공격 (예고 = 올림 0.4 + 멈춤 + 내려침 0.3)")]
         [Min(0f), Tooltip("속임 베기의 멈춤. 예고 2.2초.")] public float feintHold = 1.5f;
@@ -537,6 +563,10 @@ namespace Anseong.Skirmish
         public void ForceHp(float hp) => Hp = Mathf.Min(Hp, Mathf.Max(0f, hp));
         /// <summary>검과 방패를 부수는 일격을 예고하거나 내려치는 중. 끊을 수 없고 피해가 없다.</summary>
         public bool Breaker { get; private set; }
+        /// <summary>막 전환의 어느 단계인가. 화면이 동작을 고를 때 쓴다.</summary>
+        public BreakerStage BreakerAt { get; private set; }
+        bool clashHeld;
+        float breakerLeft;
 
         /// <summary>로봇이 지금 옆으로 비켜 있는 거리. 교전 규칙이 매 틱 넣는다(돌진 판정에 쓴다).</summary>
         public float Dodge;
@@ -660,7 +690,7 @@ namespace Anseong.Skirmish
         public void Regroup(float seconds)
         {
             if (!Alive || Finishing) return;
-            Stop = 0f; ShellWindup = 0f; Breaker = false; passed = false;
+            Stop = 0f; ShellWindup = 0f; Breaker = false; BreakerAt = BreakerStage.None; passed = false;
             Step = GruntStep.Regroup;
             Timer = Mathf.Max(0.0001f, seconds);
         }
@@ -669,7 +699,7 @@ namespace Anseong.Skirmish
         public void Halt()
         {
             if (!Alive) return;
-            Stop = 0f; ShellWindup = 0f; Breaker = false; passed = false; Finishing = false;
+            Stop = 0f; ShellWindup = 0f; Breaker = false; BreakerAt = BreakerStage.None; passed = false; Finishing = false;
             Step = GruntStep.Idle;
             Timer = 0f;
         }
@@ -687,13 +717,83 @@ namespace Anseong.Skirmish
         {
             if (!Alive || Finishing) return;
             Stop = 0f; ShellWindup = 0f; Breaker = true; passed = false;
-            Attack = GruntAttack.Slam;
-            holdFor = Spec.holdSeconds;
-            strikeFor = Settings.strikeSeconds;
-            phaseScale = Mathf.Max(1f, Spec.firstTimeScale);
-            Step = GruntStep.Rise;
-            Timer = Settings.riseSeconds * phaseScale;
-            Emit(GruntEventKind.TelegraphStarted);
+            planned.Clear();
+            Line = BossLine.None; lineFirst = false;
+            // 막 전환(기획 문서 10절): 뒤로 크게 물러나 포효하고, 달려와 두 손으로 내리찍고, 힘겨루기 끝에 검이 부러진다.
+            Attack = GruntAttack.BigSlam;
+            BreakerAt = BreakerStage.Retreat;
+            Step = GruntStep.Regroup;
+            breakerLeft = Spec.breakerBackMax;
+            Timer = 0f;
+        }
+
+        /// <summary>
+        /// 막 전환의 물러나기, 포효, 달려오기, 힘겨루기를 돈다. 내리찍기(Slam)는 보통 예고 단계(올림, 멈춤, 내려침)로 돌고, 닿으면 Impact가 힘겨루기를 시작한다.
+        /// 이 틱을 여기서 다 썼으면 true.
+        /// </summary>
+        bool TickBreaker(float dt, Vector3 robot, bool guarding)
+        {
+            var s = Settings;
+            var away = SkirmishMath.Flat(Position - robot);
+            if (away == Vector3.zero) away = Vector3.forward;
+            var gapV = Position - robot; gapV.y = 0f;
+            float gap = gapV.magnitude;
+            switch (BreakerAt)
+            {
+                case BreakerStage.Retreat:
+                {
+                    breakerLeft -= dt;
+                    float want = s.engageDistance + Spec.breakerBack;
+                    if (gap < want - 0.5f && breakerLeft > 0f)
+                    {
+                        var next = Position + away * Mathf.Min(Spec.breakerBackSpeed * dt, want - gap);
+                        Position = Bounds != null ? Bounds(next) : next;
+                        return true;
+                    }
+                    BreakerAt = BreakerStage.Roar;
+                    Step = GruntStep.Idle;
+                    breakerLeft = Spec.breakerRoar;
+                    return true;
+                }
+                case BreakerStage.Roar:
+                    breakerLeft -= dt;
+                    if (breakerLeft > 0f) return true;
+                    BreakerAt = BreakerStage.Charge;
+                    Step = GruntStep.Approach;
+                    breakerLeft = Spec.breakerChargeMax;
+                    Emit(GruntEventKind.SprintStarted);
+                    return true;
+                case BreakerStage.Charge:
+                    breakerLeft -= dt;
+                    if (gap > s.engageDistance + 0.5f && breakerLeft > 0f)
+                    {
+                        var next = Position - away * Mathf.Min(Spec.breakerChargeSpeed * dt, gap - s.engageDistance);
+                        Position = Bounds != null ? Bounds(next) : next;
+                        return true;
+                    }
+                    BreakerAt = BreakerStage.Slam;
+                    Attack = GruntAttack.BigSlam;
+                    holdFor = Spec.holdSeconds;
+                    // 두 손으로 내리찍는 것은 보통 일격의 두 배 시간에 내려온다(결과가 정해진 장면이라 막기 판정이 너그러워도 된다. 거인의 무게가 보이게).
+                    strikeFor = s.strikeSeconds * 2f;
+                    phaseScale = Mathf.Max(1f, Spec.firstTimeScale);
+                    Step = GruntStep.Rise;
+                    Timer = s.riseSeconds * phaseScale;
+                    Emit(GruntEventKind.TelegraphStarted);
+                    return true;
+                case BreakerStage.Clash:
+                    clashHeld &= guarding;
+                    breakerLeft -= dt;
+                    if (breakerLeft > 0f) return true;
+                    Breaker = false;
+                    BreakerAt = BreakerStage.None;
+                    // 끝까지 막고 버텼으면 대검을 옆으로 흘려 내고, 보스는 자세가 반쯤 흔들린 채로 2막을 시작한다.
+                    if (clashHeld && Spec.postureBreak > 0f) { Posture = Mathf.Max(Posture, Spec.postureBreak * Spec.breakerHeldPosture); postureQuiet = 0f; }
+                    Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
+                    Emit(GruntEventKind.WeaponsBroken);
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>다음 예고부터 이 순서로 공격한다(막마다 공격 목록이 다르다).</summary>
@@ -856,6 +956,8 @@ namespace Anseong.Skirmish
                 Stop = 0f;
                 if (Finishing) { Finish(); return; }
             }
+
+            if (Breaker && BreakerAt != BreakerStage.Slam && BreakerAt != BreakerStage.None && TickBreaker(dt, robot, guarding)) return;
 
             if (Step == GruntStep.Approach)
             {
@@ -1866,9 +1968,12 @@ namespace Anseong.Skirmish
             float recover = (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
             if (Breaker)
             {
-                Breaker = false;
-                Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
-                Emit(GruntEventKind.WeaponsBroken);
+                // 두 손 내리찍기가 닿았다: 막든 안 막든 피해는 없고, 대검을 방패에 눌러 힘겨루기를 한다. 끝에 검이 부러진다(TickBreaker).
+                BreakerAt = BreakerStage.Clash;
+                Step = GruntStep.Hold;
+                Timer = Spec.breakerClash;
+                breakerLeft = Spec.breakerClash;
+                clashHeld = guarding;
                 return;
             }
             if (IsShot(Attack))

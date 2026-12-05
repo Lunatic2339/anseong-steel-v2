@@ -872,12 +872,13 @@ namespace Anseong.Tests
             PlayUntil(s, st => st.act == 1, "2막");
             Assert.AreEqual(480f, s.State.gruntHp, "넘치는 피해는 버린다(40%)");
             Assert.AreEqual(100f, s.State.hull);
-            Assert.AreEqual(GruntStep.Rise, s.State.gruntStep, "물러서지 않고 바로 크게 든다");
-            Assert.AreEqual(GruntAttack.Slam, s.State.gruntAttack);
+            // 막 전환(기획 문서 10절): 뒤로 크게 물러나는 데서 시작한다. 포효하고 달려와 두 손으로 내리찍고, 힘겨루기 끝에 검이 부러진다.
+            Assert.AreEqual((byte)BreakerStage.Retreat, s.State.gruntBreaker, "뒤로 크게 물러난다");
+            Assert.AreEqual(GruntAttack.BigSlam, s.State.gruntAttack, "두 손으로 내리찍는다");
             Assert.IsFalse(s.State.swordBroken, "일격이 닿기 전에는 아직 들고 있다");
 
             // 막지 않아도 피해가 없다.
-            var seen = Play(s, 5f, mech: false, gunner: false, until: x => x.State.swordBroken);
+            var seen = Play(s, 30f, mech: false, gunner: false, until: x => x.State.swordBroken);
             Assert.IsTrue(s.State.swordBroken);
             Assert.IsFalse(s.State.shieldBroken, "방패는 끝까지 있다");
             Assert.AreEqual(100f, s.State.hull);
@@ -886,6 +887,30 @@ namespace Anseong.Tests
             CollectionAssert.DoesNotContain(seen, SkirmishEventKind.ShieldBroken);
             CollectionAssert.Contains(seen, SkirmishEventKind.SwordBroken);
             CollectionAssert.DoesNotContain(seen, SkirmishEventKind.MechHit);
+        }
+
+        [Test]
+        public void 막_전환은_물러나_포효하고_달려와_내리찍고_힘겨루기_끝에_검이_부러진다()
+        {
+            var s = Act1();
+            PlayUntil(s, st => st.act == 1, "2막");
+            var stages = new List<BreakerStage>();
+            float startGap = Vector3.Distance(s.State.mech, s.State.gruntPosition), farthest = 0f;
+            for (int i = 0; i < 3000 && !s.State.swordBroken; i++)
+            {
+                // 내내 막고 버틴다(내리찍기는 왼쪽에서 온다).
+                s.SetMech(new MechInput { guard = true, guardSide = GruntDuel.IncomingSide(GruntAttack.BigSlam) });
+                s.SetGunner(default);
+                s.Tick(Dt);
+                var at = (BreakerStage)s.State.gruntBreaker;
+                if (stages.Count == 0 || stages[stages.Count - 1] != at) stages.Add(at);
+                farthest = Mathf.Max(farthest, Vector3.Distance(s.State.mech, s.State.gruntPosition));
+            }
+            Assert.IsTrue(s.State.swordBroken, "검이 부러진다");
+            CollectionAssert.AreEqual(new[] { BreakerStage.Retreat, BreakerStage.Roar, BreakerStage.Charge, BreakerStage.Slam, BreakerStage.Clash, BreakerStage.None }, stages);
+            Assert.Greater(farthest, startGap + 20f, "크게 물러났다가");
+            Assert.AreEqual(s.Settings.grunt.engageDistance, Vector3.Distance(s.State.mech, s.State.gruntPosition), 1f, "맞붙는 거리까지 달려왔다");
+            Assert.GreaterOrEqual(s.Grunt.PostureFraction, 0.49f, "힘겨루기 내내 버티면 자세 게이지가 반쯤 찬 채로 2막을 시작한다");
         }
 
         [Test]

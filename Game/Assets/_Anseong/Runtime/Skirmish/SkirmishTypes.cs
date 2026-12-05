@@ -266,6 +266,8 @@ namespace Anseong.Skirmish
         public float gruntPosture;
         /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
         public bool gruntBroken;
+        /// <summary>막 전환의 단계(GruntDuel.BreakerStage). 화면이 동작을 고를 때 쓴다.</summary>
+        public byte gruntBreaker;
         /// <summary>보스가 방금 막아 냈다(막는 자세를 보여 줄 남은 시간, 초).</summary>
         public float gruntBlock;
         public int gruntsDown;

@@ -561,6 +561,9 @@ namespace Anseong.EditorTools
             // 2026-12-05 선우: "격파당하는 순간은 엄청 강한 펀치다. 펑 맞고 뒤로 밀리면서 주춤주춤 뒷걸음치다 그대로 쓰러지는". Mixamo의 Standing React Death Backward(MX_react_death_backward):
             // 맞고 움츠렸다가 팔이 튀어 오르고, 뒤로 비틀비틀 몇 걸음 물러나다 등으로 쓰러진다(3.6초, 사람 크기로 뒤로 1.1m = 보스 크기 21m).
             // 일격을 맞는 순간부터 틀고, 동작의 루트 이동만큼 몸을 옮긴다. 몸이 커서 사람의 0.6배 빠르기로.
+            // 막 전환(2026-12-05): 포효는 Mixamo의 Roar(상체를 젖혔다가 다리를 벌리고 두 팔을 펼쳐 포효), 힘겨루기는 Meshy의 MS_clash_press(다리를 버티고 대검을 앞에 대고 민다).
+            motion.roar = Clip("MX_roar") ?? Clip("MS_roar");
+            motion.clash = Clip("MS_clash_press");
             var fall = Clip("MX_react_death_backward");
             var travel = fall != null ? RootCurve(fall, "RootT.z") : null;
             if (fall != null && travel != null)
@@ -1358,6 +1361,49 @@ namespace Anseong.EditorTools
                         attack = false;
                         jumps.Add($"finale	frames={frame}");
                     }
+                    // 막 전환(BOSS_STRIP=act2): 보스 체력을 2막 선 아래로 내려 막 전환을 일으키고, 물러나기 → 포효 → 달려오기 → 내리찍기 → 힘겨루기 → 검이 부러진 뒤 3초까지 찍는다.
+                    void Act2Strip()
+                    {
+                        Special(GruntAttack.Slam);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "막 전환 앞");
+                        session.Grunt.ForceHp(session.Grunt.MaxHp * 0.39f);
+                        Until(st => st.gruntBreaker != 0, "막 전환 시작");
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0, after = 0;
+                        byte lastStage = 255;
+                        for (int tick = 0; tick < 3000 && after < 150; tick++)
+                        {
+                            if (tick % (every > 0 ? every : 5) == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
+                                var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/act2-side-{frame:000}", eye, mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech);
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                                Shot($"strips/act2-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
+                                frame++;
+                            }
+                            var stepBefore = session.State.gruntStep;
+                            Tick();
+                            float worst = 0f; string which = "";
+                            for (int i = 0; i < bones.Length; i++)
+                            {
+                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                                if (angle > worst) { worst = angle; which = bones[i].name; }
+                                before[i] = bones[i].localRotation;
+                            }
+                            if (session.State.gruntBreaker != lastStage) { jumps.Add($"act2	{tick * 0.02f:0.00}s	단계 {(BreakerStage)session.State.gruntBreaker} ({session.State.gruntStep})"); lastStage = session.State.gruntBreaker; }
+                            if (worst > 20f) jumps.Add($"act2	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (session.State.swordBroken) after++;
+                        }
+                        jumps.Add($"act2	frames={frame}");
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
@@ -1366,6 +1412,7 @@ namespace Anseong.EditorTools
                             if (which == "cannon") CannonStrip();
                             else if (which == "break") BreakStrip();
                             else if (which == "finale") FinaleStrip();
+                            else if (which == "act2") Act2Strip();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
                             else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }

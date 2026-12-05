@@ -68,6 +68,16 @@ namespace Anseong.Skirmish
         [Min(0.05f), Tooltip("꿇은 채 버티는 동작을 트는 빠르기.")] public float kneelHoldSpeed = 0.6f;
         [Min(0.01f), Tooltip("무릎을 꿇기 시작할 때 앞 자세에서 넘어가는 시간(초). 튕겨날 때(blendHit)보다 길어야 내려앉는 것이 보인다.")] public float blendKneel = 0.3f;
 
+        [Header("막 전환 (물러나기·달려오기는 발 동작, 내리찍기는 큰 내려베기가 한다)")]
+        [Tooltip("포효. 물러난 뒤 제자리에서.")] public AnimationClip roar;
+        [Tooltip("힘겨루기: 대검을 방패에 대고 민다. 끝에 로봇의 검이 부러진다.")] public AnimationClip clash;
+        [Min(0f), Tooltip("포효 동작을 어디서부터 트는가(초). 앞의 서 있는 부분을 건너뛴다.")] public float roarFrom = 0.4f;
+        [Min(0.05f)] public float roarSpeed = 1f, clashSpeed = 0.6f;
+        [Min(0.01f), Tooltip("포효와 힘겨루기로 넘어가는 시간(초).")] public float blendBreaker = 0.35f;
+        float roarTime, clashTime;
+        bool afterClash;
+        BreakerStage lastBreaker;
+
         [Header("틈에 맞기 (튕겨나 있거나 무릎 꿇은 동안 검·주먹이 들어갈 때)")]
         [Tooltip("서서 맞는 동작. 맞을 때마다 차례로 쓴다.")] public AnimationClip[] hitStand = new AnimationClip[0];
         [Tooltip("무릎 꿇은 채 맞는 동작.")] public AnimationClip hitKneel;
@@ -303,7 +313,7 @@ namespace Anseong.Skirmish
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
             var all = new List<AnimationClip> { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip,
-                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight };
+                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash };
             if (hitStand != null) all.AddRange(hitStand);
             foreach (var clip in all)
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
@@ -375,6 +385,10 @@ namespace Anseong.Skirmish
             MoveRate = 0f;
             if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
+            var breaker = (BreakerStage)st.gruntBreaker;
+            // 힘겨루기가 끝나 검이 부러진 뒤에는 내려베기를 거두지 않고 서 있기로 천천히 돌아온다.
+            if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) afterClash = true;
+            if (step != GruntStep.Recover) afterClash = false;
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
             bool rising = step == GruntStep.Rise || step == GruntStep.Hold || (!dead && st.finale != FinaleStep.None);
@@ -429,6 +443,21 @@ namespace Anseong.Skirmish
                 Set(death, deathTime, false);
             }
             else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannon.clip, cannonTime, false); }
+            else if (breaker == BreakerStage.Roar && roar != null)
+            {
+                // 막 전환: 물러난 자리에서 포효한다.
+                if (lastBreaker != BreakerStage.Roar) roarTime = 0f;
+                roarTime += dt * roarSpeed;
+                Set(roar, roarFrom + roarTime, false);
+            }
+            else if (breaker == BreakerStage.Clash && clash != null)
+            {
+                // 막 전환: 내리찍은 대검을 방패에 대고 민다.
+                if (lastBreaker != BreakerStage.Clash) clashTime = 0f;
+                clashTime += dt * clashSpeed;
+                Set(clash, clashTime, true);
+            }
+            else if (afterClash && step == GruntStep.Recover) Set(idle, loopTime, true);
             else if (finale)
             {
                 // 마무리: 대검을 들고(Raise, Catch), 받혀 내려온 채 멈추고(Open), 가슴이 터져 비틀거리고(Together), 일격에 넘어가기 시작한다(Blow).
@@ -574,6 +603,7 @@ namespace Anseong.Skirmish
             feet.Want(!loose, !loose && !(attacking && (st.gruntAttack == GruntAttack.Kick || st.gruntAttack == GruntAttack.Quake)));
             lastBlock = st.gruntBlock;
             lastStep = step;
+            lastBreaker = breaker;
             lastFinale = st.finale;
 
             // 지금 동작으로 부드럽게 넘어간다.
@@ -589,6 +619,10 @@ namespace Anseong.Skirmish
                 // 일격을 맞는 순간은 빨리(펑), 주저앉는 것은 천천히.
                 if (finale && st.finale == FinaleStep.Blow) blendNow = deathOnBlow ? blendHit : kneel != null ? blendKneel : blendNow;
                 if (dead && shownStep != GruntStep.Dead) blendNow = blendFall;
+                if (breaker != lastBreaker && (breaker == BreakerStage.Roar || breaker == BreakerStage.Clash)) blendNow = blendBreaker;
+                if (afterClash) blendNow = blendCalm;
+                // 달려와 멈추며 대검을 드는 것은 천천히 넘어간다(달리던 발이 한 번에 서면 튄다).
+                if (step == GruntStep.Rise && shownStep == GruntStep.Approach) blendNow = blendCalm;
                 if (blendOverride > 0f) blendNow = blendOverride;
                 shown = current;
             }
