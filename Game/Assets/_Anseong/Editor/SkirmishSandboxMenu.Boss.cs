@@ -614,7 +614,9 @@ namespace Anseong.EditorTools
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
             // 발을 다 든 0.20에서 0.30까지는 버티는 동안 천천히 이어 튼다.
             if (Clip("MS_stomp") != null)
-                motion.quake = new BossMotion.Move { clip = Clip("MS_stomp"), ready = 0.20f, hit = 0.44f, holdUntil = 0.30f, holdSpeed = 0.15f };
+                motion.quake = new BossMotion.Move { clip = Clip("MS_stomp"), ready = 0.20f, hit = 0.44f, holdUntil = 0.30f, holdSpeed = 0.15f, end = 0.72f };
+            // 0.72에서 끝낸다: 동작 파일의 0.75~0.775에서 오른발이 0.06초 만에 6m를 건너뛰며 다리가 뒤집힌다(Logs/motion-blade-ms.txt, 싸움에서 한 틱에 170도, 2026-12-05).
+            // 나머지 일어서기는 서 있기로 섞어 넘어간다. 깨진 구간을 Cascadeur로 메우면 끝까지 쓸 수 있다.
             // 구조물 던지기(2026-12-05): MS_throw(Meshy). 잰 값(Logs/boss-blade.txt의 왼팔뚝 방향): 0.10~0.20에 몸을 숙여 왼손이 땅으로 내려가고(집는다),
             // 0.43~0.45에 왼팔이 뒤로 젖혀지고, 0.475~0.525에 머리 위로 곧게 서고, 0.55에 앞으로 뻗는다(손을 떠난다). 0.575에 팔이 아래로 내려온다.
             // 그 뒤는 앞으로 걸어 나가며 팔을 흔드는 동작이라 0.58에서 끝낸다(거두는 동안 그 구간을 세 배 빠르기로 틀어 팔이 휘청였다, 2026-12-05).
