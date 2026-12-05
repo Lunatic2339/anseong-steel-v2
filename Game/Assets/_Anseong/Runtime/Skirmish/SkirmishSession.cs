@@ -654,7 +654,7 @@ namespace Anseong.Skirmish
             return wave.acts[index].belowHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
         }
 
-        /// <summary>적이 새로 나왔을 때: 막을 처음으로(재기동 뒤면 하던 막으로) 맞춘다. 3막부터 다시 하면 검과 방패는 이미 없다.</summary>
+        /// <summary>적이 새로 나왔을 때: 막을 처음으로(재기동 뒤면 하던 막으로) 맞춘다. 2막부터 다시 하면 검은 이미 없다. 방패는 끝까지 있다(기획 문서 2절).</summary>
         void StartActs()
         {
             var st = State;
@@ -665,7 +665,7 @@ namespace Anseong.Skirmish
                 st.act = Mathf.Min(startAct, acts.Length);
                 grunt.StartAt(ActHp(st.act - 1));
                 for (int i = 0; i < st.act; i++)
-                    if (acts[i].breakWeapons) { st.shieldBroken = st.swordBroken = true; st.shieldOpen = false; }
+                    if (acts[i].breakWeapons) st.swordBroken = true;
             }
             startAct = 0;
             ApplyAct();
@@ -1063,6 +1063,15 @@ namespace Anseong.Skirmish
         public int BossPatterns => grunt != null ? grunt.Patterns : 0;
         /// <summary>같은 것인데 포를 쏠 때 서는 거리를 정해 준다(0 = 멀리).</summary>
         public void ForceBossLine(float range, params GruntAttack[] sequence) { if (grunt != null && grunt.Alive) grunt.ForceAt(range, sequence); }
+        /// <summary>같은 것인데 일격마다 박자와 종류를 정해 준다.</summary>
+        public void ForceBossBeats(float range, params Beat[] beats) { if (grunt != null && grunt.Alive) grunt.ForceBeats(range, beats); }
+        /// <summary>보스가 다음에 칠 줄(기획 문서 7절의 번호)을 정해 준다(시험, 확인용). variants면 2막처럼 끝이 갈린다. charge가 0이 아니면 모으는 공격을 그 단계까지 모은다.</summary>
+        public void ForceBossDocLine(BossLine line, bool variants = false, int charge = 0)
+        {
+            if (grunt == null || !grunt.Alive) return;
+            grunt.ForceLine(line, variants);
+            grunt.ForceCharge = charge;
+        }
 
         /// <summary>보스의 왼팔 포구(규칙이 쓰는 어림 자리: 가슴 높이, 로봇 쪽으로 10, 보스의 왼쪽으로 6).</summary>
         Vector3 BossMuzzle()
@@ -1098,7 +1107,8 @@ namespace Anseong.Skirmish
             if (toward == Vector3.zero) toward = Vector3.forward;
             var origin = grunt.Position + toward * 6f;
             origin.y = State.mech.y;
-            float speed = Mathf.Max(1f, grunt.Spec.quakeSpeed);
+            // 줄의 둘째 충격파는 빠르다.
+            float speed = Mathf.Max(1f, grunt.Spec.quakeSpeed) * (grunt.Kind == 1 ? Mathf.Max(1f, grunt.Spec.quakeQuick) : 1f);
             var shell = new SkirmishShell
             {
                 id = nextShellId++, kind = ShellKind.Shockwave, position = origin, from = origin, to = origin,
@@ -1114,11 +1124,13 @@ namespace Anseong.Skirmish
             var toward = SkirmishMath.Flat(State.mech - grunt.Position);
             if (toward == Vector3.zero) toward = Vector3.forward;
             var hand = grunt.Position + Vector3.up * (Settings.gruntHeight * 0.95f) + toward * 8f;
-            var land = State.mech;
-            float flight = Mathf.Max(0.3f, grunt.Spec.throwFlight);
+            // 쇳덩이는 높이 떠서 로봇의 발밑에 떨어지고, 파이프는 가슴으로 곧게 온다.
+            bool pipe = grunt.Kind == 1;
+            var land = pipe ? MechChest : State.mech;
+            float flight = Mathf.Max(0.3f, pipe ? grunt.Spec.pipeFlight : grunt.Spec.throwFlight);
             var shell = new SkirmishShell
             {
-                id = nextShellId++, kind = ShellKind.Wreck, position = hand, from = hand, to = land, duration = flight,
+                id = nextShellId++, kind = pipe ? ShellKind.Pipe : ShellKind.Wreck, position = hand, from = hand, to = land, duration = flight,
                 velocity = (land - hand) / flight, target = -1, life = flight + 1f,
             };
             State.shells.Add(shell);
@@ -1136,6 +1148,8 @@ namespace Anseong.Skirmish
             st.gruntPosition = grunt.Position; st.gruntHp = grunt.Hp; st.gruntStep = grunt.Step;
             st.gruntTimer = grunt.Timer; st.gruntAttack = grunt.Attack; st.gruntShell = grunt.ShellWindup;
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
+            st.gruntLine = grunt.Line; st.gruntBeat = (byte)Mathf.Clamp(grunt.BeatIndex, 0, 255); st.gruntKind = grunt.Kind;
+            st.gruntCharge = (byte)grunt.ChargeStage; st.gruntRed = grunt.Red;
             st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow;
             st.gruntShake = grunt.Step == GruntStep.Rise || grunt.Step == GruntStep.Hold || grunt.Step == GruntStep.Strike ? grunt.Shake : 0f;
         }
@@ -1207,11 +1221,9 @@ namespace Anseong.Skirmish
                 // Id는 지나간 공격(찌르며 돌진, 모아 돌진).
                 case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, (int)e.Attack, center, MechChest); break;
                 case GruntEventKind.WeaponsBroken:
-                    // 보스의 일격에 방패가 부서지고 검이 부러진다. 막기 판정은 그대로고, 이후로는 주먹으로 친다.
-                    st.shieldBroken = st.swordBroken = true;
-                    st.shieldOpen = false;
+                    // 보스의 일격에 검이 부러진다. 방패는 끝까지 남는다(기획 문서 2절). 이후로는 방패로 받고 주먹으로 친다.
+                    st.swordBroken = true;
                     st.slowMotion = Settings.breakSlowSeconds;
-                    Emit(SkirmishEventKind.ShieldBroken, -1, center, MechChest);
                     Emit(SkirmishEventKind.SwordBroken, -1, center, MechGun);
                     break;
                 case GruntEventKind.PunchHit: Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, center); break;
@@ -1607,6 +1619,39 @@ namespace Anseong.Skirmish
                             st.hull = Mathf.Max(0f, st.hull - bossSpec.throwDamage * (blocked ? 0.5f : 1f));
                             if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, shell.position, MechChest);
                             Emit(SkirmishEventKind.MechHit, shell.id, shell.position, MechChest);
+                        }
+                        else Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
+                        done = true;
+                        break;
+                    }
+
+                    case ShellKind.Pipe:
+                    {
+                        // 던진 파이프: 던진 순간 로봇의 가슴이 있던 자리로 곧게(조금 휘어) 날아온다. 방패로 막으면 피해가 없다.
+                        shell.age += dt;
+                        float u = Mathf.Clamp01(shell.age / Mathf.Max(0.1f, shell.duration));
+                        var before = shell.position;
+                        shell.position = Vector3.Lerp(shell.from, shell.to, u) + Vector3.up * (6f * 4f * u * (1f - u));
+                        if (dt > 0f) shell.velocity = (shell.position - before) / dt;
+                        // 닿기 전에 검이나 주먹을 휘두르면 쳐서 떨어뜨린다.
+                        if (u > 0.5f && struck && Vector3.Distance(shell.position, MechChest) <= bossSpec.throwStrike)
+                        {
+                            Emit(SkirmishEventKind.ShellIntercepted, shell.id, MechChest, shell.position);
+                            done = true;
+                            break;
+                        }
+                        if (u < 1f) break;
+                        var off = MechChest - shell.to; off.y = 0f;
+                        if (off.magnitude <= bossSpec.pipeRadius)
+                        {
+                            bool blocked = st.guarding && st.guardDirection.sqrMagnitude > 0f &&
+                                           Vector3.Angle(st.guardDirection, SkirmishMath.Flat(shell.from - MechChest)) <= s.guardDegrees;
+                            if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, shell.position, MechChest);
+                            else
+                            {
+                                st.hull = Mathf.Max(0f, st.hull - bossSpec.pipeDamage);
+                                Emit(SkirmishEventKind.MechHit, shell.id, shell.position, MechChest);
+                            }
                         }
                         else Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
                         done = true;

@@ -217,19 +217,20 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 일막부터_땅_울림이_나오고_던지기와_돌진은_이막부터_나온다()
+        public void 땅_울림과_구조물_던지기의_줄은_이막에_풀린다()
         {
-            var wave = SkirmishSettings.BossAct1().grunts[0];
-            CollectionAssert.Contains(wave.spec.attacks, GruntAttack.Quake);
-            CollectionAssert.DoesNotContain(wave.spec.attacks, GruntAttack.Throw);
-            CollectionAssert.Contains(wave.acts[0].attacks, GruntAttack.Throw);
-            CollectionAssert.Contains(wave.acts[1].attacks, GruntAttack.Throw);
-
-            var first = Lines(null, 900f);
-            Assert.IsTrue(first.Any(l => l.Contains(GruntAttack.Quake)), "1막에 땅 울림이 나온다");
-            Assert.IsTrue(first.Any(l => l.Count >= 2 && GruntDuel.IsShot(l[0]) && l.Contains(GruntAttack.Quake)), "포를 쏘고 땅 울림으로 잡는 줄");
-            var second = Lines(wave.acts[0].attacks, 1500f);
-            Assert.IsTrue(second.Any(l => l[0] == GruntAttack.Throw && l.Count >= 2), "던지고 이어 가는 줄");
+            var spec = SkirmishSettings.BossAct1().grunts[0].spec;
+            Assert.AreEqual(0.4f, spec.lines.Single(x => x.line == BossLine.Quake).at, 0.001f);
+            Assert.AreEqual(0.4f, spec.lines.Single(x => x.line == BossLine.Wreck).at, 0.001f);
+            // 공격 목록을 정해 준 확인용 판(줄을 쓰지 않고 목록에서 묶음을 고른다)에서는 포를 쏘고 땅 울림으로 잡는 묶음, 던지고 이어 가는 묶음이 나온다.
+            var pool = new[]
+            {
+                GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.JumpSlam,
+                GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
+            };
+            var lines = Lines(pool, 1500f);
+            Assert.IsTrue(lines.Any(l => l.Count >= 2 && GruntDuel.IsShot(l[0]) && l.Contains(GruntAttack.Quake)), "포를 쏘고 땅 울림으로 잡는 묶음");
+            Assert.IsTrue(lines.Any(l => l[0] == GruntAttack.Throw && l.Count >= 2), "던지고 이어 가는 묶음");
         }
     }
 }

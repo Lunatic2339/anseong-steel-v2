@@ -472,7 +472,7 @@ namespace Anseong.Skirmish
                             case GruntAttack.CallSwarm: state = "드론 떼\n온다"; break;
                             case GruntAttack.BigSlam: state = "큰 일격\n맞춰 막아라"; break;
                             case GruntAttack.Thrust: state = "돌진\n옆으로 비켜라"; break;
-                            case GruntAttack.Rush: state = "모아 돌진\n옆으로 걸어라"; break;
+                            case GruntAttack.Rush: state = st.gruntRed ? "모아 돌진\n옆으로 걸어라" : "모아 돌진\n맞춰 쳐내라"; break;
                             case GruntAttack.Quake: state = "땅 울림\n방패로 버텨라"; break;
                             case GruntAttack.Throw: state = "던진다\n벗어나거나 쳐라"; break;
                             default: state = GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left ? "왼쪽\n막아라" : "오른쪽\n막아라"; break;

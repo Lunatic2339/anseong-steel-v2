@@ -446,41 +446,37 @@ namespace Anseong.Skirmish
                     new GruntWave
                     {
                         start = mech + facing * new Vector3(0f, 0f, 22f), endAtHp = 60f, finale = true,
+                        // 막은 둘이다(기획 문서 2절): 1막은 체력 100~40%, 40%가 되는 순간 검이 부러지고 2막. 방패는 끝까지 있다.
+                        // 2막은 짧고 세다: 템포가 빠르고(1.15), 줄의 끝이 갈리고, 땅 울림·구조물 던지기·난무가 더해진다(아래 lines).
                         acts = new[]
                         {
-                            // 막마다 쓸 수 있는 공격이 늘고 템포가 빨라진다(2026-12-04, 1인 보스). 목록은 순서가 아니라 '이 막에서 쓸 수 있는 공격'이다.
-                            // 2막: 속임 베기, 뛰어 내려찍기, 딱 맞춰야 하는 큰 내려베기, 멀리서 추진기를 모아 들어오는 모아 돌진이 더해진다.
-                            new GruntAct
-                            {
-                                belowHp = 800f, tempo = 1.25f,
-                                attacks = new[]
-                                {
-                                    GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
-                                    GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
-                                },
-                            },
-                            // 3막: 검과 방패를 잃은 로봇에게 전부 쓴다. 막을 수 없는 돌진이 더해지고 가장 빠르다.
-                            new GruntAct
-                            {
-                                belowHp = 400f, tempo = 1.12f, breakWeapons = true,
-                                attacks = new[]
-                                {
-                                    GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
-                                    GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Thrust,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
-                                },
-                            },
+                            new GruntAct { belowHp = 480f, tempo = 1.15f, breakWeapons = true },
                         },
                         spec = new GruntSpec
                         {
                             hp = 1200f, soloHp = 900f,
                             // 예고 1.2초 = 올림 0.4 + 멈춤 0.5 + 내려침 0.3.
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
-                            // 1막: 좌우 베기와 그 연속기, 끊는 발차기, 뒤로 빠져야 하는 회전 베기, 쫓아 들어오는 미끄러져 베기.
-                            // 왼팔 포(2026-12-05): 근접 묶음을 몇 번 친 뒤에 50m까지 물러나서 쏜다. 세 발씩 끊어 쏘고 모아 쏘기로 끝낸다.
-                            // 땅 울림(2026-12-05)은 1막부터, 구조물 던지기와 모아 돌진은 2막부터 나온다.
-                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Quake },
+                            // 줄(기획 문서 7절 "어느 줄이 언제 나오나"): 보스 체력이 깎일 때마다 새 줄이 풀린다. 숫자는 사람이 해 보고 고칠 값이다.
+                            // 1막(가르치는 막): 100~80% 좌우 베기·밀어내고 베기, 80~60% 엇박 베기·쓸어 마무리·포격, 60~40% 방패 깨기·모아 돌진. 줄의 끝은 갈리지 않는다.
+                            // 2막(시험하는 막, 40%부터): 땅 울림(전환 뒤의 첫 줄)·구조물 던지기·난무(20%와 9%에서 한 번씩). 1막의 줄이 다시 나오되 끝이 갈린다.
+                            // 포를 근접과 엮은 줄: 쏘고 들어오기와 베고 빠지며 쏘기는 포격을 본 뒤(70%)부터, 포로 몰아넣고 돌진은 2막부터.
+                            lines = new[]
+                            {
+                                new LineGate { line = BossLine.LeftRight, at = 1f }, new LineGate { line = BossLine.PushCut, at = 1f },
+                                new LineGate { line = BossLine.Offbeat, at = 0.8f }, new LineGate { line = BossLine.SweepEnd, at = 0.8f }, new LineGate { line = BossLine.Barrage, at = 0.8f },
+                                new LineGate { line = BossLine.ShootIn, at = 0.7f }, new LineGate { line = BossLine.CutShoot, at = 0.7f },
+                                new LineGate { line = BossLine.ShieldBreak, at = 0.6f }, new LineGate { line = BossLine.Rush, at = 0.6f },
+                                new LineGate { line = BossLine.Quake, at = 0.4f }, new LineGate { line = BossLine.Wreck, at = 0.4f }, new LineGate { line = BossLine.ShootRush, at = 0.4f },
+                                new LineGate { line = BossLine.Flurry, at = 0.2f },
+                            },
+                            variantsAt = 0.4f, flurryAt = new[] { 0.2f, 0.09f },
+                            // 줄에 쓰이는 낱 동작 전부(줄로 싸울 때는 위의 lines가 정한다. 이 목록은 줄을 쓰지 않는 확인용 실행에서만 본다).
+                            attacks = new[]
+                            {
+                                GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.BigSlam, GruntAttack.JumpSlam,
+                                GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
+                            },
                             // 연속기: 가운데 일격은 막아도 끊기지 않고, 마지막을 막거나 딱 맞춰 막아야 틈이 난다.
                             comboFlow = true,
                             // 맞고 나서 2.5초 안에 또 맞은 것은 절반만 들어온다(2026-12-04 측정: 없으면 솜씨 30%인 자동 조작이 보스를 한 번도 못 깎고 쓰러졌다).
@@ -501,7 +497,7 @@ namespace Anseong.Skirmish
                             // 대비: P1이 휘두르기 시작하면 절반쯤은 옆으로 8 빠져 피하고 되받아친다(자세가 쌓일수록 못 피한다).
                             // P2의 포가 잇달아 12발(1.5초) 맞으면 대검을 세워 1.6초 가린다. 그동안은 P1의 검이 자세를 두 배로 흔든다.
                             evade = 0.5f, evadeDistance = 8f, evadeCooldown = 5f, coverHits = 12, coverSeconds = 1.6f,
-                            // 유인: 30 떨어진 곳으로 걸어가 기다린다. 싸움이 싸움터를 옮겨 다닌다.
+                            // 유인(30 떨어진 곳으로 걸어가 기다리기)은 줄로 싸울 때는 쓰지 않는다. 거리는 원거리 줄이 바꾼다(기획 문서 8절).
                             lure = 30f, lureWait = 4f,
                             // 템포와 맷집(2026-12-02 측정): 그대로 두면 서툰 자동 조작(솜씨 50%)도 43초에 끝낸다. 대검을 들어 닿기까지 1.2초라 키 35m에 비해 빠르기도 했다.
                             // 예고·회복·서 있는 시간을 1.35배로 늘리고(닿기까지 1.6초), 받는 피해를 2.5로 나눈다.
@@ -531,7 +527,7 @@ namespace Anseong.Skirmish
         public float tempo;
         [Tooltip("이 막의 공격 순서. 비어 있으면 앞의 것을 그대로 쓴다.")]
         public GruntAttack[] attacks = new GruntAttack[0];
-        [Tooltip("이 막에 들어갈 때 물러서는 대신 한 번 크게 내려쳐 로봇의 검과 방패를 부순다(피해 없음).")]
+        [Tooltip("이 막에 들어갈 때 물러서는 대신 한 번 크게 내려쳐 로봇의 검을 부러뜨린다(피해 없음). 방패는 남는다.")]
         public bool breakWeapons;
     }
 

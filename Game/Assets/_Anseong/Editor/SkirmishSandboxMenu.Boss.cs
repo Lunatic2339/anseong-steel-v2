@@ -863,15 +863,12 @@ namespace Anseong.EditorTools
                     session.Tick(0.02f);
                 }
                 attack = true;
-                // 막 전환: 2막에 들어가 물러선 순간, 3막에 들어가며 검·방패를 부수는 일격, 맨손이 된 뒤, 싸움 끝.
-                Until(st => st.act == 1, "2막 시작");
-                for (int i = 0; i < 25; i++) Tick();
-                Three("6a-act2-regroup");
-                Until(st => st.act == 2 && st.gruntStep == GruntStep.Hold, "검과 방패를 부수는 일격의 예고");
-                Three("6b-act3-breaker");
-                Until(st => st.swordBroken, "검과 방패를 잃음");
+                // 막 전환(막은 둘이다): 2막에 들어가며 검을 부러뜨리는 일격, 검을 잃은 뒤.
+                Until(st => st.act == 1 && st.gruntStep == GruntStep.Hold, "검을 부러뜨리는 일격의 예고");
+                Three("6b-act2-breaker");
+                Until(st => st.swordBroken, "검을 잃음");
                 for (int i = 0; i < 10; i++) Tick();
-                Three("6c-act3-bare");
+                Three("6c-act2-fist");
                 // 마무리: P1이 받아 냄 → P2가 가슴을 터뜨림 → 둘이 같이.
                 Until(st => st.finale == FinaleStep.Catch, "마무리: P1의 차례");
                 Three("6d-finale-catch");
@@ -958,6 +955,8 @@ namespace Anseong.EditorTools
                 {
                     var custom = onMap ? SkirmishSettings.BossAct1OnMap() : SkirmishSettings.BossAct1();
                     custom.grunts[0].spec.attacks = attacks;
+                    // 공격을 정해 준 확인용 판은 줄(기획 문서 7절)을 쓰지 않는다.
+                    if (attacks != null && attacks.Length > 0) custom.grunts[0].spec.lines = null;
                     custom.droneEvery = 0f;
                     session = new SkirmishSession(custom);
                     // 화면 표시가 새 판으로 알아보게 판 번호를 다르게 한다.
@@ -1115,17 +1114,18 @@ namespace Anseong.EditorTools
                     }
                     // 줄 하나를 처음부터 끝까지 0.2초마다 찍는다. open이면 로봇은 막지 않고 서 있는다(조종석에서 방패에 가리지 않게). 아니면 자동 조작이 막는다.
                     // pool은 그 싸움에서 쓸 수 있는 공격, range는 포를 쏠 때 서는 거리(0 = 멀리).
+                    System.Action forceLine = null;
                     void LineStrip(string name, bool open, float range, GruntAttack[] pool, params GruntAttack[] line)
                     {
                         Special(pool);
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, name + " 시작");
-                        session.ForceBossLine(range, line);
+                        if (forceLine != null) forceLine(); else session.ForceBossLine(range, line);
                         standOpen = open; standGuard = !open;
                         int patterns = session.BossPatterns;
                         Until(st => st.gruntStep == GruntStep.Rise || st.gruntAiming, name + " 첫 예고");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0;
-                        for (int tick = 0; tick < 1200; tick++)
+                        for (int tick = 0; tick < 1700; tick++)
                         {
                             if (tick % 10 == 0)
                             {
@@ -1156,7 +1156,7 @@ namespace Anseong.EditorTools
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
                             FeetTick();
                             // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
-                            bool flying = session.State.shells.Any(x => x.kind >= ShellKind.CannonShell);
+                            bool flying = session.State.shells.Count > 0;
                             bool over = session.BossPatterns != patterns || session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;
                             if (tick > 100 && !flying && over) break;
                         }
@@ -1178,6 +1178,21 @@ namespace Anseong.EditorTools
                         ["shootjump"] = () => LineStrip("shootjump", false, 0f, linePool, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.JumpSlam),
                         ["kickshoot"] = () => LineStrip("kickshoot", false, mid36, linePool, GruntAttack.Kick, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Slide),
                     };
+                    // 기획 문서 7절의 줄(2026-12-05): BOSS_STRIP=doc1 … doc13. 로봇은 제자리에서 자동 조작이 막는다. 끝에 o를 붙이면(doc9o) 막지 않고 서서 맞는다.
+                    // v를 붙이면(doc5v) 2막처럼 끝이 갈린다. 모아 돌진은 doc10w(조금 모음, 흰빛), doc10r(끝까지 모음, 붉은빛).
+                    bool DocStrip(string which)
+                    {
+                        if (!which.StartsWith("doc")) return false;
+                        string rest = which.Substring(3);
+                        bool open = rest.EndsWith("o"); if (open) rest = rest.Substring(0, rest.Length - 1);
+                        bool variants = rest.EndsWith("v"); if (variants) rest = rest.Substring(0, rest.Length - 1);
+                        int charge = rest.EndsWith("w") ? 1 : rest.EndsWith("r") ? 3 : 0; if (charge != 0) rest = rest.Substring(0, rest.Length - 1);
+                        if (!int.TryParse(rest, out int number)) return false;
+                        forceLine = () => session.ForceBossDocLine((BossLine)number, variants, charge);
+                        LineStrip(which, open, 0f, null);
+                        forceLine = null;
+                        return true;
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
@@ -1190,6 +1205,7 @@ namespace Anseong.EditorTools
                             // rushhit: 모아 돌진을 막지 않고 서서 맞는다(조종석에서 본 모습).
                             else if (which == "rushhit") { standOpen = true; Strip("rushhit", GruntAttack.Rush); standOpen = false; }
                             else if (lineStrips.TryGetValue(which, out var lineStrip)) lineStrip();
+                            else if (DocStrip(which)) { }
                             else if (System.Enum.TryParse(which, true, out GruntAttack one)) Strip(which, one);
                         }
                         File.WriteAllLines(folder + "/strips/jumps-" + string.Join("-", onlyStrips) + (System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1" ? "-free" : "") + ".txt", jumps);

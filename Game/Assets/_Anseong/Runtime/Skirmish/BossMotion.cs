@@ -76,6 +76,8 @@ namespace Anseong.Skirmish
         public Move kick = new Move(), sweep = new Move(), jumpSlam = new Move(), slide = new Move();
         [Tooltip("모아 돌진: 대검을 어깨 위로 당겨 버티다가(ready) 길게 내디디며 앞으로 내뻗는다(hit). 몸은 규칙이 옮긴다. 없으면 찌르며 돌진의 동작을 쓴다.")]
         public Move rush = new Move();
+        [Tooltip("낮은 자세 베기, 반대쪽 가로 베기, 돌아서며 가로 베기(기획 문서 7절). 비어 있으면 가로 베기·내려치기 동작을 쓴다.")]
+        public Move lowCut = new Move(), backhand = new Move(), turnCut = new Move();
         [Tooltip("땅 울림(발을 들었다 내리밟는다: ready = 발을 다 든 지점, hit = 디디는 지점)과 구조물 던지기(ready = 머리 위로 다 든 지점, hit = 손을 떠나는 지점).")]
         public Move quake = new Move(), hurl = new Move();
         [Header("왼팔 포 (Meshy의 글→동작으로 만든 동작 하나를 나눠 쓴다. 지점은 BossMotionBlade로 잰 값이다)")]
@@ -221,6 +223,10 @@ namespace Anseong.Skirmish
                 case GruntAttack.Sweep: return sweep.Has ? sweep : swing;
                 case GruntAttack.JumpSlam: return jumpSlam.Has ? jumpSlam : bigSlam.Has ? bigSlam : slam;
                 case GruntAttack.Slide: return slide.Has ? slide : swing;
+                // 기획 문서 7절의 낱 동작(2026-12-05). 전용 동작이 없으면 있는 것을 임시로 쓴다.
+                case GruntAttack.LowCut: return lowCut.Has ? lowCut : swing;
+                case GruntAttack.Backhand: return backhand.Has ? backhand : slam;
+                case GruntAttack.TurnCut: return turnCut.Has ? turnCut : swing;
                 case GruntAttack.Shot:
                 case GruntAttack.ChargedShot: return cannon;
                 default: return null;
@@ -433,7 +439,7 @@ namespace Anseong.Skirmish
             }
             // 발 고정: 걷는 동안, 몸이 실제로 가는 공격(뛰어 내려찍기, 미끄러져 베기, 돌진), 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
             bool attacking = telegraphing || step == GruntStep.Recover;
-            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust)
+            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.TurnCut)
                            // 모아 돌진: 모으는 동안에는 발을 붙이고, 출발한 뒤(날아오는 동안, 멈춰 서는 동안, 헛찔러 미끄러지는 동안)에는 푼다.
                            || st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover || step == GruntStep.Stagger);
             bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || (finale && st.finale == FinaleStep.Blow);

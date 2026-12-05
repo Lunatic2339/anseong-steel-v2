@@ -108,10 +108,11 @@ namespace Anseong.Tests
         }
 
         /// <summary>판단하는 보스를 오래 돌려 고른 줄들을 모은다(줄마다 예고가 시작된 공격의 차례).</summary>
-        static List<List<GruntAttack>> Lines(GruntSpec spec, float seconds, GruntAttack[] pool = null)
+        static List<List<GruntAttack>> Lines(GruntSpec spec, float seconds, GruntAttack[] pool = null, float hp = 1f)
         {
             var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null, true);
             if (pool != null) g.SetAttacks(pool);
+            if (hp < 1f) g.StartAt(g.MaxHp * hp);
             var lines = new List<List<GruntAttack>>();
             int patterns = -1;
             for (float t = 0f; t < seconds; t += Dt)
@@ -133,7 +134,8 @@ namespace Anseong.Tests
         [Test]
         public void 판단하는_보스는_포를_근접과_엮어서_쓰고_포가_든_줄은_마무리로_끝난다()
         {
-            var lines = Lines(Spec(), 900f);
+            // 포격과 포를 엮은 줄이 풀린 체력(70% 아래)에서 본다.
+            var lines = Lines(Spec(), 1500f, null, 0.65f);
             var gun = lines.Where(l => l.Any(GruntDuel.IsShot)).ToList();
             Assert.GreaterOrEqual(gun.Count, 8, "포가 든 줄이 여러 번 나온다");
             int mixed = gun.Count(l => l.Any(a => !GruntDuel.IsShot(a)));
@@ -151,7 +153,8 @@ namespace Anseong.Tests
         [Test]
         public void 뛰어_내려찍기가_있는_막에서는_포로_묶어_두고_뛰어든다()
         {
-            var act2 = SkirmishSettings.BossAct1().grunts[0].acts[0].attacks;
+            // 공격 목록을 정해 준 확인용 판(줄을 쓰지 않고 목록에서 묶음을 고른다).
+            var act2 = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Shot, GruntAttack.ChargedShot };
             var lines = Lines(Spec(), 1200f, act2);
             Assert.IsTrue(lines.Any(l => l.Count >= 2 && GruntDuel.IsShot(l[0]) && l[l.Count - 1] == GruntAttack.JumpSlam),
                 "포로 시작해서 뛰어 내려찍기로 끝나는 줄이 나온다");

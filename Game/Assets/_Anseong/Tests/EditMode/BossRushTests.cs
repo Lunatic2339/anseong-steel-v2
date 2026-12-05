@@ -23,12 +23,14 @@ namespace Anseong.Tests
             return spec;
         }
 
-        static GruntDuel Rushing()
+        /// <summary>level: 모으는 단계. 1이면 흰빛(쳐낼 수 있다), 2부터 붉은빛(쳐낼 수 없다). 정해 주지 않으면 2.</summary>
+        static GruntDuel Rushing(int level = 2)
         {
             var g = new GruntDuel(Robot + Vector3.forward * 22f, Spec(), null, true);
             g.Tick(Dt, Robot, false, PilotSide.Left);
             Assert.AreEqual(GruntStep.Idle, g.Step);
             g.Force(GruntAttack.Rush);
+            g.ForceCharge = level;
             return g;
         }
 
@@ -88,9 +90,9 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 딱_맞춰_막으면_튕겨나_긴_틈이_난다()
+        public void 조금_모은_것을_딱_맞춰_막으면_튕겨나_긴_틈이_난다()
         {
-            var g = Rushing();
+            var g = Rushing(1);
             var seen = Until(g, left => left <= 0.2f);
             Assert.IsTrue(seen.Any(e => e.Kind == GruntEventKind.PerfectBlocked));
             Assert.IsFalse(seen.Any(e => e.Kind == GruntEventKind.RobotHit));
@@ -182,13 +184,15 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 모아_돌진이_있는_막에서는_포로_몰아넣고_돌진하는_줄이_나온다()
+        public void 모아_돌진은_체력_60에서_풀리고_이막에서는_포로_몰아넣고_돌진하는_줄도_나온다()
         {
-            var g = new GruntDuel(Robot + Vector3.forward * 22f, Spec(), null, true);
-            g.SetAttacks(SkirmishSettings.BossAct1().grunts[0].acts[0].attacks);
+            var spec = Spec();
+            Assert.AreEqual(0.6f, spec.lines.Single(x => x.line == BossLine.Rush).at, 0.001f);
+            var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null, true);
+            g.StartAt(g.MaxHp * 0.4f);
             var lines = new List<List<GruntAttack>>();
             int patterns = -1;
-            for (float t = 0f; t < 1500f; t += Dt)
+            for (float t = 0f; t < 2400f; t += Dt)
             {
                 g.Tick(Dt, Robot, true, g.Side);
                 foreach (var e in g.Events)
@@ -200,8 +204,7 @@ namespace Anseong.Tests
             }
             Assert.IsTrue(lines.Any(l => l.Count >= 2 && GruntDuel.IsShot(l[0]) && l.Contains(GruntAttack.Rush)), "포를 쏘고 돌진하는 줄");
             Assert.IsTrue(lines.Any(l => l[0] == GruntAttack.Rush), "돌진으로 시작하는 줄");
-            // 1막에는 나오지 않는다.
-            Assert.IsFalse(SkirmishSettings.BossAct1().grunts[0].spec.attacks.Contains(GruntAttack.Rush));
+            Assert.IsTrue(lines.Any(l => l.Count >= 2 && l[0] == GruntAttack.Rush && l[1] == GruntAttack.TurnCut), "돌진이 닿으면 돌아서며 벤다");
         }
     }
 }

@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Anseong.Tests
 {
-    /// <summary>보스전 1막(기획안 2026-11-26 4절·5절): 대검 왼쪽 베기와 오른쪽 베기(방패 없음), 튕겨난 동안에만 피해, 스캔과 약점 사격, 자폭 드론. 체력 800에서 2막, 400에서 3막(검과 방패를 잃음), 60에서 마무리(BossFinaleTests).</summary>
+    /// <summary>보스전의 규칙: 대검 왼쪽 베기와 오른쪽 베기, 튕겨난 동안에만 피해, 스캔과 약점 사격, 자폭 드론. 막은 둘이다(기획 문서 2절): 체력 480(40%)에서 검을 잃고 2막, 60에서 마무리(BossFinaleTests). 줄의 구성과 차례는 BossDocLineTests.</summary>
     public class BossActTests
     {
         const float Dt = 0.02f;
@@ -28,11 +28,12 @@ namespace Anseong.Tests
             return spec;
         }
 
-        /// <summary>실제 게임과 같은 보스: 상황을 보고 묶음을 고른다.</summary>
+        /// <summary>상황을 보고 공격 목록에서 묶음을 고르는 보스(줄을 쓰지 않는 확인용 판의 판단. 실제 보스전의 줄은 BossDocLineTests에서 본다).</summary>
         static GruntSpec ThinkingSpec(int seed = 7)
         {
             var spec = SkirmishSettings.BossAct1().grunts[0].spec;
             Assert.IsTrue(spec.brain, "보스전의 보스는 판단을 켠 채로 나온다");
+            spec.lines = null;
             spec.firstTimeScale = 1f;
             spec.brainSeed = seed;
             // 판단을 재는 시험이다: 튕겨나 밀려나는 것은 끈다.
@@ -355,26 +356,16 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 일인_보스는_막마다_쓸_수_있는_공격이_늘고_빨라진다()
+        public void 일인_보스는_막이_둘이고_이막이_더_빠르다()
         {
             var settings = SkirmishSettings.BossAct1();
             Assert.IsTrue(settings.singlePlayer);
             var wave = settings.grunts[0];
-            CollectionAssert.DoesNotContain(wave.spec.attacks, GruntAttack.AimHeli);
-            Assert.Greater(wave.acts[0].attacks.Length, wave.spec.attacks.Length);
-            Assert.Greater(wave.acts[1].attacks.Length, wave.acts[0].attacks.Length);
-            foreach (var act in wave.acts) CollectionAssert.DoesNotContain(act.attacks, GruntAttack.AimHeli);
+            Assert.AreEqual(1, wave.acts.Length, "둘째 막 하나");
+            Assert.IsTrue(wave.acts[0].breakWeapons, "2막에 들어갈 때 검을 잃는다");
             Assert.Less(wave.acts[0].tempo, wave.spec.tempo);
-            Assert.Less(wave.acts[1].tempo, wave.acts[0].tempo);
-            // 실제 판: 1막에서 새 공격이 다 나온다.
-            var g = new GruntDuel(Robot + Vector3.forward * 22f, wave.spec, null, true);
-            var seen = new HashSet<GruntAttack>();
-            for (float t = 0f; t < 180f; t += Dt)
-            {
-                g.Tick(Dt, Robot, true, g.Side);
-                foreach (var e in g.Events) if (e.Kind == GruntEventKind.TelegraphStarted) seen.Add(e.Attack);
-            }
-            CollectionAssert.IsSubsetOf(wave.spec.attacks, seen.ToList());
+            CollectionAssert.DoesNotContain(wave.spec.attacks, GruntAttack.AimHeli);
+            Assert.Greater(wave.spec.lines.Length, 9, "줄은 보스 체력에 따라 풀린다");
         }
 
         [Test]
@@ -743,7 +734,7 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 두_사람이_세_막을_끝까지_한다()
+        public void 두_사람이_두_막을_끝까지_한다()
         {
             var s = Act1();
             var seen = Play(s, 900f, until: x => x.State.phase != SkirmishPhase.Fighting);
@@ -751,16 +742,31 @@ namespace Anseong.Tests
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
             Assert.AreEqual(0f, s.State.gruntHp, "체력 60에서 마무리로 넘어가고, 마지막 일격에 쓰러진다");
             Assert.AreEqual(FinaleStep.Blow, s.State.finale);
-            Assert.AreEqual(2, s.State.act, "3막까지 갔다");
+            Assert.AreEqual(1, s.State.act, "2막까지 갔다");
             Assert.AreEqual(GruntStep.Dead, s.State.gruntStep, "마무리의 일격에 쓰러진다");
-            Assert.AreEqual(2, seen.Count(k => k == SkirmishEventKind.ActChanged));
+            Assert.AreEqual(1, seen.Count(k => k == SkirmishEventKind.ActChanged));
             Assert.AreEqual(1, seen.Count(k => k == SkirmishEventKind.SwordBroken));
             CollectionAssert.Contains(seen, SkirmishEventKind.GruntBlocked);
             CollectionAssert.Contains(seen, SkirmishEventKind.PunchHit);
-            Debug.Log($"[BossActTests] 자동 조작 둘이서 세 막: {s.State.elapsed:0.0}초, 남은 내구도 {s.State.hull:0}");
+            Debug.Log($"[BossActTests] 자동 조작 둘이서 두 막: {s.State.elapsed:0.0}초, 남은 내구도 {s.State.hull:0}");
         }
 
         // ── 막 전환 (기획안 2026-11-26 4절, 넘어가는 순간은 2026-11-27 선우 확인) ──
+
+        /// <summary>
+        /// 물러서는 막 전환의 규칙을 재는 판: 체력 800에 물러서는 막을 하나 끼워 넣는다.
+        /// 지금 보스전의 막 전환은 검을 부러뜨리는 것 하나뿐이지만(기획 문서 2절), 물러서는 전환의 규칙은 그대로 있다.
+        /// </summary>
+        static SkirmishSession WithRegroupAct(float refill = 1f)
+        {
+            var plain = SkirmishSettings.BossAct1();
+            plain.grunts[0].spec.toughness = 1f;
+            plain.actRefill = refill;
+            plain.grunts[0].acts = new[] { new GruntAct { belowHp = 800f }, plain.grunts[0].acts[0] };
+            var s = new SkirmishSession(plain);
+            s.SetReady(true, true);
+            return s;
+        }
 
         static void PlayUntil(SkirmishSession s, System.Func<SkirmishState, bool> until, string what, bool mech = true)
         {
@@ -780,9 +786,9 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 체력_800에서_2막이_되고_깎인_내구도의_절반이_돌아온다()
+        public void 물러서는_막_전환은_체력이_그_선에서_멈추고_깎인_내구도의_절반이_돌아온다()
         {
-            var s = Act1(refill: 0.5f);
+            var s = WithRegroupAct(0.5f);
             // 처음 몇 초는 막지 않아 내구도를 깎아 둔다.
             Play(s, 6f, mech: false, gunner: false);
             Assert.Less(s.State.hull, 100f);
@@ -801,7 +807,7 @@ namespace Anseong.Tests
         [Test]
         public void 물러서는_동안에는_서로_피해가_없고_끝나면_다시_싸운다()
         {
-            var s = Act1();
+            var s = WithRegroupAct();
             PlayUntil(s, st => st.act == 1, "2막");
             var seen = new List<SkirmishEventKind>();
             float far = 0f;
@@ -858,11 +864,11 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 체력_400에서_3막이_되고_일격에_검과_방패를_잃는다()
+        public void 체력_480에서_2막이_되고_일격에_검을_잃는다_방패는_남는다()
         {
             var s = Act1();
-            PlayUntil(s, st => st.act == 2, "3막");
-            Assert.AreEqual(400f, s.State.gruntHp);
+            PlayUntil(s, st => st.act == 1, "2막");
+            Assert.AreEqual(480f, s.State.gruntHp, "넘치는 피해는 버린다(40%)");
             Assert.AreEqual(100f, s.State.hull);
             Assert.AreEqual(GruntStep.Rise, s.State.gruntStep, "물러서지 않고 바로 크게 든다");
             Assert.AreEqual(GruntAttack.Slam, s.State.gruntAttack);
@@ -871,12 +877,11 @@ namespace Anseong.Tests
             // 막지 않아도 피해가 없다.
             var seen = Play(s, 5f, mech: false, gunner: false, until: x => x.State.swordBroken);
             Assert.IsTrue(s.State.swordBroken);
-            Assert.IsTrue(s.State.shieldBroken);
-            Assert.IsFalse(s.State.shieldOpen);
+            Assert.IsFalse(s.State.shieldBroken, "방패는 끝까지 있다");
             Assert.AreEqual(100f, s.State.hull);
-            Assert.AreEqual(400f, s.State.gruntHp);
-            Assert.AreEqual(s.Settings.breakSlowSeconds, s.State.slowMotion, 1e-4f, "부서지는 순간 느려진다");
-            CollectionAssert.Contains(seen, SkirmishEventKind.ShieldBroken);
+            Assert.AreEqual(480f, s.State.gruntHp);
+            Assert.AreEqual(s.Settings.breakSlowSeconds, s.State.slowMotion, 1e-4f, "부러지는 순간 느려진다");
+            CollectionAssert.DoesNotContain(seen, SkirmishEventKind.ShieldBroken);
             CollectionAssert.Contains(seen, SkirmishEventKind.SwordBroken);
             CollectionAssert.DoesNotContain(seen, SkirmishEventKind.MechHit);
         }
@@ -887,7 +892,7 @@ namespace Anseong.Tests
             var s = Act1();
             PlayUntil(s, st => st.swordBroken, "검을 잃음");
             int seq = 5000;
-            for (int i = 0; i < 3000 && s.State.gruntHp >= 400f; i++)
+            for (int i = 0; i < 6000 && s.State.gruntHp >= 480f; i++)
             {
                 var input = SkirmishBots.Mech(s.State, s.Settings);
                 if (s.State.gruntStep == GruntStep.Stagger) seq = 5001;
@@ -897,7 +902,7 @@ namespace Anseong.Tests
                 s.SetGunner(default);
                 s.Tick(Dt);
             }
-            Assert.AreEqual(365f, s.State.gruntHp, "검 40이 아니라 훅 35");
+            Assert.AreEqual(445f, s.State.gruntHp, "검 40이 아니라 훅 35");
         }
 
         [Test]
@@ -914,21 +919,21 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 삼막에서_재기동하면_3막의_처음부터_맨손으로_다시_한다()
+        public void 이막에서_재기동하면_2막의_처음부터_검_없이_다시_한다()
         {
             var s = Act1();
             PlayUntil(s, st => st.swordBroken, "검을 잃음");
-            PlayUntil(s, st => st.gruntHp < 400f, "3막에서 조금 깎음");
+            PlayUntil(s, st => st.gruntHp < 480f, "2막에서 조금 깎음");
             // 아무것도 하지 않아 내구도가 0이 된다.
             var seen = Play(s, 300f, mech: false, gunner: false, until: x => x.Events.Any(e => e.Kind == SkirmishEventKind.SceneRestarted));
             CollectionAssert.Contains(seen, SkirmishEventKind.Rebooting);
             Play(s, 1f, mech: false, gunner: false);
 
             Assert.AreEqual(SkirmishPhase.Fighting, s.State.phase);
-            Assert.AreEqual(2, s.State.act);
-            Assert.AreEqual(400f, s.State.gruntHp);
+            Assert.AreEqual(1, s.State.act);
+            Assert.AreEqual(480f, s.State.gruntHp);
             Assert.AreEqual(100f, s.State.hull);
-            Assert.IsTrue(s.State.swordBroken && s.State.shieldBroken, "다시 해도 맨손이다");
+            Assert.IsTrue(s.State.swordBroken && !s.State.shieldBroken, "다시 해도 검은 없고 방패는 있다");
             Assert.AreEqual(0, s.State.rebootsLeft);
         }
 
@@ -937,9 +942,7 @@ namespace Anseong.Tests
         {
             var s = Act1(solo: true);
             PlayUntil(s, st => st.act == 1, "2막");
-            Assert.AreEqual(600f, s.State.gruntHp);
-            PlayUntil(s, st => st.act == 2, "3막");
-            Assert.AreEqual(300f, s.State.gruntHp);
+            Assert.AreEqual(360f, s.State.gruntHp);
         }
 
         [Test]

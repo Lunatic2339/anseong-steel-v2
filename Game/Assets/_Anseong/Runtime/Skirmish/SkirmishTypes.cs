@@ -43,6 +43,8 @@ namespace Anseong.Skirmish
         Shockwave,
         /// <summary>보스가 던진 구조물. 높이 떠서 to에 떨어진다. 그 자리를 벗어나거나 가까이 왔을 때 검으로 쳐서 떨어뜨린다.</summary>
         Wreck,
+        /// <summary>보스가 던진 파이프. to로 곧게 날아온다. 방패로 막거나, 닿기 전에 검으로 쳐서 떨어뜨린다.</summary>
+        Pipe,
         /// <summary>보스의 왼팔 포가 쏜 포탄. 조준선이 멈춘 자리로 곧게 날아온다. 방패로 막거나 걸어서 벗어난다.</summary>
         CannonShell,
         /// <summary>보스가 모아 쏜 포탄. 그냥 막으면 절반이 들어오고, 딱 맞춰 막으면 되돌아간다.</summary>
@@ -248,6 +250,16 @@ namespace Anseong.Skirmish
         public PilotSide gruntSide;
         /// <summary>공격이 닿을 때까지 남은 초. 예고 중이 아니면 0.</summary>
         public float gruntImpactIn;
+        /// <summary>보스가 지금 치는 줄(기획 문서 7절의 번호). 줄을 고른 순간부터 나온다: gruntBeat가 0인 동안은 그 줄의 시작 자세(<see cref="GruntDuel.StanceOf"/>)를 잡는 때다.</summary>
+        public BossLine gruntLine;
+        /// <summary>그 줄에서 몇째 일격까지 시작했나(0 = 아직 자세를 잡는 중).</summary>
+        public byte gruntBeat;
+        /// <summary>지금 일격의 종류. 던지기: 0 쇳덩이, 1 파이프. 땅 울림: 1이면 빠른 것.</summary>
+        public byte gruntKind;
+        /// <summary>모으는 공격(모아 돌진, 모아 베기)에서 지금까지 불이 들어온 단계(0~3).</summary>
+        public byte gruntCharge;
+        /// <summary>붉은빛: 지금 예고하는 공격은 쳐낼 수 없다. 아니면 흰빛이다.</summary>
+        public bool gruntRed;
         /// <summary>이번 예고가 P2의 포에 얼마나 흔들렸나(0~1).</summary>
         public float gruntShake;
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>

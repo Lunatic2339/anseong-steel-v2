@@ -112,11 +112,16 @@ namespace Anseong.Skirmish
                 float.TryParse(SessionRules.ArgValue(args, "-bossLineRange"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float range);
                 foreach (var wave in settings.grunts) { wave.spec.onlyLine = line.ToArray(); wave.spec.onlyLineRange = range; }
             }
+            // -bossDoc 9: 기획 문서 7절의 그 번호의 줄만 되풀이한다(11 쏘고 들어오기, 12 베고 빠지며 쏘기, 13 포로 몰아넣고 돌진).
+            if (int.TryParse(SessionRules.ArgValue(args, "-bossDoc"), out int doc) && doc > 0)
+                foreach (var wave in settings.grunts) wave.spec.onlyDoc = (BossLine)doc;
             var list = Parse(SessionRules.ArgValue(args, "-bossOnly"));
             if (list.Count == 0) return;
             foreach (var wave in settings.grunts)
             {
                 wave.spec.attacks = list.ToArray();
+                // 줄(기획 문서 7절)을 쓰지 않고 이 공격들에서만 고른다.
+                wave.spec.lines = null;
                 wave.spec.shotAfterPatterns = 0; wave.spec.shotRest = 0;
                 if (wave.acts != null) foreach (var act in wave.acts) act.attacks = list.ToArray();
             }

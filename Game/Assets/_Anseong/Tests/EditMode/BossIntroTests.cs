@@ -160,14 +160,11 @@ namespace Anseong.Tests
             Assert.AreEqual(0, s.State.act);
             s.SkipStage();
             Run(s, 1f, null);
-            Assert.AreEqual(1, s.State.act, "2막으로");
-            Run(s, 4f, null);
-            s.SkipStage();
-            Run(s, 1f, null);
-            Assert.AreEqual(2, s.State.act, "3막으로");
+            Assert.AreEqual(1, s.State.act, "2막으로(막은 둘이다)");
             Run(s, 8f, null);
             s.SkipStage();
-            Run(s, 1f, null);
+            // 보스가 멀리 물러나 있으면 불러들인 뒤에 마무리가 시작된다.
+            Run(s, 30f, st => st.finale != FinaleStep.None);
             Assert.AreNotEqual(FinaleStep.None, s.State.finale, "마지막 막에서는 마무리로");
             Assert.AreEqual(SceneStage.Fight, s.State.stage);
         }

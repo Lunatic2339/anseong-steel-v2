@@ -13,6 +13,7 @@ namespace Anseong.Tests
         {
             var settings = SkirmishSettings.BossAct1();
             settings.grunts[0].spec.attacks = new[] { attack };
+            settings.grunts[0].spec.lines = null;
             settings.droneEvery = 0f;
             var s = new SkirmishSession(settings);
             s.SetReady(true, true);

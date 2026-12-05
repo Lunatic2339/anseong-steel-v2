@@ -358,6 +358,7 @@ namespace Anseong.Skirmish
                 {
                     if (shell.kind == ShellKind.Shockwave) t = QuakeRing(shell);
                     else if (shell.kind == ShellKind.Wreck) t = ThrownWreck();
+                    else if (shell.kind == ShellKind.Pipe) t = ThrownPipe();
                     else if (shell.kind >= ShellKind.CannonShell) t = Streak(shell.kind);
                     else
                     {
@@ -372,6 +373,8 @@ namespace Anseong.Skirmish
                 if (shell.kind == ShellKind.Shockwave) { GrowQuakeRing(shell, t); continue; }
                 // 던진 구조물은 날아가며 돈다.
                 if (shell.kind == ShellKind.Wreck) { t.Rotate(new Vector3(70f, 25f, 40f) * (Application.isPlaying ? Time.deltaTime : 0.02f), Space.Self); continue; }
+                // 던진 파이프는 가로누운 채 빙글빙글 돌며 온다.
+                if (shell.kind == ShellKind.Pipe) { t.Rotate(Vector3.up * 420f * (Application.isPlaying ? Time.deltaTime : 0.02f), Space.World); continue; }
                 if (shell.velocity.sqrMagnitude > 1e-4f) t.rotation = Quaternion.LookRotation(shell.velocity);
             }
             foreach (var id in stale)
@@ -453,7 +456,43 @@ namespace Anseong.Skirmish
             return t;
         }
 
+        Transform pipeTemplate;
+        /// <summary>던지는 파이프의 본: 보스 밑에 "Boss thrown pipe template"이 있으면 그것, 없으면 긴 쇠기둥(길이 20, 굵기 2.4).</summary>
+        Transform PipeTemplate()
+        {
+            if (pipeTemplate != null) return pipeTemplate;
+            if (grunt != null)
+                foreach (var t in grunt.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss thrown pipe template") pipeTemplate = t;
+            if (pipeTemplate == null)
+            {
+                var holder = new GameObject("Boss thrown pipe template") { hideFlags = HideFlags.DontSave };
+                holder.transform.SetParent(transform, false);
+                var rod = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                rod.hideFlags = HideFlags.DontSave;
+                var hit = rod.GetComponent<Collider>();
+                if (hit != null) { if (Application.isPlaying) Destroy(hit); else DestroyImmediate(hit); }
+                rod.transform.SetParent(holder.transform, false);
+                // 원통은 세로(Y)로 길다. 가로로 눕힌다.
+                rod.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                rod.transform.localScale = new Vector3(2.4f, 10f, 2.4f);
+                var paint = rod.GetComponent<Renderer>();
+                if (paint != null) paint.material.color = new Color(0.36f, 0.30f, 0.26f);
+                holder.SetActive(false);
+                pipeTemplate = holder.transform;
+            }
+            return pipeTemplate;
+        }
+
+        Transform ThrownPipe()
+        {
+            var t = Instantiate(PipeTemplate(), transform);
+            t.gameObject.hideFlags = HideFlags.DontSave;
+            t.gameObject.SetActive(true);
+            return t;
+        }
+
         /// <summary>구조물 던지기의 예고: 집어 든 뒤부터 손을 떠날 때까지 구조물이 보스의 왼손에 들려 있다.</summary>
+        byte heldKind;
         void ShowHeldWreck(SkirmishState st)
         {
             bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
@@ -461,10 +500,17 @@ namespace Anseong.Skirmish
             if (!throwing) throwTotal = 0f; else throwTotal = Mathf.Max(throwTotal, st.gruntImpactIn);
             // 예고의 처음 삼분의 일은 몸을 숙여 집는 동안이다. 그 뒤부터 손에 들려 있다.
             bool held = throwing && throwTotal > 0.01f && 1f - st.gruntImpactIn / throwTotal >= 0.33f;
+            // 쇳덩이와 파이프: 든 것이 바뀌면 다시 만든다.
+            if (heldWreck != null && held && heldKind != st.gruntKind)
+            {
+                if (Application.isPlaying) Destroy(heldWreck.gameObject); else DestroyImmediate(heldWreck.gameObject);
+                heldWreck = null;
+            }
             if (heldWreck == null)
             {
                 if (!held) return;
-                heldWreck = Instantiate(WreckTemplate(), transform);
+                heldKind = st.gruntKind;
+                heldWreck = Instantiate(st.gruntKind == 1 ? PipeTemplate() : WreckTemplate(), transform);
                 heldWreck.gameObject.hideFlags = HideFlags.DontSave;
                 var animator = grunt != null ? grunt.GetComponentInChildren<Animator>(true) : null;
                 bossLeftHand = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftHand) : null;
