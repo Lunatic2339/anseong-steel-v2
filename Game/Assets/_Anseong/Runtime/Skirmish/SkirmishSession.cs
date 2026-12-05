@@ -666,7 +666,7 @@ namespace Anseong.Skirmish
                 st.act = Mathf.Min(startAct, acts.Length);
                 grunt.StartAt(ActHp(st.act - 1));
                 for (int i = 0; i < st.act; i++)
-                    if (acts[i].breakWeapons) st.swordBroken = true;
+                    if (acts[i].breakWeapons) { st.swordBroken = true; grunt.BreakCannon(); }
             }
             startAct = 0;
             ApplyAct();
@@ -1152,7 +1152,7 @@ namespace Anseong.Skirmish
             st.gruntSide = grunt.Side; st.gruntImpactIn = grunt.ImpactIn;
             st.gruntLine = grunt.Line; st.gruntBeat = (byte)Mathf.Clamp(grunt.BeatIndex, 0, 255); st.gruntKind = grunt.Kind;
             st.gruntCharge = (byte)grunt.ChargeStage; st.gruntRed = grunt.Red;
-            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow; st.gruntBroken = grunt.Broken; st.gruntBreaker = (byte)grunt.BreakerAt;
+            st.gruntPosture = grunt.PostureFraction; st.gruntBlock = grunt.BlockShow; st.gruntBroken = grunt.Broken; st.gruntBreaker = (byte)grunt.BreakerAt; st.gruntCannonHeat = grunt.CannonHeatFraction; st.gruntCannonBroken = grunt.CannonBroken;
             st.gruntShake = grunt.Step == GruntStep.Rise || grunt.Step == GruntStep.Hold || grunt.Step == GruntStep.Strike ? grunt.Shake : 0f;
         }
 
@@ -1216,6 +1216,7 @@ namespace Anseong.Skirmish
                 }
                 case GruntEventKind.Evaded: Emit(SkirmishEventKind.GruntEvaded, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.CannonFired: FireBossCannon(e.Amount > 0.5f); break;
+                case GruntEventKind.CannonBurst: Emit(SkirmishEventKind.BossCannonBurst, st.gruntIndex, BossMuzzle(), BossMuzzle()); break;
                 case GruntEventKind.QuakeStruck: FireQuake(); break;
                 case GruntEventKind.Thrown: ThrowWreck(); break;
                 case GruntEventKind.Covered: Emit(SkirmishEventKind.GruntCovered, st.gruntIndex, center, Settings.gunnerPost); break;

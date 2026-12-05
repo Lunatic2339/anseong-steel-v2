@@ -224,6 +224,8 @@ namespace Anseong.Skirmish
         QuakeStruck,
         /// <summary>구조물이 손을 떠남. 교전 규칙이 지금 로봇이 있는 자리로 던진다.</summary>
         Thrown,
+        /// <summary>왼팔 포가 과부하로 터짐. 보스가 크게 휘청이고, 그 뒤로 포를 쓰지 않는다.</summary>
+        CannonBurst,
     }
 
     public struct GruntEvent
@@ -338,6 +340,11 @@ namespace Anseong.Skirmish
         public float postureRest = 5f;
         [Min(0f), Tooltip("막아 낸 뒤 막는 자세를 유지하는 시간(초). 화면용.")]
         public float postureBlockShow = 0.6f;
+
+        [Header("왼팔 포의 과부하 (2026-12-05 선우: 1막에 포가 과부하로 못 쓰게 된다. 플레이어와 보스가 막마다 무기 하나씩 잃는다)")]
+        [Min(0f), Tooltip("포에 쌓인 열이 이만큼을 넘은 채로 모아 쏘면 포가 터진다. 0 = 끔.")] public float cannonHeatLimit;
+        [Min(0f), Tooltip("한 발에 쌓이는 열. 보통 탄, 모아 쏜 탄.")] public float cannonHeatShot = 1f, cannonHeatCharged = 3f;
+        [Min(0.1f), Tooltip("포가 터져 휘청이는 시간(초). 긴 틈이다.")] public float cannonBurstStagger = 4f;
 
         [Header("막 전환 (기획 문서 10절: 물러나 포효하고 달려와 두 손으로 내리찍고, 힘겨루기 끝에 검이 부러진다)")]
         [Min(0f), Tooltip("맞붙는 거리에서 이만큼 더 물러난다(m).")] public float breakerBack = 30f;
@@ -563,6 +570,16 @@ namespace Anseong.Skirmish
         public void ForceHp(float hp) => Hp = Mathf.Min(Hp, Mathf.Max(0f, hp));
         /// <summary>검과 방패를 부수는 일격을 예고하거나 내려치는 중. 끊을 수 없고 피해가 없다.</summary>
         public bool Breaker { get; private set; }
+        /// <summary>포에 쌓인 열.</summary>
+        public float CannonHeat { get; private set; }
+        /// <summary>포에 쌓인 열의 비율(0~1). 과부하 규칙이 꺼져 있으면 0. 화면이 포신을 달아오르게 한다.</summary>
+        public float CannonHeatFraction => Spec.cannonHeatLimit > 0f ? Mathf.Clamp01(CannonHeat / Spec.cannonHeatLimit) : 0f;
+        /// <summary>포가 과부하로 망가졌다. 포를 쓰는 줄을 고르지 않는다.</summary>
+        public bool CannonBroken { get; private set; }
+        /// <summary>포를 망가진 것으로 둔다(재기동으로 2막부터 다시 할 때).</summary>
+        public void BreakCannon() { if (Spec.cannonHeatLimit > 0f) { CannonBroken = true; CannonHeat = Spec.cannonHeatLimit; } }
+        /// <summary>포를 쓰는 줄: 포격, 쏘고 들어오기, 베고 빠지며 쏘기, 포로 몰아넣고 돌진.</summary>
+        public static bool IsCannonLine(BossLine line) => line == BossLine.Barrage || line == BossLine.ShootIn || line == BossLine.CutShoot || line == BossLine.ShootRush;
         /// <summary>막 전환의 어느 단계인가. 화면이 동작을 고를 때 쓴다.</summary>
         public BreakerStage BreakerAt { get; private set; }
         bool clashHeld;
@@ -720,6 +737,8 @@ namespace Anseong.Skirmish
             planned.Clear();
             Line = BossLine.None; lineFirst = false;
             // 막 전환(기획 문서 10절): 뒤로 크게 물러나 포효하고, 달려와 두 손으로 내리찍고, 힘겨루기 끝에 검이 부러진다.
+            // 포는 1막에서 과부하로 터지지 않았어도 여기서 망가진 것으로 둔다(물러난 자리에서 떨쳐 내던진다).
+            BreakCannon();
             Attack = GruntAttack.BigSlam;
             BreakerAt = BreakerStage.Retreat;
             Step = GruntStep.Regroup;
@@ -1433,7 +1452,7 @@ namespace Anseong.Skirmish
             // 자폭 떼는 가끔만.
             Add(patternsSinceSwarm >= 3 ? 0.35f : 0f, MoveStyle.Back, 0.6f, GruntAttack.CallSwarm);
             // ── 왼팔 포(2026-12-05). 근접 묶음을 몇 번 친 뒤부터 쓴다. 포만 쏘는 줄은 하나뿐이고, 나머지는 근접과 엮여 있고 마무리가 있다. ──
-            float gun = Patterns > Spec.shotAfterPatterns && patternsSinceShot >= Spec.shotRest ? 1f : 0f;
+            float gun = !CannonBroken && Patterns > Spec.shotAfterPatterns && patternsSinceShot >= Spec.shotRest ? 1f : 0f;
             // 물러나서 세 발, 모아 쏘기로 끝낸다(받아치면 긴 틈).
             Add(gun * (0.45f + (far ? 0.5f : 0f)), MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
             // 베고 빠지며 쏘기: 두 번 베고(막아도 끊기지 않는다) 뒷걸음으로 달려 물러나 두 발, 모아 쏘기로 끝낸다.
@@ -1556,6 +1575,7 @@ namespace Anseong.Skirmish
                 foreach (var g in Spec.lines)
                 {
                     if (g.line == BossLine.Flurry || g.line == BossLine.None || (int)g.line > 10) continue;
+                    if (CannonBroken && IsCannonLine(g.line)) continue;
                     if (hp <= g.at + 0.0005f && (linesSeen & (1 << (int)g.line)) == 0) { pick = g.line; break; }
                 }
             if (pick == BossLine.None)
@@ -1565,6 +1585,7 @@ namespace Anseong.Skirmish
                     foreach (var g in Spec.lines)
                     {
                         if (g.line == BossLine.Flurry || g.line == BossLine.None || hp > g.at + 0.0005f) continue;
+                        if (CannonBroken && IsCannonLine(g.line)) continue;
                         // 첫 바퀴: 원하는 거리의 줄 가운데 방금 친 것이 아닌 것. 둘째: 거리를 가리지 않는다. 셋째: 아무것이나.
                         if (pass == 0 && IsRangedLine(g.line) != wantRange) continue;
                         if (pass < 2 && g.line == lastLine) continue;
@@ -1978,8 +1999,20 @@ namespace Anseong.Skirmish
             }
             if (IsShot(Attack))
             {
-                // 포탄이 나간다. 맞았는지는 교전 규칙이 포탄을 날려서 본다.
                 bool charged = Attack == GruntAttack.ChargedShot;
+                // 과부하: 열이 한계를 넘은 채로 모아 쏘면 포탄 대신 포가 터진다. 보스는 크게 휘청이고(긴 틈), 그 뒤로 포를 쓰지 않는다.
+                if (charged && Spec.cannonHeatLimit > 0f && CannonHeat >= Spec.cannonHeatLimit && !CannonBroken)
+                {
+                    CannonBroken = true;
+                    planned.Clear();
+                    Line = BossLine.None; lineFirst = false;
+                    Enter(GruntStep.Stagger, Spec.cannonBurstStagger);
+                    wasStaggered = true;
+                    Emit(GruntEventKind.CannonBurst);
+                    return;
+                }
+                CannonHeat += charged ? Spec.cannonHeatCharged : Spec.cannonHeatShot;
+                // 포탄이 나간다. 맞았는지는 교전 규칙이 포탄을 날려서 본다.
                 Enter(GruntStep.Recover, (charged ? s.recoverSeconds * 1.5f : Spec.shotRecover) * Tempo);
                 Emit(GruntEventKind.CannonFired, charged ? 1f : 0f);
                 return;

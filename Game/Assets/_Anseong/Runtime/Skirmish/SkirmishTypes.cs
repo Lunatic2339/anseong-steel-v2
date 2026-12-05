@@ -137,6 +137,8 @@ namespace Anseong.Skirmish
         QuakeStruck,
         /// <summary>보스가 구조물을 던짐. Id가 그 번호, From이 손, To가 떨어질 자리. 끝은 MechHit(맞음), ShellMissed(빗나가 땅에 떨어짐), ShellIntercepted(쳐서 떨어뜨림).</summary>
         WreckThrown,
+        /// <summary>보스의 왼팔 포가 과부하로 터짐. From이 포구.</summary>
+        BossCannonBurst,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -268,6 +270,9 @@ namespace Anseong.Skirmish
         public bool gruntBroken;
         /// <summary>막 전환의 단계(GruntDuel.BreakerStage). 화면이 동작을 고를 때 쓴다.</summary>
         public byte gruntBreaker;
+        /// <summary>보스의 왼팔 포에 쌓인 열(0~1)과 망가졌는지. 화면이 포신을 달아오르게 하고, 막 전환에서 떨쳐 내던진다.</summary>
+        public float gruntCannonHeat;
+        public bool gruntCannonBroken;
         /// <summary>보스가 방금 막아 냈다(막는 자세를 보여 줄 남은 시간, 초).</summary>
         public float gruntBlock;
         public int gruntsDown;

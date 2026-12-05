@@ -20,6 +20,8 @@ namespace Anseong.Tests
         {
             var spec = SkirmishSettings.BossAct1().grunts[0].spec;
             spec.firstTimeScale = 1f; spec.recoil = 0f; spec.lure = 0f; spec.evade = 0f;
+            // 여기서는 줄을 짜는 방식만 본다. 포가 과부하로 터지면 포가 든 줄을 셀 수 없으니 끈다(과부하는 BossCannonTests).
+            spec.cannonHeatLimit = 0f;
             return spec;
         }
 

@@ -34,6 +34,42 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 열이_한계를_넘은_채로_모아_쏘면_포가_터지고_그_뒤로_포를_쓰지_않는다()
+        {
+            // 포격 두 번: 첫 모아 쏘기는 열 6(한계 14 아래)이라 나가고, 둘째 모아 쏘기는 열 15라 터진다.
+            var S = GruntAttack.Shot;
+            var g = Ranged(S, S, S, S, S, S, GruntAttack.ChargedShot, S, S, S, S, S, S, GruntAttack.ChargedShot);
+            Assert.AreEqual(14f, g.Spec.cannonHeatLimit, "1막 보스는 과부하 규칙이 켜져 있다");
+            int fired = 0; bool burst = false;
+            for (float t = 0f; t < 90f && !burst; t += Dt)
+            {
+                g.Tick(Dt, Robot, false, PilotSide.Left);
+                foreach (var e in g.Events)
+                {
+                    if (e.Kind == GruntEventKind.CannonFired) fired++;
+                    if (e.Kind == GruntEventKind.CannonBurst) burst = true;
+                }
+            }
+            Assert.IsTrue(burst, "포가 터진다");
+            Assert.AreEqual(13, fired, "둘째 모아 쏘기는 나가지 않고 터진다");
+            Assert.IsTrue(g.CannonBroken);
+            Assert.AreEqual(GruntStep.Stagger, g.Step, "크게 휘청인다");
+            Assert.AreEqual(g.Spec.cannonBurstStagger, g.Timer, 0.05f, "긴 틈");
+
+            // 포 줄이 다 풀린 체력에서 오래 싸워도 포를 쓰는 줄은 고르지 않는다.
+            g.ForceHp(g.MaxHp * 0.45f);
+            var lines = new HashSet<BossLine>();
+            for (float t = 0f; t < 240f; t += Dt)
+            {
+                g.Tick(Dt, Robot, true, g.Telegraphing ? GruntDuel.IncomingSide(g.Attack) : PilotSide.Left);
+                if (g.Line != BossLine.None) lines.Add(g.Line);
+                Assert.IsFalse(GruntDuel.IsShot(g.Attack) && g.Telegraphing, "포를 쏘지 않는다");
+            }
+            Assert.IsFalse(lines.Any(GruntDuel.IsCannonLine), "포 줄이 나오지 않는다: " + string.Join(",", lines));
+            Assert.Greater(lines.Count, 3, "다른 줄은 나온다");
+        }
+
+        [Test]
         public void 포는_멀리_물러난_뒤에_겨누기_시작한다()
         {
             var g = Ranged(GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot);

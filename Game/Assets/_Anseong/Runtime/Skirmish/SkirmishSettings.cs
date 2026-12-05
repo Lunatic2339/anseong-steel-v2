@@ -455,6 +455,8 @@ namespace Anseong.Skirmish
                         spec = new GruntSpec
                         {
                             hp = 1200f, soloHp = 900f,
+                            // 왼팔 포의 과부하(2026-12-05 선우): 포격(6발 + 모아 쏘기) 두세 번이면 모아 쏘기에서 터진다. 포 줄이 80%부터 나오니 1막 후반쯤이다.
+                            cannonHeatLimit = 14f, cannonHeatShot = 1f, cannonHeatCharged = 3f, cannonBurstStagger = 4f,
                             // 예고 1.2초 = 올림 0.4 + 멈춤 0.5 + 내려침 0.3.
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
                             // 줄(기획 문서 7절 "어느 줄이 언제 나오나"): 보스 체력이 깎일 때마다 새 줄이 풀린다. 숫자는 사람이 해 보고 고칠 값이다.
