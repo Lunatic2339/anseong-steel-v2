@@ -17,7 +17,7 @@ namespace Anseong.Tests
         static GruntDuel Staggered(GruntSpec spec = null, GruntSettings settings = null)
         {
             var g = new GruntDuel(Robot + Vector3.forward * 22.01f, spec ?? new GruntSpec { guardEveryDamage = 0f }, settings);
-            for (int i = 0; i < 1000 && g.Step != GruntStep.Stagger; i++) g.Tick(Dt, Robot, true, PilotSide.Left);
+            for (int i = 0; i < 1000 && g.Step != GruntStep.Stagger; i++) g.Tick(Dt, Robot, true, GruntDuel.IncomingSide(GruntAttack.Slam));
             Assert.AreEqual(GruntStep.Stagger, g.Step);
             return g;
         }
@@ -94,7 +94,7 @@ namespace Anseong.Tests
             Assert.AreEqual(GruntStep.Strike, s.State.gruntStep);
             for (int i = 0; i < 100; i++)
             {
-                s.SetMech(new MechInput { guard = true, guardSide = PilotSide.Left, move = move });
+                s.SetMech(new MechInput { guard = true, guardSide = GruntDuel.IncomingSide(GruntAttack.Slam), move = move });
                 s.Tick(Dt);
                 if (s.Events.Any(e => e.Kind == SkirmishEventKind.GruntPerfectBlock)) return s;
             }
@@ -140,7 +140,7 @@ namespace Anseong.Tests
             bool blocked = false;
             for (int i = 0; i < 3000 && !blocked; i++)
             {
-                s.SetMech(new MechInput { guard = true, guardSide = PilotSide.Left });
+                s.SetMech(new MechInput { guard = true, guardSide = GruntDuel.IncomingSide(GruntAttack.Slam) });
                 s.Tick(Dt);
                 blocked = s.Events.Any(e => e.Kind == SkirmishEventKind.GruntBlocked);
                 Assert.IsFalse(s.Events.Any(e => e.Kind == SkirmishEventKind.GruntPerfectBlock));

@@ -112,6 +112,11 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("포의 가운데에서 포구까지(m).")] public float cannonHalfLength = 5.5f;
         Transform cannonMount, leftUpperArm;
         bool cannonLooked, cannonWasUp, cannonFired;
+        // 포는 같은 동작을 두 벌 건다. 이어 쏠 때마다 다시 겨눈 자리(recoilUntil)에서 반동의 처음(recoilFrom)으로 돌아가야 하는데,
+        // 한 벌 안에서 시간을 뒤로 뛰면 섞이지 않아 몸과 대검이 한 틱에 31도 튀었다(2026-12-05 기록). 쏠 때마다 다른 벌로 넘기며 섞는다.
+        int cannonMain = -1, cannonAlt = -1, cannonSlot = -1;
+        float blendOverride;
+        [SerializeField, Min(0.01f), Tooltip("포를 쏘는 순간 반동의 처음으로 넘어가는 시간(초).")] float blendShot = 0.1f;
         float cannonTime, cannonRaise, cannonRaiseSeconds = 1f, aimWeight, aimWant;
         Vector3 aimAt;
         /// <summary>포구의 자리(포 모델이 달려 있을 때).</summary>
@@ -273,6 +278,9 @@ namespace Anseong.Skirmish
             if (hitStand != null) all.AddRange(hitStand);
             foreach (var clip in all)
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
+            cannonMain = cannon.Has ? clips.IndexOf(cannon.clip) : -1;
+            cannonAlt = -1;
+            if (cannon.Has) { cannonAlt = clips.Count; clips.Add(cannon.clip); }
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             mixer = AnimationMixerPlayable.Create(graph, clips.Count);
@@ -299,6 +307,11 @@ namespace Anseong.Skirmish
         {
             int i = clip != null ? clips.IndexOf(clip) : -1;
             if (i < 0) i = clips.IndexOf(idle);
+            SetAt(i, seconds, loop);
+        }
+
+        void SetAt(int i, float seconds, bool loop)
+        {
             current = i;
             float length = Mathf.Max(0.01f, clips[i].length);
             times[i] = loop ? Mathf.Repeat(seconds, length) : Mathf.Clamp(seconds, 0f, length - 0.001f);
@@ -353,11 +366,15 @@ namespace Anseong.Skirmish
                 float length = cannon.clip.length;
                 if (!cannonWasUp)
                 {
-                    cannonTime = length * cannon.start; cannonRaise = 0f; cannonFired = false;
+                    cannonTime = length * cannon.start; cannonRaise = 0f; cannonFired = false; cannonSlot = cannonMain;
                     cannonRaiseSeconds = Mathf.Max(0.4f, (st.gruntImpactIn - s.grunt.strikeSeconds) * 0.6f);
                 }
                 // 쏜 순간(내려치는 단계가 끝남): 반동의 처음으로 간다.
-                if (lastStep == GruntStep.Strike && step != GruntStep.Strike) { cannonTime = length * recoilFrom; cannonFired = true; }
+                if (lastStep == GruntStep.Strike && step != GruntStep.Strike)
+                {
+                    cannonTime = length * recoilFrom; cannonFired = true;
+                    if (cannonAlt >= 0) { cannonSlot = cannonSlot == cannonMain ? cannonAlt : cannonMain; blendOverride = blendShot; }
+                }
                 if (cannonFired)
                     cannonTime = Mathf.Min(cannonTime + dt * recoilSpeed * (st.gruntAttack == GruntAttack.ChargedShot ? 0.7f : 1f), length * recoilUntil);
                 else
@@ -380,7 +397,7 @@ namespace Anseong.Skirmish
                 deathTime += dt;
                 Set(death, deathTime, false);
             }
-            else if (cannonUp) Set(cannon.clip, cannonTime, false);
+            else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannon.clip, cannonTime, false); }
             else if (finale)
             {
                 // 마무리: 대검을 들고(Raise, Catch), 받혀 내려온 채 멈추고(Open), 가슴이 터져 비틀거리고(Together), 일격에 넘어가기 시작한다(Blow).
@@ -512,9 +529,11 @@ namespace Anseong.Skirmish
                 // 무릎 꿇기는 앞 자세에서 천천히 내려앉는다. 꿇기 → 버티기 → 일어서기와 맞기는 같은 몸 안의 일이라 짧게 잇는다.
                 bool kneelInside = kneeling && step == shownStep;
                 blendNow = intoStagger ? (kneeling ? blendKneel : blendHit) : kneelInside ? blendHit : outOfStagger ? blendRise : calm ? blendCalm : blend;
+                if (blendOverride > 0f) blendNow = blendOverride;
                 shown = current;
             }
             shownStep = step;
+            blendOverride = 0f;
             float rate = Application.isPlaying || BlendOutsidePlay ? dt / Mathf.Max(0.01f, blendNow) : 1f;
             float total = 0f;
             for (int i = 0; i < weights.Length; i++)

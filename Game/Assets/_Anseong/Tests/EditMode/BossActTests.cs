@@ -559,7 +559,7 @@ namespace Anseong.Tests
             return g;
         }
 
-        static float RunUntil(GruntDuel g, System.Func<GruntDuel, bool> until, bool guarding = false, PilotSide side = PilotSide.Left, float limit = 30f)
+        static float RunUntil(GruntDuel g, System.Func<GruntDuel, bool> until, bool guarding = false, PilotSide side = PilotSide.Right, float limit = 30f)
         {
             float t = 0f;
             while (t < limit)
@@ -655,30 +655,31 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 왼쪽_베기는_왼쪽으로_오른쪽_베기는_오른쪽으로_막아야_한다()
+        public void 내려치기는_오른쪽으로_가로_베기는_왼쪽으로_막아야_한다()
         {
+            // 막는 쪽은 동작에서 칼이 들어오는 쪽에 맞춘다(2026-12-05).
             var g = Boss();
             RunUntil(g, x => x.Step == GruntStep.Rise);
             Assert.AreEqual(GruntAttack.Slam, g.Attack);
-            RunUntil(g, x => x.Step != GruntStep.Rise && x.Step != GruntStep.Hold && x.Step != GruntStep.Strike, guarding: true, side: PilotSide.Right);
-            Assert.AreEqual(GruntStep.Recover, g.Step, "왼쪽 베기를 오른쪽으로 막으면 맞는다");
+            RunUntil(g, x => x.Step != GruntStep.Rise && x.Step != GruntStep.Hold && x.Step != GruntStep.Strike, guarding: true, side: PilotSide.Left);
+            Assert.AreEqual(GruntStep.Recover, g.Step, "내려치기를 왼쪽으로 막으면 맞는다");
 
             RunUntil(g, x => x.Step == GruntStep.Rise);
             Assert.AreEqual(GruntAttack.Swing, g.Attack);
-            RunUntil(g, x => x.Step != GruntStep.Rise && x.Step != GruntStep.Hold && x.Step != GruntStep.Strike, guarding: true, side: PilotSide.Right);
-            Assert.AreEqual(GruntStep.Stagger, g.Step, "오른쪽 베기는 오른쪽으로 막는다");
+            RunUntil(g, x => x.Step != GruntStep.Rise && x.Step != GruntStep.Hold && x.Step != GruntStep.Strike, guarding: true, side: PilotSide.Left);
+            Assert.AreEqual(GruntStep.Stagger, g.Step, "가로 베기는 왼쪽으로 막는다");
         }
 
         [Test]
         public void 막으면_2초_딱_맞춰_막으면_3초_튕겨난다()
         {
             var g = Boss();
-            RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Left);
+            RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Right);
             Assert.AreEqual(2f, g.Timer, 0.03f, "미리 들고 있었으면 2초");
 
-            // 다음은 오른쪽 베기: 닿기 0.2초 전에 막는 자세를 든다.
+            // 다음은 가로 베기(왼쪽에서): 닿기 0.2초 전에 막는 자세를 든다.
             RunUntil(g, x => x.Step == GruntStep.Strike && x.Timer <= 0.2f);
-            RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Right);
+            RunUntil(g, x => x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Left);
             Assert.AreEqual(3f, g.Timer, 0.03f, "딱 맞춰 막으면 3초");
         }
 

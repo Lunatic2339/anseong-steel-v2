@@ -199,6 +199,25 @@ namespace Anseong.Skirmish
             }
         }
 
+        /// <summary>
+        /// from 방향을 to 방향으로 돌리는 회전. 보통은 가장 작은 회전(FromToRotation과 같다)이다.
+        /// 두 방향이 거의 정반대이면 가장 작은 회전의 축이 정해지지 않아 프레임마다 아무 쪽으로나 돌고, 다리가 한 틱에 170도 넘게 비틀렸다
+        /// (2026-12-05 땅 울림: 구른 발이 높이 들려 있다가 다시 땅에 묶이는 순간). 그때는 무릎이 굽는 면에 수직인 축(hinge)으로 돈다.
+        /// </summary>
+        static Quaternion Aim(Vector3 from, Vector3 to, Vector3 hinge)
+        {
+            if (from.sqrMagnitude < 1e-8f || to.sqrMagnitude < 1e-8f) return Quaternion.identity;
+            from.Normalize(); to.Normalize();
+            var axis = Vector3.Cross(from, to);
+            if (axis.sqrMagnitude > 0.04f || Vector3.Dot(from, to) > 0f) return Quaternion.FromToRotation(from, to);
+            // 거의 정반대: 굽는 면의 축을 from에 수직으로 맞춰 그 축으로 돈다.
+            hinge -= Vector3.Project(hinge, from);
+            if (hinge.sqrMagnitude < 1e-8f) return Quaternion.FromToRotation(from, to);
+            hinge.Normalize();
+            float angle = Vector3.SignedAngle(from, to - Vector3.Project(to, hinge), hinge);
+            return Quaternion.AngleAxis(angle, hinge);
+        }
+
         /// <summary>다리 두 마디를 굽혀 발목을 target에 놓고 발을 rotation으로 돌린다. 무릎이 굽는 쪽은 동작의 것을 따른다.</summary>
         static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward)
         {
@@ -227,8 +246,10 @@ namespace Anseong.Skirmish
             float along = (ab * ab - bc * bc + d * d) / (2f * d);
             float side = Mathf.Sqrt(Mathf.Max(0f, ab * ab - along * along));
             var knee = a + direction * along + pole * side;
-            f.upper.rotation = Quaternion.FromToRotation(b - a, knee - a) * f.upper.rotation;
-            f.lower.rotation = Quaternion.FromToRotation(f.foot.position - f.lower.position, a + direction * d - f.lower.position) * f.lower.rotation;
+            // 무릎이 굽는 면에 수직인 축. 돌릴 두 방향이 거의 정반대일 때 이 축으로 돈다(아래 Aim).
+            var hinge = Vector3.Cross(direction, pole);
+            f.upper.rotation = Aim(b - a, knee - a, hinge) * f.upper.rotation;
+            f.lower.rotation = Aim(f.foot.position - f.lower.position, a + direction * d - f.lower.position, hinge) * f.lower.rotation;
             f.foot.rotation = Quaternion.Slerp(animated, rotation, w);
             if (f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, w);
         }

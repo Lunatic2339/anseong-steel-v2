@@ -24,7 +24,7 @@ namespace Anseong.Tests
 
         /// <summary>조건이 될 때까지 돌리고 걸린 초를 돌려준다. 그동안 나온 사건을 seen에 모은다.</summary>
         static float RunUntil(GruntDuel g, System.Func<GruntDuel, bool> until, List<GruntEventKind> seen = null,
-            bool guarding = false, PilotSide side = PilotSide.Left, Vector3? robot = null, float limit = 30f)
+            bool guarding = false, PilotSide side = PilotSide.Right, Vector3? robot = null, float limit = 30f)
         {
             float t = 0f;
             while (t < limit)
@@ -38,7 +38,7 @@ namespace Anseong.Tests
             return t;
         }
 
-        static void RunFor(GruntDuel g, float seconds, List<GruntEventKind> seen = null, bool guarding = false, PilotSide side = PilotSide.Left)
+        static void RunFor(GruntDuel g, float seconds, List<GruntEventKind> seen = null, bool guarding = false, PilotSide side = PilotSide.Right)
         {
             for (int i = 0; i < Mathf.RoundToInt(seconds / Dt); i++)
             {
@@ -108,37 +108,38 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 내려치기는_왼쪽으로_막아야_한다()
+        public void 내려치기는_오른쪽으로_막아야_한다()
         {
-            Assert.AreEqual(PilotSide.Left, GruntDuel.IncomingSide(GruntAttack.Slam));
-
-            var right = Engaged();
-            var seen = new List<GruntEventKind>();
-            RunUntil(right, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, seen, guarding: true, side: PilotSide.Right);
-            Assert.AreEqual(GruntStep.Recover, right.Step, "오른쪽을 막고 있으면 내려치기에 맞는다");
-            CollectionAssert.Contains(seen, GruntEventKind.RobotHit);
+            // 막는 쪽은 동작에서 칼이 들어오는 쪽에 맞춘다(2026-12-05): 내려치기는 오른쪽, 가로 베기는 왼쪽.
+            Assert.AreEqual(PilotSide.Right, GruntDuel.IncomingSide(GruntAttack.Slam));
 
             var left = Engaged();
-            seen.Clear();
+            var seen = new List<GruntEventKind>();
             RunUntil(left, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, seen, guarding: true, side: PilotSide.Left);
-            Assert.AreEqual(GruntStep.Stagger, left.Step);
+            Assert.AreEqual(GruntStep.Recover, left.Step, "왼쪽을 막고 있으면 내려치기에 맞는다");
+            CollectionAssert.Contains(seen, GruntEventKind.RobotHit);
+
+            var right = Engaged();
+            seen.Clear();
+            RunUntil(right, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, seen, guarding: true, side: PilotSide.Right);
+            Assert.AreEqual(GruntStep.Stagger, right.Step);
             CollectionAssert.Contains(seen, GruntEventKind.Blocked);
             CollectionAssert.DoesNotContain(seen, GruntEventKind.RobotHit);
         }
 
         [Test]
-        public void 휘두르기는_오른쪽으로_막아야_한다()
+        public void 가로_베기는_왼쪽으로_막아야_한다()
         {
             var spec = new GruntSpec { attacks = new[] { GruntAttack.Swing } };
-            Assert.AreEqual(PilotSide.Right, GruntDuel.IncomingSide(GruntAttack.Swing));
-
-            var left = Engaged(spec);
-            RunUntil(left, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Left);
-            Assert.AreEqual(GruntStep.Recover, left.Step);
+            Assert.AreEqual(PilotSide.Left, GruntDuel.IncomingSide(GruntAttack.Swing));
 
             var right = Engaged(spec);
             RunUntil(right, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Right);
-            Assert.AreEqual(GruntStep.Stagger, right.Step);
+            Assert.AreEqual(GruntStep.Recover, right.Step);
+
+            var left = Engaged(spec);
+            RunUntil(left, x => x.Step == GruntStep.Recover || x.Step == GruntStep.Stagger, guarding: true, side: PilotSide.Left);
+            Assert.AreEqual(GruntStep.Stagger, left.Step);
         }
 
         [Test]
@@ -183,9 +184,9 @@ namespace Anseong.Tests
         public void 반대쪽을_들고_있다가_직전에_옮겨도_딱_맞춰_막기다()
         {
             var g = Engaged();
-            RunUntil(g, x => x.Step == GruntStep.Strike && x.Timer <= 0.2f, guarding: true, side: PilotSide.Right);
+            RunUntil(g, x => x.Step == GruntStep.Strike && x.Timer <= 0.2f, guarding: true, side: PilotSide.Left);
             var seen = new List<GruntEventKind>();
-            RunUntil(g, x => x.Step == GruntStep.Stagger, seen, guarding: true, side: PilotSide.Left);
+            RunUntil(g, x => x.Step == GruntStep.Stagger, seen, guarding: true, side: PilotSide.Right);
             CollectionAssert.Contains(seen, GruntEventKind.PerfectBlocked);
         }
 
@@ -379,9 +380,9 @@ namespace Anseong.Tests
             float t = 0f, sincePunch = 0f;
             while (g.Alive && t < 60f)
             {
-                // 예고가 보이면 왼쪽으로 막는다.
+                // 예고가 보이면 내려치기가 오는 쪽(오른쪽)으로 막는다.
                 bool guarding = g.Step == GruntStep.Rise || g.Step == GruntStep.Hold || g.Step == GruntStep.Strike;
-                g.Tick(Dt, Robot, guarding, PilotSide.Left);
+                g.Tick(Dt, Robot, guarding, GruntDuel.IncomingSide(GruntAttack.Slam));
                 t += Dt; sincePunch += Dt;
                 // 튕겨난 동안 0.6초에 한 번 잽.
                 if (g.Step == GruntStep.Stagger && sincePunch >= 0.6f) { g.Punch(25f); sincePunch = 0f; }

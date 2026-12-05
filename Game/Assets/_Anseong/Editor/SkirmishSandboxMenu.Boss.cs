@@ -553,14 +553,15 @@ namespace Anseong.EditorTools
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
-            // 그때까지는 의뢰서가 정한 재료를 그대로 쓴다. 칼이 들어오는 쪽과 막는 쪽(GruntDuel.IncomingSide)이 맞게 고른다(2026-12-05 선우).
-            // 내려치기 = GS_attack_1(AN_slam의 재료): 대검을 어깨 위로 넘겨 머리 위에 들고(0.575) 앞으로 내려친다(0.85에 칼끝이 앞 17m, 높이 41m). 머리 위 조금 왼쪽에서 온다.
+            // 그때까지는 의뢰서가 정한 재료를 그대로, 의뢰서와 같은 공격에 쓴다(팀원이 만드는 것은 바꾸지 않는다, 2026-12-05 선우).
+            // 막는 쪽은 이 동작들에서 칼이 들어오는 쪽에 맞춘다(GruntDuel.IncomingSide).
+            // 내려치기 = GS_attack_1(AN_slam): 대검을 어깨 위로 넘겨 머리 위에 들고(0.575) 거의 정수리에서 앞으로 내려친다(0.85에 칼끝이 앞 17m, 높이 41m).
             motion.slam = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.575f, hit = 0.85f };
-            // 가로 베기 = GS_slash_3(AN_swing2의 재료): 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
+            // 가로 베기 = GS_slash_1(AN_swing): 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m). 로봇의 왼쪽에서 들어온다.
+            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            // 반대쪽 가로 베기 = GS_slash_3(AN_swing2): 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
             // 팀원 것이 오기 전에는 회전 베기와 같은 동작이다(회전 베기의 재료는 GS_high_spin_attack_1 → AN_spin).
-            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
-            // 반대쪽 가로 베기 = GS_slash_1(AN_swing의 재료): 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m). 로봇의 왼쪽에서 들어온다.
-            motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
             // 돌아서며 가로 베기(모아 돌진의 끝, 의뢰서에 없음) = GS_slash_4의 앞 토막: 몸을 틀어 든 자세(0.28)에서 한 바퀴 돌며 로봇의 오른쪽에서 수평으로(0.44). 뒤의 내리찍기는 쓰지 않는다.
             motion.turnCut = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
             // 낮은 자세 베기 = GS_slash_5: 낮춘 자세에서 대검을 아래로 끌어 모았다가(0.2) 아래에서 비스듬히 올려 벤다(0.36에 칼끝이 앞 39m, 높이 37m. 로봇의 왼쪽에서 들어온다).
@@ -615,9 +616,10 @@ namespace Anseong.EditorTools
             if (Clip("MS_stomp") != null)
                 motion.quake = new BossMotion.Move { clip = Clip("MS_stomp"), ready = 0.20f, hit = 0.44f, holdUntil = 0.30f, holdSpeed = 0.15f };
             // 구조물 던지기(2026-12-05): MS_throw(Meshy). 잰 값(Logs/boss-blade.txt의 왼팔뚝 방향): 0.10~0.20에 몸을 숙여 왼손이 땅으로 내려가고(집는다),
-            // 0.43~0.45에 왼팔이 뒤로 젖혀지고, 0.475~0.525에 머리 위로 곧게 서고, 0.55에 앞으로 뻗는다(손을 떠난다). 그 뒤는 앞으로 걸어 나가는 동작이라 쓰지 않는 쪽이 낫다.
+            // 0.43~0.45에 왼팔이 뒤로 젖혀지고, 0.475~0.525에 머리 위로 곧게 서고, 0.55에 앞으로 뻗는다(손을 떠난다). 0.575에 팔이 아래로 내려온다.
+            // 그 뒤는 앞으로 걸어 나가며 팔을 흔드는 동작이라 0.58에서 끝낸다(거두는 동안 그 구간을 세 배 빠르기로 틀어 팔이 휘청였다, 2026-12-05).
             if (Clip("MS_throw") != null)
-                motion.hurl = new BossMotion.Move { clip = Clip("MS_throw"), ready = 0.50f, hit = 0.55f };
+                motion.hurl = new BossMotion.Move { clip = Clip("MS_throw"), ready = 0.50f, hit = 0.55f, end = 0.58f };
             // 왼팔 포(2026-12-05): Meshy의 글→동작으로 만든 것(docs/planning/boss-motions-meshy). 잰 값: 0.2에서 팔이 앞을 겨누고(왼팔뚝의 앞 성분 0.94),
             // 0.25~0.6에 반동으로 포구가 들리고 엉덩이가 2m 물러났다가, 0.85에 다시 수평으로 겨눈다. 그 뒤는 팔을 내린다.
             motion.cannon = new BossMotion.Move { clip = Clip("MS_cannon_fire"), start = 0f, ready = 0.2f, hit = 0.2f };
