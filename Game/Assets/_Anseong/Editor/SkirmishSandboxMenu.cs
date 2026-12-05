@@ -546,14 +546,12 @@ namespace Anseong.EditorTools
             var hud = viewRoot.AddComponent<SkirmishHud>();
             hud.Bind(rig.transform, camera.transform);
             hud.BindCockpit(hudMount);
-            // 보스전은 얇은 줄 화면 표시만 쓴다. 홀로그램 계기는 만들지 않는다.
+            // 보스전은 얇은 줄 화면 표시만 쓴다. 홀로그램 계기는 보스 둘레에 뜨는 표시(속임 베기의 쪽, 딱 맞춰 막을 때)만 켠다.
             bool bossScene = SkirmishSettings.IsBoss(settings, 0);
-            var holo = bossScene ? null : viewRoot.AddComponent<MechHoloHud>();
-            if (holo != null)
-            {
-                holo.Bind(cockpit, camera.transform, mechArms);
-                holo.BindGlow(Shader.Find("Anseong/HoloUI"));
-            }
+            var holo = viewRoot.AddComponent<MechHoloHud>();
+            holo.Bind(cockpit, camera.transform, mechArms);
+            holo.BindGlow(Shader.Find("Anseong/HoloUI"));
+            holo.SetCuesOnly(bossScene);
             // 테두리 빛이 되는 프로젝트(기본 렌더링)에서는 예고용 빨간 공을 뺀다: 몸의 붉은 빛과 표적 테두리로 충분하다.
             view.TelegraphGlow = !BuiltIn;
             if (holo != null) hud.BindHolo(holo);

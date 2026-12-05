@@ -39,6 +39,17 @@ namespace Anseong.Haptics
             return "R," + Clamp(strength, 0, MaxStrength).ToString(c) + "," + Clamp(ms, 1, MaxResistMs).ToString(c);
         }
 
+        /// <summary>"R,220,300" 같은 저항 명령에서 세기와 길이를 읽는다. 저항 명령이 아니면 false.</summary>
+        public static bool TryParseResist(string command, out int strength, out int ms)
+        {
+            strength = ms = 0;
+            if (string.IsNullOrEmpty(command)) return false;
+            var parts = command.Split(',');
+            return parts.Length == 3 && parts[0] == "R"
+                   && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out strength)
+                   && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ms);
+        }
+
         /// <summary>"S,RESIST,180,0" 같은 줄을 읽는다. 앞뒤 공백·\r은 무시. 형식이 다르면 false.</summary>
         public static bool TryParseStatus(string line, out ExoStatus status)
         {
