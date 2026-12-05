@@ -133,6 +133,62 @@ namespace Anseong.Skirmish
         public Renderer Sword => sword;
         public Transform SwordHand => right != null ? right.hand : null;
 
+        [Header("검 쥐기")]
+        [SerializeField, Range(0f, 45f), Tooltip("날이 엄지 쪽에서 손가락 마디 쪽으로 기우는 각도(도). 손잡이가 손바닥을 비스듬히 지나기 때문이다.")] float gripTilt = 20f;
+        [SerializeField, Range(0f, 1f), Tooltip("손잡이가 지나는 자리: 손가락 뿌리에서 손바닥 쪽으로 손바닥 길이의 이만큼.")] float gripDepth = 0.3f;
+        [SerializeField, Range(0f, 1f), Tooltip("검을 쥔 오른 주먹의 손등이 위를 보는 정도. 0이면 손등이 바깥(엄지가 위), 1이면 바깥과 위의 가운데.")] float swordBackUp = 0.35f;
+        bool swordSeated, swordGripKnown;
+        Vector3 swordGripLocal, swordAlongLocal;
+        const string SeatedMark = " (쥠)";
+
+        /// <summary>
+        /// 검을 주먹에 제대로 쥐인다(2026-12-06 선우: 검이 손가락 마디 쪽, 주먹을 내지르는 쪽으로 튀어나와 있었다).
+        /// 손잡이는 접은 손가락 안을 지나고, 날은 엄지·검지 쪽으로 나와 손가락 마디 쪽으로 조금 기운다. 날은 손가락 마디 쪽을 본다.
+        /// 장면을 만드는 메뉴는 손목 뼈에 손잡이를 두고 날을 주먹 정면으로 붙였다. 이미 만든 장면(전투 장면)도 고치려고 처음 한 번 여기서 고쳐 쥔다.
+        /// 고쳐 쥔 검은 이름 끝에 표시를 붙여 두 번 하지 않는다.
+        /// </summary>
+        void SeatSword()
+        {
+            swordSeated = true;
+            if (sword == null || right.hand == null) return;
+            var hand = right.hand;
+            var holder = sword.transform;
+            while (holder.parent != null && holder.parent != hand) holder = holder.parent;
+            if (holder.parent != hand) return;
+            if (holder.name.EndsWith(SeatedMark))
+            {
+                swordAlongLocal = hand.InverseTransformDirection(holder.forward); swordGripLocal = Vector3.zero; swordGripKnown = true;
+                return;
+            }
+            Transform index = null, middle = null, pinky = null;
+            foreach (var t in hand.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.EndsWith("HandIndex1")) index = t;
+                else if (t.name.EndsWith("HandMiddle1")) middle = t;
+                else if (t.name.EndsWith("HandPinky1")) pinky = t;
+            }
+            if (index == null || middle == null || pinky == null) return;
+            var knuckles = hand.TransformDirection(right.fistForwardLocal).normalized;
+            var palm = -hand.TransformDirection(right.fistBackLocal).normalized;
+            var thumbSide = Vector3.ProjectOnPlane(index.position - pinky.position, knuckles).normalized;
+            float palmLength = Vector3.Distance(hand.position, middle.position);
+            var grip = (index.position + middle.position + pinky.position) / 3f + palm * (palmLength * gripDepth) - knuckles * (palmLength * 0.1f);
+            float tilt = gripTilt * Mathf.Deg2Rad;
+            var along = (thumbSide * Mathf.Cos(tilt) + knuckles * Mathf.Sin(tilt)).normalized;
+            var edge = Vector3.ProjectOnPlane(knuckles, along).normalized;
+            // 지금 검의 손잡이 자리(메뉴가 손목 뼈에 두었다)를 검 기준으로 적어 두고, 그 자리가 주먹 안으로 오게 옮긴다.
+            var gripOnSword = holder.InverseTransformPoint(hand.position);
+            holder.rotation = Quaternion.LookRotation(along, edge);
+            holder.position += grip - holder.TransformPoint(gripOnSword);
+            holder.name += SeatedMark;
+            swordGripLocal = hand.InverseTransformPoint(grip);
+            swordAlongLocal = hand.InverseTransformDirection(along);
+            swordGripKnown = true;
+        }
+
+        /// <summary>검이 부러지지 않고 오른손에 있다.</summary>
+        bool HoldingSword => sword != null && sword.enabled;
+
         /// <summary>교전 상태에서 온 검 상태. 부러졌으면 숨긴다.</summary>
         public void SetSword(bool whole)
         {
@@ -196,6 +252,12 @@ namespace Anseong.Skirmish
             if (right.hand == null || right.upper == null || right.solver == null) return false;
             fist = right.hand.position;
             forward = right.hand.TransformDirection(right.fistForwardLocal).normalized;
+            // 검을 쥐고 있으면 손잡이 자리에서 날이 뻗은 쪽을 준다(주먹 정면이 아니다).
+            if (HoldingSword && swordGripKnown)
+            {
+                if (swordGripLocal != Vector3.zero) fist = right.hand.TransformPoint(swordGripLocal);
+                forward = right.hand.TransformDirection(swordAlongLocal).normalized;
+            }
             shoulder = right.upper.position;
             armLength = right.solver.Bind.Total;
             return true;
@@ -238,6 +300,7 @@ namespace Anseong.Skirmish
         public void Apply(float dt, bool snap)
         {
             Prepare();
+            if (!swordSeated) SeatSword();
             if (shield != null)
             {
                 bool byButton = shieldMode == ShieldMode.Button && localPilot && !shieldBroken;
@@ -305,7 +368,10 @@ namespace Anseong.Skirmish
             arm.started = true;
 
             var facing = body.rotation;
-            var fist = facing * Quaternion.LookRotation(target.sqrMagnitude > 1e-6f ? target.normalized : Vector3.forward, Vector3.up);
+            // 검을 쥔 오른 주먹은 엄지가 위로 오게 세운다(손등이 바깥과 조금 위를 본다). 그래야 엄지 쪽으로 나온 날이 위·앞으로 선다.
+            // 검이 부러진 뒤 주먹으로 칠 때는 손등이 위.
+            var back = sideSign > 0f && HoldingSword ? new Vector3(sideSign, swordBackUp, 0f) : Vector3.up;
+            var fist = facing * Quaternion.LookRotation(target.sqrMagnitude > 1e-6f ? target.normalized : Vector3.forward, back);
             var solved = arm.solver.Solve(arm.upper.position, arm.upper.position + facing * target, fist, facing, 1f, 0f, snap ? 1f : dt);
             arm.upper.rotation = solved.Upper;
             arm.fore.rotation = solved.Lower;

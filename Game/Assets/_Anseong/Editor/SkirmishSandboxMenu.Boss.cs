@@ -1416,6 +1416,15 @@ namespace Anseong.EditorTools
                                 var high = mid + back.normalized * 6f + Vector3.up * 85f;
                                 Look(high, mid);
                                 Shot($"strips/act2-top-{frame:000}", high, mid - Vector3.up * 17f, 45f);
+                                // 로봇의 검 쥔 손을 가까이(오른쪽 앞에서): 검을 제대로 쥐었는지 본다.
+                                if (mechArms != null && mechArms.SwordHand != null)
+                                {
+                                    var handAt = mechArms.SwordHand.position;
+                                    var toBoss = session.State.gruntPosition - session.State.mech; toBoss.y = 0f; toBoss.Normalize();
+                                    var near = handAt + Vector3.Cross(Vector3.up, toBoss) * 22f + toBoss * 14f + Vector3.up * 6f;
+                                    Look(near, handAt);
+                                    Shot($"strips/act2-hand-{frame:000}", near, handAt + Vector3.up * 4f, 50f);
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }

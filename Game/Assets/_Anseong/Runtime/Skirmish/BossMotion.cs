@@ -184,8 +184,9 @@ namespace Anseong.Skirmish
         [Range(0f, 60f), Tooltip("대검을 맞추려고 상체(허리와 가슴)를 옆으로 트는 한도(도).")] public float meetYawLimit = 35f;
         [Range(0f, 60f), Tooltip("대검을 맞추려고 상체를 뒤로 젖히는(칼끝을 드는) 한도와 앞으로 숙이는 한도(도).")] public float meetUpLimit = 30f, meetDownLimit = 20f;
         [Min(0f), Tooltip("두 날의 가운데 줄이 이만큼 가까우면 닿은 것으로 본다(m). 두 날 두께의 반을 합친 것.")] public float meetGap = 1.2f;
-        [Tooltip("로봇 몸의 높이마다의 반지름(x = 아래 높이, y = 위 높이, z = 반지름, m). 대검이 이 안으로 들어가지 않게 한다. 2026-12-06 부품 경계로 잰 값(다리, 허리, 가슴과 위팔, 어깨 갑옷, 머리)에서 조금 줄였다.")]
-        public Vector3[] playerBody = { new Vector3(0f, 12f, 6f), new Vector3(12f, 20f, 6.5f), new Vector3(20f, 25f, 9f), new Vector3(25f, 35f, 11f), new Vector3(35f, 40f, 5f) };
+        [Tooltip("로봇 몸의 높이마다의 단면(x = 아래 높이, y = 위 높이, z = 옆 반지름, w = 앞뒤 반지름, m). 옆으로 넓고 앞뒤로 얇은 타원 기둥이다. 대검이 이 안으로 들어가지 않게 한다. " +
+                 "2026-12-06 부품 경계로 잰 값(다리, 허리, 가슴과 위팔, 어깨 갑옷, 머리)에서 조금 줄였다. 앞뒤는 앞으로 뻗은 팔을 빼고 몸통만.")]
+        public Vector4[] playerBody = { new Vector4(0f, 12f, 6f, 4.5f), new Vector4(12f, 20f, 6.5f, 4f), new Vector4(20f, 25f, 9f, 5f), new Vector4(25f, 35f, 11f, 5f), new Vector4(35f, 40f, 5f, 4.5f) };
         [Min(0f), Tooltip("검이 없을 때 대검을 대는 로봇 가슴 높이(m).")] public float playerChest = 20f;
         [Min(1f), Tooltip("상체를 트는 빠르기(도/초).")] public float meetTurnSpeed = 120f;
         /// <summary>보스의 대검과 로봇의 검이 닿아 있다(가운데 줄 사이가 meetGap 안). 불꽃, 쇳소리, 진동, 버티기 판정이 쓸 수 있다.</summary>
@@ -248,24 +249,30 @@ namespace Anseong.Skirmish
             onA = a0 + d1 * s; onB = b0 + d2 * t;
         }
 
-        /// <summary>대검이 로봇의 몸 기둥들에 들어간 깊이(m). 가장 깊은 것.</summary>
+        Vector3 bodyToward = Vector3.forward, bodySide = Vector3.right;
+
+        /// <summary>대검이 로봇의 몸 기둥들에 들어간 깊이(m, 옆 반지름 기준). 가장 깊은 것.</summary>
         float IntoBody(Vector3 hilt, Vector3 tip)
         {
             float deepest = 0f;
             if (playerBody == null) return 0f;
+            var h = hilt - playerAt; var t = tip - playerAt;
+            float hx = Vector3.Dot(h, bodySide), hz = Vector3.Dot(h, bodyToward), tx = Vector3.Dot(t, bodySide), tz = Vector3.Dot(t, bodyToward);
             foreach (var band in playerBody)
             {
-                Closest(hilt, tip, playerAt + Vector3.up * band.x, playerAt + Vector3.up * band.y, out var onBlade, out var onBody);
+                // 앞뒤를 옆 반지름만큼 늘려 타원을 원으로 펴고 잰다.
+                float stretch = band.w > 0.01f ? band.z / band.w : 1f;
+                Closest(new Vector3(hx, h.y, hz * stretch), new Vector3(tx, t.y, tz * stretch), new Vector3(0f, band.x, 0f), new Vector3(0f, band.y, 0f), out var onBlade, out var onBody);
                 deepest = Mathf.Max(deepest, band.z - (onBlade - onBody).magnitude);
             }
             return deepest;
         }
 
-        /// <summary>그 높이에서 로봇 몸의 반지름.</summary>
-        float BodyRadius(float height)
+        /// <summary>그 높이에서 로봇 몸의 앞뒤 반지름.</summary>
+        float BodyFront(float height)
         {
-            if (playerBody != null) foreach (var band in playerBody) if (height >= band.x && height < band.y) return band.z;
-            return 6f;
+            if (playerBody != null) foreach (var band in playerBody) if (height >= band.x && height < band.y) return band.w;
+            return 5f;
         }
 
         /// <summary>상체를 (옆으로 yaw, 뒤로 젖힘 pitch)만큼 틀면 대검이 어디로 가는지. 허리가 4할, 가슴이 6할을 돈다.</summary>
@@ -308,6 +315,9 @@ namespace Anseong.Skirmish
                 }
             }
             float k = dt > 0f ? dt : 1f;
+            bodyToward = Vector3.ProjectOnPlane(transform.position - playerAt, Vector3.up);
+            bodyToward = bodyToward.sqrMagnitude > 1e-4f ? bodyToward.normalized : -transform.forward;
+            bodySide = Vector3.Cross(Vector3.up, bodyToward);
             meetNow = Mathf.MoveTowards(meetNow, meetOn ? 1f : 0f, k / 0.35f);
             passNow = Mathf.MoveTowards(passNow, passOn ? 1f : 0f, k / (passOn ? 0.3f : blendRise));
             bool haveBlade = PlayerBladeLine(out var pa, out var pb);
@@ -315,12 +325,11 @@ namespace Anseong.Skirmish
             if (chestBone != null && (meetNow > 0.001f || passNow > 0.001f))
             {
                 BossBlade(out var h, out var t);
-                var towardBoss = Vector3.ProjectOnPlane(transform.position - playerAt, Vector3.up);
-                towardBoss = towardBoss.sqrMagnitude > 1e-4f ? towardBoss.normalized : -transform.forward;
+                var towardBoss = bodyToward;
                 var outer = Vector3.Lerp(pa, pb, 0.35f);
                 // 로봇의 검이 몸 앞에 있으면 그 검에 댄다. 아니면 몸 앞(가슴)에 댄다.
-                bool onBlade = haveBlade && Vector3.Dot(Vector3.Lerp(outer, pb, 0.5f) - playerAt, towardBoss) > BodyRadius(playerChest) * 0.5f;
-                var chestFront = playerAt + Vector3.up * playerChest + towardBoss * (BodyRadius(playerChest) + meetGap);
+                bool onBlade = haveBlade && Vector3.Dot(Vector3.Lerp(outer, pb, 0.5f) - playerAt, towardBoss) > BodyFront(playerChest) * 0.5f;
+                var chestFront = playerAt + Vector3.up * playerChest + towardBoss * (BodyFront(playerChest) + meetGap);
                 var pressSide = (towardBoss + Vector3.up).normalized;
                 if (meetOn)
                 {
@@ -343,7 +352,8 @@ namespace Anseong.Skirmish
                                 Closest(h2, t2, chestFront, chestFront, out var onBoss, out _);
                                 cost += 2f * (onBoss - chestFront).magnitude;
                             }
-                            cost += 0.03f * (Mathf.Abs(yaw) + Mathf.Abs(pitch)) + 0.03f * (Mathf.Abs(yaw - meetYaw) + Mathf.Abs(pitch - meetPitch));
+                            // 덜 틀수록, 지금 각도에서 덜 바꿀수록 좋다(좌우로 뒤집히며 몸을 지나가지 않게).
+                            cost += 0.03f * (Mathf.Abs(yaw) + Mathf.Abs(pitch)) + 0.08f * (Mathf.Abs(yaw - meetYaw) + Mathf.Abs(pitch - meetPitch));
                             if (cost < best) { best = cost; bestYaw = yaw; bestPitch = pitch; }
                         }
                     meetYaw = Mathf.MoveTowards(meetYaw, bestYaw, turn);

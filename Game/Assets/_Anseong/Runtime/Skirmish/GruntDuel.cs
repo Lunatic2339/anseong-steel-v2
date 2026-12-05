@@ -353,6 +353,7 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("물러난 자리에서 망가진 포를 떨쳐 내던지는 시간(초). 포가 없으면 포효한다.")] public float breakerRoar = 3f;
         [Min(0.1f), Tooltip("달려오는 빠르기(m/s).")] public float breakerChargeSpeed = 18f;
         [Min(0.1f), Tooltip("달려오는 데 쓰는 가장 긴 시간(초).")] public float breakerChargeMax = 5f;
+        [Min(0f), Tooltip("달려와 멈춰 두 손으로 내리찍는 거리(m). 0이면 평소 싸우는 거리. 대검(26m)이 길어서 평소 거리에서 맞대면 칼끝이 로봇 몸을 지나간다(2026-12-06 칼끼리 맞대기).")] public float breakerSlamDistance;
         [Min(0f), Tooltip("힘겨루기 시간(초). 끝에 로봇의 검이 부러진다.")] public float breakerClash = 2.5f;
         [Range(0f, 1f), Tooltip("힘겨루기 내내 막고 버티면 2막을 보스의 자세 게이지가 이만큼 찬 채로 시작한다(기획 문서 10절).")] public float breakerHeldPosture = 0.5f;
 
@@ -783,10 +784,12 @@ namespace Anseong.Skirmish
                     Emit(GruntEventKind.SprintStarted);
                     return true;
                 case BreakerStage.Charge:
+                {
                     breakerLeft -= dt;
-                    if (gap > s.engageDistance + 0.5f && breakerLeft > 0f)
+                    float stop = Spec.breakerSlamDistance > 0f ? Spec.breakerSlamDistance : s.engageDistance;
+                    if (gap > stop + 0.5f && breakerLeft > 0f)
                     {
-                        var next = Position - away * Mathf.Min(Spec.breakerChargeSpeed * dt, gap - s.engageDistance);
+                        var next = Position - away * Mathf.Min(Spec.breakerChargeSpeed * dt, gap - stop);
                         Position = Bounds != null ? Bounds(next) : next;
                         return true;
                     }
@@ -800,6 +803,7 @@ namespace Anseong.Skirmish
                     Timer = s.riseSeconds * phaseScale;
                     Emit(GruntEventKind.TelegraphStarted);
                     return true;
+                }
                 case BreakerStage.Clash:
                     clashHeld &= guarding;
                     breakerLeft -= dt;

@@ -909,7 +909,9 @@ namespace Anseong.Tests
             Assert.IsTrue(s.State.swordBroken, "검이 부러진다");
             CollectionAssert.AreEqual(new[] { BreakerStage.Retreat, BreakerStage.Roar, BreakerStage.Charge, BreakerStage.Slam, BreakerStage.Clash, BreakerStage.None }, stages);
             Assert.Greater(farthest, startGap + 20f, "크게 물러났다가");
-            Assert.AreEqual(s.Settings.grunt.engageDistance, Vector3.Distance(s.State.mech, s.State.gruntPosition), 1f, "맞붙는 거리까지 달려왔다");
+            // 대검이 길어서 칼끼리 맞대는 거리(breakerSlamDistance)에서 멈춘다. 0이면 평소 싸우는 거리.
+            float slamAt = s.Grunt.Spec.breakerSlamDistance > 0f ? s.Grunt.Spec.breakerSlamDistance : s.Settings.grunt.engageDistance;
+            Assert.AreEqual(slamAt, Vector3.Distance(s.State.mech, s.State.gruntPosition), 1f, "내리찍는 거리까지 달려왔다");
             Assert.GreaterOrEqual(s.Grunt.PostureFraction, 0.49f, "힘겨루기 내내 버티면 자세 게이지가 반쯤 찬 채로 2막을 시작한다");
         }
 
