@@ -432,7 +432,9 @@ namespace Anseong.Skirmish
             else if (finale)
             {
                 // 마무리: 대검을 들고(Raise, Catch), 받혀 내려온 채 멈추고(Open), 가슴이 터져 비틀거리고(Together), 일격에 넘어가기 시작한다(Blow).
-                var m = bigSlam.Has ? bigSlam : slam;
+                // 맞고 물러나며 쓰러질 때(deathOnBlow)는 선 채로 내려치는 동작으로 대검을 방패에 누른다. 큰 내려베기는 땅까지 내리찍고 깊게 웅크려서(엉덩이 12m)
+                // 선 자세에서 시작하는 쓰러짐(엉덩이 24m)으로 넘어가는 순간 벌떡 일어섰다(2026-12-05 선우). 방패에 막혔으면 대검은 방패 높이에서 멈추는 것이 맞기도 하다.
+                var m = deathOnBlow && slam.Has ? slam : bigSlam.Has ? bigSlam : slam;
                 switch (st.finale)
                 {
                     case FinaleStep.Raise:
