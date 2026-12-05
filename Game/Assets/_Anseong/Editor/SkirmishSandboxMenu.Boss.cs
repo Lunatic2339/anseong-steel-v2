@@ -1326,6 +1326,22 @@ namespace Anseong.EditorTools
                         session.Grunt.ForceHp(session.Grunt.MaxHp * 0.39f);
                         Until(st => st.gruntBreaker != 0, "막 전환 시작");
                         BossMotion.MeetLog = new List<string>();
+                        BossMotion.HitLog = new List<string>();
+                        // 판정 상자: 몇 개를 어떻게 맞췄는지 적고, BOSS_HITBOX=1이면 반투명하게 그려 찍는다(모양에 맞는지 본다).
+                        {
+                            var motion = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
+                            bool show = System.Environment.GetEnvironmentVariable("BOSS_HITBOX") == "1";
+                            foreach (var hits in new[] { motion != null ? motion.BossHits : null, motion != null ? motion.RobotHits : null })
+                            {
+                                if (hits == null) { BossMotion.HitLog.Add("판정 상자 없음"); continue; }
+                                hits.ShowBoxes = show;
+                                foreach (var part in hits.Parts)
+                                {
+                                    var size = Vector3.Scale(part.box.size, part.box.transform.lossyScale);
+                                    BossMotion.HitLog.Add($"상자 {hits.name}	{part.name}	{part.kind}	크기 {size.x:0.0}×{size.y:0.0}×{size.z:0.0}m");
+                                }
+                            }
+                        }
                         // 로봇 몸의 너비를 높이마다 잰다(보스의 대검이 비켜 갈 거리). 부품마다의 경계 상자로 어림한다. 검과 방패는 뺀다.
                         {
                             var arms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
@@ -1409,6 +1425,9 @@ namespace Anseong.EditorTools
                         // 칼끼리 맞대기: 틱마다 상체를 튼 각도, 두 날이 닿았는지, 대검이 로봇 몸에 들어간 깊이.
                         File.WriteAllLines(folder + "/strips/meet-act2.txt", BossMotion.MeetLog);
                         BossMotion.MeetLog = null;
+                        // 판정 상자: 보스의 대검이 로봇의 무엇에 닿고 떨어졌는지.
+                        File.WriteAllLines(folder + "/strips/hits-act2.txt", BossMotion.HitLog);
+                        BossMotion.HitLog = null;
                     }
                     // 포의 과부하(BOSS_STRIP=burst): 열을 한계 바로 아래까지 채워 두고 한 발과 모아 쏘기를 시킨다. 달아오른 포가 모아 쏘기에서 터지고 휘청이는 것까지 찍는다.
                     void BurstStrip()

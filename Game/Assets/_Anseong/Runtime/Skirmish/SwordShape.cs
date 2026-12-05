@@ -12,6 +12,54 @@ namespace Anseong.Skirmish
         const int Slices = 40;
 
         /// <summary>
+        /// 판정 상자용: 칼날(코등이가 끝난 곳 ~ 칼끝)과 자루(자루 끝 ~ 코등이 끝)의 범위(points 좌표의 축 정렬 상자).
+        /// 코등이 끝: 코등이(손잡이 쪽 5~45% 안에서 가장 크게 튀어나온 조각)를 지나 굵기가 칼날 굵기의 1.3배 안으로 돌아온 곳.
+        /// </summary>
+        public static bool Boxes(Vector3[] points, out Bounds blade, out Bounds hilt)
+        {
+            blade = hilt = default;
+            if (points == null || points.Length < 8) return false;
+            var min = points[0]; var max = points[0];
+            foreach (var p in points) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+            var size = max - min;
+            int longAxis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            int a = (longAxis + 1) % 3, b = (longAxis + 2) % 3;
+            if (size[longAxis] <= 0f) return false;
+            var ext = new float[Slices]; var lo = new Vector2[Slices]; var hi = new Vector2[Slices]; var any = new bool[Slices];
+            foreach (var p in points)
+            {
+                int k = Mathf.Clamp((int)((p[longAxis] - min[longAxis]) / size[longAxis] * Slices), 0, Slices - 1);
+                var v = new Vector2(p[a], p[b]);
+                if (!any[k]) { lo[k] = hi[k] = v; any[k] = true; } else { lo[k] = Vector2.Min(lo[k], v); hi[k] = Vector2.Max(hi[k], v); }
+            }
+            for (int k = 0; k < Slices; k++) if (any[k]) { var e = hi[k] - lo[k]; ext[k] = Mathf.Max(e.x, e.y); }
+            float T(int k, bool fromMin) { float t = (k + 0.5f) / Slices; return fromMin ? t : 1f - t; }
+            float GuardOf(bool fromMin) { float best = 0f; for (int k = 0; k < Slices; k++) { float t = T(k, fromMin); if (t >= 0.05f && t <= 0.45f) best = Mathf.Max(best, ext[k]); } return best; }
+            bool gripAtMin = GuardOf(true) >= GuardOf(false);
+            // 손잡이 쪽부터 센 조각 번호.
+            int FromHilt(int i) => gripAtMin ? i : Slices - 1 - i;
+            var bladeExt = new List<float>();
+            for (int i = 0; i < Slices; i++) { float t = (i + 0.5f) / Slices; if (t >= 0.4f && t <= 0.9f && any[FromHilt(i)]) bladeExt.Add(ext[FromHilt(i)]); }
+            if (bladeExt.Count == 0) return false;
+            bladeExt.Sort();
+            float bladeWide = bladeExt[bladeExt.Count / 2];
+            int guard = 2; float guardExt = 0f;
+            for (int i = 2; i < Slices * 45 / 100; i++) if (ext[FromHilt(i)] > guardExt) { guardExt = ext[FromHilt(i)]; guard = i; }
+            int guardEnd = guard + 1;
+            while (guardEnd < Slices - 1 && ext[FromHilt(guardEnd)] > bladeWide * 1.3f) guardEnd++;
+            float cut = (float)guardEnd / Slices;   // 손잡이 끝에서 이만큼까지가 자루
+            bool any0 = false, any1 = false;
+            foreach (var p in points)
+            {
+                float t = (p[longAxis] - min[longAxis]) / size[longAxis];
+                if (!gripAtMin) t = 1f - t;
+                if (t >= cut) { if (!any0) { blade = new Bounds(p, Vector3.zero); any0 = true; } else blade.Encapsulate(p); }
+                else { if (!any1) { hilt = new Bounds(p, Vector3.zero); any1 = true; } else hilt.Encapsulate(p); }
+            }
+            return any0 && any1;
+        }
+
+        /// <summary>
         /// points(검 기준 좌표)에서 손잡이 가운데(hilt, 자루 끝에서 전체 길이의 gripShare만큼), 날 끝 쪽(tip), 날 쪽(edge)을 찾는다. length는 전체 길이.
         /// <para>손잡이 끝: 양 끝에서 5~45% 안에 가장 크게 튀어나온 부분(코등이)이 있는 쪽이다.
         /// 예전에는 "끝 10%의 폭이 좁은 쪽"으로 골랐는데, 로봇 검(Meshy)은 코등이가 날의 두께 방향으로 튀어나와 폭을 재는 축이 엇갈리고

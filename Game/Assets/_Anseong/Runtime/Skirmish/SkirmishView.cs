@@ -295,7 +295,7 @@ namespace Anseong.Skirmish
             if (moving)
             {
                 // 칼끼리 맞대기: 보스가 로봇의 검이 어디 있는지 본다.
-                if (mechArms != null) bossMotion.SetPlayerBlade(mechArms.Sword, mechArms.SwordHand);
+                if (mechArms != null) bossMotion.SetPlayer(mechArms);
                 bossMotion.Show(st, s, Application.isPlaying ? Time.deltaTime : 0.02f);
             }
             if (bossPuppet != null)

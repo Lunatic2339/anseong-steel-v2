@@ -216,6 +216,110 @@ namespace Anseong.Skirmish
         /// <summary>화면이 로봇의 검과 그 검을 쥔 손을 알려 준다.</summary>
         public void SetPlayerBlade(Renderer blade, Transform bladeHand) { playerBlade = blade; playerBladeHand = bladeHand; }
 
+        // ── 판정 상자(2026-12-06): 보스와 로봇의 실제 모양대로 닿았는지 잰다 ──
+        HitBody bossHits, robotHits;
+        HitBody.Part bossBlade, robotBlade;
+        SkirmishMechArms hitArms;
+        bool bossHitsLooked, bladePrevValid, robotBladePrevValid;
+        Vector3 bladePrevPos, robotBladePrevPos; Quaternion bladePrevRot, robotBladePrevRot;
+        string lastTouched, lastStruck;
+        /// <summary>보스의 판정 상자(몸, 포, 대검). 아직 안 만들었으면 null.</summary>
+        public HitBody BossHits => bossHits;
+        /// <summary>로봇의 판정 상자(몸, 검, 방패).</summary>
+        public HitBody RobotHits => robotHits;
+        /// <summary>이번 틱에 보스의 대검이 로봇에 닿았나, 닿았으면 어디에 처음 닿았나.</summary>
+        public bool BladeHit { get; private set; }
+        public HitQuery.Contact BladeHitContact { get; private set; }
+        /// <summary>이번 틱에 로봇의 검이 보스에 닿았나, 닿았으면 어디에 처음 닿았나.</summary>
+        public bool RobotBladeHit { get; private set; }
+        public HitQuery.Contact RobotBladeHitContact { get; private set; }
+
+        /// <summary>화면이 로봇(팔 컴포넌트가 붙은 모델 뿌리)을 알려 준다. 처음 한 번 로봇의 판정 상자를 만든다.</summary>
+        public void SetPlayer(SkirmishMechArms arms)
+        {
+            if (arms == null) return;
+            SetPlayerBlade(arms.Sword, arms.SwordHand);
+            if (hitArms == arms) return;
+            hitArms = arms;
+            robotHits = HitBody.On(arms.gameObject);
+            var skip = new List<Transform>();
+            var shields = new List<Renderer>();
+            if (arms.Sword != null)
+            {
+                var holder = arms.Sword.transform;
+                while (holder.parent != null && holder.parent != arms.SwordHand) holder = holder.parent;
+                skip.Add(holder);
+            }
+            foreach (var r in arms.GetComponentsInChildren<Renderer>(false))
+                if (r.enabled && r.name.Contains("Shield")) { skip.Add(r.transform); shields.Add(r); }
+            int body = robotHits.BuildBody(arms.GetComponentInChildren<Animator>(), skip, null);
+            robotBlade = robotHits.AddBlade(arms.Sword, "로봇 검", arms.SwordHand);
+            foreach (var r in shields) robotHits.AddBounds(r, "방패 " + r.name, HitBody.Kind.Shield);
+            Debug.Log($"[HitBody] 로봇: 몸 상자 {body}개, 모두 {robotHits.Parts.Count}개");
+        }
+
+        void BuildBossHits()
+        {
+            bossHitsLooked = true;
+            if (animator == null) return;
+            bossHits = HitBody.On(gameObject);
+            Transform cannonRoot = null;
+            foreach (var t in GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") cannonRoot = t;
+            var skip = new List<Transform>();
+            if (sword != null) skip.Add(sword);
+            var attach = new List<Transform>();
+            if (cannonRoot != null) attach.Add(cannonRoot);
+            int body = bossHits.BuildBody(animator, skip, attach);
+            if (sword != null) bossBlade = bossHits.AddBlade(sword.GetComponentInChildren<Renderer>(), "대검", hand);
+            Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 대검 {(bossBlade != null ? "있음" : "없음")}");
+        }
+
+        /// <summary>보스의 대검이 앞 틱에서 이번 틱 사이에 로봇의 어디에 처음 닿았나(지금은 재서 적기만 한다, 판정은 아직 시간으로).</summary>
+        void TraceHits()
+        {
+            BladeHit = false;
+            if (!bossHitsLooked) BuildBossHits();
+            if (bossBlade == null || robotHits == null || hand == null) return;
+            bossHits.Sync(); robotHits.Sync();
+            if (hitArms != null) robotHits.SetKind(HitBody.Kind.Shield, hitArms.ShieldUp);
+            Physics.SyncTransforms();
+            if (bladePrevValid && HitQuery.First(bossBlade, bladePrevPos, bladePrevRot, robotHits, out var contact))
+            {
+                BladeHit = true;
+                BladeHitContact = contact;
+            }
+            bladePrevPos = hand.position; bladePrevRot = hand.rotation; bladePrevValid = true;
+            RobotBladeHit = false;
+            if (robotBlade != null && robotBlade.box.enabled && robotBlade.anchor != null)
+            {
+                if (robotBladePrevValid && HitQuery.First(robotBlade, robotBladePrevPos, robotBladePrevRot, bossHits, out var struck))
+                {
+                    RobotBladeHit = true;
+                    RobotBladeHitContact = struck;
+                }
+                robotBladePrevPos = robotBlade.anchor.position; robotBladePrevRot = robotBlade.anchor.rotation; robotBladePrevValid = true;
+            }
+            else robotBladePrevValid = false;
+#if UNITY_EDITOR
+            string touched = BladeHit ? BladeHitContact.part.name : null;
+            if (HitLog != null && touched != lastTouched)
+                HitLog.Add(BladeHit
+                    ? $"{loopTime:0.00}	대검 → {touched} ({BladeHitContact.part.kind})	깊이 {BladeHitContact.depth:0.0}m	자리 {BladeHitContact.point - playerAt:F1}	틱 사이 {BladeHitContact.at:0.00}"
+                    : $"{loopTime:0.00}	떨어짐");
+            lastTouched = touched;
+            string struckName = RobotBladeHit ? RobotBladeHitContact.part.name : null;
+            if (HitLog != null && struckName != lastStruck)
+                HitLog.Add(RobotBladeHit
+                    ? $"{loopTime:0.00}	로봇 검 → {struckName} ({RobotBladeHitContact.part.kind})	깊이 {RobotBladeHitContact.depth:0.0}m	자리 {RobotBladeHitContact.point - playerAt:F1}"
+                    : $"{loopTime:0.00}	로봇 검 떨어짐");
+            lastStruck = struckName;
+#endif
+        }
+#if UNITY_EDITOR
+        /// <summary>찍는 도구가 켜면 보스의 대검이 로봇의 무엇에 닿고 떨어지는지 적는다.</summary>
+        public static List<string> HitLog;
+#endif
+
         void BossBlade(out Vector3 hilt, out Vector3 tip)
         {
             hilt = hand.position;
@@ -1137,6 +1241,7 @@ namespace Anseong.Skirmish
                 HoldNeck();
                 AimCannon(dt);
                 PlaceSword();
+                TraceHits();
             }
         }
 
@@ -1247,6 +1352,7 @@ namespace Anseong.Skirmish
             HoldNeck();
             AimCannon(Time.deltaTime);
             PlaceSword();
+            TraceHits();
             Trace();
         }
 
