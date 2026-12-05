@@ -171,9 +171,21 @@ namespace Anseong.Skirmish
         [Min(0.01f), Tooltip("포효와 힘겨루기로 넘어가는 시간(초).")] public float blendBreaker = 0.35f;
         float roarTime, clashTime;
         bool afterClash;
-        float breakTime;
-        [Range(0f, 1f), Tooltip("힘겨루기 끝: 맞댄 대검을 끝까지 내리쳐 로봇의 검을 부러뜨린다. 큰 내려베기의 이 지점(칼끝이 가슴 높이에서 내려오는 곳)부터 이어 튼다.")] public float breakFrom = 0.49f;
+        float breakTime, breakRamp;
+        [Range(0f, 1f), Tooltip("막 전환의 두 손 내리찍기가 로봇의 검에 걸리지 않았을 때 멈추는 지점(큰 내려베기 안). " +
+                                "내려오는 대검이 로봇의 검을 지나는 순간이 있으면 그 순간에 걸려 멈춘다. 멈춘 자리에서 맞대고 누르다가 그대로 이어 끝까지 내리친다.")]
+        public float bindAt = 0.5f;
+        [Min(0f), Tooltip("맞댄 채 힘으로 눌러 대검이 조금씩 내려가는 빠르기(동작 길이의 비율/초)와 그 한도. 큰 내려베기는 이 지점에서 대검이 빨리 돌아 0.01만 내려도 상체를 13도 젖혀야 닿아 있어서(2026-12-06 기록) 0으로 둔다.")] public float bindCreepSpeed = 0f, bindCreep = 0f;
         [Min(0.05f)] public float breakSpeed = 0.8f;
+        [Min(0.01f), Tooltip("맞댄 자세에서 끝까지 내리치기 시작할 때 제 빠르기에 이르는 시간(초). 멈춰 있던 대검이 무게로 밀려 내려가기 시작한다.")] public float breakRampSeconds = 0.35f;
+        [Min(0f), Tooltip("끝까지 내리친 대검의 칼끝이 땅에 박히는 깊이(m).")] public float breakGroundDepth = 1.5f;
+        [Range(0f, 60f), Tooltip("끝까지 내리칠 때 칼끝을 땅에 박으려고 상체를 앞으로 숙이는 한도(도).")] public float breakDownLimit = 35f;
+        [Range(0f, 60f), Tooltip("끝까지 내리칠 때 상체를 뒤로 젖히는 한도(도). 크면 몸을 피하려고 대검을 도로 치켜들었다가 내리쳐(2026-12-06 기록, 26도) 다시 베는 것처럼 보인다. 옆으로 틀어 피한다.")] public float breakUpLimit = 6f;
+        // 걸림: 내려찍는 동안 보여 준 동작 지점(비율)과 두 날 사이의 방향. 방향이 뒤집히면(날이 날을 지나면) 그 사이에서 걸린 것이다.
+        float bindHeld = -1f, bindShown, bindPrevShown, bindLast;
+        bool bindWatch, bindCaught, bindPrevValid;
+        Vector3 bindPrevHilt, bindPrevTip;
+        Vector3 passPrevHilt, passPrevTip; bool passPrevValid;
         [Min(0.01f), Tooltip("맞댄 자세에서 끝까지 내리치는 데로 넘어가는 시간(초). 짧으면 몸이 뚝 떨어진다. 무게로 눌러 내리는 것이 보이게 길게.")] public float blendBreak = 0.45f;
         float clashRiseLeft;
         BreakerStage lastBreaker;
@@ -184,6 +196,7 @@ namespace Anseong.Skirmish
         [Range(0f, 60f), Tooltip("대검을 맞추려고 상체(허리와 가슴)를 옆으로 트는 한도(도).")] public float meetYawLimit = 35f;
         [Range(0f, 60f), Tooltip("대검을 맞추려고 상체를 뒤로 젖히는(칼끝을 드는) 한도와 앞으로 숙이는 한도(도).")] public float meetUpLimit = 30f, meetDownLimit = 20f;
         [Min(0f), Tooltip("두 날의 가운데 줄이 이만큼 가까우면 닿은 것으로 본다(m). 두 날 두께의 반을 합친 것.")] public float meetGap = 1.2f;
+        [Range(0.3f, 1f), Tooltip("대검의 어디(손 0, 칼끝 1)로 로봇의 검에 대는가. 칼끝으로 대면 네모난 칼끝이 로봇의 손과 얼굴을 찌르는 것처럼 보여서(2026-12-06) 칼끝 조금 안쪽으로 대 두 날이 X자로 엇갈리게 한다.")] public float meetAlong = 0.8f;
         [Tooltip("로봇 몸의 높이마다의 단면(x = 아래 높이, y = 위 높이, z = 옆 반지름, w = 앞뒤 반지름, m). 옆으로 넓고 앞뒤로 얇은 타원 기둥이다. 대검이 이 안으로 들어가지 않게 한다. " +
                  "2026-12-06 부품 경계로 잰 값(다리, 허리, 가슴과 위팔, 어깨 갑옷, 머리)에서 조금 줄였다. 앞뒤는 앞으로 뻗은 팔을 빼고 몸통만.")]
         public Vector4[] playerBody = { new Vector4(0f, 12f, 6f, 4.5f), new Vector4(12f, 20f, 6.5f, 4f), new Vector4(20f, 25f, 9f, 5f), new Vector4(25f, 35f, 11f, 5f), new Vector4(35f, 40f, 5f, 4.5f) };
@@ -197,7 +210,7 @@ namespace Anseong.Skirmish
         public float BladeIntoBody { get; private set; }
         Transform spineBone, chestBone;
         bool meetOn, passOn, meetBonesLooked;
-        float meetNow, passNow, meetYaw, meetPitch, passYaw;
+        float meetNow, passNow, meetYaw, meetPitch, passYaw, passPitch;
         Vector3 playerAt;
 
         /// <summary>화면이 로봇의 검과 그 검을 쥔 손을 알려 준다.</summary>
@@ -223,6 +236,13 @@ namespace Anseong.Skirmish
             bool flip = playerBladeHand != null && (p1 - playerBladeHand.position).sqrMagnitude < (p0 - playerBladeHand.position).sqrMagnitude;
             hilt = flip ? p1 : p0; tip = flip ? p0 : p1;
             return true;
+        }
+
+        /// <summary>점 p가 선분 a→b의 어디쯤인가(0 = a, 1 = b).</summary>
+        static float Along(Vector3 a, Vector3 b, Vector3 p)
+        {
+            var d = b - a;
+            return d.sqrMagnitude > 1e-6f ? Vector3.Dot(p - a, d) / d.sqrMagnitude : 0f;
         }
 
         /// <summary>두 선분 사이의 가장 가까운 두 점.</summary>
@@ -318,6 +338,8 @@ namespace Anseong.Skirmish
             bodyToward = Vector3.ProjectOnPlane(transform.position - playerAt, Vector3.up);
             bodyToward = bodyToward.sqrMagnitude > 1e-4f ? bodyToward.normalized : -transform.forward;
             bodySide = Vector3.Cross(Vector3.up, bodyToward);
+            // 힘겨루기에서 끝까지 내리치기로: 상체를 튼 각도를 그대로 넘겨받아 한 번에 바꾼다. 천천히 섞으면 옆으로 트는 것이 늦어 대검이 로봇의 가슴을 지나갔다(2026-12-06 기록, 10m).
+            if (passOn && !meetOn && passNow <= 0.001f && meetNow > 0.001f) { passYaw = meetYaw * meetNow; passPitch = meetPitch * meetNow; passNow = 1f; meetNow = 0f; }
             meetNow = Mathf.MoveTowards(meetNow, meetOn ? 1f : 0f, k / 0.35f);
             passNow = Mathf.MoveTowards(passNow, passOn ? 1f : 0f, k / (passOn ? 0.3f : blendRise));
             bool haveBlade = PlayerBladeLine(out var pa, out var pb);
@@ -344,6 +366,7 @@ namespace Anseong.Skirmish
                                 Closest(h2, t2, outer, pb, out var onBoss, out var onPlayer);
                                 var gap = onBoss - onPlayer;
                                 cost += 2f * Mathf.Abs(gap.magnitude - meetGap * 0.6f);
+                                cost += 12f * Mathf.Abs(Along(h2, t2, onBoss) - meetAlong);
                                 // 대검은 로봇의 검 앞·위에서 누른다(검을 뚫고 반대쪽으로 넘어가지 않는다).
                                 cost += 3f * Mathf.Max(0f, -Vector3.Dot(gap, pressSide));
                             }
@@ -361,22 +384,64 @@ namespace Anseong.Skirmish
                 }
                 if (passOn)
                 {
-                    // 힘겨루기에서 튼 쪽에서 이어서 돈다.
-                    if (passNow <= k / 0.3f + 0.001f && Mathf.Abs(passYaw) < 0.01f) passYaw = meetYaw;
-                    float bestYaw = passYaw, best = float.MaxValue;
+                    // 칼끝이 낮게 내려오면(동작대로면 무릎 높이에서 수평으로 멈춘다) 상체를 숙여 칼끝을 로봇 옆 땅에 박는다.
+                    float groundY = playerAt.y - breakGroundDepth;
+                    float plant = Mathf.Clamp01((12f - (t.y - playerAt.y)) / 8f);
+                    // 대검이 가는 쪽을 몇 틱 앞까지 본다(동작대로 내려오는 빠르기로). 지금 자리만 보면 몸 앞에서 늦게 튼다.
+                    var hAhead = passPrevValid ? h + (h - passPrevHilt) * 4f : h;
+                    var tAhead = passPrevValid ? t + (t - passPrevTip) * 4f : t;
+                    passPrevHilt = h; passPrevTip = t; passPrevValid = true;
+                    float bestYaw = passYaw, bestPitch = passPitch, best = float.MaxValue;
                     for (float yaw = -meetYawLimit; yaw <= meetYawLimit + 0.01f; yaw += 2f)
-                    {
-                        TurnedBlade(yaw, 0f, h, t, out var h2, out var t2);
-                        float cost = 10f * IntoBody(h2, t2) + 0.03f * Mathf.Abs(yaw) + 0.05f * Mathf.Abs(yaw - passYaw);
-                        if (cost < best) { best = cost; bestYaw = yaw; }
-                    }
-                    passYaw = Mathf.MoveTowards(passYaw, bestYaw, turn);
+                        for (float pitch = -breakDownLimit; pitch <= breakUpLimit + 0.01f; pitch += 3f)
+                        {
+                            TurnedBlade(yaw, pitch, h, t, out var h2, out var t2);
+                            TurnedBlade(yaw, pitch, hAhead, tAhead, out var h3, out var t3);
+                            float cost = 10f * Mathf.Max(IntoBody(h2, t2), IntoBody(h3, t3)) + plant * 0.6f * Mathf.Abs(t2.y - groundY)
+                                         + 0.03f * (Mathf.Abs(yaw) + Mathf.Abs(pitch)) + 0.05f * (Mathf.Abs(yaw - passYaw) + Mathf.Abs(pitch - passPitch));
+                            if (cost < best) { best = cost; bestYaw = yaw; bestPitch = pitch; }
+                        }
+                    passYaw = Mathf.MoveTowards(passYaw, bestYaw, turn * 1.5f);
+                    passPitch = Mathf.MoveTowards(passPitch, bestPitch, turn * 1.5f);
                 }
-                TurnBody(meetYaw * meetNow + passYaw * passNow, meetPitch * meetNow);
+                TurnBody(meetYaw * meetNow + passYaw * passNow, meetPitch * meetNow + passPitch * passNow);
             }
             if (meetNow <= 0.001f) { meetYaw = 0f; meetPitch = 0f; }
-            if (passNow <= 0.001f) passYaw = 0f;
+            if (passNow <= 0.001f) { passYaw = 0f; passPitch = 0f; }
+            if (!passOn) passPrevValid = false;
             BossBlade(out var hilt, out var tip);
+            // 걸림: 내려찍는 동안 대검이 로봇의 검(코등이 위의 날)을 지났으면 지난 순간의 동작 지점을 적어 두고, 다음 틱부터 그 지점에서 멈춘다.
+            // 한 틱에 반 바퀴 가까이 도는 빠른 내리찍기라 틱마다 "닿았나"만 보면 건너뛴다. 앞 틱의 대검에서 이번 틱의 대검까지를 12등분해(손은 곧게, 날의 방향은 돌려)
+            // 두 날 사이의 방향이 뒤집히는(날이 날을 지나는) 곳을 찾는다.
+            if (bindWatch && haveBlade && !bindCaught)
+            {
+                if (bindPrevValid)
+                {
+                    var d0 = bindPrevTip - bindPrevHilt; var d1 = tip - hilt;
+                    float len = d1.magnitude;
+                    var lastGap = Vector3.zero; bool lastIn = false;
+                    for (int i = 0; i <= 12; i++)
+                    {
+                        float u = i / 12f;
+                        var hu = Vector3.Lerp(bindPrevHilt, hilt, u);
+                        var tu = hu + Vector3.Slerp(d0, d1, u).normalized * len;
+                        Closest(hu, tu, pa, pb, out var ob, out var op);
+                        var g = ob - op;
+                        float onBossAt = Along(hu, tu, ob), onPlayerAt = Along(pa, pb, op);
+                        bool inside = onBossAt > 0.02f && onBossAt < 0.98f && onPlayerAt > 0.25f && onPlayerAt < 0.98f;
+                        if (i > 0 && inside && lastIn && Vector3.Dot(g, lastGap) < 0f)
+                        {
+                            float a = lastGap.magnitude, b = g.magnitude;
+                            float crossed = (i - 1 + (a + b > 1e-4f ? a / (a + b) : 1f)) / 12f;
+                            bindHeld = Mathf.Lerp(bindPrevShown, bindShown, crossed);
+                            bindCaught = true;
+                            break;
+                        }
+                        lastGap = g; lastIn = inside;
+                    }
+                }
+                bindPrevHilt = hilt; bindPrevTip = tip; bindPrevShown = bindShown; bindPrevValid = true;
+            }
             BladeIntoBody = IntoBody(hilt, tip);
             if (haveBlade)
             {
@@ -385,8 +450,8 @@ namespace Anseong.Skirmish
                 BladesTouching = (onBoss - onPlayer).magnitude <= meetGap;
             }
 #if UNITY_EDITOR
-            if (MeetLog != null && (meetOn || passOn))
-                MeetLog.Add($"{loopTime:0.00}	meet {meetNow:0.00} yaw {meetYaw:0} pitch {meetPitch:0}	pass {passNow:0.00} yaw {passYaw:0}	닿음 {BladesTouching}	몸에 {BladeIntoBody:0.0}m	검 {haveBlade}	보스 손 {hilt - playerAt:F1} 끝 {tip - playerAt:F1}	로봇 검 {pa - playerAt:F1}→{pb - playerAt:F1}");
+            if (MeetLog != null && (meetOn || passOn || bindWatch))
+                MeetLog.Add($"{loopTime:0.00}	meet {meetNow:0.00} yaw {meetYaw:0} pitch {meetPitch:0}	pass {passNow:0.00} yaw {passYaw:0} pitch {passPitch:0}	걸림 {(bindCaught ? bindHeld.ToString("0.000") : "-")} 지점 {bindLast:0.000}	닿음 {BladesTouching}	몸에 {BladeIntoBody:0.0}m	검 {haveBlade}	보스 손 {hilt - playerAt:F1} 끝 {tip - playerAt:F1}	로봇 검 {pa - playerAt:F1}→{pb - playerAt:F1}");
 #endif
         }
 #if UNITY_EDITOR
@@ -740,13 +805,14 @@ namespace Anseong.Skirmish
             lookTarget = st.mech + Vector3.up * lookHeight;
             lookOn = !dead && !kneeling && !(finale && st.finale == FinaleStep.Blow);
             // 힘겨루기가 끝나면(검이 부러지는 때) 맞댄 대검을 끝까지 내리친다.
-            if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) { afterClash = true; breakTime = 0f; }
+            if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) { afterClash = true; breakTime = 0f; breakRamp = 0f; }
             // 땅에 박은 대검을 뽑아 일어서는 동안(서 있기를 거쳐 다음 공격으로 가도)은 넘어가기를 천천히 한다.
             if (step != GruntStep.Recover && afterClash) { afterClash = false; clashRiseLeft = blendRise; }
             clashRiseLeft = Mathf.Max(0f, clashRiseLeft - dt);
             playerAt = st.mech;
             meetOn = breaker == BreakerStage.Clash && !dead;
             passOn = afterClash && step == GruntStep.Recover;
+            bindWatch = breaker == BreakerStage.Slam && step == GruntStep.Strike && breakSlot >= 0 && !dead;
             // 왼팔 포: 열만큼 달아오르고, 터지면 휘청이고, 새 판이면 다시 붙인다.
             if (!cannonLooked)
             {
@@ -830,9 +896,20 @@ namespace Anseong.Skirmish
                 roarTime += dt * roarSpeed;
                 Set(roar, roarFrom + roarTime, false);
             }
+            else if (breaker == BreakerStage.Clash && breakSlot >= 0)
+            {
+                // 칼끼리 맞대기(2026-12-06): 내려오던 대검이 로봇의 검에 걸린 자리에서 큰 내려베기를 멈추고, 힘으로 눌러 조금씩 내린다.
+                // 예전에는 다른 동작(대검을 앞에 대고 미는 것)으로 바꿔 대검이 수평으로 로봇의 손을 찌르는 모양이 되었다.
+                if (lastBreaker != BreakerStage.Clash) clashTime = 0f;
+                clashTime += dt;
+                var m = bigSlam.Has ? bigSlam : slam;
+                if (bindHeld < 0f) bindHeld = Mathf.Min(bindAt, m.hit);
+                bindLast = bindHeld + Mathf.Min(clashTime * bindCreepSpeed, bindCreep);
+                SetAt(breakSlot, m.clip.length * bindLast, false);
+            }
             else if (breaker == BreakerStage.Clash && clash != null)
             {
-                // 막 전환: 내리찍은 대검을 방패에 대고 민다.
+                // 막 전환: 내리찍은 대검을 방패에 대고 민다(큰 내려베기가 없을 때).
                 if (lastBreaker != BreakerStage.Clash) clashTime = 0f;
                 clashTime += dt * clashSpeed;
                 Set(clash, clashTime, true);
@@ -841,7 +918,12 @@ namespace Anseong.Skirmish
             {
                 // 칼끼리 맞대고 밀어붙이다가(2026-12-06 선우) 보스가 힘으로 눌러 이긴다: 맞댄 대검을 그대로 끝까지 내리쳐 땅에 박는다. 그 순간 로봇의 검이 부러진다.
                 var m = bigSlam.Has ? bigSlam : slam;
-                if (m.Has && breakSlot >= 0) { breakTime += dt * breakSpeed; SetAt(breakSlot, m.clip.length * breakFrom + breakTime, false); }
+                if (m.Has && breakSlot >= 0)
+                {
+                    breakRamp = Mathf.MoveTowards(breakRamp, 1f, dt / breakRampSeconds);
+                    breakTime += dt * breakSpeed * breakRamp;
+                    SetAt(breakSlot, m.clip.length * (bindLast > 0f ? bindLast : Mathf.Min(bindAt, m.hit)) + breakTime, false);
+                }
                 else Set(idle, loopTime, true);
             }
             else if (finale)
@@ -940,7 +1022,17 @@ namespace Anseong.Skirmish
                     float k = Mathf.Clamp01(strikeTime / strikeTotal);
                     // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서).
                     float from = clips.IndexOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
-                    Set(move.clip, move.clip.length * Mathf.Lerp(from, move.hit, k * k), false);
+                    float at = Mathf.Lerp(from, move.hit, k * k);
+                    // 막 전환의 두 손 내리찍기: 로봇의 검에 걸리면 그 자리에서, 아니면 bindAt에서 멈춘다(그 뒤 힘겨루기).
+                    if (bindWatch)
+                    {
+                        if (lastStep != GruntStep.Strike) { bindCaught = false; bindPrevValid = false; bindHeld = -1f; }
+                        at = Mathf.Lerp(from, Mathf.Max(from, Mathf.Min(move.hit, bindAt)), k * k);
+                        if (bindCaught) at = Mathf.Min(at, bindHeld);
+                        bindHeld = at;
+                        bindShown = at;
+                    }
+                    Set(move.clip, move.clip.length * at, false);
                     break;
                 }
                 case GruntStep.Recover:

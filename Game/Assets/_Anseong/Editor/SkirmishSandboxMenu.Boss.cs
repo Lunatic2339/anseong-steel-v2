@@ -180,56 +180,9 @@ namespace Anseong.EditorTools
             // 꼭짓점을 모델 뿌리 기준으로 옮겨 잰다.
             var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
             var points = filter.sharedMesh.vertices.Select(v => toRoot.MultiplyPoint3x4(v)).ToArray();
-            var min = points.Aggregate(Vector3.Min); var max = points.Aggregate(Vector3.Max);
-            var size = max - min;
-            int longAxis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-            int a = (longAxis + 1) % 3, b = (longAxis + 2) % 3;
-            int thinAxis = size[a] < size[b] ? a : b;      // 날의 두께
-            int wideAxis = thinAxis == a ? b : a;          // 날의 폭(등 ↔ 날)
-            // 손잡이 쪽: 양 끝 10%에서 폭이 좁은 쪽.
-            float Width(float from, float to)
-            {
-                float lo = float.MaxValue, hi = float.MinValue;
-                foreach (var p in points)
-                {
-                    float t = (p[longAxis] - min[longAxis]) / size[longAxis];
-                    if (t < from || t > to) continue;
-                    lo = Mathf.Min(lo, p[wideAxis]); hi = Mathf.Max(hi, p[wideAxis]);
-                }
-                return hi - lo;
-            }
-            bool gripAtMin = Width(0f, 0.1f) < Width(0.9f, 1f);
-            // 날 쪽: 날 몸통(손잡이에서 30~80%)에서 폭의 위쪽 1/4과 아래쪽 1/4 가운데 두께가 얇은 쪽.
-            float Thick(bool upper)
-            {
-                float lo = float.MaxValue, hi = float.MinValue;
-                foreach (var p in points)
-                {
-                    float t = (p[longAxis] - min[longAxis]) / size[longAxis];
-                    if (gripAtMin) t = 1f - t;
-                    if (t < 0.2f || t > 0.7f) continue;
-                    float w = (p[wideAxis] - min[wideAxis]) / size[wideAxis];
-                    if (upper ? w < 0.75f : w > 0.25f) continue;
-                    lo = Mathf.Min(lo, p[thinAxis]); hi = Mathf.Max(hi, p[thinAxis]);
-                }
-                return hi - lo;
-            }
-            bool edgeAtMax = Thick(true) < Thick(false);
-            Vector3 Axis(int i, float sign) { var v = Vector3.zero; v[i] = sign; return v; }
-            var tipDirection = Axis(longAxis, gripAtMin ? 1f : -1f);
-            var edgeDirection = Axis(wideAxis, edgeAtMax ? 1f : -1f);
-            float scale = length / (size[longAxis] * (1f - gripShare));
-            // 손잡이 가운데: 손잡이 끝에서 13%, 폭과 두께는 손잡이 쪽 끝의 가운데.
-            var grip = (min + max) * 0.5f;
-            grip[longAxis] = gripAtMin ? min[longAxis] + size[longAxis] * gripShare : max[longAxis] - size[longAxis] * gripShare;
-            float gLo = float.MaxValue, gHi = float.MinValue;
-            foreach (var p in points)
-            {
-                float t = (p[longAxis] - min[longAxis]) / size[longAxis];
-                if (gripAtMin ? t > gripShare + 0.03f || t < gripShare - 0.03f : t < 1f - gripShare - 0.03f || t > 1f - gripShare + 0.03f) continue;
-                gLo = Mathf.Min(gLo, p[wideAxis]); gHi = Mathf.Max(gHi, p[wideAxis]);
-            }
-            if (gHi > gLo) grip[wideAxis] = (gLo + gHi) * 0.5f;
+            // 손잡이 끝·날 끝 쪽·날 쪽은 게임이 검을 고쳐 쥘 때와 같은 규칙으로 찾는다(SwordShape).
+            if (!SwordShape.Measure(points, gripShare, out var grip, out var tipDirection, out var edgeDirection, out float total)) { Object.DestroyImmediate(model); return null; }
+            float scale = length / (total * (1f - gripShare));
 
             model.transform.SetParent(parent, false);
             // 모델의 (날 끝 쪽, 날 쪽)을 자리의 (+Z, +Y)로 돌린다.
@@ -241,7 +194,7 @@ namespace Anseong.EditorTools
             var material = ModelMaterial(folder, name);
             foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
-            Debug.Log($"[Sword] {name}: long {longAxis}, grip at {(gripAtMin ? "min" : "max")}, edge at {(edgeAtMax ? "max" : "min")} of axis {wideAxis}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
+            Debug.Log($"[Sword] {name}: tip {tipDirection}, edge {edgeDirection}, scale {scale:0.00}, triangles {filter.sharedMesh.triangles.Length / 3}");
             return model.GetComponentInChildren<Renderer>();
         }
         /// <summary>보스의 키(m). 발 동작의 빠르기를 맞출 때 쓴다.</summary>
@@ -1424,6 +1377,13 @@ namespace Anseong.EditorTools
                                     var near = handAt + Vector3.Cross(Vector3.up, toBoss) * 22f + toBoss * 14f + Vector3.up * 6f;
                                     Look(near, handAt);
                                     Shot($"strips/act2-hand-{frame:000}", near, handAt + Vector3.up * 4f, 50f);
+                                    // 한 장만 손바닥 쪽(로봇 앞 왼쪽)에서: 손잡이가 접은 손가락 안을 지나는지 본다.
+                                    if (frame == 170)
+                                    {
+                                        var palmSide = handAt - Vector3.Cross(Vector3.up, toBoss) * 10f + toBoss * 12f + Vector3.up * 2f;
+                                        Look(palmSide, handAt);
+                                        Shot($"strips/act2-palm-{frame:000}", palmSide, handAt, 40f);
+                                    }
                                 }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);

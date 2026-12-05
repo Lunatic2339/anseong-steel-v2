@@ -135,17 +135,20 @@ namespace Anseong.Skirmish
 
         [Header("검 쥐기")]
         [SerializeField, Range(0f, 45f), Tooltip("날이 엄지 쪽에서 손가락 마디 쪽으로 기우는 각도(도). 손잡이가 손바닥을 비스듬히 지나기 때문이다.")] float gripTilt = 20f;
-        [SerializeField, Range(0f, 1f), Tooltip("손잡이가 지나는 자리: 손가락 뿌리에서 손바닥 쪽으로 손바닥 길이의 이만큼.")] float gripDepth = 0.3f;
+        [SerializeField, Range(0f, 2f), Tooltip("손잡이가 지나는 자리(접은 손가락 안의 구멍): 손가락 뿌리 관절에서 손바닥 쪽으로 손가락 첫 마디 길이의 이만큼, 손목 쪽으로 이만큼. " +
+                                               "2026-12-06에 잰 로봇 손(첫 마디 1.18m): 첫 마디는 손바닥 쪽으로 거의 곧게 접히고(1.05m) 둘째 마디는 손목 쪽으로 돌아온다. 그 사이 구멍의 가운데가 손바닥 쪽 0.55m, 손목 쪽 0.4m다.")] float gripPalmward = 0.47f, gripWristward = 0.34f;
         [SerializeField, Range(0f, 1f), Tooltip("검을 쥔 오른 주먹의 손등이 위를 보는 정도. 0이면 손등이 바깥(엄지가 위), 1이면 바깥과 위의 가운데.")] float swordBackUp = 0.35f;
+        [SerializeField, Range(0.05f, 0.3f), Tooltip("손잡이 가운데가 자루 끝에서 검 전체 길이의 얼마쯤에 있는가.")] float swordGripShare = 0.15f;
         bool swordSeated, swordGripKnown;
         Vector3 swordGripLocal, swordAlongLocal;
         const string SeatedMark = " (쥠)";
 
         /// <summary>
-        /// 검을 주먹에 제대로 쥐인다(2026-12-06 선우: 검이 손가락 마디 쪽, 주먹을 내지르는 쪽으로 튀어나와 있었다).
+        /// 검을 주먹에 제대로 쥐인다(2026-12-06 선우: 검이 손가락 마디 쪽, 주먹을 내지르는 쪽으로 튀어나와 있었고, 칼끝 쪽을 쥐고 있었다).
         /// 손잡이는 접은 손가락 안을 지나고, 날은 엄지·검지 쪽으로 나와 손가락 마디 쪽으로 조금 기운다. 날은 손가락 마디 쪽을 본다.
-        /// 장면을 만드는 메뉴는 손목 뼈에 손잡이를 두고 날을 주먹 정면으로 붙였다. 이미 만든 장면(전투 장면)도 고치려고 처음 한 번 여기서 고쳐 쥔다.
-        /// 고쳐 쥔 검은 이름 끝에 표시를 붙여 두 번 하지 않는다.
+        /// 손잡이 끝과 날 쪽은 검 모델의 꼭짓점에서 다시 잰다(<see cref="SwordShape"/>). 예전 메뉴는 자루 끝 마개를 칼끝으로 잘못 알아
+        /// 칼끝 쪽을 손목에 두었기 때문이다. 이미 만든 장면(전투 장면)도 고치려고 처음 한 번 여기서 고쳐 쥔다.
+        /// 고쳐 쥔 검은 이름 끝에 표시를 붙여 두 번 옮기지 않는다.
         /// </summary>
         void SeatSword()
         {
@@ -155,34 +158,63 @@ namespace Anseong.Skirmish
             var holder = sword.transform;
             while (holder.parent != null && holder.parent != hand) holder = holder.parent;
             if (holder.parent != hand) return;
-            if (holder.name.EndsWith(SeatedMark))
+            // 검 기준(holder) 좌표에서 손잡이 가운데와 날 끝 쪽, 날 쪽.
+            var filter = sword.GetComponent<MeshFilter>();
+            var mesh = filter != null ? filter.sharedMesh : null;
+            Vector3 hiltLocal, tipLocal, edgeLocal;
+            if (mesh != null && mesh.isReadable)
             {
-                swordAlongLocal = hand.InverseTransformDirection(holder.forward); swordGripLocal = Vector3.zero; swordGripKnown = true;
-                return;
+                var toHolder = holder.worldToLocalMatrix * sword.transform.localToWorldMatrix;
+                var vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++) vertices[i] = toHolder.MultiplyPoint3x4(vertices[i]);
+                if (!SwordShape.Measure(vertices, swordGripShare, out hiltLocal, out tipLocal, out edgeLocal, out _)) return;
             }
-            Transform index = null, middle = null, pinky = null;
-            foreach (var t in hand.GetComponentsInChildren<Transform>(true))
+            else
             {
-                if (t.name.EndsWith("HandIndex1")) index = t;
-                else if (t.name.EndsWith("HandMiddle1")) middle = t;
-                else if (t.name.EndsWith("HandPinky1")) pinky = t;
+                // 꼭짓점을 못 읽으면 메뉴가 놓은 대로 믿는다: 손목에 손잡이, 날 끝은 +Z, 날은 +Y.
+                Debug.LogWarning("[MechArms] 검 모델의 꼭짓점을 읽을 수 없어 손잡이 끝을 다시 재지 못했습니다(가져오기 설정의 Read/Write).");
+                hiltLocal = holder.InverseTransformPoint(hand.position); tipLocal = Vector3.forward; edgeLocal = Vector3.up;
             }
-            if (index == null || middle == null || pinky == null) return;
-            var knuckles = hand.TransformDirection(right.fistForwardLocal).normalized;
-            var palm = -hand.TransformDirection(right.fistBackLocal).normalized;
-            var thumbSide = Vector3.ProjectOnPlane(index.position - pinky.position, knuckles).normalized;
-            float palmLength = Vector3.Distance(hand.position, middle.position);
-            var grip = (index.position + middle.position + pinky.position) / 3f + palm * (palmLength * gripDepth) - knuckles * (palmLength * 0.1f);
-            float tilt = gripTilt * Mathf.Deg2Rad;
-            var along = (thumbSide * Mathf.Cos(tilt) + knuckles * Mathf.Sin(tilt)).normalized;
-            var edge = Vector3.ProjectOnPlane(knuckles, along).normalized;
-            // 지금 검의 손잡이 자리(메뉴가 손목 뼈에 두었다)를 검 기준으로 적어 두고, 그 자리가 주먹 안으로 오게 옮긴다.
-            var gripOnSword = holder.InverseTransformPoint(hand.position);
-            holder.rotation = Quaternion.LookRotation(along, edge);
-            holder.position += grip - holder.TransformPoint(gripOnSword);
-            holder.name += SeatedMark;
-            swordGripLocal = hand.InverseTransformPoint(grip);
-            swordAlongLocal = hand.InverseTransformDirection(along);
+            if (!holder.name.EndsWith(SeatedMark))
+            {
+                Transform index = null, middle = null, middle2 = null, ring = null, pinky = null;
+                foreach (var t in hand.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name.EndsWith("HandIndex1")) index = t;
+                    else if (t.name.EndsWith("HandMiddle1")) middle = t;
+                    else if (t.name.EndsWith("HandMiddle2")) middle2 = t;
+                    else if (t.name.EndsWith("HandRing1")) ring = t;
+                    else if (t.name.EndsWith("HandPinky1")) pinky = t;
+                }
+                if (index == null || middle == null || pinky == null) return;
+                var knuckles = hand.TransformDirection(right.fistForwardLocal).normalized;
+                var palm = -hand.TransformDirection(right.fistBackLocal).normalized;
+                var thumbSide = Vector3.ProjectOnPlane(index.position - pinky.position, knuckles).normalized;
+                var roots = ring != null ? (index.position + middle.position + ring.position + pinky.position) / 4f : (index.position + middle.position + pinky.position) / 3f;
+                // 손가락 첫 마디 길이: 접힌 정도와 상관없이 같다.
+                float phalanx = middle2 != null ? Vector3.Distance(middle.position, middle2.position) : Vector3.Distance(hand.position, middle.position) * 0.45f;
+                var grip = roots + palm * (phalanx * gripPalmward) - knuckles * (phalanx * gripWristward);
+#if UNITY_EDITOR
+                {
+                    string At(Vector3 w) { var d = w - roots; return $"({Vector3.Dot(d, knuckles):0.00},{Vector3.Dot(d, palm):0.00},{Vector3.Dot(d, thumbSide):0.00})"; }
+                    var line = new System.Text.StringBuilder($"[MechArms] 검 쥐기(손가락 뿌리 기준, 마디 쪽·손바닥 쪽·엄지 쪽 m): 첫 마디 {phalanx:0.00} 주먹 폭 {Vector3.Distance(index.position, pinky.position):0.00} 손목 {At(hand.position)} 쥐는 자리 {At(grip)}");
+                    foreach (var t in hand.GetComponentsInChildren<Transform>(true))
+                        foreach (var f in new[] { "Index", "Middle", "Ring", "Pinky", "Thumb" })
+                            for (int j = 1; j <= 3; j++)
+                                if (t.name.EndsWith("Hand" + f + j)) line.Append($" {f}{j} {At(t.position)}");
+                    Debug.Log(line.ToString());
+                }
+#endif
+                float tilt = gripTilt * Mathf.Deg2Rad;
+                var along = (thumbSide * Mathf.Cos(tilt) + knuckles * Mathf.Sin(tilt)).normalized;
+                var edge = Vector3.ProjectOnPlane(knuckles, along).normalized;
+                // 검의 (날 끝 쪽, 날 쪽)을 (along, edge)로 돌리고, 손잡이 가운데를 주먹 안으로 옮긴다.
+                holder.rotation = Quaternion.LookRotation(along, edge) * Quaternion.Inverse(Quaternion.LookRotation(tipLocal, edgeLocal));
+                holder.position += grip - holder.TransformPoint(hiltLocal);
+                holder.name += SeatedMark;
+            }
+            swordGripLocal = hand.InverseTransformPoint(holder.TransformPoint(hiltLocal));
+            swordAlongLocal = hand.InverseTransformDirection(holder.TransformDirection(tipLocal)).normalized;
             swordGripKnown = true;
         }
 
@@ -255,7 +287,7 @@ namespace Anseong.Skirmish
             // 검을 쥐고 있으면 손잡이 자리에서 날이 뻗은 쪽을 준다(주먹 정면이 아니다).
             if (HoldingSword && swordGripKnown)
             {
-                if (swordGripLocal != Vector3.zero) fist = right.hand.TransformPoint(swordGripLocal);
+                fist = right.hand.TransformPoint(swordGripLocal);
                 forward = right.hand.TransformDirection(swordAlongLocal).normalized;
             }
             shoulder = right.upper.position;
