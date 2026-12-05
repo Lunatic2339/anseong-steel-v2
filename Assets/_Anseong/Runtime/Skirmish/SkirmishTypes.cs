@@ -39,6 +39,12 @@ namespace Anseong.Skirmish
         FurnaceShell,
         /// <summary>공중포대의 유도 미사일.</summary>
         Missile,
+        /// <summary>보스가 발을 굴러 땅을 타고 퍼지는 충격. position은 로봇 쪽으로 오는 앞머리, from이 내리밟은 자리. 닿을 때 막고 있으면 버틴다.</summary>
+        Shockwave,
+        /// <summary>보스가 던진 구조물. 높이 떠서 to에 떨어진다. 그 자리를 벗어나거나 가까이 왔을 때 검으로 쳐서 떨어뜨린다.</summary>
+        Wreck,
+        /// <summary>보스가 던진 파이프. to로 곧게 날아온다. 방패로 막거나, 닿기 전에 검으로 쳐서 떨어뜨린다.</summary>
+        Pipe,
         /// <summary>보스의 왼팔 포가 쏜 포탄. 조준선이 멈춘 자리로 곧게 날아온다. 방패로 막거나 걸어서 벗어난다.</summary>
         CannonShell,
         /// <summary>보스가 모아 쏜 포탄. 그냥 막으면 절반이 들어오고, 딱 맞춰 막으면 되돌아간다.</summary>
@@ -93,7 +99,7 @@ namespace Anseong.Skirmish
         HeliShot,
         /// <summary>보스가 자폭 떼를 부름. 드론마다 ShellFired가 따로 나온다.</summary>
         SwarmCalled,
-        /// <summary>보스의 돌진이 빗나가 로봇을 지나침.</summary>
+        /// <summary>보스의 돌진이 빗나가 로봇을 지나침. Id가 그 공격(찌르며 돌진, 모아 돌진).</summary>
         ThrustPassed,
         /// <summary>P1이 옆으로 한 걸음 비키기 시작함. Id -1 = 왼쪽, 1 = 오른쪽.</summary>
         SideStep,
@@ -127,6 +133,10 @@ namespace Anseong.Skirmish
         ShellReflected,
         /// <summary>되돌아간 포탄이 보스에게 맞음. To가 맞은 자리.</summary>
         ReflectedHit,
+        /// <summary>보스가 발을 내리밟아 땅이 울림. Id가 충격의 번호, From이 내리밟은 자리. 충격이 닿으면 ShellBlocked(버팀)나 MechHit이 나온다.</summary>
+        QuakeStruck,
+        /// <summary>보스가 구조물을 던짐. Id가 그 번호, From이 손, To가 떨어질 자리. 끝은 MechHit(맞음), ShellMissed(빗나가 땅에 떨어짐), ShellIntercepted(쳐서 떨어뜨림).</summary>
+        WreckThrown,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -143,7 +153,10 @@ namespace Anseong.Skirmish
         Fight,
     }
 
-    /// <summary>보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 두 사람이 차례로 해내야 넘어간다. 여기서는 지지 않는다.</summary>
+    /// <summary>
+    /// 보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 그것을 해내야 넘어간다. 여기서는 지지 않는다.
+    /// 1인 게임(2026-12-05)에서는 세 단계 모두 P1이 한다: 막아 받아 냄 → 드러난 가슴을 주먹으로 세 번 → 왼팔로 붙든 채 오른 주먹.
+    /// </summary>
     public enum FinaleStep : byte
     {
         None,
@@ -151,9 +164,9 @@ namespace Anseong.Skirmish
         Raise,
         /// <summary>P1: 왼팔을 들어 막는다.</summary>
         Catch,
-        /// <summary>P2: 가슴의 표시를 쏜다.</summary>
+        /// <summary>1인: P1이 가슴을 주먹으로 여러 번 친다. 2인: P2가 가슴의 표시를 쏜다.</summary>
         Open,
-        /// <summary>둘이 같이: P1은 주먹, P2는 왼손 지시기 버튼을 누르고 있는다.</summary>
+        /// <summary>1인: 왼팔로 대검을 붙든 채(막기) 오른 주먹. 2인: P1은 주먹, P2는 왼손 지시기 버튼을 누르고 있는다.</summary>
         Together,
         /// <summary>일격이 들어가 보스가 넘어가는 중.</summary>
         Blow,
@@ -196,6 +209,9 @@ namespace Anseong.Skirmish
         /// <summary>요격까지 남은 명중 수(큰 탄만).</summary>
         public int hitsLeft;
         public float life;
+        /// <summary>떠난 자리와 떨어질 자리, 떠난 뒤로 지난 시간과 날아가는 시간(땅 울림과 던진 구조물만. 규칙만 쓴다).</summary>
+        public Vector3 from, to;
+        public float age, duration;
     }
 
     [Serializable]
@@ -234,6 +250,16 @@ namespace Anseong.Skirmish
         public PilotSide gruntSide;
         /// <summary>공격이 닿을 때까지 남은 초. 예고 중이 아니면 0.</summary>
         public float gruntImpactIn;
+        /// <summary>보스가 지금 치는 줄(기획 문서 7절의 번호). 줄을 고른 순간부터 나온다: gruntBeat가 0인 동안은 그 줄의 시작 자세(<see cref="GruntDuel.StanceOf"/>)를 잡는 때다.</summary>
+        public BossLine gruntLine;
+        /// <summary>그 줄에서 몇째 일격까지 시작했나(0 = 아직 자세를 잡는 중).</summary>
+        public byte gruntBeat;
+        /// <summary>지금 일격의 종류. 던지기: 0 쇳덩이, 1 파이프. 땅 울림: 1이면 빠른 것.</summary>
+        public byte gruntKind;
+        /// <summary>모으는 공격(모아 돌진, 모아 베기)에서 지금까지 불이 들어온 단계(0~3).</summary>
+        public byte gruntCharge;
+        /// <summary>붉은빛: 지금 예고하는 공격은 쳐낼 수 없다. 아니면 흰빛이다.</summary>
+        public bool gruntRed;
         /// <summary>이번 예고가 P2의 포에 얼마나 흔들렸나(0~1).</summary>
         public float gruntShake;
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
@@ -297,6 +323,8 @@ namespace Anseong.Skirmish
         /// <summary>준비 장면에서 해 본 것(아래 Try 값들을 더한 것).</summary>
         public byte tried;
         public const byte TryLeft = 1, TryRight = 2, TrySwing = 4, TryStep = 8, TryWreck = 16, TryAllMech = 15, TryAll = 127;
+        /// <summary>뒤로 확 빠지기를 해 봤다(빠지기가 있는 장면의 1인 게임에서만 본다).</summary>
+        public const byte TryDash = 128;
 
         // 결과 화면에 쓰는 기록(기획안 "결과 화면"). 재기동해도 이어서 센다.
         /// <summary>싸운 실제 시간(초). 느린 시간과 상관없다.</summary>
@@ -305,6 +333,8 @@ namespace Anseong.Skirmish
         public int statBlocks, statPerfect;
         /// <summary>로봇이 받은 피해의 합.</summary>
         public float statTaken;
+        /// <summary>P1의 검과 주먹이 틈에 제대로 들어간 횟수, 재기동한 횟수(서버에서만 센다. 1인 게임의 결과 화면용).</summary>
+        public int statHits, statReboots;
         /// <summary>P2가 떨어뜨린 자폭 드론 수.</summary>
         public int statDrones;
         /// <summary>P2가 보스에게 넣은 피해의 합(틈에 넣은 연사와 강한 탄).</summary>
@@ -314,7 +344,7 @@ namespace Anseong.Skirmish
         public FinaleStep finale;
         /// <summary>그 단계에서 한 사람이 채우는 정도(0~1): 막고 있는 시간, 가슴을 맞힌 시간.</summary>
         public float finaleProgress;
-        /// <summary>같이 끝내기에서 각자 자기 몫을 하고 있다.</summary>
+        /// <summary>같이 끝내기에서 각자 자기 몫을 하고 있다. 1인 게임에서는 finaleMech = 오른 주먹을 냈다, finaleGunner = 왼팔로 붙들고 있다.</summary>
         public bool finaleMech, finaleGunner;
 
         /// <summary>고로가 더 버틸 수 있는 피격 수.</summary>

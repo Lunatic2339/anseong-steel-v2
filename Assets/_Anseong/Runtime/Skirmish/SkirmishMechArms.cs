@@ -90,6 +90,13 @@ namespace Anseong.Skirmish
         /// <summary>이 PC의 사람이 P1으로 직접 조종하는지. 아니면 차폐판 버튼을 받지 않고 펴 둔다.</summary>
         public void SetLocalPilot(bool value) => localPilot = value;
 
+        bool pilotView;
+        /// <summary>
+        /// 이 PC의 화면이 P1의 눈이다(사람이 조종하든 자동 조작이 대신하든). 방패를 든 동안 방패와 왼팔을 비치게 그린다.
+        /// 자동 조작으로 찍은 사진에도 사람이 보게 될 화면이 그대로 나오게 하려고 <see cref="SetLocalPilot"/>과 따로 둔다.
+        /// </summary>
+        public void SetPilotView(bool value) => pilotView = value;
+
         /// <summary>조절 메뉴가 열려 있는 동안에는 A 버튼이 메뉴 것이라 차폐판을 펴고 접지 않는다.</summary>
         public void SetMenuOpen(bool value) => menuOpen = value;
 
@@ -237,7 +244,7 @@ namespace Anseong.Skirmish
                 if (shieldRenderer != null && shieldRenderer.enabled == shieldBroken) shieldRenderer.enabled = !shieldBroken;
                 // 방패를 들면 시야를 거의 다 덮어 보스의 예고가 안 보인다. 들고 있는 동안, 든 사람의 화면에서만 비치게 한다.
                 // 가리는 것은 방패만이 아니다. 방패의 가운데 판과, 방패를 든 왼팔 전체가 얼굴 앞을 지나간다.
-                bool ghost = shieldGhost != null && localPilot && guarding;
+                bool ghost = shieldGhost != null && (localPilot || pilotView) && guarding;
                 if (ghost != shieldGhosted)
                 {
                     if (ghostRenderers == null)

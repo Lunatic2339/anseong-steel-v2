@@ -6,28 +6,33 @@ using UnityEngine;
 
 namespace Anseong.Tests
 {
-    /// <summary>보스전 앞의 장면들(기획안 5절): 준비(P2 이륙, 조작을 한 번씩) → 자폭 드론 여섯 → 등장 영상 → 보스전.</summary>
+    /// <summary>
+    /// 보스전 앞의 장면들: 준비(조작을 한 번씩) → 자폭 드론(막기 연습) → 등장(보스가 걸어 나온다) → 보스전.
+    /// 1인 게임(2026-12-05)에는 헬기의 이륙과 P2의 몫이 없다. 2인 갈래는 꺼 둔 채로 남아 있다.
+    /// </summary>
     public class BossIntroTests
     {
         const float Dt = 0.02f;
 
-        static SkirmishSession Start(bool solo = false)
+        /// <param name="two">헬기와 P2가 있는 판.</param>
+        static SkirmishSession Start(bool two = false)
         {
             var settings = SkirmishSettings.BossAct1();
             settings.intro = true;
-            var s = new SkirmishSession(settings) { Solo = solo };
+            settings.singlePlayer = !two;
+            var s = new SkirmishSession(settings) { Solo = !two };
             s.SetReady(true, true);
             return s;
         }
 
-        /// <summary>자동 조작 둘(또는 가만히 있는 둘)로 돌린다. 그동안 나온 사건을 모은다.</summary>
+        /// <summary>자동 조작(또는 가만히 있는 사람)으로 돌린다. 그동안 나온 사건을 모은다.</summary>
         static List<SkirmishEvent> Run(SkirmishSession s, float seconds, System.Func<SkirmishState, bool> until, bool bots = true)
         {
             var seen = new List<SkirmishEvent>();
             for (float t = 0f; t < seconds; t += Dt)
             {
                 s.SetMech(bots ? SkirmishBots.Mech(s.State, s.Settings) : default);
-                s.SetGunner(bots ? SkirmishBots.Gunner(s.State, s.Settings) : default);
+                s.SetGunner(bots && !s.Solo ? SkirmishBots.Gunner(s.State, s.Settings) : default);
                 s.Tick(Dt);
                 seen.AddRange(s.Events);
                 if (until != null && until(s.State)) break;
@@ -47,9 +52,46 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 준비_장면에서는_보스가_없고_헬기가_15초에_걸쳐_떠오른다()
+        public void 일인_준비_장면은_헬기를_기다리지_않고_다섯_가지를_해_보면_넘어간다()
         {
             var s = Start();
+            s.Tick(Dt);
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
+            Assert.AreEqual(1f, s.State.lift, "헬기가 없으니 떠오르기를 기다리지 않는다");
+            Assert.AreEqual(-1, s.State.gruntIndex, "보스는 아직 없다");
+            Run(s, 20f, st => st.stage == SceneStage.Drones);
+            Assert.AreEqual(SceneStage.Drones, s.State.stage);
+            Assert.Less(s.State.elapsed, 10f, "자동 조작은 5초 남짓에 다 해 본다. 그 뒤 한 숨 돌리고 넘어간다");
+        }
+
+        [Test]
+        public void 일인_뒤로_빠지기를_안_해_보면_넘어가지_않는다()
+        {
+            var s = Start();
+            for (float t = 0f; t < 20f; t += Dt)
+            {
+                var input = SkirmishBots.Mech(s.State, s.Settings);
+                input.dash = false;
+                s.SetMech(input);
+                s.Tick(Dt);
+            }
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
+            Assert.AreEqual(SkirmishState.TryAll, s.State.tried & SkirmishState.TryAll, "나머지는 다 했다");
+            Assert.AreEqual(0, s.State.tried & SkirmishState.TryDash);
+            // 해 보면 넘어간다.
+            Run(s, 0.1f, null, bots: false);
+            for (float t = 0f; t < 3f && s.State.stage == SceneStage.Setup; t += Dt)
+            {
+                s.SetMech(new MechInput { dash = t < 0.1f });
+                s.Tick(Dt);
+            }
+            Assert.AreEqual(SceneStage.Drones, s.State.stage);
+        }
+
+        [Test]
+        public void 이인_준비_장면에서는_헬기가_15초에_걸쳐_떠오른다()
+        {
+            var s = Start(two: true);
             Run(s, 7.5f, null, bots: false);
             Assert.AreEqual(SceneStage.Setup, s.State.stage);
             Assert.AreEqual(-1, s.State.gruntIndex, "보스는 아직 없다");
@@ -62,9 +104,9 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 떠오르는_동안에는_포가_나가지_않는다()
+        public void 이인_떠오르는_동안에는_포가_나가지_않는다()
         {
-            var s = Start();
+            var s = Start(two: true);
             var aim = (s.Settings.wrecks[0] + Vector3.up * 2f - s.Settings.gunnerPost).normalized;
             bool shot = false;
             for (float t = 0f; t < 10f; t += Dt)
@@ -78,19 +120,19 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 둘_다_해_보면_45초가_되기_전에_넘어간다()
+        public void 이인_둘_다_해_보면_넘어간다()
         {
-            var s = Start();
+            var s = Start(two: true);
             var seen = Run(s, 60f, st => st.stage == SceneStage.Drones);
             Assert.AreEqual(SceneStage.Drones, s.State.stage);
-            Assert.Less(s.State.statSeconds, 30f);
+            Assert.Less(s.State.elapsed, 30f);
             Assert.AreEqual(3, seen.Count(e => e.Kind == SkirmishEventKind.WreckHit), "폐차 셋");
         }
 
         [Test]
         public void 아무것도_안_하면_기다리고_운영자가_넘긴다()
         {
-            // 보스전은 시간으로 끊지 않는다. 다 해 볼 때까지 기다린다.
+            // 시간으로 끊지 않는다. 다 해 볼 때까지 기다린다.
             var s = Start();
             Assert.AreEqual(0f, s.Settings.setupSeconds);
             Run(s, 90f, null, bots: false);
@@ -118,33 +160,17 @@ namespace Anseong.Tests
             Assert.AreEqual(0, s.State.act);
             s.SkipStage();
             Run(s, 1f, null);
-            Assert.AreEqual(1, s.State.act, "2막으로");
-            Run(s, 4f, null);
-            s.SkipStage();
-            Run(s, 1f, null);
-            Assert.AreEqual(2, s.State.act, "3막으로");
+            Assert.AreEqual(1, s.State.act, "2막으로(막은 둘이다)");
             Run(s, 8f, null);
             s.SkipStage();
-            Run(s, 1f, null);
+            // 보스가 멀리 물러나 있으면 불러들인 뒤에 마무리가 시작된다.
+            Run(s, 30f, st => st.finale != FinaleStep.None);
             Assert.AreNotEqual(FinaleStep.None, s.State.finale, "마지막 막에서는 마무리로");
             Assert.AreEqual(SceneStage.Fight, s.State.stage);
         }
 
         [Test]
-        public void 혼자_할_때는_P1만_해_보면_된다()
-        {
-            var s = Start(solo: true);
-            s.Tick(Dt);
-            for (float t = 0f; t < 20f && s.State.stage == SceneStage.Setup; t += Dt)
-            {
-                s.SetMech(SkirmishBots.Mech(s.State, s.Settings));
-                s.Tick(Dt);
-            }
-            Assert.AreEqual(SceneStage.Drones, s.State.stage);
-        }
-
-        [Test]
-        public void 자폭_드론_여섯이_오고_넷째는_빠르다_그다음은_등장_영상과_보스전()
+        public void 자폭_드론_넷이_오고_넷째는_빠르다()
         {
             var s = Start();
             Run(s, 60f, st => st.stage == SceneStage.Drones);
@@ -153,19 +179,77 @@ namespace Anseong.Tests
             for (float t = 0f; t < 120f && s.State.stage == SceneStage.Drones; t += Dt)
             {
                 s.SetMech(SkirmishBots.Mech(s.State, s.Settings));
-                s.SetGunner(SkirmishBots.Gunner(s.State, s.Settings));
                 s.Tick(Dt);
                 foreach (var shell in s.State.shells)
                     if (shell.kind == ShellKind.BigShell && known.Add(shell.id)) speeds.Add(shell.velocity.magnitude);
             }
-            Assert.AreEqual(6, speeds.Count);
+            Assert.AreEqual(4, speeds.Count);
             Assert.Greater(speeds[3], speeds[0] * 2f, "넷째는 빠르다");
-            Assert.AreEqual(speeds[0], speeds[4], 0.01f);
+            Assert.AreEqual(speeds[0], speeds[2], 0.01f);
+            Assert.AreEqual(SceneStage.Entrance, s.State.stage);
+        }
+
+        [Test]
+        public void 등장_장면에서_보스가_멀리서_나타나_걸어오고_다_오면_보스전이다()
+        {
+            var s = Start();
+            s.Tick(Dt);
+            s.SkipStage(); s.SkipStage();
+            Assert.AreEqual(SceneStage.Entrance, s.State.stage);
+            var seen = Run(s, 0.1f, null, bots: false);
+            Assert.AreEqual(0, s.State.gruntIndex, "보스가 나타났다");
+            Assert.AreEqual(GruntStep.Approach, s.State.gruntStep);
+            Assert.Less(Vector3.Distance(s.State.gruntPosition, s.Settings.entranceFrom), 3f, "나타나는 자리에서");
+            float far = Vector3.Distance(s.State.gruntPosition, s.State.mech);
+            Assert.Greater(far, 100f);
+            float hull = s.State.hull;
+            seen = Run(s, 60f, st => st.stage == SceneStage.Fight, bots: false);
+            Assert.AreEqual(SceneStage.Fight, s.State.stage);
+            Assert.IsTrue(seen.Any(e => e.Kind == SkirmishEventKind.StageChanged && e.Id == (int)SceneStage.Fight));
+            Assert.Less(Vector3.Distance(s.State.gruntPosition, s.State.mech), s.Settings.grunt.engageDistance + 1f, "로봇 앞까지 왔다");
+            Assert.AreEqual(hull, s.State.hull, "걸어오는 동안에는 맞지 않는다");
+            Assert.AreEqual(0, s.State.gruntIndex);
+            Assert.Greater(s.State.gruntHp, 0f);
+        }
+
+        [Test]
+        public void 등장의_사건은_보스가_나타나는_자리에서_난다()
+        {
+            var s = Start();
+            s.Tick(Dt);
+            s.SkipStage();
+            s.SkipStage();
+            var e = s.Events.Last(x => x.Kind == SkirmishEventKind.StageChanged);
+            Assert.AreEqual((int)SceneStage.Entrance, e.Id);
+            Assert.AreEqual(s.Settings.entranceFrom, e.From);
+        }
+
+        [Test]
+        public void 등장을_넘기면_보스가_보스전의_제자리에서_나온다()
+        {
+            var s = Start();
+            s.Tick(Dt);
+            s.SkipStage(); s.SkipStage();
+            Run(s, 2f, null, bots: false);
+            Assert.Greater(Vector3.Distance(s.State.gruntPosition, s.State.mech), 100f);
+            s.SkipStage();
+            Assert.AreEqual(SceneStage.Fight, s.State.stage);
+            Run(s, 1f, null, bots: false);
+            Assert.AreEqual(0, s.State.gruntIndex);
+            Assert.Less(Vector3.Distance(s.State.gruntPosition, s.State.mech), s.Settings.grunt.engageDistance + 8f);
+        }
+
+        [Test]
+        public void 걸어_나오지_않는_장면에서는_정해_둔_시간_뒤에_보스가_나온다()
+        {
+            var s = Start();
+            s.Settings.entranceWalk = false;
+            s.Tick(Dt);
+            s.SkipStage(); s.SkipStage();
+            Run(s, 19f, null, bots: false);
             Assert.AreEqual(SceneStage.Entrance, s.State.stage);
             Assert.AreEqual(-1, s.State.gruntIndex);
-            Run(s, 19f, null);
-            Assert.AreEqual(SceneStage.Entrance, s.State.stage);
-            Run(s, 2f, st => st.gruntIndex >= 0);
+            Run(s, 2f, st => st.gruntIndex >= 0, bots: false);
             Assert.AreEqual(SceneStage.Fight, s.State.stage);
             Assert.AreEqual(0, s.State.gruntIndex, "보스가 나온다");
         }
@@ -187,12 +271,18 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 자폭_드론_장면에서는_지지_않는다()
+        public void 자폭_드론_장면에서는_지지_않고_깎인_내구도는_보스가_나올_때_다시_찬다()
         {
             var s = Start();
             s.Tick(Dt);
             s.SkipStage();
-            Run(s, 200f, st => st.stage == SceneStage.Entrance, bots: false);
+            bool hurt = false;
+            for (float t = 0f; t < 200f && s.State.stage == SceneStage.Drones; t += Dt)
+            {
+                s.Tick(Dt);
+                hurt |= s.State.hull < s.Settings.mechHull;
+            }
+            Assert.IsTrue(hurt, "안 막으면 깎인다");
             Assert.AreEqual(SceneStage.Entrance, s.State.stage, "한 번 다시 한 뒤에는 그냥 넘어간다");
             Assert.AreEqual(SkirmishPhase.Fighting, s.State.phase);
             Assert.AreEqual(s.Settings.mechHull, s.State.hull);
@@ -200,9 +290,17 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 자동_조작_둘이_처음부터_끝까지_간다()
+        public void 일인_자동_조작이_처음부터_끝까지_간다()
         {
             var s = Start();
+            Run(s, 900f, st => st.phase != SkirmishPhase.Fighting);
+            Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
+        }
+
+        [Test]
+        public void 이인_자동_조작_둘이_처음부터_끝까지_간다()
+        {
+            var s = Start(two: true);
             Run(s, 900f, st => st.phase != SkirmishPhase.Fighting);
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
         }

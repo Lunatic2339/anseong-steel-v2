@@ -120,6 +120,8 @@ namespace Anseong.Net
         {
             var args = Environment.GetCommandLineArgs();
             var argIp = SessionRules.ArgValue(args, "-ip");
+            // -port 7801: 한 PC에서 자동 플레이를 여러 개 같이 돌릴 때 서로 다른 포트를 준다(같은 포트면 뒤에 켠 쪽이 시작하지 못한다).
+            if (ushort.TryParse(SessionRules.ArgValue(args, "-port"), out ushort argPort) && argPort > 0) port = argPort;
             if (SessionRules.TryModeFromArgs(args, out var argMode))
             {
                 // 바로가기에 IP 없이 -mode client만 있으면 같은 공유기에서 호스트를 찾아 들어간다.

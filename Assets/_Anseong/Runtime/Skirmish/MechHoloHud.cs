@@ -38,6 +38,13 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0.1f), Tooltip("알림이 떠 있는 시간(초).")] float alertSeconds = 0.8f;
         [SerializeField, Range(0.2f, 1.3f), Tooltip("표적 테두리의 크기(적의 키 배수).")] float bracketSize = 0.5f;
         [SerializeField, Range(-0.3f, 0.5f), Tooltip("표적 테두리를 적의 몸 가운데에서 위로 올리는 정도(적의 키 배수).")] float bracketRaise = 0.22f;
+        [SerializeField, Min(0f), Tooltip("혼자 할 때 속임 베기: 예고가 시작되고 이 시간(초) 동안 불 셋이 차례로 켜진 뒤에 진짜 쪽이 나온다. 0이면 바로 나온다.")] float feintReadSeconds = 0.9f;
+        [SerializeField, Tooltip("보스전: 양옆 패널, 순간 알림, 표적 테두리의 모서리와 거리 숫자를 그리지 않는다(체력과 상태는 보스전 화면 표시가 맡는다). 보스 둘레에 뜨는 표시(속임 베기의 쪽, 딱 맞춰 막을 때)만 남긴다.")] bool cuesOnly;
+
+        /// <summary>보스전 장면을 만드는 메뉴가 켠다.</summary>
+        public void SetCuesOnly(bool value) => cuesOnly = value;
+        /// <summary>보스 둘레의 표시만 그리는가(보스전).</summary>
+        public bool CuesOnly => cuesOnly;
 
         [Header("색")]
         [SerializeField] Color main = new Color(0.35f, 0.95f, 1f, 0.9f);
@@ -67,6 +74,42 @@ namespace Anseong.Skirmish
         Text hullNumber, shieldLine, enemyTitle, enemyNumber, enemyState, partnerLine, alertText, targetText;
         readonly List<Graphic> targetLines = new List<Graphic>();
         float alertUntil;
+        readonly Image[] feintLamps = new Image[3];
+        Image timingRing;
+        [SerializeField, Min(0.2f), Tooltip("딱 맞춰 막아야 하는 공격(모아 쏘기, 혼자 할 때의 큰 내려베기): 닿기 이 시간(초) 전부터 표적 테두리 둘레의 고리가 줄어든다.")] float timingLead = 1.5f;
+
+        /// <summary>
+        /// 딱 맞춰 막아야 하는 것이 로봇에 닿을 때까지 남은 시간(초, 순수). 해당하는 것이 없으면 -1.
+        /// 모아 쏜 포탄: 날아오는 중이면 남은 거리로, 아직 모으는 중이면 쏘기까지 남은 시간에 날아올 시간을 더한다.
+        /// 큰 내려베기: 혼자 할 때만(둘이 할 때는 P2가 때를 불러 준다).
+        /// </summary>
+        public static float PerfectContactIn(SkirmishState st, SkirmishSettings s)
+        {
+            if (!st.GruntAlive) return -1f;
+            var chest = SkirmishSession.Chest(st, s);
+            for (int i = 0; i < st.shells.Count; i++)
+                if (st.shells[i].kind == ShellKind.ChargedShell)
+                    return Vector3.Distance(st.shells[i].position, chest) / Mathf.Max(1f, st.shells[i].velocity.magnitude);
+            bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
+            if (!telegraph) return -1f;
+            if (st.gruntAttack == GruntAttack.ChargedShot)
+            {
+                var muzzle = st.gruntAiming ? st.gruntMuzzle : st.gruntPosition + Vector3.up * (s.gruntHeight * 0.6f);
+                return st.gruntImpactIn + Vector3.Distance(muzzle, chest) / Mathf.Max(1f, s.bossChargedSpeed);
+            }
+            return st.gruntAttack == GruntAttack.BigSlam && s.singlePlayer ? st.gruntImpactIn : -1f;
+        }
+
+        /// <summary>남은 시간 → 때를 알리는 고리의 크기(순수). 1이면 표적 테두리에 딱 붙었고(지금 막아라), 멀수록 크다(가장 클 때 2.2).</summary>
+        public static float TimingRingScale(float contactIn, float lead) => 1f + 1.2f * Mathf.Clamp01(contactIn / Mathf.Max(0.01f, lead));
+        float feintSince = -1f;
+
+        /// <summary>
+        /// 혼자 할 때 속임 베기의 판독(순수): 예고가 시작되고 지난 시간으로 켜진 불의 수(0~3).
+        /// 셋이 다 켜지면 계기가 진짜 쪽을 보여 준다. 보스의 몸은 끝까지 반대쪽으로 드는 척한다.
+        /// </summary>
+        public static int FeintLamps(float sinceTelegraph, float readSeconds)
+            => readSeconds <= 0f ? 3 : Mathf.Clamp(Mathf.FloorToInt(sinceTelegraph / readSeconds * 3f), 0, 3);
 
         public void Bind(Transform cockpitRoot, Transform headTransform, SkirmishMechArms mechArms)
         {
@@ -239,6 +282,12 @@ namespace Anseong.Skirmish
             enemyNumber = Label(right, new Vector2(80f, 10f), new Vector2(170f, 80f), 54, TextAnchor.MiddleCenter);
             enemyState = Label(right, new Vector2(-100f, 30f), new Vector2(170f, 90f), 30, TextAnchor.MiddleLeft);
             partnerLine = Label(right, new Vector2(0f, -122f), new Vector2(360f, 44f), 28, TextAnchor.MiddleLeft);
+            // 속임 베기 판독의 불 셋(혼자 할 때만 켜진다).
+            for (int i = 0; i < feintLamps.Length; i++)
+            {
+                feintLamps[i] = Line(right, new Vector2(-160f + i * 40f, -52f), new Vector2(26f, 26f));
+                feintLamps[i].enabled = false;
+            }
 
             // 알림.
             alert = NewCanvas("Holo alert", cockpit, new Vector2(900f, 120f), 0.001f);
@@ -256,6 +305,14 @@ namespace Anseong.Skirmish
                     targetLines.Add(Line(target, new Vector2(sx * c, sy * (c - arm * 0.5f)), new Vector2(thick, arm)));
                 }
             sideBar = Line(target, Vector2.zero, new Vector2(34f, 520f));
+            // 때를 알리는 고리: 가는 고리가 표적 테두리로 줄어들어 딱 붙는 순간이 막을 때다.
+            // 번짐은 붙이지 않는다(번짐이 보스의 몸을 덮는다).
+            timingRing = new GameObject("Timing ring").AddComponent<Image>();
+            timingRing.rectTransform.SetParent(target, false);
+            timingRing.rectTransform.sizeDelta = new Vector2(1000f, 1000f);
+            timingRing.sprite = MakeRing(512, 0.95f, 0.995f);
+            timingRing.raycastTarget = false;
+            timingRing.enabled = false;
             targetText = Label(target, new Vector2(0f, -520f), new Vector2(1000f, 110f), 84, TextAnchor.MiddleCenter);
             targetDistance = Label(target, new Vector2(330f, 495f), new Vector2(300f, 80f), 60, TextAnchor.MiddleRight);
         }
@@ -336,6 +393,15 @@ namespace Anseong.Skirmish
         {
             if (cockpit == null) return;
             if (left == null) Build();
+            // 보스전에서는 조종석이 켜져 있어도 패널을 그리지 않으니, 자리에 앉지 않았을 때도 먼저 꺼 둔다.
+            if (left.gameObject.activeSelf == cuesOnly)
+            {
+                left.gameObject.SetActive(!cuesOnly); right.gameObject.SetActive(!cuesOnly); alert.gameObject.SetActive(!cuesOnly);
+                foreach (var line in targetLines) line.enabled = !cuesOnly;
+                targetDistance.enabled = !cuesOnly;
+                // 글자는 보스의 머리 위에 띄운다(아래쪽은 방패와 보스 체력 줄, 자막이 차지한다).
+                targetText.rectTransform.anchoredPosition = new Vector2(0f, cuesOnly ? 640f : -520f);
+            }
             if (target.gameObject.activeSelf && !asPilot) target.gameObject.SetActive(false);
             if (!asPilot) { wasPilot = false; return; }   // 패널과 알림은 조종석의 자식이라 조종석과 함께 꺼진다.
 
@@ -373,6 +439,19 @@ namespace Anseong.Skirmish
             bool alive = present && st.gruntStep != GruntStep.Dead;
             var stateColor = main;
             string state = "";
+            // 혼자 할 때 속임 베기: 쪽을 불러 줄 사람이 없으니 계기가 읽어 준다. 불 셋이 차례로 켜지고, 다 켜지면 진짜 쪽이 나온다.
+            bool feint = alive && s.singlePlayer && st.gruntAttack == GruntAttack.Feint
+                         && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
+            if (!feint) feintSince = -1f;
+            else if (feintSince < 0f) feintSince = now;
+            int lamps = !feint ? 0 : Application.isPlaying ? FeintLamps(now - feintSince, feintReadSeconds) : 3;
+            bool feintKnown = lamps >= 3;
+            bool feintLeft = st.gruntSide == Pilot.PilotSide.Left;
+            for (int i = 0; i < feintLamps.Length; i++)
+            {
+                feintLamps[i].enabled = feint;
+                feintLamps[i].color = i >= lamps ? new Color(main.r, main.g, main.b, 0.22f) : feintKnown ? danger : warn;
+            }
             if (alive)
                 switch (st.gruntStep)
                 {
@@ -380,7 +459,9 @@ namespace Anseong.Skirmish
                         // 속임 베기의 쪽과 큰 내려베기의 때는 P2가 불러 줘야 한다. 여기서는 알려 주지 않는다.
                         switch (st.gruntAttack)
                         {
-                            case GruntAttack.Feint: state = s.singlePlayer ? "속임수\n칼을 봐라" : "속임수\n지원을 들어라"; break;
+                            case GruntAttack.Feint:
+                                state = !s.singlePlayer ? "속임수\n지원을 들어라" : !feintKnown ? "속임수\n판독 중" : feintLeft ? "속임수\n왼쪽 막아라" : "속임수\n오른쪽 막아라";
+                                break;
                             case GruntAttack.Kick: state = "발차기\n막아라"; break;
                             case GruntAttack.Sweep: state = "회전 베기\n뒤로 빠져라"; break;
                             case GruntAttack.JumpSlam: state = "뛰어 내려찍기\n벗어나라"; break;
@@ -391,6 +472,9 @@ namespace Anseong.Skirmish
                             case GruntAttack.CallSwarm: state = "드론 떼\n온다"; break;
                             case GruntAttack.BigSlam: state = "큰 일격\n맞춰 막아라"; break;
                             case GruntAttack.Thrust: state = "돌진\n옆으로 비켜라"; break;
+                            case GruntAttack.Rush: state = st.gruntRed ? "모아 돌진\n옆으로 걸어라" : "모아 돌진\n맞춰 쳐내라"; break;
+                            case GruntAttack.Quake: state = "땅 울림\n방패로 버텨라"; break;
+                            case GruntAttack.Throw: state = "던진다\n벗어나거나 쳐라"; break;
                             default: state = GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left ? "왼쪽\n막아라" : "오른쪽\n막아라"; break;
                         }
                         stateColor = danger; break;
@@ -430,16 +514,32 @@ namespace Anseong.Skirmish
                 target.localScale = Vector3.one * (s.gruntHeight * bracketSize / 1000f);
                 foreach (var line in targetLines) line.color = stateColor;
                 bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
-                telegraph &= st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing || st.gruntAttack == GruntAttack.AimHeli;
+                // 보스전에서는 보통 베기의 쪽을 보스전 화면 표시(시야 가장자리의 붉은 호)가 맡는다. 여기서는 속임 베기만 알린다.
+                telegraph &= feint ? feintKnown : !cuesOnly && (st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing || st.gruntAttack == GruntAttack.AimHeli);
                 sideBar.enabled = telegraph;
                 if (telegraph)
                 {
-                    bool fromLeft = GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left;
+                    bool fromLeft = feint ? feintLeft : GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left;
                     sideBar.rectTransform.anchoredPosition = new Vector2(fromLeft ? -470f : 470f, 0f);
                     sideBar.color = danger;
                 }
-                targetText.text = st.gruntStep == GruntStep.Guard ? "가드 — 포격 요청" : st.gruntStep == GruntStep.Stagger ? "빈틈" : "";
-                targetText.color = stateColor;
+                // 속임 베기는 보스를 보고 있는 눈앞(표적 테두리)에도 같은 것을 띄운다: 판독하는 동안은 불 셋, 끝나면 막을 쪽.
+                targetText.text = feint ? (feintKnown ? (feintLeft ? "◀ 왼쪽 막아라" : "오른쪽 막아라 ▶") : "판독 " + new string('●', lamps) + new string('○', 3 - lamps))
+                    : cuesOnly ? "" : st.gruntStep == GruntStep.Guard ? "가드 — 포격 요청" : st.gruntStep == GruntStep.Stagger ? "빈틈" : "";
+                targetText.color = feint && !feintKnown ? warn : stateColor;
+                // 딱 맞춰 막아야 하는 것(모아 쏜 포탄, 혼자 할 때의 큰 내려베기): 고리가 줄어들어 테두리에 붙을 때 방패를 든다.
+                // 방패를 미리 들고 있으면 되받아치지 못하므로, 아직 멀 때는 "기다려라"고 적는다.
+                float contactIn = PerfectContactIn(st, s);
+                bool timing = contactIn >= 0f && contactIn <= timingLead * 2f;
+                timingRing.enabled = timing;
+                if (timing)
+                {
+                    bool nowIsIt = contactIn <= s.grunt.perfectWindow;
+                    timingRing.rectTransform.localScale = Vector3.one * TimingRingScale(contactIn, timingLead);
+                    timingRing.color = nowIsIt ? strike : warn;
+                    targetText.text = nowIsIt ? "지금 막아라!" : st.guarding ? "방패를 내려라" : "기다려라";
+                    targetText.color = nowIsIt ? strike : warn;
+                }
                 targetDistance.text = $"{Vector2.Distance(new Vector2(st.gruntPosition.x, st.gruntPosition.z), new Vector2(st.mech.x, st.mech.z)):0}m";
                 targetDistance.color = stateColor;
             }

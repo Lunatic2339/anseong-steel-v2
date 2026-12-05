@@ -119,7 +119,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.AimHeli: return SwordPoint;
                 case GruntAttack.CallSwarm: return SwordGround;
                 case GruntAttack.BigSlam: return SwordHigh;
-                case GruntAttack.Thrust: return SwordHip;
+                case GruntAttack.Thrust:
+                case GruntAttack.Rush: return SwordHip;
                 default: return SwordUp;
             }
         }
@@ -132,7 +133,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.Feint: return side == PilotSide.Left ? SwordDown : SwordAcross;
                 case GruntAttack.AimHeli: return SwordPointOut;
                 case GruntAttack.CallSwarm: return SwordGround;
-                case GruntAttack.Thrust: return SwordOut;
+                case GruntAttack.Thrust:
+                case GruntAttack.Rush: return SwordOut;
                 default: return SwordDown;
             }
         }

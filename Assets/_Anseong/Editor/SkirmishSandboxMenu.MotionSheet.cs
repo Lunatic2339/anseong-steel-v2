@@ -14,6 +14,7 @@ namespace Anseong.EditorTools
         /// 어떤 동작이 있고 각 동작이 실제로 어떤 모양인지 한눈에 보려는 것이다(읽기만 한다. 장면과 설정은 바꾸지 않는다).
         /// 몸이 앞으로 가는 동작은 카메라가 따라가서 늘 가운데에 보인다.
         /// 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 동작을 고를 수 있다.
+        /// BOSS_FOOT_LOCK=1 이면 게임에서 보이는 대로 찍는다: 몸통을 제자리에 두고(게임은 동작의 이동을 쓰지 않는다) 발 고정(BossFootLock)을 켠다.
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureBossMotionSheets  →  Logs/BossMotions/clips/동작이름.png
         /// </summary>
         public static void CaptureBossMotionSheets() => BossMotionShots(false);
@@ -43,6 +44,9 @@ namespace Anseong.EditorTools
                 boss.transform.localScale = Vector3.one * scale;
                 boss.transform.position = new Vector3(0f, -min * scale, 0f);
                 var home = boss.transform.position;
+                // 게임처럼 찍기: 발 고정은 모델의 처음 자세에서 뼈를 익혀야 해서, 동작마다 처음 자세로 되돌린 뒤 새로 묶는다.
+                bool footLock = System.Environment.GetEnvironmentVariable("BOSS_FOOT_LOCK") == "1";
+                var rest = boss.GetComponentsInChildren<Transform>(true).Select(t => (t, t.localPosition, t.localRotation)).ToArray();
 
                 var all = boss.GetComponentsInChildren<Transform>(true);
                 var animator = boss.GetComponent<Animator>();
@@ -124,12 +128,22 @@ namespace Anseong.EditorTools
                     Texture2D shot = null;
                     var freeBox = new Bounds(); var heldBox = new Bounds(); bool boxed = false;
                     if (video) Directory.CreateDirectory($"{folder}/{clip.name}");
+                    Anseong.Skirmish.BossFootLock feet = null;
+                    if (footLock)
+                    {
+                        boss.transform.SetPositionAndRotation(home, Quaternion.identity);
+                        foreach (var (t, p, r) in rest) if (t != boss.transform) { t.localPosition = p; t.localRotation = r; }
+                        feet = new Anseong.Skirmish.BossFootLock();
+                        feet.Bind(animator, boss.transform);
+                        feet.Want(true, true);
+                    }
                     else shot = new Texture2D(cell * frames, cell, TextureFormat.RGB24, false);
                     for (int f = 0; f < frames; f++)
                     {
                         float time = video ? Mathf.Min(f / Rate, clip.length * 0.999f) : clip.length * f / (frames - 1) * 0.999f;
                         boss.transform.SetPositionAndRotation(home, Quaternion.identity);
                         clip.SampleAnimation(boss, time);
+                        if (footLock) boss.transform.SetPositionAndRotation(home, Quaternion.identity);
                         // 머리 꼭대기쯤(머리뼈에서 위로 3m)이 가슴 기준으로 어디에 있는가.
                         Vector3 Top() => chest.InverseTransformPoint(head.position + head.up * 3f) * chest.lossyScale.x;
                         var freeAt = head != null && chest != null ? Top() : Vector3.zero;
@@ -138,6 +152,8 @@ namespace Anseong.EditorTools
                         var heldAt = head != null && chest != null ? Top() : Vector3.zero;
                         if (!boxed) { freeBox = new Bounds(freeAt, Vector3.zero); heldBox = new Bounds(heldAt, Vector3.zero); boxed = true; }
                         else { freeBox.Encapsulate(freeAt); heldBox.Encapsulate(heldAt); }
+                        // 첫 장은 바로 묶고(dt = 0), 그 뒤로는 찍는 간격만큼 흐른 것으로 친다.
+                        if (feet != null) feet.Apply(boss.transform, f == 0 ? 0f : (video ? 1f / Rate : clip.length / (frames - 1)));
                         var along = hand.TransformDirection(blade).normalized;
                         sword.SetPositionAndRotation(hand.position + along * (BossSwordLength * 0.5f), Quaternion.LookRotation(along, hand.TransformDirection(edge)));
                         // 창 없는 Unity에서는 뼈를 돌려도 스킨이 다시 계산되지 않는다. 지금 자세를 굳은 메시로 바꿔 그린다.

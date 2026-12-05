@@ -231,6 +231,8 @@ namespace Anseong.Tests
         {
             var spec = Spec();
             var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null, true);
+            // 포격이 풀린 체력(80% 아래)에서 본다.
+            g.StartAt(g.MaxHp * 0.75f);
             var leads = new List<bool>();     // 묶음의 첫 공격이 포였나
             int patterns = 0;
             for (float t = 0f; t < 600f && leads.Count < 30; t += Dt)

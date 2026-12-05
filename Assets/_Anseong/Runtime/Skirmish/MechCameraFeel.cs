@@ -28,6 +28,15 @@ namespace Anseong.Skirmish
         public float impactPeak = 0.04f;
         [Range(0f, 0.3f), Tooltip("걸음과 충격을 합친 최대 이동(m).")]
         public float maxOffset = 0.12f;
+
+        [Tooltip("큰 충격에 조종석이 잠깐 떨린다(위치만, 회전 없음). 헤드셋에서는 눈이 아니라 조종석 틀이 떨린다.")]
+        public bool shakes = true;
+        [Range(0f, 0.06f), Tooltip("가장 센 충격(대검에 맞음)에서 떨리는 폭(m). 약한 충격은 이보다 작다.")]
+        public float shakeSize = 0.03f;
+        [Range(8f, 40f), Tooltip("떨림의 빠르기(1초에 몇 번). 낮을수록 무겁게 출렁이고, 높을수록 잘게 떤다.")]
+        public float shakeRate = 19f;
+        [Range(0f, 0.1f), Tooltip("바깥의 큰 것이 땅을 칠 때(보스의 발, 땅을 친 대검, 쓰러짐) 조종석이 내려앉는 깊이(m).")]
+        public float thudDip = 0.05f;
     }
 
     /// <summary>
@@ -39,6 +48,7 @@ namespace Anseong.Skirmish
         Vector3 last, pushDirection;
         bool hasLast;
         float travelled, weight, pushSize, pushAge = float.MaxValue, stepAge = float.MaxValue, stepStrength;
+        float shakeStrength, shakeSeconds, shakeAge = float.MaxValue, shakeClock, thudStrength, thudAge = float.MaxValue;
         bool wasMoving;
 
         /// <summary>눈 위치에 더할 값(m, 월드).</summary>
@@ -58,7 +68,7 @@ namespace Anseong.Skirmish
         {
             hasLast = false;
             travelled = weight = 0f;
-            pushAge = stepAge = float.MaxValue;
+            pushAge = stepAge = shakeAge = thudAge = float.MaxValue;
             wasMoving = false;
             Offset = Vector3.zero;
             Stepped = false;
@@ -72,6 +82,41 @@ namespace Anseong.Skirmish
             pushDirection = direction.normalized;
             pushSize = size;
             pushAge = 0f;
+        }
+
+        /// <summary>
+        /// 떨림: strength(0~1)만큼의 폭으로 seconds 동안 잦아든다. 이미 떨리고 있으면 남은 것과 새것 가운데 큰 쪽을 쓴다(쌓이지 않는다).
+        /// </summary>
+        public void Shake(float strength, float seconds)
+        {
+            strength = Mathf.Clamp01(strength);
+            if (strength <= 0f || seconds <= 0f) return;
+            if (strength < ShakeNow) return;
+            shakeStrength = strength;
+            shakeSeconds = seconds;
+            shakeAge = 0f;
+        }
+
+        /// <summary>지금 남아 있는 떨림의 세기(0~1).</summary>
+        public float ShakeNow
+        {
+            get
+            {
+                if (shakeAge >= shakeSeconds) return 0f;
+                float left = 1f - shakeAge / shakeSeconds;
+                return shakeStrength * left * left;
+            }
+        }
+
+        /// <summary>바깥에서 큰 것이 땅을 쳤다: 걸음처럼 한 번 툭 내려앉는다(발소리·걸음 수는 건드리지 않는다).</summary>
+        public void Thud(float strength)
+        {
+            strength = Mathf.Clamp01(strength);
+            if (strength <= 0f) return;
+            // 아직 내려앉는 중이면 더 센 쪽만 받는다.
+            if (thudAge < 0.3f && strength < thudStrength) return;
+            thudStrength = strength;
+            thudAge = 0f;
         }
 
         void Foot(float strength)
@@ -123,7 +168,24 @@ namespace Anseong.Skirmish
                 float k = pushAge / s.impactPeak;
                 push = pushDirection * (pushSize * k * Mathf.Exp(1f - k));
             }
-            Offset = Vector3.ClampMagnitude(push + Vector3.down * dip, s.maxOffset);
+            // 바깥의 충격에 내려앉기: 걸음보다 조금 느리게 떨어지고 느리게 돌아온다.
+            if (s.steps && thudAge < s.stepPeak * 24f)
+            {
+                thudAge += dt;
+                float k = thudAge / (s.stepPeak * 1.5f);
+                dip += s.thudDip * thudStrength * k * Mathf.Exp(1f - k);
+            }
+
+            // 떨림: 서로 다른 빠르기의 흔들림 셋을 겹쳐 규칙적으로 보이지 않게 한다. 위아래가 가장 크고 앞뒤가 가장 작다.
+            var shake = Vector3.zero;
+            if (s.shakes && shakeAge < shakeSeconds)
+            {
+                shakeAge += dt;
+                shakeClock += dt;
+                float a = s.shakeSize * ShakeNow, w = shakeClock * s.shakeRate * 2f * Mathf.PI;
+                shake = new Vector3(Mathf.Sin(w * 1.31f + 1.7f) * 0.7f, Mathf.Sin(w), Mathf.Sin(w * 0.83f + 0.6f) * 0.4f) * a;
+            }
+            Offset = Vector3.ClampMagnitude(push + shake + Vector3.down * dip, s.maxOffset);
         }
     }
 }

@@ -5,19 +5,24 @@ using UnityEngine;
 
 namespace Anseong.Tests
 {
-    /// <summary>보스전 마무리(기획안 2026-11-28): 느린 시간 속에서 P1이 받아 내고, P2가 가슴을 터뜨리고, 둘이 같은 때에 넣어야 끝난다. 여기서는 지지 않는다.</summary>
+    /// <summary>
+    /// 보스전 마무리. 느린 시간 속에서 화면이 시키는 일을 해내야 넘어간다. 여기서는 지지 않는다.
+    /// 1인 게임(2026-12-05): P1이 막아 받아 내고, 드러난 가슴을 주먹으로 세 번 치고, 왼팔로 붙든 채 오른 주먹을 꽂는다.
+    /// 2인(꺼 둔 갈래): P1이 받아 내고, P2가 가슴을 터뜨리고, 둘이 같은 때에 넣는다.
+    /// </summary>
     public class BossFinaleTests
     {
         const float Dt = 0.02f;
 
-        /// <summary>맞붙은 지 1초 뒤에 마무리가 시작되는 보스전. 저절로 넘어가는 것은 끈다.</summary>
-        static SkirmishSession Start(float auto = 0f, bool solo = false)
+        /// <summary>맞붙은 지 1초 뒤에 마무리가 시작되는 보스전. 저절로 넘어가는 것은 끈다. two = 헬기와 P2가 있는 판.</summary>
+        static SkirmishSession Start(float auto = 0f, bool two = false)
         {
             var settings = SkirmishSettings.BossAct1();
+            settings.singlePlayer = !two;
             settings.finaleAfterSeconds = 1f;
             settings.finaleAutoSeconds = auto;
             settings.droneEvery = 0f;
-            var s = new SkirmishSession(settings) { Solo = solo };
+            var s = new SkirmishSession(settings) { Solo = !two };
             s.SetReady(true, true);
             return s;
         }
@@ -40,23 +45,34 @@ namespace Anseong.Tests
             return new GunnerInput { aim = aim, pointer = aim, fire = fire, lockHeld = hold };
         }
 
-        static SkirmishSession AtCatch()
+        static MechInput Punch(int seq, bool guard = false) => new MechInput { punchSeq = seq, punchDamage = 25f, guard = guard };
+
+        static SkirmishSession AtCatch(bool two = false)
         {
-            var s = Start();
+            var s = Start(two: two);
             Assert.IsTrue(Run(s, 20f, st => st.finale == FinaleStep.Catch), "보스가 칼을 든 뒤 P1의 차례가 온다");
             return s;
         }
 
-        static SkirmishSession AtOpen()
+        static SkirmishSession AtOpen(bool two = false)
         {
-            var s = AtCatch();
+            var s = AtCatch(two);
             Assert.IsTrue(Run(s, 2f, st => st.finale == FinaleStep.Open, new MechInput { guard = true }), "막으면 받아 낸다");
+            return s;
+        }
+
+        /// <summary>1인 게임: 가슴을 세 번 쳐서 터뜨린 직후.</summary>
+        static SkirmishSession AtFinish()
+        {
+            var s = AtOpen();
+            for (int i = 1; i <= 3; i++) Run(s, 0.3f, null, Punch(i));
+            Assert.AreEqual(FinaleStep.Together, s.State.finale, "세 번 치면 터진다");
             return s;
         }
 
         static SkirmishSession AtTogether()
         {
-            var s = AtOpen();
+            var s = AtOpen(two: true);
             Assert.IsTrue(Run(s, 3f, st => st.finale == FinaleStep.Together, default, AtChest(s, fire: true)), "가슴을 맞히면 터진다");
             return s;
         }
@@ -66,7 +82,7 @@ namespace Anseong.Tests
         {
             var s = Start();
             Assert.IsTrue(Run(s, 20f, st => st.finale == FinaleStep.Raise));
-            Assert.Greater(s.State.gruntHp, 1000f, "체력이 남아 있어도 시작한다");
+            Assert.Greater(s.State.gruntHp, 800f, "체력이 남아 있어도 시작한다");
             Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.FinaleStarted));
             float hull = s.State.hull;
             Run(s, 10f, null);
@@ -90,11 +106,118 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void P2가_가슴의_표시를_쏴야_터진다()
+        public void 일인_가슴을_주먹으로_세_번_쳐야_터진다()
         {
             var s = AtOpen();
-            // 다른 곳을 쏘거나, 겨누기만 하고 안 쏘면 차지 않는다.
-            Run(s, 2f, null, default, new GunnerInput { aim = Vector3.up, fire = true });
+            // 가만히 있거나 막고만 있으면 차지 않는다. 저절로 넘어가지 않는다.
+            Run(s, 3f, null, new MechInput { guard = true });
+            Assert.AreEqual(FinaleStep.Open, s.State.finale);
+            Assert.AreEqual(0f, s.State.finaleProgress);
+            // 한 대마다 한 칸. 주먹이 들어간 사건이 가슴 자리에서 난다.
+            Run(s, Dt, null, Punch(1));
+            Assert.AreEqual(1f / 3f, s.State.finaleProgress, 0.01f);
+            Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.PunchHit));
+            Run(s, 0.5f, null, Punch(1));
+            Assert.AreEqual(1f / 3f, s.State.finaleProgress, 0.01f, "같은 주먹은 한 번만 센다");
+            Run(s, 0.3f, null, Punch(2));
+            Assert.AreEqual(FinaleStep.Open, s.State.finale);
+            Run(s, Dt, null, Punch(3));
+            Assert.AreEqual(FinaleStep.Together, s.State.finale);
+            Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.FinaleOpened));
+            Assert.IsFalse(s.State.finaleMech, "가슴을 터뜨린 주먹은 끝내는 주먹으로 치지 않는다");
+        }
+
+        [Test]
+        public void 일인_왼팔로_붙든_채_오른_주먹을_내야_끝난다()
+        {
+            var s = AtFinish();
+            // 주먹만: 잠깐 유효하다가 사라진다.
+            Run(s, Dt, null, Punch(4));
+            Assert.IsTrue(s.State.finaleMech);
+            Assert.IsFalse(s.State.finaleGunner);
+            Run(s, 3f, null, Punch(4));
+            Assert.IsFalse(s.State.finaleMech, "1.5초가 지나면 다시 내야 한다");
+            Assert.AreEqual(FinaleStep.Together, s.State.finale);
+            // 붙들기만.
+            Run(s, 3f, null, new MechInput { guard = true, punchSeq = 4, punchDamage = 25f });
+            Assert.IsTrue(s.State.finaleGunner, "왼팔로 붙들고 있다");
+            Assert.AreEqual(FinaleStep.Together, s.State.finale);
+            // 붙든 채로 주먹.
+            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, Punch(5, guard: true)));
+            Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.FinaleBlow));
+            Assert.IsTrue(Run(s, 4f, st => st.phase == SkirmishPhase.Cleared));
+            Assert.AreEqual(0f, s.State.gruntHp);
+            Assert.AreEqual(GruntStep.Dead, s.State.gruntStep);
+            Assert.AreEqual(1, s.State.gruntsDown);
+        }
+
+        [Test]
+        public void 일인_주먹을_먼저_내고_곧바로_붙들어도_끝난다()
+        {
+            var s = AtFinish();
+            Run(s, 1f, null, Punch(4));
+            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, new MechInput { guard = true, punchSeq = 4, punchDamage = 25f }));
+        }
+
+        [Test]
+        public void 일인_멀리_있으면_다가가야_한다()
+        {
+            var s = AtCatch();
+            Assert.IsTrue(SkirmishSession.FinaleNear(s.State, s.Settings), "맞붙은 거리에서는 바로 할 수 있다");
+            // 뒤로 걸어서 물러난다(마당 끝까지).
+            var back = Quaternion.Euler(0f, s.Settings.mechYaw, 0f) * Vector3.back;
+            Run(s, 6f, null, new MechInput { move = back });
+            Assert.IsFalse(SkirmishSession.FinaleNear(s.State, s.Settings));
+            Run(s, 2f, null, new MechInput { guard = true });
+            Assert.AreEqual(FinaleStep.Catch, s.State.finale, "멀리서는 막아도 받아 낸 것이 아니다");
+            Assert.AreEqual(0f, s.State.finaleProgress);
+            // 다시 다가가서 막는다.
+            Run(s, 6f, st => SkirmishSession.FinaleNear(st, s.Settings), new MechInput { move = -back });
+            Assert.IsTrue(Run(s, 1f, st => st.finale == FinaleStep.Open, new MechInput { guard = true }));
+        }
+
+        [Test]
+        public void 일인_보스가_멀리_있을_때는_들어온_뒤에_시작한다()
+        {
+            // 포를 쏘러 멀리 물러나 있을 때 마무리할 때가 된다. 로봇이 걷는 범위는 거기까지 닿지 않는다.
+            var settings = SkirmishSettings.BossAct1();
+            settings.finaleAfterSeconds = 6f;
+            settings.droneEvery = 0f;
+            var s = new SkirmishSession(settings) { Solo = true };
+            s.SetReady(true, true);
+            Assert.IsTrue(Run(s, 60f, st => st.gruntStep != GruntStep.Approach && st.gruntStep != GruntStep.Waiting), "보스가 와서 맞붙는다");
+            s.ForceBossPattern(GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot);
+            bool far = false;
+            Assert.IsTrue(Run(s, 60f, st =>
+            {
+                far |= !SkirmishSession.FinaleNear(st, s.Settings);
+                return st.finale != FinaleStep.None;
+            }, new MechInput { guard = true }), "마무리는 시작된다");
+            Assert.IsTrue(far, "보스가 닿지 않는 데까지 물러났었다");
+            Assert.IsTrue(SkirmishSession.FinaleNear(s.State, s.Settings), "시작할 때는 주먹이 닿는 거리다");
+            Assert.AreEqual(SkirmishPhase.Fighting, s.State.phase);
+        }
+
+        [Test]
+        public void 일인_자동_조작이_혼자_마무리를_끝낸다()
+        {
+            var s = Start();
+            bool done = false;
+            for (float t = 0f; t < 40f && !done; t += Dt)
+            {
+                s.SetMech(SkirmishBots.Mech(s.State, s.Settings));
+                s.Tick(Dt);
+                done = s.State.phase == SkirmishPhase.Cleared;
+            }
+            Assert.IsTrue(done);
+        }
+
+        [Test]
+        public void 이인_P2가_가슴의_표시를_쏴야_터진다()
+        {
+            var s = AtOpen(two: true);
+            // 다른 곳을 쏘거나, 겨누기만 하고 안 쏘면 차지 않는다. P1의 주먹으로도 차지 않는다.
+            Run(s, 2f, null, Punch(1), new GunnerInput { aim = Vector3.up, fire = true });
             Assert.AreEqual(0f, s.State.finaleProgress);
             Run(s, 2f, null, default, AtChest(s));
             Assert.AreEqual(0f, s.State.finaleProgress);
@@ -106,29 +229,29 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 한_사람만으로는_끝나지_않는다()
+        public void 이인_한_사람만으로는_끝나지_않는다()
         {
             var s = AtTogether();
-            // P1만: 주먹은 잠깐 유효하다가 사라진다.
-            Run(s, Dt, null, new MechInput { punchSeq = 1, punchDamage = 25f });
+            // P1만: 주먹은 잠깐 유효하다가 사라진다. 막고 있어도 P2의 몫이 되지 않는다.
+            Run(s, Dt, null, Punch(1, guard: true));
             Assert.IsTrue(s.State.finaleMech);
-            Run(s, 3f, null, new MechInput { punchSeq = 1, punchDamage = 25f });
+            Run(s, 3f, null, Punch(1, guard: true));
             Assert.IsFalse(s.State.finaleMech, "1.5초가 지나면 다시 내야 한다");
             Assert.AreEqual(FinaleStep.Together, s.State.finale);
             // P2만.
-            Run(s, 3f, null, new MechInput { punchSeq = 1, punchDamage = 25f }, AtChest(s, hold: true));
+            Run(s, 3f, null, Punch(1), AtChest(s, hold: true));
             Assert.IsTrue(s.State.finaleGunner);
             Assert.AreEqual(FinaleStep.Together, s.State.finale);
             Assert.AreEqual(-1, s.State.lockTarget, "마무리에서는 스캔이 돌지 않는다");
         }
 
         [Test]
-        public void 둘이_같은_때에_하면_보스가_쓰러지고_끝난다()
+        public void 이인_둘이_같은_때에_하면_보스가_쓰러지고_끝난다()
         {
             var s = AtTogether();
             // P1이 먼저 주먹을 내고, 1초 뒤에 P2가 누른다.
-            Run(s, 1f, null, new MechInput { punchSeq = 1, punchDamage = 25f });
-            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, new MechInput { punchSeq = 1, punchDamage = 25f }, AtChest(s, hold: true)));
+            Run(s, 1f, null, Punch(1));
+            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, Punch(1), AtChest(s, hold: true)));
             Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.FinaleBlow));
             Assert.IsTrue(Run(s, 4f, st => st.phase == SkirmishPhase.Cleared));
             Assert.AreEqual(0f, s.State.gruntHp);
@@ -144,30 +267,14 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 혼자_할_때는_P2의_몫을_자동이_한다()
+        public void 이인_자동_조작_둘이_마무리를_끝낸다()
         {
-            var s = Start(solo: true);
-            Assert.IsTrue(Run(s, 20f, st => st.finale == FinaleStep.Catch));
-            Assert.IsTrue(Run(s, 1f, st => st.finale == FinaleStep.Open, new MechInput { guard = true }));
-            Assert.IsTrue(Run(s, 3f, st => st.finale == FinaleStep.Together), "가슴은 저절로 터진다");
-            Run(s, 1f, null);
-            Assert.AreEqual(FinaleStep.Together, s.State.finale, "주먹은 P1이 내야 한다");
-            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, new MechInput { punchSeq = 1, punchDamage = 25f }));
-        }
-
-        [Test]
-        public void 자동_조작_둘이_마무리를_끝낸다()
-        {
-            var settings = SkirmishSettings.BossAct1();
-            settings.finaleAfterSeconds = 1f;
-            settings.finaleAutoSeconds = 0f;
-            var s = new SkirmishSession(settings);
-            s.SetReady(true, true);
+            var s = Start(two: true);
             bool done = false;
             for (float t = 0f; t < 30f && !done; t += Dt)
             {
-                s.SetMech(SkirmishBots.Mech(s.State, settings));
-                s.SetGunner(SkirmishBots.Gunner(s.State, settings));
+                s.SetMech(SkirmishBots.Mech(s.State, s.Settings));
+                s.SetGunner(SkirmishBots.Gunner(s.State, s.Settings));
                 s.Tick(Dt);
                 done = s.State.phase == SkirmishPhase.Cleared;
             }

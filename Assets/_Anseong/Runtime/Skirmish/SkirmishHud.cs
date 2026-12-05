@@ -68,11 +68,12 @@ namespace Anseong.Skirmish
             if (text == null) Build();
             if (bossHud != null && SkirmishSettings.IsBoss(s, 0))
             {
-                // 보스전: 얇은 줄 몇 개만 보인다. 글자 계기와 홀로그램은 숨긴다.
-                if (holo != null) holo.Show(st, s, events, false, Time.time);
+                // 보스전: 얇은 줄 몇 개만 보인다. 글자 계기와 홀로그램의 패널은 숨기고, 보스 둘레의 표시(딱 맞춰 막을 때)만 켠다.
+                if (holo != null) holo.Show(st, s, events, holo.CuesOnly && seat == SkirmishSeat.Mech && !HideForMenu, Time.time);
                 if (panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
-                string note = st.phase == SkirmishPhase.Waiting ? waiting
-                    : st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed ? ""
+                // 싸우는 중에 한 줄이 오면(잠시 멈춤) 그것이 먼저다.
+                string note = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed ? ""
+                    : !string.IsNullOrEmpty(waiting) ? waiting
                     : st.phase == SkirmishPhase.Rebooting ? $"기체 재기동 {Mathf.CeilToInt(st.rebootTimer)}" : "";
                 bossHud.Show(st, s, seat, vr, HideForMenu, note, Time.deltaTime);
                 return;

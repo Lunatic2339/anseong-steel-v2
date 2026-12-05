@@ -1,4 +1,5 @@
 using Anseong.Core;
+using Anseong.Haptics;
 using Anseong.Pilot;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -52,6 +53,26 @@ namespace Anseong.Skirmish
         [SerializeField, Range(0f, 1f), Tooltip("발을 디딜 때 두 컨트롤러 진동 세기. 0 = 끔.")] float stepHaptic = 0.45f;
         [SerializeField, Range(0f, 1f), Tooltip("맞았을 때 진동 세기.")] float hitHaptic = 0.9f;
         [SerializeField, Range(0f, 1f), Tooltip("막았을 때 진동 세기.")] float blockHaptic = 0.5f;
+        [SerializeField, Tooltip("포스피드백 장치의 세기와 시간(임시값. 실물로 잰 뒤에 고친다).")] ExoCueSettings exoCues = new ExoCueSettings();
+        [SerializeField, Tooltip("포스피드백 장치를 지키는 한도(임시값. 발열 한도는 아직 재지 않았다).")] ExoSafetySettings exoSafety = new ExoSafetySettings();
+        [SerializeField, Tooltip("P1 화면에 두 손의 지시선을 그린다. 보스전의 P1은 겨눌 것이 없어서 끈다(포를 쓰는 장면에서만 켠다).")] bool mechLines;
+
+        ExoOutput exo;
+        /// <summary>포스피드백 장치로 나가는 길(기록 포함). 헤드셋이 없어도 있다.</summary>
+        public ExoOutput Exo => exo;
+
+        /// <summary>
+        /// 방패가 향한 수평 방향(순수). 조종사가 보고 있는 쪽이다.
+        /// 컨트롤러가 가리키는 방향은 쓰지 않는다: 팔을 들어 막으면 컨트롤러는 위나 옆을 봐서, 포탄을 보고 방패를 들어도 안 막힌다.
+        /// 고개를 바닥이나 하늘로 거의 곧게 향하고 있으면 머리 윗면이 향한 쪽으로 대신한다.
+        /// </summary>
+        public static Vector3 GuardFacing(Vector3 headForward, Vector3 headUp)
+        {
+            var flat = new Vector3(headForward.x, 0f, headForward.z);
+            if (flat.sqrMagnitude >= 0.03f) return flat.normalized;
+            var up = new Vector3(headUp.x, 0f, headUp.z) * (headForward.y < 0f ? 1f : -1f);
+            return up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.forward;
+        }
 
         InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary;
         InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
@@ -117,7 +138,11 @@ namespace Anseong.Skirmish
             bool touching = PunchContact.Touches(fist, forward, targetReach, targetBottom, targetTop, radius, out _);
             if (!swing.Swinging) swingPeak = 0f;
             swingPeak = Mathf.Max(swingPeak, forwardSpeed);
-            if (swing.Tick(held, forwardSpeed, punchSpeed, touching, dt, swingSeconds) != SwingEvent.Hit) return false;
+            var swung = swing.Tick(held, forwardSpeed, punchSpeed, touching, dt, swingSeconds);
+            // 휘두르기 시작에 줄을 미리 감고, 헛치면 바로 푼다(오른팔).
+            if (swung != SwingEvent.None && Seat == SkirmishSeat.Mech && !useBot)
+                exo?.Send(PilotSide.Right, SkirmishExoRules.CommandFor(swung, exoCues), "Swing" + swung, Time.realtimeSinceStartupAsDouble);
+            if (swung != SwingEvent.Hit) return false;
             punchPower = Power(swingPeak);
             return true;
         }
@@ -250,6 +275,10 @@ namespace Anseong.Skirmish
             leftStick = Action(L + "thumbstick");
             leftGrip = Action(L + "grip");
             headPosition = Action("<XRHMD>/centerEyePosition"); headRotation = Action("<XRHMD>/centerEyeRotation");
+            // 포스피드백 장치: 포트는 -exoLeft COM3 / -exoRight COM4. -exoLog <파일>을 주면 장치가 없어도 나가는 명령을 전부 적는다.
+            var args = System.Environment.GetCommandLineArgs();
+            exo = new ExoOutput(ExoArmLink.PortFromCommandLine(args, "-exoLeft"), ExoArmLink.PortFromCommandLine(args, "-exoRight"),
+                exoSafety, ExoArmLink.PortFromCommandLine(args, "-exoLog"));
         }
 
         void OnDisable()
@@ -257,6 +286,8 @@ namespace Anseong.Skirmish
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
                          leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();
+            exo?.Dispose();
+            exo = null;
         }
 
         /// <summary>조준 자세(pointer)가 있으면 그것을, 없으면 쥔 자세를 쓴다.</summary>
@@ -270,6 +301,7 @@ namespace Anseong.Skirmish
         public void Read(Vector3 mechPosition, Vector3 gunnerPost)
         {
             if (rig == null || head == null) return;
+            exo?.Tick(Time.realtimeSinceStartupAsDouble);
             var anchor = Seat == SkirmishSeat.Mech ? mechPosition + MechEyeWorld : gunnerPost;
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
             shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * Time.deltaTime) : 0f;
@@ -391,6 +423,7 @@ namespace Anseong.Skirmish
             {
                 mechArms.SetMenuOpen(menuOpen);
                 mechArms.SetLocalPilot(Seat == SkirmishSeat.Mech && !useBot);
+                mechArms.SetPilotView(Seat == SkirmishSeat.Mech);
                 // 차폐판을 버튼으로 펴는 방식에서는 다 펴진 동안에만 막을 수 있다.
                 guardHeld &= ShieldBroken || mechArms.ShieldReady;
             }
@@ -404,7 +437,8 @@ namespace Anseong.Skirmish
             }
             Mech = new MechInput
             {
-                move = move, guard = guardHeld, guardDirection = leftDirection, fire = rightHeld, aim = rightDirection,
+                // 방패는 보고 있는 쪽을 덮는다(왼손 컨트롤러가 가리키는 방향이 아니다).
+                move = move, guard = guardHeld, guardDirection = GuardFacing(head.forward, head.up), fire = rightHeld, aim = rightDirection,
                 guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage, punchPower = punchPower,
                 shieldFolded = mechArms != null && mechArms.FoldedByPilot,
                 swinging = swing.Swinging,
@@ -412,8 +446,9 @@ namespace Anseong.Skirmish
             };
             Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide, mark = mark };
 
-            Line(aimLine, rightHandMarker, rightDirection, VrActive);
-            Line(pointerLine, leftHandMarker, leftDirection, VrActive);
+            bool lines = VrActive && (Seat == SkirmishSeat.Gunner || mechLines);
+            Line(aimLine, rightHandMarker, rightDirection, lines);
+            Line(pointerLine, leftHandMarker, leftDirection, lines);
         }
 
         /// <summary>
@@ -441,6 +476,10 @@ namespace Anseong.Skirmish
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
+                // 포스피드백 장치: 사건마다 두 팔에 보낼 것을 정한다. 자동 조작이 대신 싸우는 동안에는 사람 팔을 당기지 않고 기록만 한다.
+                if (exo != null)
+                    for (int arm = 0; arm < 2; arm++)
+                        exo.Send((PilotSide)arm, SkirmishExoRules.CommandFor(e.Kind, (PilotSide)arm, exoCues), e.Kind.ToString(), Time.realtimeSinceStartupAsDouble, !useBot);
                 bool hit = e.Kind == SkirmishEventKind.MechHit;
                 bool blocked = e.Kind == SkirmishEventKind.GruntBlocked || e.Kind == SkirmishEventKind.GruntPerfectBlock || e.Kind == SkirmishEventKind.ShellBlocked
                                || e.Kind == SkirmishEventKind.FinaleCaught || e.Kind == SkirmishEventKind.FinaleBlow;

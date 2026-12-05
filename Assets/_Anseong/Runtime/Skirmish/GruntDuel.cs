@@ -64,6 +64,87 @@ namespace Anseong.Skirmish
         Shot,
         /// <summary>모아 쏘기. 오래 모으고 조준선이 로봇을 놓치지 않는다. 그냥 막으면 절반이 들어오고, 딱 맞춰 막으면 포탄이 되돌아가 보스가 맞는다.</summary>
         ChargedShot,
+        // 아래는 추진기(2026-12-05).
+        /// <summary>모아 돌진. 멀리 물러나 추진기를 모았다가 대검을 앞세워 곧게 들어온다. 출발하는 순간 로봇이 있던 자리로 온다. 출발 전부터 옆으로 걷고 있으면 헛찌르고 긴 틈이 난다. 딱 맞춰 막아도 튕겨난다. 미리 막고 있으면 절반이 들어온다.</summary>
+        Rush,
+        // 아래는 남은 원거리 수단(2026-12-05).
+        /// <summary>땅 울림. 발을 높이 들었다가 내리밟는다. 충격이 땅을 타고 퍼져서 걸어도 물러나도 닿는다. 닿을 때 보스 쪽으로 방패를 들고 있으면(어느 쪽이든) 버틴다.</summary>
+        Quake,
+        /// <summary>구조물 던지기. 물러나서 땅의 구조물을 집어 던진다. 높이 떠서 던지는 순간 로봇이 있던 자리에 떨어진다. 걸어서 그 자리를 벗어나거나, 가까이 왔을 때 검(주먹)을 휘둘러 쳐서 떨어뜨린다. 막으면 절반.</summary>
+        Throw,
+        // 아래는 기획 문서 7절의 줄에 쓰는 낱 동작(2026-12-05). 판정은 아직 가로 베기·내려치기와 같고, 동작과 오는 쪽이 다르다.
+        /// <summary>낮은 자세 베기. 아래에서 올라와 든 방패의 밑을 노린다. 오른쪽으로 막는다.</summary>
+        LowCut,
+        /// <summary>반대쪽 가로 베기. 로봇의 왼쪽에서 수평으로 온다. 왼쪽으로 막는다.</summary>
+        Backhand,
+        /// <summary>돌아서며 가로 베기. 모아 돌진의 끝에 붙는다. 돌진이 멈춘 자리에서 몸을 돌리며 맞붙는 거리까지 들어와 벤다. 오른쪽으로 막는다.</summary>
+        TurnCut,
+    }
+
+    /// <summary>보스의 줄. 번호는 기획 문서(docs/기획-보스전.md) 7절의 번호다. 11부터는 포를 근접과 엮은 줄.</summary>
+    public enum BossLine : byte
+    {
+        None = 0,
+        /// <summary>1 좌우 베기: 내려치기 – 가로 베기.</summary>
+        LeftRight = 1,
+        /// <summary>2 밀어내고 베기: 발차기 … 내려치기. 2막에서는 멀리 밀려났으면 미끄러져 들어와 벤다.</summary>
+        PushCut = 2,
+        /// <summary>3 엇박 베기: 내려치기(들고 오래 끎) … 가로 베기(바로) – 내려치기.</summary>
+        Offbeat = 3,
+        /// <summary>4 방패 깨기: 하단 자세에서 가로 베기 – 낮은 자세 베기 … 모아 베기.</summary>
+        ShieldBreak = 4,
+        /// <summary>5 쓸어 마무리: 가로 베기 – 가로 베기(반대쪽) … 회전 베기. 2막에서는 셋째가 내려치기일 때가 있다.</summary>
+        SweepEnd = 5,
+        /// <summary>6 난무: 상단 자세에서 내려치기 – 가로 베기 – 내려치기 … 가로 베기 … 모아 베기(회전 베기일 때가 있다).</summary>
+        Flurry = 6,
+        /// <summary>7 포격: 3연사 … 3연사 … 모아 쏘기.</summary>
+        Barrage = 7,
+        /// <summary>8 구조물 던지기: 던지기 … 던지기 … 모아 돌진.</summary>
+        Wreck = 8,
+        /// <summary>9 땅 울림: 충격파 … 충격파(빠름) – 뛰어 내려찍기.</summary>
+        Quake = 9,
+        /// <summary>10 모아 돌진: 모으기 → 돌진 찌르기 – 돌아서며 가로 베기.</summary>
+        Rush = 10,
+        /// <summary>쏘고 들어오기: 조금만 물러나 두 발, 미끄러져 들어와 베고, 내려친다.</summary>
+        ShootIn = 11,
+        /// <summary>베고 빠지며 쏘기: 두 번 베고 물러나 두 발, 모아 쏘기.</summary>
+        CutShoot = 12,
+        /// <summary>포로 몰아넣고 돌진: 세 발을 걸어서 피하게 해 놓고 모아 돌진.</summary>
+        ShootRush = 13,
+    }
+
+    /// <summary>줄을 시작하기 전의 자세. 어느 줄인지 알리는 것이다(문서 5절).</summary>
+    public enum BossStance : byte
+    {
+        /// <summary>중단: 대검을 몸 앞에 비스듬히.</summary>
+        Mid,
+        /// <summary>상단: 대검을 크게 돌리고 포효(난무).</summary>
+        High,
+        /// <summary>하단: 대검 끝을 땅에 끈다(방패 깨기).</summary>
+        Low,
+        /// <summary>중단에서 몸을 크게 튼다(쓸어 마무리).</summary>
+        Twist,
+    }
+
+    /// <summary>줄 하나가 풀리는 때.</summary>
+    [Serializable]
+    public struct LineGate
+    {
+        public BossLine line;
+        [Range(0f, 1f), Tooltip("보스 체력이 처음의 이 비율 이하가 되면 이 줄이 나온다. 1 = 처음부터.")]
+        public float at;
+    }
+
+    /// <summary>줄 안의 일격 하나. 박자와 종류가 딸려 있다.</summary>
+    public struct Beat
+    {
+        public GruntAttack attack;
+        /// <summary>이 일격 앞에서 더 쉬는 시간(초, 템포를 곱하기 전). 문서의 `…`.</summary>
+        public float rest;
+        /// <summary>든 채 버티는 시간에 곱한다(들고 오래 끎 2.2, 바로 0.4). 0이면 그대로.</summary>
+        public float hold;
+        /// <summary>종류. 던지기: 0 쇳덩이(높이 떠서 떨어진다), 1 파이프(곧게 날아온다). 땅 울림: 1이면 빠른 것.</summary>
+        public byte kind;
     }
 
     public enum PunchResult : byte
@@ -123,6 +204,10 @@ namespace Anseong.Skirmish
         ThrustPassed,
         /// <summary>왼팔 포가 나감. Amount 1 = 모아 쏜 것. 포탄은 교전 규칙이 조준선이 멈춘 자리로 날린다.</summary>
         CannonFired,
+        /// <summary>발을 내리밟아 땅이 울림. 충격은 교전 규칙이 땅을 따라 퍼뜨린다.</summary>
+        QuakeStruck,
+        /// <summary>구조물이 손을 떠남. 교전 규칙이 지금 로봇이 있는 자리로 던진다.</summary>
+        Thrown,
     }
 
     public struct GruntEvent
@@ -293,7 +378,48 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("쏘는 사이에 로봇이 맞붙는 거리에서 이만큼(m) 안으로 다가와 있으면 남은 발을 버리고 근접 묶음으로 넘어간다. 코앞에서 포를 쏘고 서 있지 않게.")]
         public float shotCloseIn = 6f;
         [Min(0), Tooltip("싸움을 시작하고 묶음을 이만큼 친 뒤부터 포를 쓴다(처음부터 물러나서 쏘지 않게).")] public int shotAfterPatterns = 2;
-        [Min(0), Tooltip("포를 쓴 뒤 다른 묶음을 이만큼 치기 전에는 다시 쓰지 않는다.")] public int shotRest = 3;
+        [Min(0), Tooltip("포를 쓴 뒤 다른 묶음을 이만큼 치기 전에는 다시 쓰지 않는다.")] public int shotRest = 2;
+        [Min(0f), Tooltip("쏘고 바로 들어오는 줄에서 물러나 서는 거리(m). 미끄러져 베기(slideLunge)로 한 번에 들어올 수 있는 거리여야 한다.")] public float shotMidDistance = 36f;
+
+        [Header("땅 울림과 구조물 던지기 (2026-12-05)")]
+        [Min(0f), Tooltip("땅 울림의 멈춤(발을 든 채 버티는 시간).")] public float quakeHold = 1f;
+        [Min(1f), Tooltip("충격이 땅을 타고 퍼지는 빠르기(m/s).")] public float quakeSpeed = 45f;
+        [Min(1f), Tooltip("충격이 닿는 거리(m). 이보다 멀면 닿기 전에 사라진다.")] public float quakeReach = 110f;
+        [Min(0f), Tooltip("충격에 맞았을 때의 피해. 막고 있으면 없다.")] public float quakeDamage = 18f;
+        [Min(0f), Tooltip("구조물 던지기의 멈춤(집어서 머리 위로 드는 시간).")] public float throwHold = 1.8f;
+        [Min(0.3f), Tooltip("던진 구조물이 떨어지기까지(초).")] public float throwFlight = 2.2f;
+        [Min(0f), Tooltip("가장 높이 떴을 때의 높이(m, 던진 자리와 떨어질 자리를 이은 선 위로).")] public float throwArc = 26f;
+        [Min(0f), Tooltip("떨어진 자리에서 이 거리(m) 안에 로봇이 있으면 맞는다.")] public float throwRadius = 11f;
+        [Min(0f), Tooltip("구조물에 맞았을 때의 피해. 막고 있으면 절반.")] public float throwDamage = 35f;
+        [Min(0f), Tooltip("구조물이 로봇의 가슴에서 이 거리(m) 안에 왔을 때 검이나 주먹을 휘두르면 쳐서 떨어뜨린다.")] public float throwStrike = 24f;
+
+        [Header("줄 (기획 문서 7절, 2026-12-05)")]
+        [Tooltip("줄마다 풀리는 보스 체력의 비율. 비어 있지 않으면 공격 목록에서 묶음을 고르지 않고 이 줄들을 쓴다. 사람이 해 보고 고칠 값이다.")]
+        public LineGate[] lines;
+        [Range(0f, 1f), Tooltip("보스 체력이 이 비율 이하(2막)이면 줄의 끝이 갈리기 시작하고, 그때의 첫 줄은 땅 울림이다.")] public float variantsAt = 0.4f;
+        [Tooltip("난무가 나오는 보스 체력의 비율. 차례로 한 번씩.")] public float[] flurryAt = { 0.2f, 0.09f };
+        [Min(1), Tooltip("근접 줄을 이만큼(또는 하나 더) 친 뒤에 뒤로 크게 빠져 원거리 줄을 쓴다.")] public int meleeBeforeRange = 2;
+        [Min(0f), Tooltip("줄 안의 한 박자 쉼(초, 템포를 곱하기 전). 문서의 `…`.")] public float beatRest = 0.6f;
+        [Min(1f), Tooltip("엇박 베기의 첫 일격: 든 채 버티는 시간이 이 배다.")] public float dragHold = 2.2f;
+        [Range(0.1f, 1f), Tooltip("바로 나오는 일격(엇박 베기의 둘째, 빠른 충격파): 든 채 버티는 시간이 이 배다.")] public float quickHold = 0.4f;
+        [Min(0f), Tooltip("자세로 알리는 줄(하단, 상단, 몸을 틂)을 시작하기 전에 그 자세로 서 있는 시간(초, 템포를 곱하기 전). 상단은 이 두 배.")] public float stanceSeconds = 0.8f;
+        [Min(0f), Tooltip("땅 울림 줄에서 물러나 서는 거리(m).")] public float quakeDistance = 40f;
+        [Min(1f), Tooltip("빠른 충격파가 퍼지는 빠르기의 배수.")] public float quakeQuick = 1.5f;
+        [Min(0.3f), Tooltip("던진 파이프가 닿기까지(초). 곧게 날아온다.")] public float pipeFlight = 1.3f;
+        [Min(0f), Tooltip("파이프가 겨눈 자리에서 이 거리(m) 안에 로봇이 있으면 맞는다. 방패로 막으면 피해가 없다.")] public float pipeRadius = 7f;
+        [Min(0f), Tooltip("파이프에 맞았을 때의 피해.")] public float pipeDamage = 22f;
+        [Tooltip("확인용: None이 아니면 고르지 않고 이 줄만 되풀이한다.")] public BossLine onlyDoc;
+
+        [Header("모아 돌진 (2026-12-05)")]
+        [Min(0f), Tooltip("추진기를 모을 때 로봇에게서 떨어져 서는 거리(m).")] public float rushDistance = 60f;
+        [Min(0.1f), Tooltip("모으는 한 단계의 시간(멈춤). 한 단계만 모으면 흰빛(쳐낼 수 있다), 두 단계부터 붉은빛(쳐낼 수 없다. 옆으로 걸어 나간다). 세 단계까지.")] public float rushStage = 1f;
+        [Min(0.1f), Tooltip("출발해서 닿기까지(초, 템포를 곱하기 전). 천천히 떠서 점점 빨라진다.")] public float rushSeconds = 0.9f;
+        [Min(0.1f), Tooltip("한 단계만 모은 돌진이 닿기까지(초, 템포를 곱하기 전). 짧아서 출발한 뒤에 걸어서는 못 벗어난다.")] public float rushQuickSeconds = 0.55f;
+        [Min(0f), Tooltip("출발할 때 로봇이 있던 자리에서 이만큼(m) 앞에 멈춘다. 대검을 내뻗은 끝이 그 자리에 닿는 거리다(MS_thrust에서 잰 값: 엉덩이에서 칼끝까지 앞으로 34m).")] public float rushStop = 30f;
+        [Min(0f), Tooltip("닿는 순간 로봇이 그 선에서 옆으로 이만큼(m) 넘게 벗어나 있으면 헛찌른다. 로봇의 걸음(초속 8)으로 날아오는 동안만 걸어서는 조금 모자라고, 출발 전부터 걷고 있어야 넘는다.")] public float rushWidth = 7f;
+        [Min(0f), Tooltip("모아 돌진에 맞았을 때의 피해. 막고 있으면 절반.")] public float rushDamage = 45f;
+        [Min(0f), Tooltip("헛찌른 뒤 달려오던 힘으로 더 미끄러져 나가는 거리(m).")] public float rushOverrun = 22f;
+        [Min(0.1f), Tooltip("헛찌른 뒤 열리는 틈(초).")] public float rushStagger = 3.5f;
 
         [Min(0f), Tooltip("로봇이 맞았을 때의 피해에 곱한다(일격, 큰 내려베기, 돌진 모두).")]
         public float damageScale = 1f;
@@ -314,6 +440,8 @@ namespace Anseong.Skirmish
         [Tooltip("판단의 무작위 씨앗. 같은 씨앗이면 같은 입력에 늘 같은 판이 나온다(테스트, 두 PC).")] public int brainSeed = 20261210;
         [Min(0f), Tooltip("물러났다가 들어오는 패턴에서 물러나는 거리(m).")] public float backstep = 7f;
         [Min(0f), Tooltip("한 묶음 안에서 공격과 공격 사이에 서 있는 시간(초). 짧아야 연속으로 몰아치는 것처럼 보인다.")] public float comboGap = 0.25f;
+        [Tooltip("확인용: 비어 있지 않으면 고르지 않고 이 줄만 되풀이한다(실행 인자 -bossLine).")] public GruntAttack[] onlyLine;
+        [Min(0f), Tooltip("확인용: onlyLine에서 포를 쏠 때 서는 거리(m). 0이면 멀리.")] public float onlyLineRange;
         [Min(0f), Tooltip("유인: 보스가 이만큼(m) 떨어진 곳으로 걸어가서 로봇이 따라오기를 기다린다. 싸움이 싸움터를 옮겨 다니게 된다. 0이면 유인하지 않는다.")] public float lure = 0f;
         [Min(0f), Tooltip("유인해 놓고 기다리는 시간(초). 로봇이 안 오면 돌진으로 들어간다(돌진이 있으면).")] public float lureWait = 4f;
 
@@ -410,7 +538,7 @@ namespace Anseong.Skirmish
         /// <summary>로봇이 지금 옆으로 비켜 있는 거리. 교전 규칙이 매 틱 넣는다(돌진 판정에 쓴다).</summary>
         public float Dodge;
         /// <summary>지금 공격을 막아야 하는 쪽(속임 베기는 숨겨진 답). 큰 내려베기는 어느 쪽이든 된다.</summary>
-        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : Attack == GruntAttack.Slam || Attack == GruntAttack.BigSlam ? PilotSide.Left : PilotSide.Right;
+        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : Attack == GruntAttack.Slam || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Backhand ? PilotSide.Left : PilotSide.Right;
         /// <summary>예고하는 중(팔을 올림, 멈춤, 내려침).</summary>
         public bool Telegraphing => Step == GruntStep.Rise || Step == GruntStep.Hold || Step == GruntStep.Strike;
         /// <summary>P2가 보고 말해 줘야 하는 예고 중. 이 동안에는 자폭 드론을 띄우지 않는다.</summary>
@@ -422,15 +550,43 @@ namespace Anseong.Skirmish
         /// <summary>돌진이 빗나가 로봇을 지나쳐 등을 보이고 있다.</summary>
         public bool Passed => passed;
 
+        /// <summary>지금 치는 줄(문서 7절의 번호). 줄을 고른 순간부터, 첫 일격의 예고 전에도 나온다(자세로 알린다). 시험으로 정해 준 묶음과 되받아치기는 None.</summary>
+        public BossLine Line { get; private set; }
+        /// <summary>지금 줄에서 몇째 일격까지 시작했나(0 = 아직 자세를 잡는 중, 1 = 첫 일격).</summary>
+        public int BeatIndex => chainIndex;
+        /// <summary>지금 일격의 종류(<see cref="Beat.kind"/>).</summary>
+        public byte Kind => planned.Last.kind;
+        /// <summary>줄(문서 7절)로 싸우는 보스인가.</summary>
+        public bool LineMode => Spec.brain && Spec.lines != null && Spec.lines.Length > 0 && (attackList == null || attackList.Length == 0);
+        /// <summary>이번 일격을 몇 단계까지 모으는가(1~3). 모으는 공격(모아 돌진, 줄로 싸울 때의 모아 베기)이 아니면 0. 보스는 어느 단계에서든 푼다.</summary>
+        public int ChargeLevel { get; private set; }
+        /// <summary>지금까지 불이 들어온 단계(0~3). 든 채 버티는 동안 한 단계씩 오른다.</summary>
+        public int ChargeStage => ChargeLevel <= 0 || !Telegraphing ? 0 : Step == GruntStep.Rise ? 0 : Step == GruntStep.Strike ? ChargeLevel
+            : Mathf.Clamp(1 + Mathf.FloorToInt((holdFor * phaseScale - Timer) / Mathf.Max(0.01f, holdFor * phaseScale / ChargeLevel)), 1, ChargeLevel);
+        /// <summary>붉은빛: 쳐낼 수 없는 공격이다(회전 베기, 뛰어 내려찍기, 두 단계 넘게 모은 돌진). 모아 돌진은 둘째 단계의 불이 들어오는 순간부터 붉다.</summary>
+        public bool Red => Telegraphing && !Breaker && (Attack == GruntAttack.Sweep || Attack == GruntAttack.JumpSlam || Attack == GruntAttack.Rush && ChargeStage >= 2);
+        /// <summary>시험, 확인용: 0이 아니면 다음 모으는 공격을 이 단계까지 모은다.</summary>
+        public int ForceCharge;
+        /// <summary>그 줄을 시작하기 전의 자세.</summary>
+        public static BossStance StanceOf(BossLine line) => line == BossLine.Flurry ? BossStance.High : line == BossLine.ShieldBreak ? BossStance.Low
+            : line == BossLine.SweepEnd ? BossStance.Twist : BossStance.Mid;
+
         public static bool IsShot(GruntAttack attack) => attack == GruntAttack.Shot || attack == GruntAttack.ChargedShot;
         /// <summary>포의 조준선이 가리키는 땅 위의 자리(로봇의 발 높이). 겨누는 동안 로봇을 따라오고, 쏘기 직전에 멈춘다.</summary>
         public Vector3 AimPoint { get; private set; }
         /// <summary>지금 포를 겨누고 있다(조준선이 보인다).</summary>
         public bool Aiming => Telegraphing && !Breaker && IsShot(Attack);
         /// <summary>왼팔 포를 들고 있다: 겨누는 중이거나, 방금 쏘고 반동을 받는 중이거나, 다음 발을 쏘려고 든 채 서 있다. 화면이 팔을 내리지 않게 본다.</summary>
-        public bool CannonUp => Aiming || IsShot(Attack) && !Breaker && (Step == GruntStep.Recover || Step == GruntStep.Idle && Ranging);
-        /// <summary>포를 쏘는 묶음이 남아 있다. 이 동안에는 맞붙는 거리가 아니라 <see cref="GruntSpec.shotDistance"/>에 선다.</summary>
-        public bool Ranging => planned.Count > 0 && IsShot(planned.Peek());
+        public bool CannonUp => Aiming || IsShot(Attack) && !Breaker && (Step == GruntStep.Recover || Step == GruntStep.Idle && planned.Count > 0 && IsShot(planned.Peek()));
+        /// <summary>멀리 물러나 서서 하는 공격인가(포, 모아 돌진).</summary>
+        public static bool StandsOff(GruntAttack attack) => IsShot(attack) || attack == GruntAttack.Rush || attack == GruntAttack.Throw;
+        /// <summary>다음에 칠 것이 물러나 서서 하는 공격이다. 이 동안에는 맞붙는 거리가 아니라 <see cref="StandRange"/>에 선다(근접을 치다가 포로 넘어가는 줄이면 여기서 물러난다).</summary>
+        public bool Ranging => planned.Count > 0 && (StandsOff(planned.Peek()) || planned.Peek() == GruntAttack.Quake && Line == BossLine.Quake);
+        /// <summary>다음 공격을 하려고 서는 거리(m).</summary>
+        public float StandRange => planned.Count == 0 ? ShotRange : planned.Peek() == GruntAttack.Rush ? Spec.rushDistance : planned.Peek() == GruntAttack.Quake ? Spec.quakeDistance : ShotRange;
+        /// <summary>지금 줄에서 포를 쏠 때 서는 거리(m). 멀리(<see cref="GruntSpec.shotDistance"/>) 아니면 쏘고 바로 들어오는 줄의 가까운 거리(<see cref="GruntSpec.shotMidDistance"/>).</summary>
+        public float ShotRange => shotRange > 0f ? shotRange : Spec.shotDistance;
+        float shotRange;
         /// <summary>막는 자세를 같은 쪽으로 유지한 시간(초). 교전 규칙이 포탄을 딱 맞춰 받아쳤는지 볼 때 쓴다.</summary>
         public float GuardHeldFor => guardHeldFor;
         int shotsInRow;             // 이번 묶음에서 잇달아 쏜 발 수(조준선을 이어 가고, 세 발마다 쉰다)
@@ -444,7 +600,7 @@ namespace Anseong.Skirmish
         int chainIndex;             // 지금 묶음에서 몇째 일격인가(0 = 첫 일격)
         int pokesRecent;            // 틈 밖에서 두드린 횟수(발차기로 끊을지 정할 때 본다)
         Vector3 leapFrom, leapTo, takeoffRobot;
-        float leapTotal;
+        float leapTotal, leapSpeed;
         bool passed;
         int attackIndex, guardsDone;
         int attacksSeen;        // 한 번이라도 나온 공격(비트)
@@ -549,12 +705,34 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>다음에 칠 묶음을 정해 준다(시험, 확인용). 고르던 묶음은 버린다. 포로 시작하는 묶음이면 먼저 멀리 물러난다.</summary>
-        public void Force(params GruntAttack[] sequence)
+        public void Force(params GruntAttack[] sequence) => ForceAt(0f, sequence);
+
+        /// <summary>같은 것인데 포를 쏠 때 서는 거리를 정해 준다. 0이면 멀리(shotDistance).</summary>
+        public void ForceAt(float range, params GruntAttack[] sequence)
+        {
+            shotRange = Mathf.Max(0f, range);
+            planned.Clear();
+            chainIndex = 0; shotsInRow = 0;
+            Line = BossLine.None; lineFirst = false;
+            foreach (var a in sequence) planned.Enqueue(a);
+            circleLeft = 0f; retreatFor = 0f; lureFor = 0f; skipSettle = false; settling = 0f;
+        }
+
+        /// <summary>같은 것인데 일격마다 박자와 종류를 정해 준다(던지는 물건, 빠른 충격파).</summary>
+        public void ForceBeats(float range, params Beat[] beats)
+        {
+            ForceAt(range);
+            foreach (var b in beats) planned.Enqueue(b);
+        }
+
+        /// <summary>다음에 칠 줄을 정해 준다(시험, 확인용). variants면 2막처럼 끝이 갈린다.</summary>
+        public void ForceLine(BossLine line, bool variants = false)
         {
             planned.Clear();
             chainIndex = 0; shotsInRow = 0;
-            foreach (var a in sequence) planned.Enqueue(a);
             circleLeft = 0f; retreatFor = 0f; lureFor = 0f; skipSettle = false; settling = 0f;
+            Line = line; lineFirst = false;
+            Compose(line, variants, false);
         }
 
         /// <summary>재기동 뒤에 막의 처음 체력에서 다시 시작할 때.</summary>
@@ -569,7 +747,7 @@ namespace Anseong.Skirmish
             return before - Hp;
         }
 
-        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Slam ? PilotSide.Left : PilotSide.Right;
+        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Slam || attack == GruntAttack.Backhand ? PilotSide.Left : PilotSide.Right;
 
         /// <summary>이 상태에서 주먹이 들어가는 비율. 0이면 닿지 않거나 튕긴다.</summary>
         public float PunchMultiplier()
@@ -611,6 +789,7 @@ namespace Anseong.Skirmish
             {
                 Posture = 0f;
                 postureResting = Spec.postureRest;
+                brokeSinceLine = true;
                 Step = GruntStep.Stagger;
                 Timer = Spec.postureStagger;
                 Emit(GruntEventKind.GuardBroken);
@@ -642,6 +821,7 @@ namespace Anseong.Skirmish
                     retreatFor = 0f;
                     // 피한 뒤에는 바로 되받아친다.
                     planned.Clear();
+                    Line = BossLine.None; lineFirst = false; chainIndex = 0;
                     planned.Enqueue(Roll() < 0.5f ? GruntAttack.Slam : GruntAttack.Swing);
                     Timer = Mathf.Max(Timer, 0.75f);
                     Emit(GruntEventKind.Evaded);
@@ -702,10 +882,11 @@ namespace Anseong.Skirmish
                 AimPoint = Vector3.MoveTowards(AimPoint, robot, (Attack == GruntAttack.ChargedShot ? Spec.chargeTrack : Spec.shotTrack) * dt);
 
             // 뛰어 내려찍기와 미끄러져 베기는 내려치는 동안 몸이 실제로 간다(천천히 떠서 빨리 떨어진다 / 빨리 들어와서 선다).
-            if (Step == GruntStep.Strike && !Breaker && leapTotal > 0f && (Attack == GruntAttack.JumpSlam || Attack == GruntAttack.Slide))
+            if (Step == GruntStep.Strike && !Breaker && leapTotal > 0f && Travels(Attack))
             {
                 float k = Mathf.Clamp01(1f - (Timer - dt) / leapTotal);
-                k = Attack == GruntAttack.JumpSlam ? k * k * (3f - 2f * k) : 1f - (1f - k) * (1f - k);
+                // 뛰어 내려찍기는 천천히 떠서 천천히 앉고, 미끄러져 베기는 빨리 들어와서 서고, 모아 돌진은 천천히 떠서 가장 빠를 때 닿는다.
+                k = Attack == GruntAttack.JumpSlam ? k * k * (3f - 2f * k) : Attack == GruntAttack.Rush ? k * k : 1f - (1f - k) * (1f - k);   // 돌아서며 베기도 미끄러져 베기처럼
                 Position = Vector3.Lerp(leapFrom, leapTo, k);
             }
 
@@ -714,13 +895,14 @@ namespace Anseong.Skirmish
             if (staggered && !wasStaggered && Spec.recoil > 0f)
             {
                 recoilDirection = SkirmishMath.Flat(Position - robot);
-                recoilLeft = recoilDirection == Vector3.zero ? 0f : Spec.recoilSeconds;
+                recoilDistance = Spec.recoil;
+                recoilLeft = recoilTotal = recoilDirection == Vector3.zero ? 0f : Spec.recoilSeconds;
             }
             wasStaggered = staggered;
             if (recoilLeft > 0f)
             {
                 float step = Mathf.Min(dt, recoilLeft);
-                float speed = 2f * Spec.recoil / Spec.recoilSeconds * ((recoilLeft - step * 0.5f) / Spec.recoilSeconds);
+                float speed = 2f * recoilDistance / recoilTotal * ((recoilLeft - step * 0.5f) / recoilTotal);
                 Position += recoilDirection * speed * step;
                 recoilLeft -= dt;
             }
@@ -736,6 +918,9 @@ namespace Anseong.Skirmish
                     case GruntStep.Idle:
                         // 자리를 잡을 때까지 기다린다(너무 오래 걸리면 그대로 시작한다).
                         if (lureFor > 0f) { Timer += 0.1f; break; }
+                        // 칠 줄이 없으면(싸움의 첫 줄, 가드를 푼 뒤) 여기서 먼저 고른다. 물러나 서는 줄이면 물러난 뒤에 예고를 시작하게.
+                        if (Spec.brain && planned.Count == 0)
+                            Plan(attackList != null && attackList.Length > 0 ? attackList : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam });
                         if (Spec.plantFeet && !skipSettle && !Settled(robot) && settling < Spec.settleSeconds) { settling += 0.1f; Timer += 0.1f; break; }
                         settling = 0f; skipSettle = false;
                         BeginTelegraph();
@@ -924,7 +1109,7 @@ namespace Anseong.Skirmish
             var away = SkirmishMath.Flat(Position - robot);
             if (away == Vector3.zero) away = Vector3.forward;
             float distance = Held ? Settings.waitDistance : Settings.engageDistance + (Step == GruntStep.Regroup ? Settings.regroupBack : 0f)
-                + (retreatFor > 0f ? Spec.backstep : 0f) + (Ranging ? Mathf.Max(0f, Spec.shotDistance - Settings.engageDistance) : 0f);
+                + (retreatFor > 0f ? Spec.backstep : 0f) + (Ranging ? Mathf.Max(0f, StandRange - Settings.engageDistance) : 0f);
             var p = robot + away * distance;
             p.y = Position.y;
             return p;
@@ -968,6 +1153,10 @@ namespace Anseong.Skirmish
 
         float circleLeft, circleSign = -1f, settling;
         bool skipSettle;
+        /// <summary>줄 안에서 다음 일격이 서 있던 자리에서 바로 들어오는 것이라, 그때까지 걷지 않고 서 있는다.</summary>
+        bool HoldGround => skipSettle && chainIndex > 0 && planned.Count > 0 && FromWhereItStands(planned.Peek());
+        /// <summary>걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 하는 공격(뛰어 내려찍기, 미끄러져 베기, 땅 울림).</summary>
+        static bool FromWhereItStands(GruntAttack attack) => attack == GruntAttack.JumpSlam || attack == GruntAttack.Slide || attack == GruntAttack.Quake || attack == GruntAttack.TurnCut;
 
         /// <summary>보스가 이 점(헬기 자리)에 로봇보다 가까워지는 쪽으로는 돌지 않는다. 헬기 밑으로 들어가면 P2의 눈에서 기수에 가린다.</summary>
         public Vector3? Avoid;
@@ -993,10 +1182,40 @@ namespace Anseong.Skirmish
         // 묶음마다 이동이 딸려 있다: 바로 몰아치기(이동 없음), 옆으로 돌기, 한 발 물러났다 들어오기.
 
         enum MoveStyle { Press, Circle, Back, Lure, Far }
+        /// <summary>줄(묶음) 하나. range는 그 줄에서 포를 쏠 때 서는 거리(0 = 멀리).</summary>
+        struct Combo { public GruntAttack[] attacks; public MoveStyle move; public float pause, weight, range; }
         Vector3 lurePoint;
         float lureFor;
-        readonly Queue<GruntAttack> planned = new Queue<GruntAttack>();
-        readonly List<(GruntAttack[] attacks, MoveStyle move, float pause, float weight)> options = new List<(GruntAttack[], MoveStyle, float, float)>();
+        /// <summary>줄에 남은 일격들. 일격마다 박자와 종류가 딸려 있다(<see cref="Beat"/>).</summary>
+        sealed class BeatQueue
+        {
+            readonly Queue<Beat> queue = new Queue<Beat>();
+            /// <summary>마지막으로 꺼낸 일격(지금 치는 것).</summary>
+            public Beat Last;
+            public int Count => queue.Count;
+            public GruntAttack Peek() => queue.Peek().attack;
+            public Beat PeekBeat() => queue.Peek();
+            public void Enqueue(GruntAttack attack) => queue.Enqueue(new Beat { attack = attack });
+            public void Enqueue(Beat beat) => queue.Enqueue(beat);
+            public GruntAttack Dequeue() { Last = queue.Dequeue(); return Last.attack; }
+            public void Clear() => queue.Clear();
+            /// <summary>맨 앞의 일격을 다른 공격으로 바꾼다(박자는 그대로).</summary>
+            public void ReplaceHead(GruntAttack attack)
+            {
+                var all = queue.ToArray();
+                queue.Clear();
+                all[0].attack = attack;
+                foreach (var b in all) queue.Enqueue(b);
+            }
+        }
+
+        readonly BeatQueue planned = new BeatQueue();
+        readonly List<Combo> options = new List<Combo>();
+        // 줄(문서 7절)
+        readonly List<KeyValuePair<BossLine, float>> lineOptions = new List<KeyValuePair<BossLine, float>>();
+        int linesSeen, flurriesDone, meleeSinceRange, rangeAfter = -1, rushesDone;
+        bool lineFirst, openedSecond, brokeSinceLine;
+        BossLine lastLine;
         uint rng;
         int blocksInRow, whiffsRecent, shakesRecent, thrustsDodged, patternsSinceSwarm = 9, seenThisAct;
         GruntAttack lastLead = (GruntAttack)255, lastHit = (GruntAttack)255;
@@ -1021,8 +1240,19 @@ namespace Anseong.Skirmish
             chainIndex = 0;
             shotsInRow = 0;
             options.Clear();
+            if (Spec.onlyLine != null && Spec.onlyLine.Length > 0)
+            {
+                foreach (var a in Spec.onlyLine) planned.Enqueue(a);
+                shotRange = Spec.onlyLineRange;
+                nextMove = MoveStyle.Press; nextPause = 0.3f;
+                Line = BossLine.None; lineFirst = false;
+                return;
+            }
+            if (LineMode || Spec.onlyDoc != BossLine.None) { PlanLine(); return; }
+            Line = BossLine.None; lineFirst = false;
             var flat = Position - lastRobot; flat.y = 0f;
             bool far = flat.magnitude > Settings.engageDistance + 3f;
+            float range = 0f;
             void Add(float weight, MoveStyle move, float pause, params GruntAttack[] sequence)
             {
                 if (weight <= 0f) return;
@@ -1038,7 +1268,7 @@ namespace Anseong.Skirmish
                 }
                 // 같은 것으로 시작하는 묶음을 연달아 고르지 않는다.
                 if (sequence[0] == lastLead) weight *= 0.35f;
-                options.Add((sequence, move, pause, weight));
+                options.Add(new Combo { attacks = sequence, move = move, pause = pause, weight = weight, range = range });
             }
             // 몰아치기: 왼쪽 오른쪽을 섞어 연달아.
             Add(0.7f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing);
@@ -1088,11 +1318,43 @@ namespace Anseong.Skirmish
             if (Spec.lure > 0f && Spec.plantFeet) Add(0.5f, MoveStyle.Lure, 0.3f, GruntAttack.JumpSlam);
             // 자폭 떼는 가끔만.
             Add(patternsSinceSwarm >= 3 ? 0.35f : 0f, MoveStyle.Back, 0.6f, GruntAttack.CallSwarm);
-            // ── 왼팔 포(2026-12-05). 근접 묶음을 몇 번 친 뒤에 멀리 물러나서 쏜다. 세 발씩 끊어 쏘고 모아 쏘기로 끝낸다. ──
-            float ranged = Patterns > Spec.shotAfterPatterns && patternsSinceShot >= Spec.shotRest ? 0.9f + (far ? 0.6f : 0f) : 0f;
-            Add(ranged, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
-            Add(ranged * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
-            Add(ranged * 0.5f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot);
+            // ── 왼팔 포(2026-12-05). 근접 묶음을 몇 번 친 뒤부터 쓴다. 포만 쏘는 줄은 하나뿐이고, 나머지는 근접과 엮여 있고 마무리가 있다. ──
+            float gun = Patterns > Spec.shotAfterPatterns && patternsSinceShot >= Spec.shotRest ? 1f : 0f;
+            // 물러나서 세 발, 모아 쏘기로 끝낸다(받아치면 긴 틈).
+            Add(gun * (0.45f + (far ? 0.5f : 0f)), MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+            // 베고 빠지며 쏘기: 두 번 베고(막아도 끊기지 않는다) 뒷걸음으로 달려 물러나 두 발, 모아 쏘기로 끝낸다.
+            Add(gun * 0.9f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+            Add(gun * 0.6f, MoveStyle.Press, 0f, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+            // 포로 묶어 두고 뛰어든다: 멀리서 세 발을 쏘고 그 자리에서 뛰어 내려찍는다(뛰어 내려찍기가 있는 막부터).
+            Add(gun * 0.8f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.JumpSlam);
+            // 쏘고 들어오기: 조금만 물러나 두 발을 쏘고, 미끄러져 들어와 베고, 내려쳐서 끝낸다.
+            range = Spec.shotMidDistance;
+            Add(gun * 0.9f, MoveStyle.Far, 0.2f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Slide, GruntAttack.Slam);
+            // 차서 밀어내고 쏘고 들어오기: 틈 밖에서 두드릴수록 자주.
+            Add(gun * (0.4f + 0.4f * pokesRecent), MoveStyle.Press, 0f, GruntAttack.Kick, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Slide);
+            range = 0f;
+            // ── 모아 돌진(2026-12-05). 멀리 물러나 추진기를 모았다가 곧게 들어온다. 포와 같이 "물러나 서는 줄"로 센다. ──
+            // 포로 몰아넣고 돌진: 세 발을 걸어서 피하게 해 놓고, 더 물러나 모았다가 들어온다.
+            Add(gun * 0.9f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Rush);
+            // 돌진하고 그 자리에서 내려친다. 멀리 있으면 더 자주.
+            Add(gun * (0.6f + (far ? 0.6f : 0f)), MoveStyle.Far, 0.3f, GruntAttack.Rush, GruntAttack.Slam);
+            Add(gun * 0.4f, MoveStyle.Far, 0.3f, GruntAttack.Rush);
+            // ── 땅 울림(2026-12-05). 걸어도 물러나도 닿는다. 움직여서 피하는 것들 사이에 섞는다. ──
+            // 물러나서 헛치게 하면 발을 구른다.
+            Add(0.45f + 0.5f * whiffsRecent, MoveStyle.Press, 0.2f, GruntAttack.Quake);
+            // 발을 구르고 바로 벤다(방패를 든 쪽을 다시 골라야 한다).
+            Add(0.5f, MoveStyle.Press, 0f, GruntAttack.Quake, GruntAttack.Swing, GruntAttack.Slam);
+            // 뒤로 빠지게 해 놓고 발을 구른다.
+            Add(0.4f + 0.3f * whiffsRecent, MoveStyle.Circle, 0.2f, GruntAttack.Sweep, GruntAttack.Quake);
+            // 포를 걸어서 피하는 로봇을 땅 울림으로 잡는다. 모아 돌진이 있으면 그 뒤에 들어온다(걷고, 버티고, 다시 걷는다).
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Quake);
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Quake, GruntAttack.Rush);
+            // ── 구조물 던지기(2026-12-05). 물러나서 던진다. 떨어지는 자리를 벗어나게 해 놓고 그다음 것을 넣는다. ──
+            Add(gun * 0.8f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.JumpSlam);
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.Rush);
+            Add(gun * 0.6f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+            // 베고 빠지며 던진다.
+            Add(gun * 0.6f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Throw, GruntAttack.Quake);
 
             if (options.Count == 0)
             {
@@ -1112,13 +1374,189 @@ namespace Anseong.Skirmish
             }
             foreach (var a in chosen.attacks) planned.Enqueue(a);
             nextMove = chosen.move; nextPause = chosen.pause;
+            shotRange = chosen.range;
             lastLead = chosen.attacks[0];
             patternsSinceSwarm = Array.IndexOf(chosen.attacks, GruntAttack.CallSwarm) >= 0 ? 0 : patternsSinceSwarm + 1;
-            patternsSinceShot = IsShot(chosen.attacks[0]) ? 0 : patternsSinceShot + 1;
+            // 포가 든 줄이면(어디에 들었든) 다시 센다.
+            patternsSinceShot = Array.Exists(chosen.attacks, StandsOff) ? 0 : patternsSinceShot + 1;
             // 기억은 조금씩 흐려진다.
             pokesRecent = Mathf.Max(0, pokesRecent - 2);
             whiffsRecent = Mathf.Max(0, whiffsRecent - 1);
             shakesRecent = Mathf.Max(0, shakesRecent - 1);
+        }
+
+        static bool IsRangedLine(BossLine line) => line == BossLine.Barrage || line == BossLine.Wreck || line == BossLine.Quake || line == BossLine.Rush
+                                                   || line == BossLine.ShootIn || line == BossLine.CutShoot || line == BossLine.ShootRush;
+
+        /// <summary>그 줄이 지금 보스 체력에서 풀려 있나.</summary>
+        bool Unlocked(BossLine line)
+        {
+            float hp = MaxHp > 0f ? Hp / MaxHp : 1f;
+            if (Spec.lines != null)
+                foreach (var g in Spec.lines)
+                    if (g.line == line && hp <= g.at + 0.0005f) return true;
+            return false;
+        }
+
+        float LineWeight(BossLine line, bool far)
+        {
+            switch (line)
+            {
+                case BossLine.PushCut: return 0.8f + 0.4f * pokesRecent + (far ? 0.8f : 0f);    // 틈 밖에서 두드리면 차서 끊는다. 물러나 있으면 쫓는다
+                case BossLine.Offbeat: return 0.9f + 0.2f * blocksInRow;
+                case BossLine.ShieldBreak: return 0.8f + 0.3f * blocksInRow;                       // 잘 막으면 막기로는 안 되는 것을
+                case BossLine.SweepEnd: return 0.8f + 0.3f * blocksInRow;
+                case BossLine.Rush: return 1f + (far ? 0.6f : 0f);
+                case BossLine.Quake: return 1f + 0.4f * whiffsRecent;                              // 물러나서 피하면 물러나도 닿는 것을
+                case BossLine.ShootIn: case BossLine.CutShoot: return 1.1f;                   // 포만 따로 쏘는 것보다 근접과 엮은 줄이 먼저다
+                case BossLine.ShootRush: return 0.6f;
+                default: return 1f;
+            }
+        }
+
+        /// <summary>
+        /// 다음 줄을 고른다(문서 7절 "어느 줄이 언제 나오나", 8절). 보스 체력에 따라 풀린 줄 가운데서:
+        /// 2막에 들어선 뒤의 첫 줄은 땅 울림, 난무는 정해진 체력에서 한 번씩, 새로 풀린 줄은 먼저 보여 주고,
+        /// 그 밖에는 근접 줄을 두세 번 친 뒤(또는 자세가 무너졌다 일어선 뒤)에 뒤로 크게 빠져 원거리 줄을 쓴다. 같은 줄을 잇달아 쓰지 않는다.
+        /// </summary>
+        void PlanLine()
+        {
+            float hp = MaxHp > 0f ? Hp / MaxHp : 1f;
+            bool second = hp <= Spec.variantsAt + 0.0005f;
+            var flat = Position - lastRobot; flat.y = 0f;
+            bool far = flat.magnitude > Settings.engageDistance + 6f;
+            if (rangeAfter < 0) rangeAfter = Spec.meleeBeforeRange + (Roll() < 0.5f ? 1 : 0);
+            var pick = Spec.onlyDoc;
+            if (pick == BossLine.None && second && !openedSecond)
+            {
+                openedSecond = true;
+                if (Unlocked(BossLine.Quake)) pick = BossLine.Quake;
+            }
+            if (pick == BossLine.None && Spec.flurryAt != null && flurriesDone < Spec.flurryAt.Length && hp <= Spec.flurryAt[flurriesDone] + 0.0005f && Unlocked(BossLine.Flurry))
+            {
+                flurriesDone++;
+                pick = BossLine.Flurry;
+            }
+            // 새로 풀린 줄(문서의 열 개)은 먼저 보여 준다. 포를 엮은 줄은 섞여 나올 때 처음 보면 된다.
+            if (pick == BossLine.None && Spec.lines != null)
+                foreach (var g in Spec.lines)
+                {
+                    if (g.line == BossLine.Flurry || g.line == BossLine.None || (int)g.line > 10) continue;
+                    if (hp <= g.at + 0.0005f && (linesSeen & (1 << (int)g.line)) == 0) { pick = g.line; break; }
+                }
+            if (pick == BossLine.None)
+            {
+                bool wantRange = meleeSinceRange >= rangeAfter || brokeSinceLine;
+                for (int pass = 0; pass < 3 && lineOptions.Count == 0 && Spec.lines != null; pass++)
+                    foreach (var g in Spec.lines)
+                    {
+                        if (g.line == BossLine.Flurry || g.line == BossLine.None || hp > g.at + 0.0005f) continue;
+                        // 첫 바퀴: 원하는 거리의 줄 가운데 방금 친 것이 아닌 것. 둘째: 거리를 가리지 않는다. 셋째: 아무것이나.
+                        if (pass == 0 && IsRangedLine(g.line) != wantRange) continue;
+                        if (pass < 2 && g.line == lastLine) continue;
+                        lineOptions.Add(new KeyValuePair<BossLine, float>(g.line, LineWeight(g.line, far)));
+                    }
+                float total = 0f;
+                foreach (var o in lineOptions) total += o.Value;
+                float roll = Roll() * total;
+                pick = lineOptions.Count > 0 ? lineOptions[lineOptions.Count - 1].Key : BossLine.LeftRight;
+                foreach (var o in lineOptions)
+                {
+                    roll -= o.Value;
+                    if (roll <= 0f) { pick = o.Key; break; }
+                }
+                lineOptions.Clear();
+            }
+            int bit = 1 << (int)pick;
+            Line = pick;
+            lineFirst = (linesSeen & bit) == 0;
+            linesSeen |= bit;
+            lastLine = pick;
+            brokeSinceLine = false;
+            if (IsRangedLine(pick))
+            {
+                meleeSinceRange = 0;
+                patternsSinceShot = 0;
+                rangeAfter = Spec.meleeBeforeRange + (Roll() < 0.5f ? 1 : 0);
+            }
+            else { meleeSinceRange++; patternsSinceShot++; }
+            Compose(pick, second, far);
+            lastLead = planned.Count > 0 ? planned.Peek() : GruntAttack.Slam;
+            pokesRecent = Mathf.Max(0, pokesRecent - 2);
+            whiffsRecent = Mathf.Max(0, whiffsRecent - 1);
+            shakesRecent = Mathf.Max(0, shakesRecent - 1);
+        }
+
+        /// <summary>
+        /// 줄의 일격들을 대기열에 넣는다(문서 7절의 표). `–`는 바로 이어지고 `…`는 한 박자(<see cref="GruntSpec.beatRest"/>) 쉰다.
+        /// variants(2막)면 줄의 끝이 갈린다. far면 로봇이 멀리 있어서 밀어내고 베기가 차지 않고 미끄러져 들어온다.
+        /// 자루 치기(1번의 끝 갈림)는 동작이 없어서 아직 넣지 않는다.
+        /// </summary>
+        void Compose(BossLine line, bool variants, bool far)
+        {
+            float r = Spec.beatRest;
+            nextMove = MoveStyle.Press; nextPause = 0.2f; shotRange = 0f;
+            void B(GruntAttack attack, float rest = 0f, float hold = 0f, int kind = 0) =>
+                planned.Enqueue(new Beat { attack = attack, rest = rest, hold = hold, kind = (byte)kind });
+            switch (line)
+            {
+                case BossLine.LeftRight:
+                    nextMove = MoveStyle.Circle;
+                    B(GruntAttack.Slam); B(GruntAttack.Swing);
+                    break;
+                case BossLine.PushCut:
+                    if (far) { B(GruntAttack.Slide); B(GruntAttack.Slam); }
+                    else { B(GruntAttack.Kick); B(GruntAttack.Slam, r); }
+                    break;
+                case BossLine.Offbeat:
+                    B(GruntAttack.Slam, 0f, Spec.dragHold); B(GruntAttack.Swing, r, Spec.quickHold); B(GruntAttack.Slam);
+                    break;
+                case BossLine.ShieldBreak:
+                    nextPause = Spec.stanceSeconds;
+                    B(GruntAttack.Swing); B(GruntAttack.LowCut); B(GruntAttack.BigSlam, r);
+                    break;
+                case BossLine.SweepEnd:
+                    nextMove = MoveStyle.Circle; nextPause = Spec.stanceSeconds;
+                    B(GruntAttack.Swing); B(GruntAttack.Backhand);
+                    if (variants && Roll() < 0.4f) B(GruntAttack.Slam, r); else B(GruntAttack.Sweep, r);
+                    break;
+                case BossLine.Flurry:
+                    nextMove = MoveStyle.Back; nextPause = Spec.stanceSeconds * 2f;
+                    B(GruntAttack.Slam); B(GruntAttack.Swing); B(GruntAttack.Slam); B(GruntAttack.Swing, r);
+                    if (Roll() < 0.4f) B(GruntAttack.Sweep, r); else B(GruntAttack.BigSlam, r);
+                    break;
+                case BossLine.Barrage:
+                    nextMove = MoveStyle.Far; nextPause = 0.3f;
+                    for (int i = 0; i < 2 * Mathf.Max(1, Spec.burst); i++) B(GruntAttack.Shot);
+                    B(GruntAttack.ChargedShot);
+                    break;
+                case BossLine.Wreck:
+                    nextMove = MoveStyle.Far; nextPause = 0.3f;
+                    B(GruntAttack.Throw, 0f, 0f, Roll() < 0.5f ? 1 : 0); B(GruntAttack.Throw, r, 0f, Roll() < 0.5f ? 1 : 0); B(GruntAttack.Rush, r);
+                    break;
+                case BossLine.Quake:
+                    nextMove = MoveStyle.Far; nextPause = 0.3f;
+                    B(GruntAttack.Quake); B(GruntAttack.Quake, r, Spec.quickHold, 1); B(GruntAttack.JumpSlam);
+                    break;
+                case BossLine.Rush:
+                    nextMove = MoveStyle.Far; nextPause = 0.3f;
+                    B(GruntAttack.Rush); B(GruntAttack.TurnCut);
+                    break;
+                case BossLine.ShootIn:
+                    nextMove = MoveStyle.Far; shotRange = Spec.shotMidDistance;
+                    B(GruntAttack.Shot); B(GruntAttack.Shot); B(GruntAttack.Slide); B(GruntAttack.Slam);
+                    break;
+                case BossLine.CutShoot:
+                    B(GruntAttack.Swing); B(GruntAttack.Slam); B(GruntAttack.Shot); B(GruntAttack.Shot); B(GruntAttack.ChargedShot);
+                    break;
+                case BossLine.ShootRush:
+                    nextMove = MoveStyle.Far; nextPause = 0.3f;
+                    B(GruntAttack.Shot); B(GruntAttack.Shot); B(GruntAttack.Shot); B(GruntAttack.Rush, r);
+                    break;
+                default:
+                    B(GruntAttack.Slam);
+                    break;
+            }
         }
 
         /// <summary>
@@ -1135,12 +1573,22 @@ namespace Anseong.Skirmish
             if (planned.Count > 0 && IsShot(Attack) && IsShot(planned.Peek()))
             {
                 // 거리는 보스가 정한다: 로봇이 바짝 다가왔으면 쏘던 것을 그만두고 맞붙는다.
+                // 남은 포만 버린다. 줄의 마무리(들어와서 베기)는 그대로 친다.
                 var near = Position - lastRobot; near.y = 0f;
-                if (near.magnitude < Settings.engageDistance + Spec.shotCloseIn) planned.Clear();
+                if (near.magnitude < Settings.engageDistance + Spec.shotCloseIn)
+                    while (planned.Count > 0 && IsShot(planned.Peek())) planned.Dequeue();
             }
             if (planned.Count > 0)
             {
                 circleLeft = 0f; retreatFor = 0f;
+                // 밀어내고 베기의 끝 갈림(2막): 차인 로봇이 멀리 물러나 있으면 내려치지 않고 미끄러져 들어와 벤다.
+                if (Line == BossLine.PushCut && Attack == GruntAttack.Kick && planned.Peek() == GruntAttack.Slam && Hp <= MaxHp * Spec.variantsAt + 0.01f)
+                {
+                    var gap = Position - lastRobot; gap.y = 0f;
+                    if (gap.magnitude > Settings.engageDistance + Mathf.Max(2f, Spec.reachMiss * 0.6f)) planned.ReplaceHead(GruntAttack.Slide);
+                }
+                // 쏘고 나서 들어오는 일격(뛰어 내려찍기, 미끄러져 베기)은 걸어가서 자리를 잡지 않고 쏘던 자리에서 바로 들어온다.
+                if (FromWhereItStands(planned.Peek())) skipSettle = true;
                 if (IsShot(Attack) && IsShot(planned.Peek()))
                 {
                     // 이어 쏘는 발은 자리를 다시 잡지 않고 바로 겨눈다. 세 발마다, 그리고 모아 쏘기 앞에서 한 박자 쉰다.
@@ -1148,7 +1596,7 @@ namespace Anseong.Skirmish
                     bool pause = planned.Peek() == GruntAttack.ChargedShot || shotsInRow % Mathf.Max(1, Spec.burst) == 0;
                     return (pause ? Spec.burstPause : Spec.shotGap) * Tempo;
                 }
-                return Spec.comboGap * Tempo;
+                return (Spec.comboGap + planned.PeekBeat().rest) * Tempo;
             }
             var pool = attackList != null && attackList.Length > 0 ? attackList
                 : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
@@ -1156,8 +1604,8 @@ namespace Anseong.Skirmish
             circleLeft = nextMove == MoveStyle.Circle ? NextCircle() : 0f;
             retreatFor = nextMove == MoveStyle.Back && Spec.plantFeet ? 0.9f : 0f;
             lureFor = 0f;
-            // 뛰어 내려찍기와 미끄러져 베기는 걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 들어온다.
-            if (planned.Count > 0 && (planned.Peek() == GruntAttack.JumpSlam || planned.Peek() == GruntAttack.Slide)) skipSettle = true;
+            // 뛰어 내려찍기와 미끄러져 베기는 걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 들어온다(물러나 서는 줄의 첫 충격파는 물러난 뒤에 한다).
+            if (planned.Count > 0 && FromWhereItStands(planned.Peek()) && !Ranging) skipSettle = true;
             if (nextMove == MoveStyle.Lure)
             {
                 // 로봇에게서 멀어지는 쪽, 왼쪽, 오른쪽 가운데 싸움터 안에서 가장 멀리 갈 수 있는 쪽으로 간다(벽에 막힌 쪽은 고르지 않는다).
@@ -1199,7 +1647,14 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>맞붙는 자리에 거의 와 있나.</summary>
-        bool Settled(Vector3 robot) => lureFor <= 0f && retreatFor <= 0f && Vector3.Distance(Position, StandPoint(robot)) < 1.5f && Mathf.Abs(circleLeft) < 0.5f;
+        bool Settled(Vector3 robot)
+        {
+            if (lureFor > 0f || retreatFor > 0f || Mathf.Abs(circleLeft) >= 0.5f) return false;
+            var stand = StandPoint(robot);
+            // 싸움터 끝에 막혀 더 못 물러나면 거기가 자리다.
+            if (Bounds != null && Ranging) stand = Bounds(stand);
+            return Vector3.Distance(Position, stand) < 1.5f;
+        }
 
         /// <summary>공격 사이의 걸음: 먼저 로봇 둘레를 돌 만큼 돌고(옆걸음), 맞붙는 거리로 다가가거나 물러선다. 걷는 빠르기를 넘지 않는다.</summary>
         void Footwork(float dt, Vector3 robot)
@@ -1207,6 +1662,7 @@ namespace Anseong.Skirmish
             // 피할 때는 평소 걸음의 두 배 가까이로 빠진다. 포를 쏘러 물러날 때는 뒷걸음으로 달린다.
             float step = (Ranging ? Mathf.Max(Spec.footSpeed, Spec.shotBackSpeed) : Spec.footSpeed * (EvadeLeft > 0f ? 1.8f : 1f)) * dt;
             retreatFor = Mathf.Max(0f, retreatFor - dt);
+            if (HoldGround) return;
             if (lureFor > 0f)
             {
                 // 유인: 정해 둔 자리로 걸어가서 로봇이 맞붙는 거리 안으로 올 때까지 기다린다.
@@ -1277,6 +1733,7 @@ namespace Anseong.Skirmish
         {
             telegraphRobot = lastRobot;
             Shake = 0f;
+            ChargeLevel = 0;
             bool follow = false;
             strikeFor = Settings.strikeSeconds;
             var attacks = attackList != null && attackList.Length > 0 ? attackList
@@ -1286,7 +1743,7 @@ namespace Anseong.Skirmish
             {
                 if (planned.Count == 0) Plan(attacks);
                 Attack = planned.Dequeue();
-                seenThisAct |= 1 << (int)Attack;
+                if ((int)Attack < 31) seenThisAct |= 1 << (int)Attack;
                 follow = Spec.comboFlow && chainIndex > 0;
                 chainIndex++;
             }
@@ -1315,38 +1772,69 @@ namespace Anseong.Skirmish
                 case GruntAttack.CallSwarm: holdFor = Spec.swarmHold; break;
                 case GruntAttack.BigSlam:
                     holdFor = Spec.bigHolds != null && Spec.bigHolds.Length > 0 ? Spec.bigHolds[bigCount++ % Spec.bigHolds.Length] : Spec.holdSeconds;
+                    if (Line != BossLine.None || ForceCharge > 0)
+                    {
+                        // 줄 안의 모아 베기: 1막에서는 늘 두 단계, 2막에서는 모으는 단계가 매번 다르다. 많이 모을수록 오래 든다.
+                        ChargeLevel = ForceCharge > 0 ? Mathf.Clamp(ForceCharge, 1, 3) : Hp <= MaxHp * Spec.variantsAt + 0.01f ? 1 + Mathf.Min(2, (int)(Roll() * 3f)) : 2;
+                        if (Spec.bigHolds != null && Spec.bigHolds.Length >= 3)
+                        {
+                            float low = Mathf.Min(Spec.bigHolds[0], Spec.bigHolds[1], Spec.bigHolds[2]), high = Mathf.Max(Spec.bigHolds[0], Spec.bigHolds[1], Spec.bigHolds[2]);
+                            holdFor = ChargeLevel == 1 ? low : ChargeLevel == 3 ? high : Spec.bigHolds[0] + Spec.bigHolds[1] + Spec.bigHolds[2] - low - high;
+                        }
+                    }
                     break;
                 case GruntAttack.Thrust: holdFor = Spec.thrustHold; break;
                 case GruntAttack.Kick: holdFor = Spec.kickHold; break;
                 case GruntAttack.Sweep: holdFor = Spec.sweepHold; break;
                 case GruntAttack.JumpSlam: holdFor = Spec.jumpHold; strikeFor = Spec.jumpSeconds; break;
                 case GruntAttack.Slide: holdFor = Spec.slideHold; strikeFor = Spec.slideSeconds; break;
+                case GruntAttack.TurnCut: holdFor = Spec.slideHold; strikeFor = Spec.slideSeconds; break;
                 case GruntAttack.Shot: holdFor = nextShot ? Spec.shotHoldNext : Spec.shotHold; break;
                 case GruntAttack.ChargedShot: holdFor = Spec.chargeHold; break;
+                case GruntAttack.Rush:
+                    // 모은 정도: 한 단계(흰빛, 짧게 모으고 빠르게 온다)부터 세 단계까지. 처음 나올 때는 두 단계(붉은빛).
+                    ChargeLevel = ForceCharge > 0 ? Mathf.Clamp(ForceCharge, 1, 3) : !LineMode || rushesDone == 0 ? 2 : Roll() < 0.4f ? 1 : Roll() < 0.6f ? 2 : 3;
+                    rushesDone++;
+                    holdFor = Spec.rushStage * ChargeLevel;
+                    strikeFor = ChargeLevel == 1 ? Spec.rushQuickSeconds : Spec.rushSeconds;
+                    break;
+                case GruntAttack.Quake: holdFor = Spec.quakeHold; break;
+                case GruntAttack.Throw: holdFor = Spec.throwHold; break;
                 default: holdFor = Spec.holdSeconds; break;
             }
+            // 박자: 들고 오래 끄는 일격, 바로 나오는 일격.
+            if (Spec.brain && planned.Last.hold > 0f) holdFor *= planned.Last.hold;
+            ForceCharge = 0;
             int bit = 1 << (int)Attack;
-            phaseScale = Mathf.Max(0.1f, TelegraphScale) * Tempo * ((attacksSeen & bit) == 0 ? Mathf.Max(1f, Spec.firstTimeScale) : 1f)
+            // 처음 나올 때는 예고가 길다. 줄로 싸울 때는 줄 단위로(처음 나오는 줄은 일격마다 길다), 아니면 공격 단위로.
+            bool first = Line != BossLine.None ? lineFirst : (attacksSeen & bit) == 0;
+            phaseScale = Mathf.Max(0.1f, TelegraphScale) * Tempo * (first ? Mathf.Max(1f, Spec.firstTimeScale) : 1f)
                          * (nextShot ? Spec.shotTempo : follow && !IsShot(Attack) ? Spec.comboTempo : 1f);
             attacksSeen |= bit;
             Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
             Emit(GruntEventKind.TelegraphStarted);
         }
 
-        /// <summary>내려치기 시작하는 순간: 뛰어 내려찍기는 지금 로봇이 있는 자리를 겨누고, 미끄러져 베기는 맞붙는 거리까지 들어온다.</summary>
+        /// <summary>내려치는 동안 몸이 실제로 가는 공격.</summary>
+        static bool Travels(GruntAttack attack) => attack == GruntAttack.JumpSlam || attack == GruntAttack.Slide || attack == GruntAttack.Rush || attack == GruntAttack.TurnCut;
+
+        /// <summary>내려치기 시작하는 순간: 뛰어 내려찍기는 지금 로봇이 있는 자리를 겨누고, 미끄러져 베기는 맞붙는 거리까지 들어온다. 모아 돌진은 지금 로봇이 있는 자리로 곧게 간다.</summary>
         void BeginStrike()
         {
             leapTotal = 0f;
-            if (Breaker || (Attack != GruntAttack.JumpSlam && Attack != GruntAttack.Slide)) return;
+            if (Breaker || !Travels(Attack)) return;
             var gap = Position - lastRobot; gap.y = 0f;
             var away = gap.sqrMagnitude > 1e-4f ? gap.normalized : Vector3.forward;
             leapFrom = Position;
             takeoffRobot = lastRobot;
             if (Attack == GruntAttack.JumpSlam) leapTo = lastRobot + away * Mathf.Min(Spec.jumpLand, Mathf.Max(gap.magnitude, 1f));
+            else if (Attack == GruntAttack.Rush) leapTo = Position - away * Mathf.Max(0f, gap.magnitude - Spec.rushStop);
             else leapTo = Position - away * Mathf.Clamp(gap.magnitude - Settings.engageDistance, 0f, Spec.slideLunge);
             leapTo.y = Position.y;
             if (Bounds != null) leapTo = Bounds(leapTo);
             leapTotal = Mathf.Max(0.02f, Timer);
+            // 천천히 떠서 점점 빨라졌을 때 닿는 순간의 빠르기(m/s).
+            leapSpeed = 2f * Vector3.Distance(leapFrom, leapTo) / leapTotal;
         }
 
         /// <summary>헛쳐서 열린 틈: 튕겨난 것이 아니므로 뒤로 밀려나지 않는다.</summary>
@@ -1361,7 +1849,7 @@ namespace Anseong.Skirmish
         void Impact(bool guarding, PilotSide guardSide)
         {
             var s = Settings;
-            if (leapTotal > 0f && !Breaker && (Attack == GruntAttack.JumpSlam || Attack == GruntAttack.Slide)) { Position = leapTo; leapTotal = 0f; }
+            if (leapTotal > 0f && !Breaker && Travels(Attack)) { Position = leapTo; leapTotal = 0f; }
             bool chained = Spec.comboFlow && planned.Count > 0;
             float recover = (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
             if (Breaker)
@@ -1379,8 +1867,16 @@ namespace Anseong.Skirmish
                 Emit(GruntEventKind.CannonFired, charged ? 1f : 0f);
                 return;
             }
+            if (Attack == GruntAttack.Quake || Attack == GruntAttack.Throw)
+            {
+                // 충격과 구조물은 교전 규칙이 실제로 보낸다. 맞았는지는 거기서 본다.
+                Enter(GruntStep.Recover, recover);
+                Emit(Attack == GruntAttack.Quake ? GruntEventKind.QuakeStruck : GruntEventKind.Thrown);
+                return;
+            }
             // 물러나 있으면 대검이 닿지 않는다. 피해도 없고 틈도 없다(틈은 막아야 난다).
-            if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Kick || Attack == GruntAttack.Slide) && OutOfReach())
+            if ((Attack == GruntAttack.Slam || Attack == GruntAttack.Swing || Attack == GruntAttack.BigSlam || Attack == GruntAttack.Kick || Attack == GruntAttack.Slide
+                 || Attack == GruntAttack.LowCut || Attack == GruntAttack.Backhand || Attack == GruntAttack.TurnCut) && OutOfReach())
             {
                 Enter(GruntStep.Recover, recover);
                 Emit(GruntEventKind.Whiffed);
@@ -1419,6 +1915,37 @@ namespace Anseong.Skirmish
                     Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     Emit(GruntEventKind.RobotHit, Spec.thrustDamage * Spec.damageScale);
                     return;
+                case GruntAttack.Rush:
+                {
+                    // 출발할 때 로봇이 있던 자리로 곧게 왔다. 그 선에서 옆으로 벗어나 있으면 헛찌르고, 달려오던 힘으로 미끄러져 나가 멈춘다(긴 틈).
+                    var lane = SkirmishMath.Flat(takeoffRobot - leapFrom);
+                    var moved = lastRobot - takeoffRobot; moved.y = 0f;
+                    float aside = lane == Vector3.zero ? 0f : Mathf.Abs(Vector3.Dot(moved, Vector3.Cross(Vector3.up, lane)));
+                    if (aside > Spec.rushWidth)
+                    {
+                        planned.Clear();
+                        passed = true;
+                        Step = GruntStep.Stagger;
+                        Timer = Spec.rushStagger;
+                        recoilDirection = lane;
+                        recoilDistance = Spec.rushOverrun;
+                        recoilLeft = recoilTotal = Mathf.Clamp(leapSpeed > 1f ? 2f * Spec.rushOverrun / leapSpeed : 0.6f, 0.4f, 1.5f);
+                        Emit(GruntEventKind.ThrustPassed);
+                        return;
+                    }
+                    // 한 단계만 모은 것(흰빛)은 닿는 순간 쳐내면 튕겨난다. 두 단계부터(붉은빛)는 쳐낼 수 없다.
+                    if (ChargeLevel <= 1 && guarding && guardHeldFor <= s.perfectWindow)
+                    {
+                        planned.Clear();
+                        Enter(GruntStep.Stagger, Spec.bigStagger);
+                        Emit(GruntEventKind.PerfectBlocked);
+                        return;
+                    }
+                    // 많이 모을수록 세다(한 단계 0.75배, 두 단계 1배, 세 단계 1.25배). 맞히거나 막혔으면 줄이 이어진다(돌아서며 가로 베기).
+                    Enter(GruntStep.Recover, recover);
+                    Emit(GruntEventKind.RobotHit, Spec.rushDamage * Spec.damageScale * (0.5f + 0.25f * Mathf.Max(1, ChargeLevel)) * (guarding ? 0.5f : 1f));
+                    return;
+                }
                 case GruntAttack.Kick:
                     // 어느 쪽으로든 막으면 된다. 막아도 틈은 나지 않는다(다음 일격이 바로 온다).
                     Enter(GruntStep.Recover, (chained ? Spec.comboRecover : s.recoverSeconds * 0.6f) * Tempo);
@@ -1487,7 +2014,7 @@ namespace Anseong.Skirmish
 
         /// <summary>다음 단계로 넘어간다. 지난 단계에서 넘친 시간은 새 단계에서 뺀다.</summary>
         bool wasStaggered;
-        float recoilLeft;
+        float recoilLeft, recoilTotal = 1f, recoilDistance;
         Vector3 recoilDirection;
 
         void Enter(GruntStep step, float seconds)

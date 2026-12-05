@@ -130,7 +130,9 @@ namespace Anseong.Tests
             server.SubmitHit(new HitReport { Side = R, Kind = PunchKind.Jab, StrikeId = 1 }, 0.0, events);
             Assert.AreEqual(1, server.Snapshot.ComboStep);
 
-            server.SetGuard(R, true);
+            // 방패 하나로 양쪽 막기(M4-03): 막는 팔은 왼팔이고, 왼팔이 덮은 쪽만 막힌다.
+            server.SetGuard(L, true);
+            server.SetGuardCover(L, R);
             var blocked = server.ResolveBossStrike(BossCounter.RightGuard, R, 6f, (int)BossAttackKind.PunchRight, 0.5, events);
             Assert.AreEqual(DefenseResult.Blocked, blocked);
             Assert.AreEqual(1, server.Snapshot.ComboStep, "막으면 연계 유지");
@@ -141,9 +143,19 @@ namespace Anseong.Tests
             Assert.AreEqual(DefenseResult.Hit, hit);
             Assert.AreEqual(94f, server.Snapshot.PilotHealth, 1e-4f);
             Assert.AreEqual(0, server.Snapshot.ComboStep, "맞으면 연계 끝");
-            Assert.IsTrue(events.Any(e => e.Cue == CombatCue.GuardFail), "반대 팔만 들고 있었음");
+            Assert.IsTrue(events.Any(e => e.Cue == CombatCue.GuardFail), "방패가 반대쪽을 덮고 있었음");
             Assert.IsTrue(events.Any(e => e.Cue == CombatCue.PilotHit && Mathf.Approximately(e.Damage, 6f)));
             Assert.IsTrue(events.Any(e => e.Cue == CombatCue.ComboBroken && e.Break == ComboBreak.Damaged));
+        }
+
+        [Test]
+        public void Authority_OldRule_EachArmBlocksItsOwnSide()
+        {
+            // 방패 규칙을 끄면 예전 규칙: 들어오는 쪽 팔을 들어야 막힌다.
+            var server = new CombatAuthority(new CombatResolver()) { ShieldBothSides = false };
+            server.SetGuard(R, true);
+            Assert.AreEqual(DefenseResult.Blocked, server.ResolveBossStrike(BossCounter.RightGuard, R, 6f, (int)BossAttackKind.PunchRight, 0.5, null));
+            Assert.AreEqual(DefenseResult.Hit, server.ResolveBossStrike(BossCounter.LeftGuard, L, 6f, (int)BossAttackKind.PunchLeft, 0.8, null));
         }
 
         [Test]
@@ -157,9 +169,9 @@ namespace Anseong.Tests
             machine.Immediate = e =>
             {
                 if (e.Type != BossEventType.Impact) return;
-                // 오른팔만 들고 있음: 오른쪽 타(0·2)만 막힌다.
-                server.SetGuard(R, true);
-                server.SetGuard(L, false);
+                // 방패(왼팔)가 오른쪽만 덮고 있음: 오른쪽 타(0·2)만 막힌다.
+                server.SetGuard(L, true);
+                server.SetGuardCover(L, R);
                 var r = server.ResolveBossStrike(spec.counter, e.Side, spec.failDamage, (int)spec.kind, e.Time, events);
                 results.Add(r);
                 machine.ReportOutcome(DefenseRules.IsSuccess(r));

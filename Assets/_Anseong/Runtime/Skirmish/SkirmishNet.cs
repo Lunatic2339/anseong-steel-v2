@@ -45,7 +45,8 @@ namespace Anseong.Skirmish
         public float GruntHp, GruntTimer;
         public byte GruntStep, GruntAttack, GruntsDown;
         public bool ShieldOpen, ShieldBroken, SwordBroken;
-        public byte Act, GruntSide;
+        public byte Act, GruntSide, GruntLine, GruntBeat, GruntKind, GruntCharge;
+        public bool GruntRed;
         public float GruntImpactIn, CannonJam, SideStep, GruntPosture, GruntBlock, GruntShake, DashCool, MechTurn;
         public byte Finale;
         public float FinaleProgress;
@@ -92,6 +93,7 @@ namespace Anseong.Skirmish
             s.SerializeValue(ref BackIndex); s.SerializeValue(ref BackPosition); s.SerializeValue(ref BackStep); s.SerializeValue(ref RebootsLeft);
             s.SerializeValue(ref WeakTimer); s.SerializeValue(ref WeakPoint); s.SerializeValue(ref MarkTimer); s.SerializeValue(ref GunnerMark); s.SerializeValue(ref HeliPost); s.SerializeValue(ref HeliMoved);
             s.SerializeValue(ref SwordBroken); s.SerializeValue(ref Act); s.SerializeValue(ref GruntSide);
+            s.SerializeValue(ref GruntLine); s.SerializeValue(ref GruntBeat); s.SerializeValue(ref GruntKind); s.SerializeValue(ref GruntCharge); s.SerializeValue(ref GruntRed);
             s.SerializeValue(ref GruntImpactIn); s.SerializeValue(ref CannonJam); s.SerializeValue(ref SideStep);
             s.SerializeValue(ref GruntPosture); s.SerializeValue(ref GruntBlock); s.SerializeValue(ref GruntShake); s.SerializeValue(ref DashCool); s.SerializeValue(ref MechTurn);
             s.SerializeValue(ref Finale); s.SerializeValue(ref FinaleProgress);
@@ -138,6 +140,7 @@ namespace Anseong.Skirmish
                 BackIndex = (sbyte)st.backIndex, BackPosition = st.backPosition, BackStep = (byte)st.backStep, RebootsLeft = (byte)st.rebootsLeft,
                 WeakTimer = st.weakTimer, WeakPoint = st.weakPoint, MarkTimer = st.markTimer, GunnerMark = st.gunnerMark, HeliPost = st.heliPost, HeliMoved = st.heliMoved,
                 SwordBroken = st.swordBroken, Act = (byte)st.act, GruntSide = (byte)st.gruntSide,
+                GruntLine = (byte)st.gruntLine, GruntBeat = st.gruntBeat, GruntKind = st.gruntKind, GruntCharge = st.gruntCharge, GruntRed = st.gruntRed,
                 GruntImpactIn = st.gruntImpactIn, CannonJam = st.cannonJam, SideStep = st.sideStep,
                 GruntPosture = st.gruntPosture, GruntBlock = st.gruntBlock, GruntShake = st.gruntShake, DashCool = st.dashCool, MechTurn = st.mechTurn,
                 Finale = (byte)st.finale, FinaleProgress = st.finaleProgress, FinaleMech = st.finaleMech, FinaleGunner = st.finaleGunner,
@@ -179,6 +182,7 @@ namespace Anseong.Skirmish
             st.backIndex = BackIndex; st.backPosition = BackPosition; st.backStep = (GruntStep)BackStep; st.rebootsLeft = RebootsLeft;
             st.weakTimer = WeakTimer; st.weakPoint = WeakPoint; st.markTimer = MarkTimer; st.gunnerMark = GunnerMark; st.heliPost = HeliPost; st.heliMoved = HeliMoved;
             st.swordBroken = SwordBroken; st.act = Act; st.gruntSide = (Anseong.Pilot.PilotSide)GruntSide;
+            st.gruntLine = (BossLine)GruntLine; st.gruntBeat = GruntBeat; st.gruntKind = GruntKind; st.gruntCharge = GruntCharge; st.gruntRed = GruntRed;
             st.gruntImpactIn = GruntImpactIn; st.cannonJam = CannonJam; st.sideStep = SideStep;
             st.gruntPosture = GruntPosture; st.gruntBlock = GruntBlock; st.gruntShake = GruntShake; st.dashCool = DashCool; st.mechTurn = MechTurn;
             st.finale = (FinaleStep)Finale; st.finaleProgress = FinaleProgress; st.finaleMech = FinaleMech; st.finaleGunner = FinaleGunner;
@@ -232,12 +236,19 @@ namespace Anseong.Skirmish
         {
             if (st.GruntAlive && st.finale != FinaleStep.None)
             {
-                // 마무리: 화면이 시키는 대로 한다(막기, 그다음 주먹).
+                // 마무리: 화면이 시키는 대로 한다. 멀면 걸어 들어가고, 막고, 가슴을 치고(1인 게임), 왼팔로 붙든 채 주먹을 낸다.
+                var toBoss = st.gruntPosition - st.mech;
+                toBoss.y = 0f;
+                bool one = s.singlePlayer;
                 return new MechInput
                 {
-                    guard = st.finale == FinaleStep.Catch, guardDirection = st.gruntPosition - st.mech, guardSide = Anseong.Pilot.PilotSide.Left,
+                    move = one && !SkirmishSession.FinaleNear(st, s) ? toBoss.normalized : Vector3.zero,
+                    guard = st.finale == FinaleStep.Catch || one && st.finale == FinaleStep.Together,
+                    guardDirection = st.gruntPosition - st.mech, guardSide = Anseong.Pilot.PilotSide.Left,
                     aim = (SkirmishSession.GruntCenter(st, s) - SkirmishSession.Gun(st, s)).normalized,
-                    punchSeq = Mathf.FloorToInt(st.elapsed / 0.2f), punchDamage = st.finale == FinaleStep.Together ? 25f : 0f,
+                    // 사람이 주먹을 내는 빠르기(0.6초에 한 번)로 친다.
+                    punchSeq = Mathf.FloorToInt(st.elapsed / 0.15f),
+                    punchDamage = st.finale == FinaleStep.Together || one && st.finale == FinaleStep.Open ? 25f : 0f,
                 };
             }
             if (st.GruntAlive)
@@ -271,9 +282,22 @@ namespace Anseong.Skirmish
                     guard = chargedShell ? !good || eta <= 0.2f : telegraph && attack == GruntAttack.ChargedShot ? !good : true;
                 }
                 bool step = good && telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
+                // 모아 돌진: 잘할 때는 빛깔을 본다. 붉은빛이 되면 그때부터 옆으로 걷고(출발 전부터 걷고 있어야 벗어난다), 흰빛인 채로 오면 닿는 순간 쳐낸다. 못할 때는 미리 막아 절반을 맞는다.
+                bool rush = telegraph && attack == GruntAttack.Rush;
+                bool rushWalk = rush && good && st.gruntRed;
+                if (rush) guard = rushWalk ? false : !good || st.gruntImpactIn <= 0.2f;
+                var sideways = Vector3.Cross(Vector3.up, toGrunt.normalized) * (Chance(st, 8, 0.5f) ? 1f : -1f);
                 bool atShell = incoming != null && !telegraph;
                 // 보스가 멀어지면(유인, 밀려남) 걸어서 따라간다. 내려치는 순간에는 서 있는다.
-                bool follow = st.gruntStep != GruntStep.Strike && st.gruntStep != GruntStep.Approach && toGrunt.magnitude > s.grunt.engageDistance + 3f;
+                // 땅 울림: 예고부터 충격이 지나갈 때까지 방패를 든다. 던진 구조물: 잘할 때는 떨어지는 동안 옆으로 걸어 벗어나고, 못할 때는 막아서 절반을 맞는다.
+                bool wave = telegraph && attack == GruntAttack.Quake || st.shells.Any(x => x.kind == ShellKind.Shockwave);
+                bool wreck = st.shells.Any(x => x.kind == ShellKind.Wreck);
+                // 던진 파이프는 방패로 받는다.
+                bool pipe = st.shells.Any(x => x.kind == ShellKind.Pipe);
+                if (wave || pipe) guard = true;
+                else if (wreck) guard = !good;
+                bool wreckWalk = wreck && good && !wave;
+                bool follow = !rush && st.gruntStep != GruntStep.Strike && st.gruntStep != GruntStep.Approach && toGrunt.magnitude > s.grunt.engageDistance + 3f;
                 // 세 번에 한 번쯤은 보통 일격을 막지 않고 뒤로 확 빠져서 헛치게 한다(빠지기가 있는 장면에서만).
                 bool dash = s.dashDistance > 0f && good && telegraph && (attack == GruntAttack.Slam || attack == GruntAttack.Swing)
                             && st.gruntImpactIn <= 0.45f && Chance(st, 5, 0.34f);
@@ -283,7 +307,8 @@ namespace Anseong.Skirmish
                 return new MechInput
                 {
                     dash = dash,
-                    move = walk || follow && !dash ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
+                    move = wreckWalk ? sideways : rushWalk ? sideways
+                        : walk || follow && !dash ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                     guard = guard,
                     guardDirection = atShell ? incoming.position - SkirmishSession.Chest(st, s) : st.gruntPosition - st.mech,
                     // 실수: 반대쪽으로 막는다.
@@ -295,10 +320,11 @@ namespace Anseong.Skirmish
             }
             if (st.stage == SceneStage.Setup)
             {
-                // 준비: 왼쪽으로 막고, 오른쪽으로 막고, 검을 휘두르고, 옆으로 한 걸음.
+                // 준비: 왼쪽으로 막고, 오른쪽으로 막고, 검을 휘두르고, 옆으로 한 걸음, 뒤로 확 빠지기.
                 float t = st.stageTimer;
                 return new MechInput
                 {
+                    dash = t > 5f && t < 5.3f,
                     guard = t < 2f, guardDirection = Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward,
                     guardSide = t < 1f ? Anseong.Pilot.PilotSide.Left : Anseong.Pilot.PilotSide.Right,
                     punchSeq = t > 2f ? 1 : 0, punchDamage = 25f,
