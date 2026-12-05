@@ -14,7 +14,7 @@ namespace Anseong.EditorTools
     /// 값은 키 35m 기준의 m. 칸: 길이(초), 두 발이 다 붙어 있던 시간의 비율, 왼발·오른발 각각 붙어 있던 비율,
     /// 뒤꿈치만 들린 비율(왼, 오른), 통째로 뜬 비율(왼, 오른), 붙어 있는 동안 발이 움직인 범위(왼, 오른: 크면 미끄러진 것), 몸통이 원래 나가는 거리.
     /// 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 동작을 고른다.
-    /// -executeMethod Anseong.EditorTools.BossMotionFeet.Run  →  Logs/boss-feet.tsv
+    /// -executeMethod Anseong.EditorTools.BossMotionFeet.Run  →  Logs/boss-feet.tsv (환경 변수 BOSS_MOTION_OUT으로 바꿈)
     /// </summary>
     public static class BossMotionFeet
     {
@@ -126,7 +126,9 @@ namespace Anseong.EditorTools
                 }
                 Object.DestroyImmediate(model);
                 Directory.CreateDirectory("Logs");
-                File.WriteAllLines("Logs/boss-feet.tsv", lines);
+                // 두 세션이 같이 잴 때 서로의 결과를 덮지 않도록 BOSS_MOTION_OUT으로 결과 파일을 바꿀 수 있다.
+                string outPath = System.Environment.GetEnvironmentVariable("BOSS_MOTION_OUT");
+                File.WriteAllLines(string.IsNullOrEmpty(outPath) ? "Logs/boss-feet.tsv" : outPath, lines);
                 EditorApplication.Exit(0);
             }
             catch (System.Exception e)

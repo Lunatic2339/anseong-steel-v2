@@ -62,6 +62,22 @@ MOTIONS = {
     'clash_press': (4, 'A heavy giant presses a two-handed sword downward against strong resistance in front of its chest, leaning '
                        'its whole weight forward over its hands, pushing down in heavy pulses, feet digging in and sliding back '
                        'slightly, facing forward the whole time.'),
+    # 셋째 판(2026-12-05): 땅 울림(stomp, plunge)과 발을 떼지 않는 근접 공격 둘(slam_planted, sweep_planted).
+    # 근접 공격은 팀원이 만든다(team-handoff-20261204/동작-다듬기). slam_planted, sweep_planted 는 받아만 두고 게임에 넣지 않는다.
+    'slam_planted': (3, 'A heavy giant holding a two-handed sword lifts it straight up above its head with both arms, leaning back '
+                        'slightly, then swings it straight down in front of its body to the ground, the whole upper body bending '
+                        'forward with the blow, then straightens up to standing. Feet planted wide, feet do not move, facing '
+                        'forward the whole time.'),
+    'sweep_planted': (3, 'A heavy giant holding a two-handed sword winds the blade back to its right side by twisting its torso, '
+                         'then sweeps it horizontally in a wide flat arc from right to left at waist height, torso twisting with '
+                         'the swing, then returns to standing. Feet planted wide, feet do not move, hips keep facing forward, it '
+                         'does not turn around.'),
+    'stomp': (2.5, 'A heavy giant lifts its RIGHT knee high, then stomps the right foot down hard on the ground in front of it, '
+                   'the whole body dropping with the impact and knees bending, arms jolting, then stands up straight again. The '
+                   'left foot does not move. Facing forward.'),
+    'plunge': (3.5, 'A heavy giant lifts a two-handed sword high in front of its chest with the blade pointing down, then drives '
+                    'it straight down into the ground in front of its feet, dropping its weight and bending its knees, leans on '
+                    'it for a moment, then pulls it out and stands up. Feet planted wide, feet do not move, facing forward.'),
 }
 
 

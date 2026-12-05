@@ -12,7 +12,7 @@ namespace Anseong.EditorTools
     /// 값은 키 35m 기준의 m. x = 보스의 오른쪽, y = 높이, z = 앞. 발은 오른발 끝(발차기용).
     /// 끝의 세 칸(cannon_x, y, z)은 왼팔뚝이 가리키는 방향이다(왼팔 포의 방향. z가 1에 가까우면 앞을 겨눈 것).
     /// 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 동작을 고른다.
-    /// -executeMethod Anseong.EditorTools.BossMotionBlade.Run  →  Logs/boss-blade.txt
+    /// -executeMethod Anseong.EditorTools.BossMotionBlade.Run  →  Logs/boss-blade.txt (환경 변수 BOSS_MOTION_OUT으로 바꿈)
     /// </summary>
     public static class BossMotionBlade
     {
@@ -64,7 +64,9 @@ namespace Anseong.EditorTools
                 }
                 Object.DestroyImmediate(model);
                 Directory.CreateDirectory("Logs");
-                File.WriteAllLines("Logs/boss-blade.txt", lines);
+                // 두 세션이 같이 잴 때 서로의 결과를 덮지 않도록 BOSS_MOTION_OUT으로 결과 파일을 바꿀 수 있다.
+                string outPath = System.Environment.GetEnvironmentVariable("BOSS_MOTION_OUT");
+                File.WriteAllLines(string.IsNullOrEmpty(outPath) ? "Logs/boss-blade.txt" : outPath, lines);
                 EditorApplication.Exit(0);
             }
             catch (System.Exception e)
