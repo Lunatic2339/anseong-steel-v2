@@ -975,6 +975,12 @@ namespace Anseong.Skirmish
 
         /// <summary>보스가 다음에 칠 묶음을 정해 준다(시험, 확인용).</summary>
         public void ForceBossPattern(params GruntAttack[] sequence) { if (grunt != null && grunt.Alive) grunt.Force(sequence); }
+        /// <summary>보스가 지금 치는 줄에 남은 공격의 수(확인용).</summary>
+        public int BossPlannedLeft => grunt != null ? grunt.PlannedLeft : 0;
+        /// <summary>보스가 지금까지 고른 줄의 수(확인용).</summary>
+        public int BossPatterns => grunt != null ? grunt.Patterns : 0;
+        /// <summary>같은 것인데 포를 쏠 때 서는 거리를 정해 준다(0 = 멀리).</summary>
+        public void ForceBossLine(float range, params GruntAttack[] sequence) { if (grunt != null && grunt.Alive) grunt.ForceAt(range, sequence); }
 
         /// <summary>보스의 왼팔 포구(규칙이 쓰는 어림 자리: 가슴 높이, 로봇 쪽으로 10, 보스의 왼쪽으로 6).</summary>
         Vector3 BossMuzzle()

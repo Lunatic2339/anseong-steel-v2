@@ -71,13 +71,28 @@ namespace Anseong.Skirmish
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
         }
 
-        /// <summary>실행 인자 -bossOnly Shot,ChargedShot: 보스가 그 공격만 쓴다(패턴 하나만 따로 볼 때). 포는 처음부터 쓰고 쉬지 않는다.</summary>
+        /// <summary>
+        /// 실행 인자 -bossOnly Shot,ChargedShot: 보스가 그 공격만 쓴다(패턴 하나만 따로 볼 때). 포는 처음부터 쓰고 쉬지 않는다.
+        /// 실행 인자 -bossLine Shot,Shot,Slide,Slam [-bossLineRange 36]: 고르지 않고 그 줄만 되풀이한다(줄 하나를 따로 볼 때).
+        /// </summary>
         void ApplyBossOnly()
         {
-            var only = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-bossOnly");
-            if (string.IsNullOrEmpty(only) || settings.grunts == null) return;
-            var list = new List<GruntAttack>();
-            foreach (var word in only.Split(',')) if (System.Enum.TryParse(word.Trim(), true, out GruntAttack attack)) list.Add(attack);
+            if (settings.grunts == null) return;
+            var args = System.Environment.GetCommandLineArgs();
+            List<GruntAttack> Parse(string words)
+            {
+                var found = new List<GruntAttack>();
+                if (!string.IsNullOrEmpty(words))
+                    foreach (var word in words.Split(',')) if (System.Enum.TryParse(word.Trim(), true, out GruntAttack attack)) found.Add(attack);
+                return found;
+            }
+            var line = Parse(SessionRules.ArgValue(args, "-bossLine"));
+            if (line.Count > 0)
+            {
+                float.TryParse(SessionRules.ArgValue(args, "-bossLineRange"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float range);
+                foreach (var wave in settings.grunts) { wave.spec.onlyLine = line.ToArray(); wave.spec.onlyLineRange = range; }
+            }
+            var list = Parse(SessionRules.ArgValue(args, "-bossOnly"));
             if (list.Count == 0) return;
             foreach (var wave in settings.grunts)
             {
