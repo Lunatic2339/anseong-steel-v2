@@ -95,6 +95,43 @@ MOTIONS = {
                            'body leaning in and trembling. Then the left arm is blasted upward and back over its shoulder, the '
                            'torso whips back, and it slowly swings the arm back down to its side. Feet planted wide, feet do not '
                            'move, facing forward. The RIGHT arm stays low at its side.'),
+    # 다섯째 판(2026-12-05): docs/기획-보스전.md 에 있는데 팀원 의뢰에 없는 것. 땅 울림은 "대검을 거꾸로 쥐고 머리 위로 들었다가 땅을 침"이 기획이다.
+    'ground_strike': (3, 'A heavy giant grips a long vertical pole with both hands stacked in front of its face, lifts both hands '
+                         'high above its head, then rams both hands straight down to knee height in front of its body, torso '
+                         'bending forward and knees sinking with the impact, then slowly straightens up. Both feet stay flat on '
+                         'the ground the whole time, no jump, no hop, no step. Facing forward.'),
+    'parried_left': (2.5, 'A heavy giant stands facing forward when its right arm is suddenly knocked hard across its body to its '
+                          'LEFT side: the right arm flies across the chest to the left, the torso twists to the left and bends, '
+                          'it sways heavily for a moment, then pulls the arm back and squares up. Feet planted wide, feet do '
+                          'not move, it keeps facing forward.'),
+    'parried_down': (2.5, 'A heavy giant swings its right arm upward from low in front of it, but the arm is violently knocked '
+                          'downward: the right arm is slammed down toward the ground, the torso folds forward and drops, it '
+                          'catches itself, then straightens up to standing. Feet planted wide, feet do not move, facing forward.'),
+    'block_press': (2.5, 'A heavy giant swings its right arm down in front of it and the arm stops dead against something solid '
+                         'at chest height. It leans its whole weight in and shoves down once more, harder, shoulders driving '
+                         'forward, then pulls the arm back and stands. Feet planted wide, feet do not move, facing forward.'),
+    'whiff_stuck': (3.5, 'A heavy giant swings both hands down hard into the ground in front of its feet and ends bent far '
+                         'forward with both hands stuck low. It tugs upward twice, straining, then wrenches both hands free up '
+                         'to chest height, rocking back, and stands up straight. Feet planted wide, feet do not move, facing '
+                         'forward.'),
+    'stance_high': (3.5, 'A heavy giant swings its right arm in one big slow circle over its head as if whirling a huge sword, '
+                         'then stops with the right hand high above its right shoulder, leans its chest forward and roars with '
+                         'its whole body shaking. Feet planted wide, feet do not move, facing forward.'),
+    'stance_low': (3, 'A heavy giant lowers its right hand down and back beside its right leg as if resting a huge sword tip on '
+                      'the ground behind it, bends its knees into a low wide stance, turns its left shoulder forward, then '
+                      'leans forward slowly dragging the right hand along. Feet planted wide, feet do not move, facing forward.'),
+    'pommel': (2, 'A heavy giant pulls its right fist back to its right hip, then drives the fist straight forward in one short '
+                  'hard jab at chest height, shoulder and torso driving in behind it, then pulls the fist back and stands. '
+                  'Feet planted wide, feet do not move, facing forward.'),
+    'turn_slash': (2.5, 'A heavy giant stands with its right arm stretched forward. It spins around to its left to face the '
+                        'opposite direction while swinging the right arm in one wide flat horizontal arc at chest height, torso '
+                        'whipping around, and ends standing braced facing backward with the arm out to the side.'),
+    'run_slam': (3.5, 'A heavy giant runs forward three heavy steps, raises both hands together high above its head, and smashes '
+                      'both hands straight down in front of its body, bending forward with its whole weight, then stays bent '
+                      'forward pressing down hard.'),
+    'rip_out': (3, 'A heavy giant reaches forward with its LEFT hand at chest height and grabs something fixed in front of it, '
+                   'braces its legs, leans back and wrenches it free with one hard pull, rocking back as it comes loose, and '
+                   'ends holding it in the left hand beside its hip. Feet planted wide, feet do not move, facing forward.'),
 }
 
 
