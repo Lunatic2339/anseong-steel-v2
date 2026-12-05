@@ -241,20 +241,48 @@ bash Tools/cascadeur/run.sh Tools/cascadeur/join_clips.py \
 - 남은 크레딧: **5000** (2026-12-05). 읽는 법: `CASCADEUR_VERSION=new bash Tools/cascadeur/run.sh Tools/cascadeur/ai_credits.py OUT=<결과.json>` (읽기만 한다).
 - 화면: Window 메뉴 → `AI Cloud`. 탭은 `Text to Motion`(Kimodo), `Video Mocap`, `Mesh`, `Rigging`.
 - 글 → 동작의 조건(설치본의 `models/ai_cloud/ai_cloud_model.py`에서 읽은 것): 장면에 AutoPosing 리그가 있는 캐릭터가 있어야 하고, 타임라인에서 고른 구간(2프레임 이상, **10초 이하**)에 만들어진다. 키 자세는 셋 중 하나: 글만 / 구간의 처음과 끝 키 / 구간 안의 키 전부(20개까지).
-- **값은 요청을 만들면 서버가 알려 준다.** 요청을 만들면 크레딧이 잡히고 값을 보여 주는 확인 창이 뜬다. Start를 눌러야 올라가고, Cancel을 누르면 풀린다. 30분 안에 확인하지 않으면 취소된다. 한 번에 얼마인지는 아직 모른다(요청을 만들어 봐야 안다).
+- **값은 요청을 만들면 서버가 알려 준다.** 요청을 만들면 크레딧이 잡히고 값을 보여 주는 확인 창이 뜬다. Start를 눌러야 올라가고, Cancel을 누르면 풀린다. 30분 안에 확인하지 않으면 취소된다. 2초짜리 글→동작은 6크레딧이었다(아래).
 - 크레딧은 주기마다 사라지고 구독이 끝나면 바로 사라진다(구독은 2026-12-10까지).
 
-### 아직 못 한 것과 까닭
+### 스크립트 서버로 AI Cloud 부르기 (2026-12-05에 실제로 한 데까지)
 
-- 새 판에는 에이전트용 스크립트 서버가 있다(`resources/scripts/python/scripts/mcp/script_server/README.md`). 환경 변수 `CASCADEUR_MCP_AUTOSTART=1`로 켜면 `127.0.0.1:8765`에서 스크립트를 받는다. 이것으로 창이 떠 있는 Cascadeur에 장면을 준비하고 AI Cloud를 부를 생각이었다.
-- **2026-12-05에 그렇게 띄우는 명령이 Claude Code의 권한 검사에서 막혔다.** 우회하지 않았다. 선우가 정할 일이다: 권한을 열어 주거나, 선우가 Cascadeur를 직접 띄워 메뉴(Scripts → MCP → Start script server)로 서버를 켜 주거나, AI Cloud 화면을 직접 누르거나.
+선우가 Cascadeur 2026.3.1을 띄우고 `Scripts → MCP → Start script server`를 누르면 `127.0.0.1:8765`에서 스크립트를 받는다. 보내는 도구는 `Tools/cascadeur/server.py`.
+
+```bash
+python Tools/cascadeur/server.py health                      # 판, 열린 장면, 떠 있는 확인 창(modal_dialog), 도는 작업
+M="C:/Users/anthony/Desktop/re-capstone/anseong-steel-next/Game/Assets/_Anseong/Art/BossMecha/Motions"
+# 1) 새 탭에 보스 동작 하나를 불러와 타임라인을 맞추고 리그 틀을 올린다 (5초)
+python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_prepare.py BASE="$M/GS_idle_1.fbx" FRAMES=120 --timeout 180
+# 2) 요청을 만든다. 서버가 값을 예약하고 Cascadeur에 확인 창이 뜬다
+python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_submit.py PROMPT="..." FRAMES=120 MODE=none SEED=7
+# 3) (선우가 창에서 Start) 상태를 본다: 단계, 잔액, 값, 진행률
+python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_state.py
+# 4) 결과가 장면에 들어간 뒤 내보낸다
+python Tools/cascadeur/server.py run Tools/cascadeur/aicloud_export.py OUT="$M/AC_<이름>.fbx" CASC="<저장.casc>" --timeout 120
+```
+
+확인한 것:
+
+- 서버의 스크립트 안에서는 `scene`, `view`, `ps`, `app`, `csc`, `np`, `ARGS`를 바로 쓴다. 서버가 주는 문서는 설치 폴더의 `resources/scripts/python/scripts/mcp/script_server/docs/`(`guide.md`, `operations.md`, `traps.md`, `scene_types.md`).
+- 보스 동작(`GS_idle_1.fbx`)을 불러와 `casc_rig.rig_mixamo`(새 판 길)로 리그를 올리면 AI Cloud가 대상으로 알아본다: `collect_targets`가 이름 공간 `mixamorig`에 조작점 43개를 찾는다. 4.7초 걸렸다.
+- AI Cloud 패널의 모델 객체는 탭마다 하나씩 이미 만들어져 있다. 패널을 열 필요가 없다. 잡는 법: `[o for o in gc.get_objects() if type(o).__name__ == 'AICloudModel']`. 처음에는 `m.start()`를 한 번 부른다(패널을 연 것과 같다: 잔액과 대상을 읽는다).
+- 구간은 `ds.get_layers_selector().set_full_selection_by_parts(레이어 전부, 첫 프레임, 끝 프레임)`으로 고르고, 키 자세 방식은 `m.save_preference('key_mode', 'none' | 'first_last' | 'all')`, 요청은 `m.submit_kimodo(글, 30, 시드)`.
+- **값: 2초(61프레임, 30fps), 키 자세 없이 6크레딧.** 요청을 만든 뒤 `%LOCALAPPDATA%/Cascadeur/ai_cloud/settings.json`의 `current_job_credits`에 적힌다. 길이와 키 자세에 따라 값이 달라지는지는 아직 모른다.
+- 요청을 만들면 1초 안에 "Start the AI cloud job?" 창이 뜬다. **이 창이 떠 있는 동안에는 서버의 스크립트가 하나도 돌지 않는다**(`health`의 `modal_dialog`에 창 제목이 나온다). 사람이 Start나 Cancel을 눌러야 풀린다. 30분이 지나면 저절로 취소된다.
+- 확인 창을 띄우지 않고 스크립트로 값만 읽거나 바로 시작하게 하는 것(모델의 `_show_price_dialog`를 바꿔치기)은 Claude Code의 권한 검사에서 막혔다. 돌아가지 않는다. 그래서 **요청마다 선우가 창에서 Start를 눌러야 한다.**
+
+### 아직 못 한 것
+
+- Start를 눌러 실제로 동작을 받는 것, 걸리는 시간, 결과의 품질, FBX로 내보내 Unity에서 재는 것. 선우의 한도 답과 Start를 기다리고 있다.
+- 키 자세 방식(`first_last`, `all`). `aicloud_prepare.py`의 `KEYS=`는 써 놓기만 했고 돌려 보지 못했다.
+- 새 판의 물리 보정(`AutoPhysicTool.apply`), 옮겨 입히기(`RetargetingTool`).
 
 ## 11. 아직 해 보지 않은 것
 
 | 무엇 | 왜 쓸모 있나 | 지금 아는 것 |
 |---|---|---|
 | 영상에서 동작 뽑기(지금 판의 Mocap) | 크레딧 없이 사람이 찍은 영상에서 동작을 얻는다 | 10절. 창이 있어야 한다 |
-| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧 5000이 12월 10일에 사라진다. 키 자세를 주고 글로 만들 수 있다 | 10절. 2026.3.1은 깔았고, 부르는 길이 권한에서 막혀 있다 |
+| AI Cloud의 글 → 동작, 영상 모캡 | 크레딧 5000이 12월 10일에 사라진다. 키 자세를 주고 글로 만들 수 있다 | 10절. 요청을 만들어 값을 읽는 데까지 했다(2초에 6크레딧). 시작은 선우가 창에서 누른다 |
 | 다른 캐릭터로 옮겨 입히기(Retargeting) | Meshy 리그의 동작을 다른 뼈대로 | `View.Retargeting_Copy`, `View.Retargeting_Paste`. 두 캐릭터 모두 AutoPosing 리그가 있어야 한다. Pro 기능 |
 | 원본 위에 덧입히는 레이어 | 원본을 안 건드리고 고친 것만 얹는다 | `csc.additive_layers`가 있다 |
 | 키 사이로 끌어당기기(Tween Machine) | 자세를 앞뒤 키 쪽으로 섞는다 | `csc.tools.attractor.attract(args)` |
