@@ -138,7 +138,12 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("1인 게임의 속임 베기: 닿기 이만큼(초) 전까지는 반대쪽 베기의 드는 동작을 보여 주고, 그때부터 진짜 쪽으로 대검을 넘긴다. P1이 칼이 넘어가는 것을 보고 막는다.")]
         public float feintSwitch = 0.9f;
         [Range(0f, 1f), Tooltip("튕겨난 동안 멈춰 있는 지점(비틀거림 동작 길이에 대한 비율).")] public float staggerHold = 0.4f;
-        [Range(0f, 1f), Tooltip("마무리의 일격을 맞고 넘어가기 시작해 멈춰 있는 지점(쓰러짐 동작 길이에 대한 비율).")] public float blowHold = 0.3f;
+        [Range(0f, 1f), Tooltip("마무리의 일격을 맞고 넘어가기 시작해 멈춰 있는 지점(쓰러짐 동작 길이에 대한 비율). 무릎 꿇기 동작이 없을 때만 쓴다.")] public float blowHold = 0.3f;
+        [Header("쓰러짐 (마무리: 일격을 맞으면 대검을 짚고 주저앉았다가, 쓰러질 때 무릎 꿇은 자세에서 앞으로 엎어진다)")]
+        [Range(0f, 1f), Tooltip("쓰러짐 동작을 어디서부터 트는가(비율). 무릎 꿇고 대검을 짚은 자세가 있는 지점.")] public float deathFrom;
+        [Min(0.05f), Tooltip("쓰러짐 동작을 트는 빠르기. 키 35m의 몸은 사람보다 느리게 넘어간다.")] public float deathSpeed = 1f;
+        [Min(0.01f), Tooltip("무릎 꿇은 자세에서 쓰러짐으로 넘어가는 시간(초).")] public float blendFall = 0.5f;
+        [Min(0.1f), Tooltip("마무리: 받아낸 대검을 방패 위로 내리찍는 시간(초, 실제 시간).")] public float finaleSlam = 1f;
 
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
@@ -394,7 +399,9 @@ namespace Anseong.Skirmish
 #endif
             if (dead)
             {
-                deathTime += dt;
+                // 쓰러지는 순간: 무릎 꿇기에서 왔으면 쓰러짐 동작의 무릎 꿇은 지점부터 간다.
+                if (lastStep != GruntStep.Dead && death != null) deathTime = Mathf.Max(deathTime, death.length * deathFrom);
+                deathTime += dt * deathSpeed;
                 Set(death, deathTime, false);
             }
             else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannon.clip, cannonTime, false); }
@@ -405,18 +412,34 @@ namespace Anseong.Skirmish
                 switch (st.finale)
                 {
                     case FinaleStep.Raise:
-                    case FinaleStep.Catch:
                         Toward(m, m.ready, dt, Mathf.Max(0.1f, s.finaleRaiseSeconds));
                         break;
+                    case FinaleStep.Catch:
+                        // 로봇이 방패를 들 때까지: 머리 위에 든 채 내리치기 직전(버티는 구간의 끝)까지 천천히 끌어 둔다.
+                        Toward(m, m.holdUntil > m.ready ? m.holdUntil : m.ready, dt, finaleSlam);
+                        break;
                     case FinaleStep.Open:
-                        Toward(m, m.hit, dt, 0.25f);
+                        // 방패 위로 내리찍는다. 예전에는 0.25초에 내려와 팔과 대검이 한 틱에 84도 돌았다(2026-12-05 기록). 원래 동작과 비슷한 빠르기로.
+                        Toward(m, m.hit, dt, finaleSlam);
                         break;
                     case FinaleStep.Together:
+                        // 로봇이 방패로 대검을 붙들고 있다: 대검이 방패에 눌린 자세를 그대로 둔다(튕겨나는 자세로 바꾸면 땅에 박힌 대검이 한순간에 머리 위로 튀었다).
+                        if (kneel != null) { Toward(m, m.hit, dt, finaleSlam); break; }
                         staggerTime = st.finale != lastFinale ? 0f : staggerTime + dt;
                         Set(stagger, Mathf.Min(staggerTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                         break;
                     default:
-                        // 느린 시간이라 천천히 넘어가다가 멈춰 있고, 쓰러지는 순간부터 끝까지 간다.
+                        // 일격: 대검을 땅에 짚고 주저앉아 버틴다. 쓰러지는 순간(Dead)부터 쓰러짐 동작이 무릎 꿇은 자세에서 이어 간다.
+                        if (kneel != null)
+                        {
+                            if (st.finale != lastFinale) kneelTime = 0f;
+                            kneelTime += dt;
+                            float down = kneel.length / kneelSpeed;
+                            if (kneelTime < down || kneelHold == null) Set(kneel, Mathf.Min(kneelTime * kneelSpeed, kneel.length), false);
+                            else Set(kneelHold, (kneelTime - down) * kneelHoldSpeed, true);
+                            break;
+                        }
+                        // 무릎 꿇기 동작이 없으면: 느린 시간이라 천천히 넘어가다가 멈춰 있고, 쓰러지는 순간부터 끝까지 간다.
                         deathTime = Mathf.Min(deathTime + dt * 0.4f, (death != null ? death.length : 1f) * blowHold);
                         Set(death, deathTime, false);
                         break;
@@ -529,6 +552,8 @@ namespace Anseong.Skirmish
                 // 무릎 꿇기는 앞 자세에서 천천히 내려앉는다. 꿇기 → 버티기 → 일어서기와 맞기는 같은 몸 안의 일이라 짧게 잇는다.
                 bool kneelInside = kneeling && step == shownStep;
                 blendNow = intoStagger ? (kneeling ? blendKneel : blendHit) : kneelInside ? blendHit : outOfStagger ? blendRise : calm ? blendCalm : blend;
+                if (finale && st.finale == FinaleStep.Blow && kneel != null) blendNow = blendKneel;
+                if (dead && shownStep != GruntStep.Dead) blendNow = blendFall;
                 if (blendOverride > 0f) blendNow = blendOverride;
                 shown = current;
             }

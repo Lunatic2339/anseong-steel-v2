@@ -545,10 +545,13 @@ namespace Anseong.EditorTools
             // 튕겨났을 때: 대검이 위로 젖혀지는 동작을 쓴다. GS_impact_2 는 멈춰 있는 지점에서 칼끝이 로봇의 조종석 높이(앞 25m, 높이 30~38m)에 와서
             // P1의 얼굴 앞을 가렸다. GS_impact_5 는 칼끝이 보스 머리 위(앞 1~3m, 높이 48m)로 간다(Tools/cascadeur/probe_blade.py로 잰 값).
             motion.stagger = Clip("GS_impact_5") ?? Clip("GS_impact_2");
-            // 쓰러짐 둘 가운데 뒤로(로봇 반대쪽으로) 넘어가는 쪽을 쓴다.
             var d1 = Clip("GS_death_1");
             var d2 = Clip("GS_death_2");
-            motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
+            // 쓰러짐(2026-12-05): 마무리의 일격을 맞으면 대검을 짚고 주저앉았다가(자세 무너짐 동작), 쓰러질 때 GS_death_2의 무릎 꿇고 대검을 세워 짚은 지점(0.5)에서
+            // 앞으로 엎어진다. 쓰러질 때 15m 밀려나서 엎어진 머리는 로봇 앞 7m쯤에 떨어진다. 몸이 커서 사람의 절반 빠르기로 넘어간다.
+            // 무릎 꿇기 동작이 없으면 예전처럼 둘 가운데 뒤로 넘어가는 쪽을 처음부터 쓴다.
+            if (d2 != null && Clip("GS_crouching_4") != null) { motion.death = d2; motion.deathFrom = 0.5f; motion.deathSpeed = 0.5f; }
+            else motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
             motion.staggerHold = 0.55f;
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
@@ -1293,6 +1296,50 @@ namespace Anseong.EditorTools
                         attack = false;
                         jumps.Add($"break	frames={frame}");
                     }
+                    // 마무리(BOSS_STRIP=finale): 보스 체력을 끝까지 내려 마무리를 시작시키고, 자동 조작이 받아내고 치는 것부터 쓰러진 뒤 4초까지 찍는다.
+                    void FinaleStrip()
+                    {
+                        Special(GruntAttack.Slam);
+                        attack = true;
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "마무리 앞");
+                        session.Grunt.ForceHp(0.5f);
+                        Until(st => st.finale != FinaleStep.None, "마무리 시작");
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0, after = 0;
+                        for (int tick = 0; tick < 4000 && after < 200; tick++)
+                        {
+                            if (tick % (every > 0 ? every : 5) == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
+                                var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/finale-side-{frame:000}", eye, mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech);
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                                Shot($"strips/finale-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
+                                frame++;
+                            }
+                            var stepBefore = session.State.gruntStep; var finaleBefore = session.State.finale;
+                            Tick();
+                            float worst = 0f; string which = "";
+                            for (int i = 0; i < bones.Length; i++)
+                            {
+                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                                if (angle > worst) { worst = angle; which = bones[i].name; }
+                                before[i] = bones[i].localRotation;
+                            }
+                            if (worst > 20f) jumps.Add($"finale	{tick * 0.02f:0.00}s	{finaleBefore}/{stepBefore}->{session.State.finale}/{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (session.State.finale != finaleBefore) jumps.Add($"finale	{tick * 0.02f:0.00}s	단계 {finaleBefore} -> {session.State.finale}");
+                            if (session.State.gruntStep == GruntStep.Dead) after++;
+                        }
+                        attack = false;
+                        jumps.Add($"finale	frames={frame}");
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
@@ -1300,6 +1347,7 @@ namespace Anseong.EditorTools
                         {
                             if (which == "cannon") CannonStrip();
                             else if (which == "break") BreakStrip();
+                            else if (which == "finale") FinaleStrip();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
                             else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }
