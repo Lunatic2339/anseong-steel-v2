@@ -446,6 +446,11 @@ namespace Anseong.Skirmish
                     }
                     // 되받아쳤다: 딱 맞춰 막은 소리(같이 나오는 GruntPerfectBlock)에 더 낮은 쇳소리 하나.
                     case SkirmishEventKind.ShellReflected: Play(parry, e.From, !gunner, 1f, 0.45f, Key); Play(thud, e.From, !gunner, 0.8f, 1f, Key); break;
+                    case SkirmishEventKind.BossCannonBurst:
+                        Play(explodeLarge, e.From, false, 1.1f, 0.85f, Key);
+                        Play(metalCrash, e.From, false, 1f, 0.75f, Key);
+                        duck = Mathf.Max(duck, 0.8f);
+                        break;
                     case SkirmishEventKind.ReflectedHit:
                         Play(explodeLarge, e.To, false, 1.1f, 0.9f, Key);
                         Play(metalCrash, e.To, false, 0.9f, 0.8f, Key);

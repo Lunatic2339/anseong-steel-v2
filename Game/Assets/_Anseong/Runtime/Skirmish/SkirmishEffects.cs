@@ -337,6 +337,8 @@ namespace Anseong.Skirmish
                         Flash(e.From, 12f, ChargeColor); Heat(e.From, 4f, 0.6f);
                         break;
                     case SkirmishEventKind.ReflectedHit: Explosion(e.To, 11f); Debris(e.To, e.From - e.To, 10, 20f, 1.2f); Shavings(e.To, e.From - e.To, 20); break;
+                    // 보스의 왼팔 포가 과부하로 터짐(2026-12-05): 되돌린 포탄이 맞을 때와 같은 폭발을 포구에서.
+                    case SkirmishEventKind.BossCannonBurst: Explosion(e.From, 9f); Debris(e.From, Vector3.up, 8, 16f, 1.1f); Shavings(e.From, Vector3.up, 16); break;
                     // 대검이 땅을 쳤다(헛침), 돌진이 지나갔다, 쓰러졌다: 땅에서 먼지와 파편이 인다.
                     case SkirmishEventKind.GruntWhiffed:
                         Dust(e.To, 9f, 12); Ring(e.To, 20f);

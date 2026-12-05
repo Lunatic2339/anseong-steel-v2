@@ -350,7 +350,7 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("맞붙는 거리에서 이만큼 더 물러난다(m).")] public float breakerBack = 30f;
         [Min(0.1f), Tooltip("물러나는 빠르기(m/s). 크게 빠지는 뒷걸음.")] public float breakerBackSpeed = 14f;
         [Min(0.1f), Tooltip("물러나는 데 쓰는 가장 긴 시간(초). 벽에 막혀도 넘어가게.")] public float breakerBackMax = 4f;
-        [Min(0f), Tooltip("포효하는 시간(초).")] public float breakerRoar = 4.5f;
+        [Min(0f), Tooltip("물러난 자리에서 망가진 포를 떨쳐 내던지는 시간(초). 포가 없으면 포효한다.")] public float breakerRoar = 3f;
         [Min(0.1f), Tooltip("달려오는 빠르기(m/s).")] public float breakerChargeSpeed = 18f;
         [Min(0.1f), Tooltip("달려오는 데 쓰는 가장 긴 시간(초).")] public float breakerChargeMax = 5f;
         [Min(0f), Tooltip("힘겨루기 시간(초). 끝에 로봇의 검이 부러진다.")] public float breakerClash = 2.5f;
@@ -1367,8 +1367,17 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>다음 묶음을 고른다. pool은 이 막에서 쓸 수 있는 공격이다.</summary>
+        /// <summary>쓸 수 있는 공격만 남긴다: 포가 망가졌으면 쏘기를 뺀다(다 빠지면 내려치기).</summary>
+        GruntAttack[] Usable(GruntAttack[] pool)
+        {
+            if (!CannonBroken || pool == null) return pool;
+            var keep = Array.FindAll(pool, a => !IsShot(a));
+            return keep.Length > 0 ? keep : new[] { GruntAttack.Slam };
+        }
+
         void Plan(GruntAttack[] pool)
         {
+            pool = Usable(pool);
             Patterns++;
             chainIndex = 0;
             shotsInRow = 0;
@@ -1871,8 +1880,8 @@ namespace Anseong.Skirmish
             ChargeLevel = 0;
             bool follow = false;
             strikeFor = Settings.strikeSeconds;
-            var attacks = attackList != null && attackList.Length > 0 ? attackList
-                : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam };
+            var attacks = Usable(attackList != null && attackList.Length > 0 ? attackList
+                : Spec.attacks != null && Spec.attacks.Length > 0 ? Spec.attacks : new[] { GruntAttack.Slam });
             Attack = GruntAttack.Slam;
             if (Spec.brain)
             {

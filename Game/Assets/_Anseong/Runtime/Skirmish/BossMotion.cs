@@ -68,6 +68,101 @@ namespace Anseong.Skirmish
         [Min(0.05f), Tooltip("꿇은 채 버티는 동작을 트는 빠르기.")] public float kneelHoldSpeed = 0.6f;
         [Min(0.01f), Tooltip("무릎을 꿇기 시작할 때 앞 자세에서 넘어가는 시간(초). 튕겨날 때(blendHit)보다 길어야 내려앉는 것이 보인다.")] public float blendKneel = 0.3f;
 
+        [Header("왼팔 포의 과부하 (열이 쌓이면 포신이 검붉게 달아오르고, 터지면 휘청이고, 막 전환에서 떨쳐 내던진다)")]
+        [Tooltip("포가 터져 휘청일 때의 동작.")] public AnimationClip burstHit;
+        [Min(0.05f)] public float burstHitSpeed = 0.5f;
+        [Tooltip("막 전환: 망가진 포를 왼팔로 떨쳐 내던지는 동작(던지기 동작의 한 토막).")] public AnimationClip shed;
+        [Range(0f, 1f), Tooltip("떨쳐 내던지기: 시작, 포가 팔을 떠나는 지점, 끝(동작 길이에 대한 비율).")] public float shedFrom = 0.35f, shedRelease = 0.55f, shedTo = 0.62f;
+        [Min(0.05f)] public float shedSpeed = 0.6f;
+        [Tooltip("다 달아올랐을 때 포신의 빛(열).")] public Color heatColor = new Color(1f, 0.28f, 0.06f);
+        [Min(0f)] public float heatGlow = 6f;
+        float burstTime, shedTime;
+        bool burstHitting, lastCannonBroken, cannonLoose, cannonLanded;
+        Transform cannonHome;
+        Vector3 cannonLocalPos, cannonVelocity, cannonSpin;
+        Quaternion cannonLocalRot;
+        Material[] cannonMats;
+        Color[] cannonBase;
+
+        /// <summary>포 모델의 재질을 이 보스만의 것으로 복사해 둔다(달아오름과 그을림을 칠하려고. 원본 재질은 건드리지 않는다).</summary>
+        void CannonMaterials()
+        {
+            if (cannonMats != null || cannonMount == null) return;
+            var list = new List<Material>(); var colors = new List<Color>();
+            foreach (var r in cannonMount.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] == null) continue;
+                    var m = new Material(mats[i]);
+                    m.EnableKeyword("_EMISSION");
+                    m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    mats[i] = m; list.Add(m);
+                    colors.Add(m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m.HasProperty("_Color") ? m.color : Color.white);
+                }
+                r.sharedMaterials = mats;
+            }
+            cannonMats = list.ToArray(); cannonBase = colors.ToArray();
+        }
+
+        /// <summary>포신을 열만큼 검붉게 달아오르게 하고, 망가졌으면 그을려 어둡게 한다.</summary>
+        void PaintCannon(float heat, bool broken)
+        {
+            CannonMaterials();
+            if (cannonMats == null) return;
+            float glow = broken ? 0.15f + 0.1f * Mathf.Sin(loopTime * 9f) : heat * heat * heatGlow;
+            for (int i = 0; i < cannonMats.Length; i++)
+            {
+                var m = cannonMats[i];
+                var c = broken ? cannonBase[i] * 0.3f : Color.Lerp(cannonBase[i], cannonBase[i] * 0.35f + heatColor * 0.65f, heat * heat);
+                c.a = cannonBase[i].a;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", heatColor * glow);
+            }
+        }
+
+        /// <summary>막 전환에서 포가 팔을 떠난다: 그 자리에서 보스의 왼쪽 앞으로 날아가 땅에 떨어져 남는다.</summary>
+        void ReleaseCannon()
+        {
+            if (cannonLoose || cannonMount == null) return;
+            cannonHome = cannonMount.parent;
+            cannonLocalPos = cannonMount.localPosition; cannonLocalRot = cannonMount.localRotation;
+            cannonMount.SetParent(transform.parent, true);
+            cannonLoose = true; cannonLanded = false;
+            // 보스의 왼쪽 옆, 조금 뒤로 떨쳐 낸다(로봇 쪽으로 날아가지 않게).
+            cannonVelocity = -transform.right * 14f - transform.forward * 4f + Vector3.up * 10f;
+            cannonSpin = new Vector3(140f, 40f, 220f);
+        }
+
+        /// <summary>날아가는 포: 중력을 받아 떨어지고, 땅에 닿으면 눕혀 둔다.</summary>
+        void FlyCannon(float dt)
+        {
+            if (!cannonLoose || cannonLanded || dt <= 0f) return;
+            cannonVelocity += Vector3.down * 9.8f * dt;
+            cannonMount.position += cannonVelocity * dt;
+            cannonMount.rotation = Quaternion.Euler(cannonSpin * dt) * cannonMount.rotation;
+            float ground = transform.position.y + cannonHalfLength * 0.35f;
+            if (cannonMount.position.y <= ground && cannonVelocity.y < 0f)
+            {
+                var p = cannonMount.position; p.y = ground; cannonMount.position = p;
+                var along = Vector3.ProjectOnPlane(cannonMount.forward, Vector3.up);
+                if (along.sqrMagnitude < 1e-4f) along = transform.right;
+                cannonMount.rotation = Quaternion.LookRotation(along.normalized, Vector3.up);
+                cannonLanded = true;
+            }
+        }
+
+        /// <summary>새 판: 떨어져 나간 포를 왼팔에 다시 붙인다.</summary>
+        void ReattachCannon()
+        {
+            if (!cannonLoose || cannonMount == null || cannonHome == null) return;
+            cannonMount.SetParent(cannonHome, false);
+            cannonMount.localPosition = cannonLocalPos; cannonMount.localRotation = cannonLocalRot;
+            cannonLoose = cannonLanded = false;
+        }
+
         [Header("막 전환 (물러나기·달려오기는 발 동작, 내리찍기는 큰 내려베기가 한다)")]
         [Tooltip("포효. 물러난 뒤 제자리에서.")] public AnimationClip roar;
         [Tooltip("힘겨루기: 대검을 방패에 대고 민다. 끝에 로봇의 검이 부러진다.")] public AnimationClip clash;
@@ -136,7 +231,7 @@ namespace Anseong.Skirmish
         void AimCannon(float dt)
         {
             aimWeight = Mathf.MoveTowards(aimWeight, aimWant, dt / 0.25f);
-            if (aimWeight <= 0.001f || cannonMount == null || leftUpperArm == null) return;
+            if (aimWeight <= 0.001f || cannonMount == null || leftUpperArm == null || cannonLoose) return;
             var want = aimAt - cannonMount.position;
             if (want.sqrMagnitude < 1f) return;
             Quaternion.FromToRotation(cannonMount.forward, want.normalized).ToAngleAxis(out float angle, out var axis);
@@ -313,7 +408,7 @@ namespace Anseong.Skirmish
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
             var all = new List<AnimationClip> { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip,
-                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash };
+                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed };
             if (hitStand != null) all.AddRange(hitStand);
             foreach (var clip in all)
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
@@ -389,6 +484,19 @@ namespace Anseong.Skirmish
             // 힘겨루기가 끝나 검이 부러진 뒤에는 내려베기를 거두지 않고 서 있기로 천천히 돌아온다.
             if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) afterClash = true;
             if (step != GruntStep.Recover) afterClash = false;
+            // 왼팔 포: 열만큼 달아오르고, 터지면 휘청이고, 새 판이면 다시 붙인다.
+            if (!cannonLooked)
+            {
+                cannonLooked = true;
+                foreach (var t in animator.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") cannonMount = t;
+                leftUpperArm = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
+            }
+            if (!st.gruntCannonBroken && cannonLoose) ReattachCannon();
+            if (st.gruntCannonBroken && !lastCannonBroken && step == GruntStep.Stagger) { burstHitting = true; burstTime = 0f; }
+            if (step != GruntStep.Stagger) burstHitting = false;
+            PaintCannon(st.gruntCannonHeat, st.gruntCannonBroken);
+            FlyCannon(dt);
+            lastCannonBroken = st.gruntCannonBroken;
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
             DrivesArms = true;
             bool rising = step == GruntStep.Rise || step == GruntStep.Hold || (!dead && st.finale != FinaleStep.None);
@@ -443,6 +551,15 @@ namespace Anseong.Skirmish
                 Set(death, deathTime, false);
             }
             else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannon.clip, cannonTime, false); }
+            else if (breaker == BreakerStage.Roar && shed != null && cannonMount != null)
+            {
+                // 막 전환: 망가진 포를 왼팔로 떨쳐 내던진다(로봇은 포효하지 않는다, 2026-12-05 선우).
+                if (lastBreaker != BreakerStage.Roar) shedTime = 0f;
+                shedTime += dt * shedSpeed;
+                float at = Mathf.Min(shed.length * shedFrom + shedTime, shed.length * shedTo);
+                if (at >= shed.length * shedRelease) ReleaseCannon();
+                Set(shed, at, false);
+            }
             else if (breaker == BreakerStage.Roar && roar != null)
             {
                 // 막 전환: 물러난 자리에서 포효한다.
@@ -569,6 +686,13 @@ namespace Anseong.Skirmish
                 case GruntStep.Stagger:
                     staggerTime += dt;
                     if (kneeling) { Kneel(st, dt, struck); break; }
+                    // 포가 터져 휘청인다: 몸을 꺾고 비틀거리다 다시 선다.
+                    if (burstHitting && burstHit != null)
+                    {
+                        burstTime += dt * burstHitSpeed;
+                        Set(burstHit, Mathf.Min(burstTime, burstHit.length), false);
+                        break;
+                    }
                     // 튕겨나 있는 동안 검·주먹이 들어가면 서서 맞는 동작을 튼다. 다 틀면 그 끝 자세(선 자세)로 남는다.
                     if (struck && hitStand != null && hitStand.Length > 0)
                     {

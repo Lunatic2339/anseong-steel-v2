@@ -563,6 +563,10 @@ namespace Anseong.EditorTools
             // 일격을 맞는 순간부터 틀고, 동작의 루트 이동만큼 몸을 옮긴다. 몸이 커서 사람의 0.6배 빠르기로.
             // 막 전환(2026-12-05): 포효는 Mixamo의 Roar(상체를 젖혔다가 다리를 벌리고 두 팔을 펼쳐 포효), 힘겨루기는 Meshy의 MS_clash_press(다리를 버티고 대검을 앞에 대고 민다).
             motion.roar = Clip("MX_roar") ?? Clip("MS_roar");
+            // 포의 과부하(2026-12-05): 터지면 배를 맞은 듯 몸을 꺾고 비틀거린다(MX_big_stomach_hit). 막 전환에서는 포효 대신 망가진 포를 왼팔로 떨쳐 내던진다
+            // (MS_throw의 0.35~0.62: 왼팔을 뒤로 젖혔다가 머리 위로 휘둘러 앞으로. 0.55에서 손을 떠난다).
+            motion.burstHit = Clip("MX_big_stomach_hit");
+            motion.shed = Clip("MS_throw");
             motion.clash = Clip("MS_clash_press");
             var fall = Clip("MX_react_death_backward");
             var travel = fall != null ? RootCurve(fall, "RootT.z") : null;
@@ -1404,6 +1408,39 @@ namespace Anseong.EditorTools
                         }
                         jumps.Add($"act2	frames={frame}");
                     }
+                    // 포의 과부하(BOSS_STRIP=burst): 열을 한계 바로 아래까지 채워 두고 한 발과 모아 쏘기를 시킨다. 달아오른 포가 모아 쏘기에서 터지고 휘청이는 것까지 찍는다.
+                    void BurstStrip()
+                    {
+                        Special(GruntAttack.Shot, GruntAttack.ChargedShot);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "과부하 앞");
+                        var grunt = session.Grunt;
+                        typeof(GruntDuel).GetProperty(nameof(GruntDuel.CannonHeat)).GetSetMethod(true).Invoke(grunt, new object[] { grunt.Spec.cannonHeatLimit - 0.5f });
+                        session.ForceBossLine(0f, GruntAttack.Shot, GruntAttack.ChargedShot);
+                        standOpen = true;
+                        int frame = 0, after = 0;
+                        for (int tick = 0; tick < 4000 && after < 300; tick++)
+                        {
+                            if (tick % (every > 0 ? every : 5) == 0)
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
+                                var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/burst-side-{frame:000}", eye, mid, 50f);
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech);
+                                Shot($"strips/burst-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                frame++;
+                            }
+                            Tick();
+                            if (session.Events.Any(e => e.Kind == SkirmishEventKind.BossCannonBurst)) jumps.Add($"burst	{tick * 0.02f:0.00}s	포가 터짐");
+                            if (session.State.gruntCannonBroken) after++;
+                        }
+                        standOpen = false;
+                        jumps.Add($"burst	frames={frame}");
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
@@ -1413,6 +1450,7 @@ namespace Anseong.EditorTools
                             else if (which == "break") BreakStrip();
                             else if (which == "finale") FinaleStrip();
                             else if (which == "act2") Act2Strip();
+                            else if (which == "burst") BurstStrip();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
                             else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }
