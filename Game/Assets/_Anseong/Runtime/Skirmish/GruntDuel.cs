@@ -35,9 +35,9 @@ namespace Anseong.Skirmish
 
     public enum GruntAttack : byte
     {
-        /// <summary>내려치기. 적의 오른팔, 로봇의 왼쪽으로 온다.</summary>
+        /// <summary>내려치기. 머리 위에서 내려온다. 로봇의 왼쪽으로 막는다(IncomingSide).</summary>
         Slam,
-        /// <summary>휘두르기. 적의 왼팔, 로봇의 오른쪽으로 온다.</summary>
+        /// <summary>가로 베기. 몸을 낮추며 로봇의 오른쪽에서 수평으로 들어온다. 오른쪽으로 막는다(IncomingSide).</summary>
         Swing,
         // 아래는 보스의 특별한 공격(기획안 4절의 표).
         /// <summary>속임 베기. 어느 쪽인지는 등 뒤 불의 색으로만 나온다. 그쪽으로 막으면 튕겨난다.</summary>
@@ -75,7 +75,7 @@ namespace Anseong.Skirmish
         // 아래는 기획 문서 7절의 줄에 쓰는 낱 동작(2026-12-05). 판정은 아직 가로 베기·내려치기와 같고, 동작과 오는 쪽이 다르다.
         /// <summary>낮은 자세 베기. 아래에서 올라와 든 방패의 밑을 노린다. 로봇의 왼쪽에서 오므로 왼쪽으로 막는다.</summary>
         LowCut,
-        /// <summary>반대쪽 가로 베기. 로봇의 왼쪽에서 수평으로 온다. 왼쪽으로 막는다.</summary>
+        /// <summary>반대쪽 가로 베기. 앞손으로 크게 휘둘러 로봇의 왼쪽에서 온다. 왼쪽으로 막는다.</summary>
         Backhand,
         /// <summary>돌아서며 가로 베기. 모아 돌진의 끝에 붙는다. 돌진이 멈춘 자리에서 몸을 돌리며 맞붙는 거리까지 들어와 벤다. 오른쪽으로 막는다.</summary>
         TurnCut,
@@ -751,9 +751,10 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>
-        /// 일격이 로봇의 어느 쪽으로 오는가(막는 쪽). 보스는 대검을 오른손에 쥐어서, 크게 휘두르는 베기(앞손 베기)는 보스의 오른쪽 = 로봇의 왼쪽에서 들어온다.
-        /// 동작에서 잰 것이다(Logs/motion-blade-all.txt의 칼끝 x): 내려치기·반대쪽 가로 베기(GS_slash_1), 낮은 자세 베기(GS_slash_5), 미끄러져 베기(GS_slide_attack_1)는 왼쪽,
-        /// 몸을 돌려 손등 쪽으로 쓰는 가로 베기·돌아서며 가로 베기(GS_slash_4)는 오른쪽.
+        /// 일격이 로봇의 어느 쪽으로 오는가(막는 쪽). 막는 쪽과 동작에서 칼이 들어오는 쪽이 맞게 동작을 고른다(2026-12-05 선우: 막는 쪽을 동작에 맞춘다).
+        /// 보스는 대검을 오른손에 쥐어서 앞손으로 휘두르는 베기는 보스의 오른쪽 = 로봇의 왼쪽에서 들어온다(Logs/motion-blade-all.txt의 칼끝 x로 잼).
+        /// 왼쪽: 내려치기(GS_attack_1, 머리 위 조금 왼쪽에서), 반대쪽 가로 베기(GS_slash_1), 낮은 자세 베기(GS_slash_5), 미끄러져 베기(GS_slide_attack_1).
+        /// 오른쪽: 가로 베기(GS_slash_3), 돌아서며 가로 베기(GS_slash_4 앞 토막).
         /// </summary>
         public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Slam || attack == GruntAttack.Backhand || attack == GruntAttack.LowCut || attack == GruntAttack.Slide ? PilotSide.Left : PilotSide.Right;
 

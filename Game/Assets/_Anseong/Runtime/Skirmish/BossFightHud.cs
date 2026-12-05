@@ -779,7 +779,7 @@ namespace Anseong.Skirmish
             if (lastHull >= 0f && st.hull < lastHull - 0.01f)
             {
                 bool swordHit = boss && (st.gruntStep == GruntStep.Strike || st.gruntStep == GruntStep.Recover);
-                var part = !swordHit ? Part.Body : st.gruntAttack == GruntAttack.Slam ? Part.LeftArm : Part.RightArm;
+                var part = !swordHit ? Part.Body : GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Left ? Part.LeftArm : Part.RightArm;
                 flash[(int)part] = flashSeconds;
                 shakeLeft = 0.25f;
             }
@@ -792,8 +792,10 @@ namespace Anseong.Skirmish
             // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 가장자리에 붉은 호.
             // 2막부터는 P2가 불러 줘야 한다(속임 베기). 1막에서만 보여 준다.
             bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
-            arcLeft.enabled = telegraph && st.gruntAttack == GruntAttack.Slam;
-            arcRight.enabled = telegraph && st.gruntAttack == GruntAttack.Swing;
+            // 쪽은 규칙(GruntDuel.IncomingSide)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽).
+            bool cut = st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing;
+            arcLeft.enabled = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Left;
+            arcRight.enabled = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Right;
 
             // 특별한 공격의 표시: P1의 돌진(노란 호와 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
             bool winding = boss && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);

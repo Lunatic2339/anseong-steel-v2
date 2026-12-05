@@ -552,16 +552,16 @@ namespace Anseong.EditorTools
             motion.staggerHold = 0.55f;
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
-            // 내려치기와 가로 베기(2026-12-05 바꿈). 칼끝이 어느 쪽에서 들어오는지를 재 보니(Logs/motion-blade-all.txt, x = 보스의 오른쪽) 예전 배정은 막는 쪽과 거꾸로였다:
-            // GS_slash_1은 보스의 오른쪽(로봇의 왼쪽)에서 들어오는데 오른쪽으로 막는 가로 베기에, GS_slash_4는 몸을 돌려 로봇의 오른쪽에서 들어오는데 왼쪽으로 막는 내려치기에 붙어 있었다.
-            // 지점도 다시 잡았다. 예전 가로 베기는 칼이 보스 등 뒤에 있을 때(0.36) 막기 판정이 났고, 앞을 가르는 것은 거두는 동안(0.45~0.55)에 보였다.
-            // 내려치기 = GS_slash_1: 대검을 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m, 높이 39m에서 52m로 내려오며 왼쪽으로).
-            motion.slam = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
-            // 가로 베기 = GS_slash_4의 앞 토막: 몸을 틀어 대검을 어깨 위로 든 자세(0.28)에서 한 바퀴 돌며 수평으로 앞을 가른다(0.44에 칼끝이 앞 33m).
-            // 뒤에 붙은 내리찍기(0.55~0.85)는 쓰지 않는다(0.5에서 끝낸다).
-            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
-            // 반대쪽 가로 베기(로봇의 왼쪽에서 온다)는 내려치기와 같은 앞손 베기, 돌아서며 가로 베기(오른쪽)는 가로 베기와 같은 돌려 베기. 같은 쪽에서 오는 것은 같은 몸짓으로 보인다.
+            // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
+            // 그때까지는 의뢰서가 정한 재료를 그대로 쓴다. 칼이 들어오는 쪽과 막는 쪽(GruntDuel.IncomingSide)이 맞게 고른다(2026-12-05 선우).
+            // 내려치기 = GS_attack_1(AN_slam의 재료): 대검을 어깨 위로 넘겨 머리 위에 들고(0.575) 앞으로 내려친다(0.85에 칼끝이 앞 17m, 높이 41m). 머리 위 조금 왼쪽에서 온다.
+            motion.slam = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.575f, hit = 0.85f };
+            // 가로 베기 = GS_slash_3(AN_swing2의 재료): 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
+            // 팀원 것이 오기 전에는 회전 베기와 같은 동작이다(회전 베기의 재료는 GS_high_spin_attack_1 → AN_spin).
+            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
+            // 반대쪽 가로 베기 = GS_slash_1(AN_swing의 재료): 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m). 로봇의 왼쪽에서 들어온다.
             motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            // 돌아서며 가로 베기(모아 돌진의 끝, 의뢰서에 없음) = GS_slash_4의 앞 토막: 몸을 틀어 든 자세(0.28)에서 한 바퀴 돌며 로봇의 오른쪽에서 수평으로(0.44). 뒤의 내리찍기는 쓰지 않는다.
             motion.turnCut = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
             // 낮은 자세 베기 = GS_slash_5: 낮춘 자세에서 대검을 아래로 끌어 모았다가(0.2) 아래에서 비스듬히 올려 벤다(0.36에 칼끝이 앞 39m, 높이 37m. 로봇의 왼쪽에서 들어온다).
             motion.lowCut = new BossMotion.Move { clip = Clip("GS_slash_5"), ready = 0.2f, hit = 0.36f };
@@ -1047,6 +1047,10 @@ namespace Anseong.EditorTools
                 // 에디터에서는 동작 사이를 섞지 않고 바로 바꾸므로 여기 나오는 튐은 가장 나쁜 경우다.
                 if (System.Environment.GetCommandLineArgs().Contains("-motionStrips"))
                 {
+                    // 환경 변수 BOSS_STRIP_EVERY=틱 수: 몇 틱(0.02초)마다 찍는가. 2면 1초에 25장(영상으로 묶어 제 빠르기로 본다). 없으면 공격 0.1초, 줄 0.2초마다.
+                    // 환경 변수 BOSS_BLEND=1: 게임처럼 동작 사이를 섞어 찍는다(없으면 섞지 않아 튐이 가장 나쁘게 나온다).
+                    int every = int.TryParse(System.Environment.GetEnvironmentVariable("BOSS_STRIP_EVERY"), out int everyTicks) && everyTicks > 0 ? everyTicks : 0;
+                    BossMotion.BlendOutsidePlay = System.Environment.GetEnvironmentVariable("BOSS_BLEND") == "1";
                     Directory.CreateDirectory(folder + "/strips");
                     var jumps = new List<string>();
                     // 보스가 아직 나오지 않았으면 꺼져 있다. 꺼진 것도 찾는다.
@@ -1099,7 +1103,7 @@ namespace Anseong.EditorTools
                         int frame = 0; bool left = false;
                         for (int tick = 0; tick < 800; tick++)
                         {
-                            if (tick % 5 == 0)
+                            if (tick % (every > 0 ? every : 5) == 0)
                             {
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 // 멀어질수록 물러나서 둘 다 화면에 담는다.
@@ -1107,12 +1111,12 @@ namespace Anseong.EditorTools
                                 Pilot(false);
                                 Look(eye, mid);
                                 Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/{name}-side-{frame:00}", eye, mid, 50f);
+                                Shot($"strips/{name}-side-{frame:000}", eye, mid, 50f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
                                 // P1 눈에서 찍을 때는 조종사 자신의 화면처럼(든 방패가 비친다) 찍는다.
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
-                                Shot($"strips/{name}-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                Shot($"strips/{name}-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
                                 if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
                                 frame++;
                             }
@@ -1175,7 +1179,7 @@ namespace Anseong.EditorTools
                         int frame = 0;
                         for (int tick = 0; tick < 1700; tick++)
                         {
-                            if (tick % 10 == 0)
+                            if (tick % (every > 0 ? every : 10) == 0)
                             {
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 // 멀어질수록 물러나서 둘 다 화면에 담는다.
@@ -1184,11 +1188,11 @@ namespace Anseong.EditorTools
                                 Pilot(false);
                                 Look(eye, mid);
                                 Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/{name}-side-{frame:00}", eye, mid, 55f);
+                                Shot($"strips/{name}-side-{frame:000}", eye, mid, 55f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
-                                Shot($"strips/{name}-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                Shot($"strips/{name}-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
                                 if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
                                 frame++;
                             }
@@ -1254,17 +1258,17 @@ namespace Anseong.EditorTools
                         int frame = 0, after = 0;
                         for (int tick = 0; tick < 600 && after < 50; tick++)
                         {
-                            if (tick % 5 == 0)
+                            if (tick % (every > 0 ? every : 5) == 0)
                             {
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 var eye = mid + facing * new Vector3(62f, 6f, 0f);
                                 Pilot(false);
                                 Look(eye, mid);
                                 Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/break-side-{frame:00}", eye, mid, 50f);
+                                Shot($"strips/break-side-{frame:000}", eye, mid, 50f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/break-p1-{frame:00}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                Shot($"strips/break-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
                                 frame++;
                             }
                             var stepBefore = session.State.gruntStep;

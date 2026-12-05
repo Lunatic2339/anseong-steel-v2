@@ -178,6 +178,8 @@ namespace Anseong.Skirmish
         GruntStep lastStep;
         FinaleStep lastFinale;
 
+        /// <summary>창 없이 싸움을 돌려 찍는 도구가 게임처럼 동작 사이를 섞어 찍을 때 켠다. 꺼 두면(기본) 에디터에서 멈춰 있을 때는 섞지 않고 바로 바꾼다.</summary>
+        public static bool BlendOutsidePlay;
         /// <summary>동작 파일이 꽂혀 있어 온몸 동작을 틀 수 있다.</summary>
         public bool Ready => animator != null && idle != null;
         /// <summary>지금 팔과 대검까지 동작이 잡고 있다. false면 BossPuppet이 팔과 대검을 잡는다.</summary>
@@ -231,11 +233,12 @@ namespace Anseong.Skirmish
                     {
                         // 1인 게임: 등 뒤의 불을 봐 줄 사람이 없다. 반대쪽으로 드는 척하다가 진짜 쪽으로 대검을 넘긴다.
                         bool real = step == GruntStep.Strike || step == GruntStep.Recover || impactIn <= feintSwitch;
-                        return (side == PilotSide.Left) == real ? slam : swing;
+                        bool slamSide = side == GruntDuel.IncomingSide(GruntAttack.Slam);
+                        return slamSide == real ? slam : swing;
                     }
                     if (!feint.Has) return null;
                     // 예고는 세운 자세, 베는 순간부터는 실제로 오는 쪽의 베기.
-                    return step == GruntStep.Strike || step == GruntStep.Recover ? (side == PilotSide.Left ? slam : swing) : feint;
+                    return step == GruntStep.Strike || step == GruntStep.Recover ? (side == GruntDuel.IncomingSide(GruntAttack.Slam) ? slam : swing) : feint;
                 case GruntAttack.AimHeli: return aimHeli;
                 case GruntAttack.CallSwarm: return callSwarm;
                 case GruntAttack.Slam: return slam;
@@ -512,7 +515,7 @@ namespace Anseong.Skirmish
                 shown = current;
             }
             shownStep = step;
-            float rate = Application.isPlaying ? dt / Mathf.Max(0.01f, blendNow) : 1f;
+            float rate = Application.isPlaying || BlendOutsidePlay ? dt / Mathf.Max(0.01f, blendNow) : 1f;
             float total = 0f;
             for (int i = 0; i < weights.Length; i++)
             {
