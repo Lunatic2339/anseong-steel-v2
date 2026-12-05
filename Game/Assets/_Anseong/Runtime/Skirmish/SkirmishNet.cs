@@ -271,9 +271,14 @@ namespace Anseong.Skirmish
                     guard = chargedShell ? !good || eta <= 0.2f : telegraph && attack == GruntAttack.ChargedShot ? !good : true;
                 }
                 bool step = good && telegraph && attack == GruntAttack.Thrust && st.gruntImpactIn <= 1.2f;
+                // 모아 돌진: 잘할 때 셋에 둘은 닿기 2.5초 전부터 옆으로 걷고(출발 전부터 걷고 있어야 벗어난다), 나머지는 딱 맞춰 막는다. 못할 때는 미리 막아 절반을 맞는다.
+                bool rush = telegraph && attack == GruntAttack.Rush;
+                bool rushWalk = rush && good && Chance(st, 7, 0.67f);
+                if (rush) guard = rushWalk ? false : !good || st.gruntImpactIn <= 0.2f;
+                var sideways = Vector3.Cross(Vector3.up, toGrunt.normalized) * (Chance(st, 8, 0.5f) ? 1f : -1f);
                 bool atShell = incoming != null && !telegraph;
                 // 보스가 멀어지면(유인, 밀려남) 걸어서 따라간다. 내려치는 순간에는 서 있는다.
-                bool follow = st.gruntStep != GruntStep.Strike && st.gruntStep != GruntStep.Approach && toGrunt.magnitude > s.grunt.engageDistance + 3f;
+                bool follow = !rush && st.gruntStep != GruntStep.Strike && st.gruntStep != GruntStep.Approach && toGrunt.magnitude > s.grunt.engageDistance + 3f;
                 // 세 번에 한 번쯤은 보통 일격을 막지 않고 뒤로 확 빠져서 헛치게 한다(빠지기가 있는 장면에서만).
                 bool dash = s.dashDistance > 0f && good && telegraph && (attack == GruntAttack.Slam || attack == GruntAttack.Swing)
                             && st.gruntImpactIn <= 0.45f && Chance(st, 5, 0.34f);
@@ -283,7 +288,8 @@ namespace Anseong.Skirmish
                 return new MechInput
                 {
                     dash = dash,
-                    move = walk || follow && !dash ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
+                    move = rushWalk ? (st.gruntImpactIn <= 2.5f ? sideways : Vector3.zero)
+                        : walk || follow && !dash ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                     guard = guard,
                     guardDirection = atShell ? incoming.position - SkirmishSession.Chest(st, s) : st.gruntPosition - st.mech,
                     // 실수: 반대쪽으로 막는다.

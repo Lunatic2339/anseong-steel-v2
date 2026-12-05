@@ -1028,7 +1028,7 @@ namespace Anseong.Skirmish
             byte Next(byte now) => missed ? (byte)Mathf.Min(now + 1, 9) : (byte)0;
             if (attack == GruntAttack.Feint) st.missFeint = Next(st.missFeint);
             else if (attack == GruntAttack.BigSlam) st.missBig = Next(st.missBig);
-            else if (attack == GruntAttack.Thrust) st.missThrust = Next(st.missThrust);
+            else if (attack == GruntAttack.Thrust || attack == GruntAttack.Rush) st.missThrust = Next(st.missThrust);
         }
 
         void OnGruntEvent(GruntEvent e)
@@ -1083,7 +1083,8 @@ namespace Anseong.Skirmish
                 case GruntEventKind.CannonFired: FireBossCannon(e.Amount > 0.5f); break;
                 case GruntEventKind.Covered: Emit(SkirmishEventKind.GruntCovered, st.gruntIndex, center, Settings.gunnerPost); break;
                 case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
-                case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, st.gruntIndex, center, MechChest); break;
+                // Id는 지나간 공격(찌르며 돌진, 모아 돌진).
+                case GruntEventKind.ThrustPassed: Missed(GruntAttack.Thrust, false); Emit(SkirmishEventKind.ThrustPassed, (int)e.Attack, center, MechChest); break;
                 case GruntEventKind.WeaponsBroken:
                     // 보스의 일격에 방패가 부서지고 검이 부러진다. 막기 판정은 그대로고, 이후로는 주먹으로 친다.
                     st.shieldBroken = st.swordBroken = true;

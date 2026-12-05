@@ -93,7 +93,7 @@ namespace Anseong.Skirmish
         HeliShot,
         /// <summary>보스가 자폭 떼를 부름. 드론마다 ShellFired가 따로 나온다.</summary>
         SwarmCalled,
-        /// <summary>보스의 돌진이 빗나가 로봇을 지나침.</summary>
+        /// <summary>보스의 돌진이 빗나가 로봇을 지나침. Id가 그 공격(찌르며 돌진, 모아 돌진).</summary>
         ThrustPassed,
         /// <summary>P1이 옆으로 한 걸음 비키기 시작함. Id -1 = 왼쪽, 1 = 오른쪽.</summary>
         SideStep,

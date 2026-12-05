@@ -87,7 +87,7 @@ namespace Anseong.Skirmish
         GameObject entranceCard;
         float dark;
         SceneStage saidStage;
-        bool saidBounce, saidBack, helped, saidShake, saidCover;
+        bool saidBounce, saidBack, saidOverran, helped, saidShake, saidCover;
         RectTransform droneArrow;
         bool saidFast, saidDown;
         GameObject result;
@@ -140,6 +140,7 @@ namespace Anseong.Skirmish
                     case GruntAttack.CallSwarm: Say("드론을 부른다. 넷이다!", 4f); break;
                     case GruntAttack.BigSlam: Say(single ? "큰 게 온다. 미리 막지 마라. 떨어지는 순간에 막아라!" : "큰 게 온다. 지원, 등 뒤의 불 셋이다. 세어 줘라!", 4f); break;
                     case GruntAttack.Thrust: Say(single ? "저건 못 막는다. 옆으로 비켜라!" : "저건 못 막는다. 기체, 옆으로 비켜라!", 4f); break;
+                    case GruntAttack.Rush: Say("추진기를 모은다. 곧게 들어온다. 지금부터 옆으로 걸어라. 멈추지 마라!", 5f); break;
                 }
             }
             // 앞 장면의 대사(대사 표 0-1 ~ 2-1)와 끝의 대사(4-1).
@@ -160,6 +161,8 @@ namespace Anseong.Skirmish
             saidBounce = st.cannonBounced;
             bool back = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Thrust && st.gruntStep == GruntStep.Stagger;
             if (back && !saidBack) { saidBack = true; Say(single ? "등을 보였다. 지금 베어라!" : "등을 보였다. 지금 쏴라!"); }
+            bool overran = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Rush && st.gruntStep == GruntStep.Stagger;
+            if (overran && !saidOverran) { saidOverran = true; Say("헛찔렀다. 붙어서 베어라!"); }
             // 말이 안 통할 때(5-1 ~ 5-4): 같은 특별한 공격을 두 번 연속 놓쳤으면 이번에는 사령관이 답을 말한다. 예고 한 번에 한 번만.
             bool winding = st.gruntIndex >= 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             if (!winding) helped = false;
@@ -171,6 +174,8 @@ namespace Anseong.Skirmish
                 { helped = true; Say("지금 막아!", 1.5f); }
                 else if (st.gruntAttack == GruntAttack.Thrust && st.missThrust >= 2 && st.gruntStep != GruntStep.Rise)
                 { helped = true; Say("비켜!", 2f); }
+                else if (st.gruntAttack == GruntAttack.Rush && st.missThrust >= 2 && st.gruntStep != GruntStep.Rise)
+                { helped = true; Say("옆으로 걸어, 지금!", 2f); }
             }
             // 마무리의 대사.
             if (st.finale != saidFinale)
@@ -635,7 +640,7 @@ namespace Anseong.Skirmish
                 for (int i = 0; i < flash.Length; i++) flash[i] = 0f;
                 saidGuard = saidOpen = saidDrone = false; subtitleLeft = 0f;
                 saidAttacks = 0;
-                saidFinale = st.finale; resultWait = 0f; saidStage = SceneStage.None; saidFast = saidDown = false; saidBounce = st.cannonBounced; saidBack = helped = false;
+                saidFinale = st.finale; resultWait = 0f; saidStage = SceneStage.None; saidFast = saidDown = false; saidBounce = st.cannonBounced; saidBack = saidOverran = helped = false;
                 saidAct = st.act; saidBroken = st.swordBroken; gearLost = st.shieldBroken || st.swordBroken; gearOffIn = 0f;
             }
             Lines(st);

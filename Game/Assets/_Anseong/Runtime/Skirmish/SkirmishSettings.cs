@@ -433,7 +433,7 @@ namespace Anseong.Skirmish
                         acts = new[]
                         {
                             // 막마다 쓸 수 있는 공격이 늘고 템포가 빨라진다(2026-12-04, 1인 보스). 목록은 순서가 아니라 '이 막에서 쓸 수 있는 공격'이다.
-                            // 2막: 속임 베기, 뛰어 내려찍기, 딱 맞춰야 하는 큰 내려베기가 더해진다.
+                            // 2막: 속임 베기, 뛰어 내려찍기, 딱 맞춰야 하는 큰 내려베기, 멀리서 추진기를 모아 들어오는 모아 돌진이 더해진다.
                             new GruntAct
                             {
                                 belowHp = 800f, tempo = 1.25f,
@@ -441,7 +441,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush,
                                 },
                             },
                             // 3막: 검과 방패를 잃은 로봇에게 전부 쓴다. 막을 수 없는 돌진이 더해지고 가장 빠르다.
@@ -452,7 +452,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Thrust,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush,
                                 },
                             },
                         },

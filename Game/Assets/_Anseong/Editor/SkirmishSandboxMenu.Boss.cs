@@ -525,6 +525,12 @@ namespace Anseong.EditorTools
             motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
             // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
             motion.slide = new BossMotion.Move { clip = Clip("GS_slide_attack_1"), ready = 0.42f, hit = 0.66f };
+            // 모아 돌진(2026-12-05): Meshy로 만들고 오른손목을 돌려 둔 MS_thrust. 잰 값(Logs/boss-blade.txt, 키 35m 기준):
+            // 0~0.10 대검을 오른어깨 위로 든 채 서 있고(칼끝 높이 45, 앞 10), 0.15부터 내디디며 0.275에 칼끝이 가장 빠르고(초당 210m),
+            // 0.40에 다 내뻗는다(칼끝 높이 32, 엉덩이에서 앞으로 34). 0.72까지 그대로 버티다가 거둔다.
+            // 모으는 동안에는 0.10에서 0.17까지(내디디기 직전) 아주 천천히 이어 튼다.
+            if (Clip("MS_thrust") != null)
+                motion.rush = new BossMotion.Move { clip = Clip("MS_thrust"), ready = 0.10f, hit = 0.40f, holdUntil = 0.17f, holdSpeed = 0.05f };
             // 왼팔 포(2026-12-05): Meshy의 글→동작으로 만든 것(docs/planning/boss-motions-meshy). 잰 값: 0.2에서 팔이 앞을 겨누고(왼팔뚝의 앞 성분 0.94),
             // 0.25~0.6에 반동으로 포구가 들리고 엉덩이가 2m 물러났다가, 0.85에 다시 수평으로 겨눈다. 그 뒤는 팔을 내린다.
             motion.cannon = new BossMotion.Move { clip = Clip("MS_cannon_fire"), start = 0f, ready = 0.2f, hit = 0.2f };
@@ -996,15 +1002,17 @@ namespace Anseong.EditorTools
                         Until(st => st.gruntAttack == attacks[0] && st.gruntStep == GruntStep.Rise, name + " 예고 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0; bool left = false;
-                        for (int tick = 0; tick < 500; tick++)
+                        for (int tick = 0; tick < 800; tick++)
                         {
                             if (tick % 5 == 0)
                             {
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                // 멀어질수록 물러나서 둘 다 화면에 담는다.
+                                var eye = mid + facing * new Vector3(Mathf.Max(62f, Vector3.Distance(session.State.mech, session.State.gruntPosition) * 1.45f), 6f, 0f);
                                 Pilot(false);
-                                Look(mid + facing * new Vector3(62f, 6f, 0f), mid);
+                                Look(eye, mid);
                                 Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/{name}-side-{frame:00}", mid + facing * new Vector3(62f, 6f, 0f), mid, 50f);
+                                Shot($"strips/{name}-side-{frame:00}", eye, mid, 50f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
                                 // P1 눈에서 찍을 때는 조종사 자신의 화면처럼(든 방패가 비친다) 찍는다.
@@ -1127,6 +1135,8 @@ namespace Anseong.EditorTools
                         foreach (var which in onlyStrips)
                         {
                             if (which == "cannon") CannonStrip();
+                            // rushhit: 모아 돌진을 막지 않고 서서 맞는다(조종석에서 본 모습).
+                            else if (which == "rushhit") { standOpen = true; Strip("rushhit", GruntAttack.Rush); standOpen = false; }
                             else if (lineStrips.TryGetValue(which, out var lineStrip)) lineStrip();
                             else if (System.Enum.TryParse(which, true, out GruntAttack one)) Strip(which, one);
                         }
