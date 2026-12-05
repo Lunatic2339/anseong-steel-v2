@@ -171,6 +171,11 @@ namespace Anseong.Skirmish
         [Min(0.01f), Tooltip("포효와 힘겨루기로 넘어가는 시간(초).")] public float blendBreaker = 0.35f;
         float roarTime, clashTime;
         bool afterClash;
+        float breakTime;
+        [Range(0f, 1f), Tooltip("힘겨루기 끝: 맞댄 대검을 끝까지 내리쳐 로봇의 검을 부러뜨린다. 큰 내려베기의 이 지점(칼끝이 가슴 높이에서 내려오는 곳)부터 이어 튼다.")] public float breakFrom = 0.49f;
+        [Min(0.05f)] public float breakSpeed = 0.8f;
+        [Min(0.01f), Tooltip("맞댄 자세에서 끝까지 내리치는 데로 넘어가는 시간(초). 짧으면 몸이 뚝 떨어진다. 무게로 눌러 내리는 것이 보이게 길게.")] public float blendBreak = 0.45f;
+        float clashRiseLeft;
         BreakerStage lastBreaker;
 
         [Header("틈에 맞기 (튕겨나 있거나 무릎 꿇은 동안 검·주먹이 들어갈 때)")]
@@ -220,6 +225,8 @@ namespace Anseong.Skirmish
         // 포는 같은 동작을 두 벌 건다. 이어 쏠 때마다 다시 겨눈 자리(recoilUntil)에서 반동의 처음(recoilFrom)으로 돌아가야 하는데,
         // 한 벌 안에서 시간을 뒤로 뛰면 섞이지 않아 몸과 대검이 한 틱에 31도 튀었다(2026-12-05 기록). 쏠 때마다 다른 벌로 넘기며 섞는다.
         int cannonMain = -1, cannonAlt = -1, cannonSlot = -1;
+        // 힘겨루기 끝에 끝까지 내리치는 동작은 큰 내려베기의 둘째 칸에서 튼다: 다음 공격이 같은 내려베기여도 한 칸에서 시간이 튀지 않고 섞여 넘어간다.
+        int breakSlot = -1;
         float blendOverride;
         [SerializeField, Min(0.01f), Tooltip("포를 쏘는 순간 반동의 처음으로 넘어가는 시간(초).")] float blendShot = 0.1f;
         float cannonTime, cannonRaise, cannonRaiseSeconds = 1f, aimWeight, aimWant;
@@ -445,6 +452,9 @@ namespace Anseong.Skirmish
             cannonMain = cannon.Has ? clips.IndexOf(cannon.clip) : -1;
             cannonAlt = -1;
             if (cannon.Has) { cannonAlt = clips.Count; clips.Add(cannon.clip); }
+            var breakMove = bigSlam.Has ? bigSlam : slam;
+            breakSlot = -1;
+            if (breakMove.Has) { breakSlot = clips.Count; clips.Add(breakMove.clip); }
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             mixer = AnimationMixerPlayable.Create(graph, clips.Count);
@@ -513,9 +523,11 @@ namespace Anseong.Skirmish
             var breaker = (BreakerStage)st.gruntBreaker;
             lookTarget = st.mech + Vector3.up * lookHeight;
             lookOn = !dead && !kneeling && !(finale && st.finale == FinaleStep.Blow);
-            // 힘겨루기가 끝나 검이 부러진 뒤에는 내려베기를 거두지 않고 서 있기로 천천히 돌아온다.
-            if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) afterClash = true;
-            if (step != GruntStep.Recover) afterClash = false;
+            // 힘겨루기가 끝나면(검이 부러지는 때) 맞댄 대검을 끝까지 내리친다.
+            if (lastBreaker == BreakerStage.Clash && breaker == BreakerStage.None) { afterClash = true; breakTime = 0f; }
+            // 땅에 박은 대검을 뽑아 일어서는 동안(서 있기를 거쳐 다음 공격으로 가도)은 넘어가기를 천천히 한다.
+            if (step != GruntStep.Recover && afterClash) { afterClash = false; clashRiseLeft = blendRise; }
+            clashRiseLeft = Mathf.Max(0f, clashRiseLeft - dt);
             // 왼팔 포: 열만큼 달아오르고, 터지면 휘청이고, 새 판이면 다시 붙인다.
             if (!cannonLooked)
             {
@@ -606,7 +618,13 @@ namespace Anseong.Skirmish
                 clashTime += dt * clashSpeed;
                 Set(clash, clashTime, true);
             }
-            else if (afterClash && step == GruntStep.Recover) Set(idle, loopTime, true);
+            else if (afterClash && step == GruntStep.Recover)
+            {
+                // 칼끼리 맞대고 밀어붙이다가(2026-12-06 선우) 보스가 힘으로 눌러 이긴다: 맞댄 대검을 그대로 끝까지 내리쳐 땅에 박는다. 그 순간 로봇의 검이 부러진다.
+                var m = bigSlam.Has ? bigSlam : slam;
+                if (m.Has && breakSlot >= 0) { breakTime += dt * breakSpeed; SetAt(breakSlot, m.clip.length * breakFrom + breakTime, false); }
+                else Set(idle, loopTime, true);
+            }
             else if (finale)
             {
                 // 마무리: 대검을 들고(Raise, Catch), 받혀 내려온 채 멈추고(Open), 가슴이 터져 비틀거리고(Together), 일격에 넘어가기 시작한다(Blow).
@@ -776,7 +794,9 @@ namespace Anseong.Skirmish
                 if (finale && st.finale == FinaleStep.Blow) blendNow = deathOnBlow ? blendHit : kneel != null ? blendKneel : blendNow;
                 if (dead && shownStep != GruntStep.Dead) blendNow = blendFall;
                 if (breaker != lastBreaker && (breaker == BreakerStage.Roar || breaker == BreakerStage.Clash)) blendNow = blendBreaker;
-                if (afterClash) blendNow = blendCalm;
+                // 끝까지 내리치는 것은 무게로 눌러 내리고, 땅에 박은 대검을 뽑아 다음 공격으로 갈 때는 일어서듯 천천히.
+                if (afterClash) blendNow = blendBreak;
+                else if (clashRiseLeft > 0f) blendNow = Mathf.Max(blendNow, blendRise);
                 // 달려와 멈추며 대검을 드는 것은 천천히 넘어간다(달리던 발이 한 번에 서면 튄다).
                 if (step == GruntStep.Rise && shownStep == GruntStep.Approach) blendNow = blendCalm;
                 if (blendOverride > 0f) blendNow = blendOverride;
