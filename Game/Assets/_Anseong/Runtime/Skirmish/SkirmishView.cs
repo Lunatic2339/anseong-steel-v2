@@ -292,7 +292,12 @@ namespace Anseong.Skirmish
                 else if (st.gruntStep == GruntStep.Guard) pose *= Quaternion.Euler(10f, 0f, 0f);
             }
             grunt.rotation = pose;
-            if (moving) bossMotion.Show(st, s, Application.isPlaying ? Time.deltaTime : 0.02f);
+            if (moving)
+            {
+                // 칼끼리 맞대기: 보스가 로봇의 검이 어디 있는지 본다.
+                if (mechArms != null) bossMotion.SetPlayerBlade(mechArms.Sword, mechArms.SwordHand);
+                bossMotion.Show(st, s, Application.isPlaying ? Time.deltaTime : 0.02f);
+            }
             if (bossPuppet != null)
             {
                 bossPuppet.Active = !moving || !bossMotion.DrivesArms;

@@ -178,6 +178,212 @@ namespace Anseong.Skirmish
         float clashRiseLeft;
         BreakerStage lastBreaker;
 
+        [Header("칼끼리 맞대기 (힘겨루기 동안 대검을 로봇의 검에 대고, 끝까지 내리칠 때는 로봇의 몸 옆으로 지나가게 상체를 튼다)")]
+        [Tooltip("로봇 오른손의 검. 화면이 넣어 준다. 없거나 부러졌으면 로봇의 몸 앞에 댄다.")] public Renderer playerBlade;
+        [Tooltip("로봇의 검을 쥔 손. 검의 어느 끝이 손잡이인지 가린다.")] public Transform playerBladeHand;
+        [Range(0f, 60f), Tooltip("대검을 맞추려고 상체(허리와 가슴)를 옆으로 트는 한도(도).")] public float meetYawLimit = 35f;
+        [Range(0f, 60f), Tooltip("대검을 맞추려고 상체를 뒤로 젖히는(칼끝을 드는) 한도와 앞으로 숙이는 한도(도).")] public float meetUpLimit = 30f, meetDownLimit = 20f;
+        [Min(0f), Tooltip("두 날의 가운데 줄이 이만큼 가까우면 닿은 것으로 본다(m). 두 날 두께의 반을 합친 것.")] public float meetGap = 1.2f;
+        [Tooltip("로봇 몸의 높이마다의 반지름(x = 아래 높이, y = 위 높이, z = 반지름, m). 대검이 이 안으로 들어가지 않게 한다. 2026-12-06 부품 경계로 잰 값(다리, 허리, 가슴과 위팔, 어깨 갑옷, 머리)에서 조금 줄였다.")]
+        public Vector3[] playerBody = { new Vector3(0f, 12f, 6f), new Vector3(12f, 20f, 6.5f), new Vector3(20f, 25f, 9f), new Vector3(25f, 35f, 11f), new Vector3(35f, 40f, 5f) };
+        [Min(0f), Tooltip("검이 없을 때 대검을 대는 로봇 가슴 높이(m).")] public float playerChest = 20f;
+        [Min(1f), Tooltip("상체를 트는 빠르기(도/초).")] public float meetTurnSpeed = 120f;
+        /// <summary>보스의 대검과 로봇의 검이 닿아 있다(가운데 줄 사이가 meetGap 안). 불꽃, 쇳소리, 진동, 버티기 판정이 쓸 수 있다.</summary>
+        public bool BladesTouching { get; private set; }
+        /// <summary>두 날이 가장 가까운 자리(닿았으면 닿은 자리).</summary>
+        public Vector3 BladeContact { get; private set; }
+        /// <summary>보스의 대검이 로봇의 몸(playerBody의 기둥들)에 들어가 있는 깊이(m). 0이면 안 뚫음.</summary>
+        public float BladeIntoBody { get; private set; }
+        Transform spineBone, chestBone;
+        bool meetOn, passOn, meetBonesLooked;
+        float meetNow, passNow, meetYaw, meetPitch, passYaw;
+        Vector3 playerAt;
+
+        /// <summary>화면이 로봇의 검과 그 검을 쥔 손을 알려 준다.</summary>
+        public void SetPlayerBlade(Renderer blade, Transform bladeHand) { playerBlade = blade; playerBladeHand = bladeHand; }
+
+        void BossBlade(out Vector3 hilt, out Vector3 tip)
+        {
+            hilt = hand.position;
+            tip = hilt + hand.TransformDirection(bladeAxis).normalized * swordLength;
+        }
+
+        /// <summary>로봇의 검(손잡이 → 끝). 검 모델의 가장 긴 축을 날로 본다.</summary>
+        bool PlayerBladeLine(out Vector3 hilt, out Vector3 tip)
+        {
+            hilt = tip = Vector3.zero;
+            if (playerBlade == null || !playerBlade.enabled || !playerBlade.gameObject.activeInHierarchy) return false;
+            var tr = playerBlade.transform;
+            var lb = playerBlade.localBounds;
+            var e = lb.extents;
+            var axis = e.x >= e.y && e.x >= e.z ? new Vector3(e.x, 0f, 0f) : e.y >= e.z ? new Vector3(0f, e.y, 0f) : new Vector3(0f, 0f, e.z);
+            var p0 = tr.TransformPoint(lb.center - axis);
+            var p1 = tr.TransformPoint(lb.center + axis);
+            bool flip = playerBladeHand != null && (p1 - playerBladeHand.position).sqrMagnitude < (p0 - playerBladeHand.position).sqrMagnitude;
+            hilt = flip ? p1 : p0; tip = flip ? p0 : p1;
+            return true;
+        }
+
+        /// <summary>두 선분 사이의 가장 가까운 두 점.</summary>
+        static void Closest(Vector3 a0, Vector3 a1, Vector3 b0, Vector3 b1, out Vector3 onA, out Vector3 onB)
+        {
+            var d1 = a1 - a0; var d2 = b1 - b0; var r = a0 - b0;
+            float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= 1e-6f && e <= 1e-6f) { onA = a0; onB = b0; return; }
+            if (a <= 1e-6f) { s = 0f; t = Mathf.Clamp01(f / e); }
+            else
+            {
+                float c = Vector3.Dot(d1, r);
+                if (e <= 1e-6f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                else
+                {
+                    float b = Vector3.Dot(d1, d2), denom = a * e - b * b;
+                    s = denom > 1e-6f ? Mathf.Clamp01((b * f - c * e) / denom) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                    else if (t > 1f) { t = 1f; s = Mathf.Clamp01((b - c) / a); }
+                }
+            }
+            onA = a0 + d1 * s; onB = b0 + d2 * t;
+        }
+
+        /// <summary>대검이 로봇의 몸 기둥들에 들어간 깊이(m). 가장 깊은 것.</summary>
+        float IntoBody(Vector3 hilt, Vector3 tip)
+        {
+            float deepest = 0f;
+            if (playerBody == null) return 0f;
+            foreach (var band in playerBody)
+            {
+                Closest(hilt, tip, playerAt + Vector3.up * band.x, playerAt + Vector3.up * band.y, out var onBlade, out var onBody);
+                deepest = Mathf.Max(deepest, band.z - (onBlade - onBody).magnitude);
+            }
+            return deepest;
+        }
+
+        /// <summary>그 높이에서 로봇 몸의 반지름.</summary>
+        float BodyRadius(float height)
+        {
+            if (playerBody != null) foreach (var band in playerBody) if (height >= band.x && height < band.y) return band.z;
+            return 6f;
+        }
+
+        /// <summary>상체를 (옆으로 yaw, 뒤로 젖힘 pitch)만큼 틀면 대검이 어디로 가는지. 허리가 4할, 가슴이 6할을 돈다.</summary>
+        void TurnedBlade(float yaw, float pitch, Vector3 hilt, Vector3 tip, out Vector3 h2, out Vector3 t2)
+        {
+            var full = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(-pitch, transform.right);
+            var rs = Quaternion.Slerp(Quaternion.identity, full, spineBone != null ? 0.4f : 0f);
+            var rc = Quaternion.Slerp(Quaternion.identity, full, spineBone != null ? 0.6f : 1f);
+            var sp = spineBone != null ? spineBone.position : chestBone.position;
+            var c1 = sp + rs * (chestBone.position - sp);
+            var h1 = sp + rs * (hilt - sp); var t1 = sp + rs * (tip - sp);
+            h2 = c1 + rc * (h1 - c1); t2 = c1 + rc * (t1 - c1);
+        }
+
+        void TurnBody(float yaw, float pitch)
+        {
+            if (Mathf.Abs(yaw) < 0.01f && Mathf.Abs(pitch) < 0.01f) return;
+            var full = Quaternion.AngleAxis(yaw, Vector3.up) * Quaternion.AngleAxis(-pitch, transform.right);
+            if (spineBone != null) spineBone.rotation = Quaternion.Slerp(Quaternion.identity, full, 0.4f) * spineBone.rotation;
+            chestBone.rotation = Quaternion.Slerp(Quaternion.identity, full, spineBone != null ? 0.6f : 1f) * chestBone.rotation;
+        }
+
+        /// <summary>
+        /// 칼끼리 맞대기. 동작이 뼈를 다 옮긴 뒤(LateUpdate) 부른다. 팔은 그대로 두고 상체(허리, 가슴)만 한도 안에서 튼다.
+        /// 힘겨루기: 대검이 로봇의 검 바깥쪽에 닿고, 맞댄 자리를 넘어간 칼끝이 로봇의 몸을 뚫지 않는 각도를 매번 고른다.
+        /// 끝까지 내리치기: 대검이 로봇의 몸 옆으로 지나가 땅에 박히게 옆으로만 튼다.
+        /// </summary>
+        void MeetBlade(float dt)
+        {
+            BladesTouching = false; BladeIntoBody = 0f;
+            if (!DrivesArms || hand == null || swordLength <= 0f || animator == null) return;
+            if (!meetBonesLooked)
+            {
+                meetBonesLooked = true;
+                if (animator.isHuman)
+                {
+                    spineBone = animator.GetBoneTransform(HumanBodyBones.Spine);
+                    chestBone = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                    if (chestBone == null) chestBone = animator.GetBoneTransform(HumanBodyBones.Chest);
+                }
+            }
+            float k = dt > 0f ? dt : 1f;
+            meetNow = Mathf.MoveTowards(meetNow, meetOn ? 1f : 0f, k / 0.35f);
+            passNow = Mathf.MoveTowards(passNow, passOn ? 1f : 0f, k / (passOn ? 0.3f : blendRise));
+            bool haveBlade = PlayerBladeLine(out var pa, out var pb);
+            float turn = dt > 0f ? meetTurnSpeed * dt : 360f;
+            if (chestBone != null && (meetNow > 0.001f || passNow > 0.001f))
+            {
+                BossBlade(out var h, out var t);
+                var towardBoss = Vector3.ProjectOnPlane(transform.position - playerAt, Vector3.up);
+                towardBoss = towardBoss.sqrMagnitude > 1e-4f ? towardBoss.normalized : -transform.forward;
+                var outer = Vector3.Lerp(pa, pb, 0.35f);
+                // 로봇의 검이 몸 앞에 있으면 그 검에 댄다. 아니면 몸 앞(가슴)에 댄다.
+                bool onBlade = haveBlade && Vector3.Dot(Vector3.Lerp(outer, pb, 0.5f) - playerAt, towardBoss) > BodyRadius(playerChest) * 0.5f;
+                var chestFront = playerAt + Vector3.up * playerChest + towardBoss * (BodyRadius(playerChest) + meetGap);
+                var pressSide = (towardBoss + Vector3.up).normalized;
+                if (meetOn)
+                {
+                    float bestYaw = meetYaw, bestPitch = meetPitch, best = float.MaxValue;
+                    for (float yaw = -meetYawLimit; yaw <= meetYawLimit + 0.01f; yaw += 3f)
+                        for (float pitch = -meetDownLimit; pitch <= meetUpLimit + 0.01f; pitch += 3f)
+                        {
+                            TurnedBlade(yaw, pitch, h, t, out var h2, out var t2);
+                            float cost = 10f * IntoBody(h2, t2);
+                            if (onBlade)
+                            {
+                                Closest(h2, t2, outer, pb, out var onBoss, out var onPlayer);
+                                var gap = onBoss - onPlayer;
+                                cost += 2f * Mathf.Abs(gap.magnitude - meetGap * 0.6f);
+                                // 대검은 로봇의 검 앞·위에서 누른다(검을 뚫고 반대쪽으로 넘어가지 않는다).
+                                cost += 3f * Mathf.Max(0f, -Vector3.Dot(gap, pressSide));
+                            }
+                            else
+                            {
+                                Closest(h2, t2, chestFront, chestFront, out var onBoss, out _);
+                                cost += 2f * (onBoss - chestFront).magnitude;
+                            }
+                            cost += 0.03f * (Mathf.Abs(yaw) + Mathf.Abs(pitch)) + 0.03f * (Mathf.Abs(yaw - meetYaw) + Mathf.Abs(pitch - meetPitch));
+                            if (cost < best) { best = cost; bestYaw = yaw; bestPitch = pitch; }
+                        }
+                    meetYaw = Mathf.MoveTowards(meetYaw, bestYaw, turn);
+                    meetPitch = Mathf.MoveTowards(meetPitch, bestPitch, turn);
+                }
+                if (passOn)
+                {
+                    // 힘겨루기에서 튼 쪽에서 이어서 돈다.
+                    if (passNow <= k / 0.3f + 0.001f && Mathf.Abs(passYaw) < 0.01f) passYaw = meetYaw;
+                    float bestYaw = passYaw, best = float.MaxValue;
+                    for (float yaw = -meetYawLimit; yaw <= meetYawLimit + 0.01f; yaw += 2f)
+                    {
+                        TurnedBlade(yaw, 0f, h, t, out var h2, out var t2);
+                        float cost = 10f * IntoBody(h2, t2) + 0.03f * Mathf.Abs(yaw) + 0.05f * Mathf.Abs(yaw - passYaw);
+                        if (cost < best) { best = cost; bestYaw = yaw; }
+                    }
+                    passYaw = Mathf.MoveTowards(passYaw, bestYaw, turn);
+                }
+                TurnBody(meetYaw * meetNow + passYaw * passNow, meetPitch * meetNow);
+            }
+            if (meetNow <= 0.001f) { meetYaw = 0f; meetPitch = 0f; }
+            if (passNow <= 0.001f) passYaw = 0f;
+            BossBlade(out var hilt, out var tip);
+            BladeIntoBody = IntoBody(hilt, tip);
+            if (haveBlade)
+            {
+                Closest(hilt, tip, pa, pb, out var onBoss, out var onPlayer);
+                BladeContact = (onBoss + onPlayer) * 0.5f;
+                BladesTouching = (onBoss - onPlayer).magnitude <= meetGap;
+            }
+#if UNITY_EDITOR
+            if (MeetLog != null && (meetOn || passOn))
+                MeetLog.Add($"{loopTime:0.00}	meet {meetNow:0.00} yaw {meetYaw:0} pitch {meetPitch:0}	pass {passNow:0.00} yaw {passYaw:0}	닿음 {BladesTouching}	몸에 {BladeIntoBody:0.0}m	검 {haveBlade}	보스 손 {hilt - playerAt:F1} 끝 {tip - playerAt:F1}	로봇 검 {pa - playerAt:F1}→{pb - playerAt:F1}");
+#endif
+        }
+#if UNITY_EDITOR
+        /// <summary>찍는 도구가 켜면 맞대기의 각도와 닿음을 매 틱 적는다.</summary>
+        public static List<string> MeetLog;
+#endif
+
         [Header("틈에 맞기 (튕겨나 있거나 무릎 꿇은 동안 검·주먹이 들어갈 때)")]
         [Tooltip("서서 맞는 동작. 맞을 때마다 차례로 쓴다.")] public AnimationClip[] hitStand = new AnimationClip[0];
         [Tooltip("무릎 꿇은 채 맞는 동작.")] public AnimationClip hitKneel;
@@ -528,6 +734,9 @@ namespace Anseong.Skirmish
             // 땅에 박은 대검을 뽑아 일어서는 동안(서 있기를 거쳐 다음 공격으로 가도)은 넘어가기를 천천히 한다.
             if (step != GruntStep.Recover && afterClash) { afterClash = false; clashRiseLeft = blendRise; }
             clashRiseLeft = Mathf.Max(0f, clashRiseLeft - dt);
+            playerAt = st.mech;
+            meetOn = breaker == BreakerStage.Clash && !dead;
+            passOn = afterClash && step == GruntStep.Recover;
             // 왼팔 포: 열만큼 달아오르고, 터지면 휘청이고, 새 판이면 다시 붙인다.
             if (!cannonLooked)
             {
@@ -822,6 +1031,7 @@ namespace Anseong.Skirmish
             {
                 graph.Evaluate(0f);
                 LockFeet(dt);
+                MeetBlade(dt);
                 HoldNeck();
                 AimCannon(dt);
                 PlaceSword();
@@ -931,6 +1141,7 @@ namespace Anseong.Skirmish
         void LateUpdate()
         {
             LockFeet(Time.deltaTime);
+            MeetBlade(Time.deltaTime);
             HoldNeck();
             AimCannon(Time.deltaTime);
             PlaceSword();

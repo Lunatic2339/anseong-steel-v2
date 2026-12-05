@@ -129,6 +129,9 @@ namespace Anseong.Skirmish
 
         /// <summary>장면을 만드는 에디터 메뉴가 오른손의 검을 넣는다.</summary>
         public void BindSword(Renderer blade) => sword = blade;
+        /// <summary>오른손의 검과 그 손(보스가 칼끼리 맞댈 때 검이 어디 있는지 본다).</summary>
+        public Renderer Sword => sword;
+        public Transform SwordHand => right != null ? right.hand : null;
 
         /// <summary>교전 상태에서 온 검 상태. 부러졌으면 숨긴다.</summary>
         public void SetSword(bool whole)

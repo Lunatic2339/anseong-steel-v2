@@ -1372,6 +1372,31 @@ namespace Anseong.EditorTools
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "막 전환 앞");
                         session.Grunt.ForceHp(session.Grunt.MaxHp * 0.39f);
                         Until(st => st.gruntBreaker != 0, "막 전환 시작");
+                        BossMotion.MeetLog = new List<string>();
+                        // 로봇 몸의 너비를 높이마다 잰다(보스의 대검이 비켜 갈 거리). 부품마다의 경계 상자로 어림한다. 검과 방패는 뺀다.
+                        {
+                            var arms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+                            if (arms != null)
+                            {
+                                var toward = session.State.gruntPosition - session.State.mech; toward.y = 0f; toward.Normalize();
+                                var side = Vector3.Cross(Vector3.up, toward);
+                                var width = new float[8]; var depth = new float[8];
+                                foreach (var r in arms.GetComponentsInChildren<Renderer>())
+                                {
+                                    if (r.name.Contains("sword") || r.name.Contains("Sword") || r.name.Contains("Shield") || !r.enabled) continue;
+                                    var b = r.bounds;
+                                    for (int c = 0; c < 8; c++)
+                                    {
+                                        var corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                                        var rel = corner - session.State.mech;
+                                        int band = Mathf.Clamp((int)(rel.y / 5f), 0, 7);
+                                        width[band] = Mathf.Max(width[band], Mathf.Abs(Vector3.Dot(rel, side)));
+                                        depth[band] = Mathf.Max(depth[band], Vector3.Dot(rel, toward));
+                                    }
+                                }
+                                for (int i = 0; i < 8; i++) BossMotion.MeetLog.Add($"몸 {i * 5}~{i * 5 + 5}m: 옆 {width[i]:0.0} 앞 {depth[i]:0.0}");
+                            }
+                        }
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0, after = 0;
                         byte lastStage = 255;
@@ -1386,6 +1411,11 @@ namespace Anseong.EditorTools
                                 Look(eye, mid);
                                 Hud(SkirmishSeat.Mech, true);
                                 Shot($"strips/act2-side-{frame:000}", eye, mid, 50f);
+                                // 위 뒤에서(로봇 등 뒤 높이): 대검이 로봇 몸을 뚫는지, 옆으로 지나가는지 본다.
+                                var back = session.State.mech - session.State.gruntPosition; back.y = 0f;
+                                var high = mid + back.normalized * 6f + Vector3.up * 85f;
+                                Look(high, mid);
+                                Shot($"strips/act2-top-{frame:000}", high, mid - Vector3.up * 17f, 45f);
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
@@ -1407,6 +1437,9 @@ namespace Anseong.EditorTools
                             if (session.State.swordBroken) after++;
                         }
                         jumps.Add($"act2	frames={frame}");
+                        // 칼끼리 맞대기: 틱마다 상체를 튼 각도, 두 날이 닿았는지, 대검이 로봇 몸에 들어간 깊이.
+                        File.WriteAllLines(folder + "/strips/meet-act2.txt", BossMotion.MeetLog);
+                        BossMotion.MeetLog = null;
                     }
                     // 포의 과부하(BOSS_STRIP=burst): 열을 한계 바로 아래까지 채워 두고 한 발과 모아 쏘기를 시킨다. 달아오른 포가 모아 쏘기에서 터지고 휘청이는 것까지 찍는다.
                     void BurstStrip()
