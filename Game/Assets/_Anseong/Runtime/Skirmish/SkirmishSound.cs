@@ -15,20 +15,51 @@ namespace Anseong.Skirmish
         public class Cue
         {
             public AudioClip[] clips = new AudioClip[0];
+            [Tooltip("파일마다 크기를 맞추는 배수(파일과 같은 순서). 장면을 만들 때 파일의 가장 큰 0.4초를 재서 넣는다. 비어 있으면 1.")]
+            public float[] gains = new float[0];
             [Range(0f, 2f)] public float volume = 1f;
             [Range(0.3f, 2f)] public float pitch = 1f;
             public AudioClip Pick(int n) => clips == null || clips.Length == 0 ? null : clips[Mathf.Abs(n) % clips.Length];
+            public float Gain(int n) => clips == null || clips.Length == 0 || gains == null || gains.Length != clips.Length ? 1f : gains[Mathf.Abs(n) % clips.Length];
+        }
+
+        /// <summary>
+        /// 파일의 크기를 잰다: 가장 큰 0.4초의 평균 세기를 기준 세기(0.25)에 맞추는 배수. 잴 수 없는 파일(흘려 트는 것)은 1.
+        /// 파일마다 녹음된 크기가 20배까지 달라서(2026-12-05에 잼), 이것 없이는 Cue의 volume이 뜻하는 크기가 파일마다 다르다.
+        /// </summary>
+        public static float Level(AudioClip clip)
+        {
+            if (clip == null || clip.loadType != AudioClipLoadType.DecompressOnLoad || clip.samples <= 0) return 1f;
+            var data = new float[clip.samples * clip.channels];
+            if (!clip.GetData(data, 0)) return 1f;
+            int window = Mathf.Max(1, Mathf.Min(clip.samples, Mathf.RoundToInt(0.4f * clip.frequency))) * clip.channels;
+            int hop = Mathf.Max(clip.channels, window / 8);
+            double best = 0;
+            for (int start = 0; start + window <= data.Length; start += hop)
+            {
+                double sum = 0;
+                for (int i = start; i < start + window; i++) sum += data[i] * data[i];
+                if (sum > best) best = sum;
+            }
+            float rms = Mathf.Sqrt((float)(best / window));
+            return rms < 1e-4f ? 1f : Mathf.Clamp(0.25f / rms, 0.25f, 6f);
         }
 
         [Header("전체")]
-        [SerializeField, Range(0f, 1f)] float master = 0.5f;
-        [SerializeField, Range(0f, 1f), Tooltip("음악 크기. 0 = 끔.")] float musicVolume = 0.35f;
+        [SerializeField, Range(0f, 1f)] float master = 0.7f;
+        [SerializeField, Range(0f, 1f), Tooltip("음악 크기. 0 = 끔.")] float musicVolume = 0.3f;
+        [SerializeField, Range(0f, 1f), Tooltip("큰 충격이 나는 순간 음악이 이만큼 줄었다가 돌아온다(충격이 묻히지 않게). 0 = 줄이지 않음.")] float musicDuck = 0.5f;
+        [SerializeField, Range(0f, 2f), Tooltip("조종석의 떨림·내려앉음·진동의 세기. 0 = 끔.")] float joltScale = 1f;
+        [SerializeField, Range(0f, 2f), Tooltip("타격 멈춤의 길이 배수(막았을 때 0.05초, 맞았을 때 0.09초에 곱한다). 0 = 끔.")] float hitStopScale = 1f;
+        [SerializeField, Min(0f), Tooltip("먼 곳의 포 소리가 늦게 닿는다: 소리의 빠르기(m/s). 0 = 바로 들림.")] float soundSpeed = 340f;
         [SerializeField, Range(0f, 1f), Tooltip("공장 배경음 크기.")] float ambienceVolume = 0.3f;
         [SerializeField, Min(1f), Tooltip("자리에서 나는 소리가 이 거리(m)까지는 줄지 않는다. 로봇이 35m라 크게 잡는다.")] float nearDistance = 30f;
         [SerializeField, Tooltip("보스전에서만 음악을 튼다.")] bool playMusic = true;
 
         [Header("계속 나는 소리")]
         public Cue music = new Cue();
+        [Tooltip("음악 위에 얹는 겹. 첫째는 2막부터, 둘째는 3막부터 들린다. 음악과 빠르기가 같아야 한다(같은 순간에 시작해 계속 같이 돈다).")]
+        public Cue[] musicLayers = new Cue[0];
         public Cue ambience = new Cue();
         public Cue heliRotor = new Cue();
         public Cue cannonLoop = new Cue();
@@ -46,6 +77,10 @@ namespace Anseong.Skirmish
         public Cue bounce = new Cue();
         public Cue gearBreak = new Cue();
         public Cue mechHit = new Cue();
+        [Tooltip("맞았을 때 얹는 쇠 찌그러지는 소리.")] public Cue metalCrash = new Cue();
+        [Tooltip("낮고 짧은 쿵(주먹, 착지, 큰 일격을 막았을 때).")] public Cue thud = new Cue();
+        [Tooltip("딱 맞춰 막았을 때 얹는 맑은 쇳소리.")] public Cue parry = new Cue();
+        [Tooltip("확 빠질 때의 분사.")] public Cue thruster = new Cue();
         public Cue reboot = new Cue();
 
         [Header("보스")]
@@ -55,6 +90,13 @@ namespace Anseong.Skirmish
         public Cue bossThrust = new Cue();
         public Cue bossStagger = new Cue();
         public Cue bossFall = new Cue();
+        [Tooltip("포 한 발: 날카로운 첫머리.")] public Cue cannonFire = new Cue();
+        [Tooltip("모아 쏜 포.")] public Cue cannonFireBig = new Cue();
+        [Tooltip("포 소리 밑에 까는 낮은 울림.")] public Cue cannonBoom = new Cue();
+        [Tooltip("날아오는 포탄.")] public Cue shellIncoming = new Cue();
+        [Tooltip("대검이나 포탄이 땅을 쳤을 때.")] public Cue groundSmash = new Cue();
+        [Tooltip("부서진 조각이 떨어지는 소리.")] public Cue debris = new Cue();
+        [Tooltip("증기가 빠지는 소리(막이 바뀔 때 보스에서).")] public Cue steam = new Cue();
         public Cue heliShot = new Cue();
 
         [Header("드론·미사일")]
@@ -74,10 +116,17 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0.5f), Tooltip("로봇이 이만큼(m) 움직일 때마다 발소리(P1의 조종석 걸음을 모를 때만 쓴다. P2 화면 등).")] float mechStepEvery = 9f;
         [SerializeField, Min(0.05f), Tooltip("포 소리가 마지막 발사 뒤 이 시간(초) 동안 이어진다.")] float cannonTail = 0.15f;
 
-        const int Voices = 14;
+        const int Voices = 20;
         readonly List<AudioSource> voices = new List<AudioSource>();
+        readonly float[] voiceUntil = new float[Voices];
+        readonly int[] voiceRank = new int[Voices];
         AudioSource musicSource, ambienceSource, rotorSource, cannonSource, droneSource, alarmSource;
-        int next, count, epoch = -1;
+        AudioSource[] layerSources = new AudioSource[0];
+        bool musicOn;
+        float duck;
+        int count, epoch = -1;
+        /// <summary>소리의 순위. 음원이 모자라면 낮은 것부터 끊긴다. Low = 걸음·관절·신호음, Key = 맞음·막음·포 같은 싸움의 중심.</summary>
+        const int Low = 0, Mid = 1, Key = 2;
         float cannonUntil, bossStepIn, mechWalked;
         Vector3 lastMech, lastBoss;
         GruntStep lastStep;
@@ -98,6 +147,8 @@ namespace Anseong.Skirmish
             started = true;
             for (int i = 0; i < Voices; i++) voices.Add(Source("Voice " + i, false));
             musicSource = Source("Music", true);
+            layerSources = new AudioSource[musicLayers != null ? musicLayers.Length : 0];
+            for (int i = 0; i < layerSources.Length; i++) layerSources[i] = Source("Music layer " + i, true);
             ambienceSource = Source("Ambience", true);
             rotorSource = Source("Heli rotor", true);
             cannonSource = Source("Cannon", true);
@@ -119,21 +170,40 @@ namespace Anseong.Skirmish
             return a;
         }
 
-        /// <summary>한 번 나는 소리. inHead면 자리 없이 머리 안에서 난다.</summary>
-        void Play(Cue cue, Vector3 at, bool inHead, float gain = 1f, float pitch = 1f)
+        /// <summary>
+        /// 쓸 음원을 고른다: 쉬는 것이 있으면 그것, 없으면 순위가 가장 낮고 가장 먼저 끝나는 것. 그것마저 지금 소리보다 순위가 높으면 -1(내지 않는다).
+        /// </summary>
+        int Voice(int rank)
         {
-            var clip = cue?.Pick(count++);
-            if (clip == null) return;
-            var a = voices[next];
-            cutAt[next] = 0f;
-            next = (next + 1) % voices.Count;
+            int best = -1;
+            for (int i = 0; i < voices.Count; i++)
+            {
+                if (!voices[i].isPlaying && Time.time >= voiceUntil[i]) return i;
+                if (best < 0 || voiceRank[i] < voiceRank[best] || voiceRank[i] == voiceRank[best] && voiceUntil[i] < voiceUntil[best]) best = i;
+            }
+            return best >= 0 && voiceRank[best] <= rank ? best : -1;
+        }
+
+        /// <summary>한 번 나는 소리. inHead면 자리 없이 머리 안에서 난다. delay(초)만큼 늦게 낼 수 있다. 쓴 음원의 번호를 돌려준다(못 냈으면 -1).</summary>
+        int Play(Cue cue, Vector3 at, bool inHead, float gain = 1f, float pitch = 1f, int rank = Mid, float delay = 0f)
+        {
+            int n = count++;
+            var clip = cue?.Pick(n);
+            if (clip == null) return -1;
+            int voice = Voice(rank);
+            if (voice < 0) return -1;
+            var a = voices[voice];
+            cutAt[voice] = 0f;
             a.Stop();
             a.transform.position = at;
             a.spatialBlend = inHead ? 0f : 1f;
             a.clip = clip;
-            a.volume = Mathf.Clamp01(cue.volume * gain * master);
+            a.volume = Mathf.Clamp01(cue.volume * cue.Gain(n) * gain * master);
             a.pitch = cue.pitch * pitch * UnityEngine.Random.Range(0.96f, 1.04f);
-            a.Play();
+            if (delay > 0.01f) a.PlayDelayed(delay); else a.Play();
+            voiceRank[voice] = rank;
+            voiceUntil[voice] = Time.time + delay + clip.length / Mathf.Max(0.1f, a.pitch);
+            return voice;
         }
 
         /// <summary>
@@ -141,12 +211,13 @@ namespace Anseong.Skirmish
         /// </summary>
         void Clash(Cue cue, Vector3 at, bool inHead, float body, float gain = 1f, float pitch = 1f)
         {
-            Play(cue, at, inHead, gain, pitch);
+            Play(cue, at, inHead, gain, pitch, Key);
             if (body <= 0f) return;
             // 울림은 짧게 끊는다: 쿵 하는 첫머리만 쓰고 꼬리는 빨리 줄인다(길게 울리면 지저분하다, 선우 2026-12-01).
-            int voice = next;
-            Play(clashBody, at, inHead, body);
-            if (voices[voice].isPlaying) cutAt[voice] = Time.time + clashBodySeconds;
+            int voice = Play(clashBody, at, inHead, body, 1f, Key);
+            if (voice >= 0) cutAt[voice] = Time.time + clashBodySeconds;
+            // 큰 충격이 나는 순간에는 음악이 물러난다.
+            duck = Mathf.Max(duck, Mathf.Clamp01(body));
         }
 
         readonly float[] cutAt = new float[Voices];
@@ -176,6 +247,59 @@ namespace Anseong.Skirmish
             if (!on && a.isPlaying && a.volume <= 0.001f) a.Stop();
         }
 
+        /// <summary>
+        /// 음악과 그 위의 겹. 전부 같은 순간에 시작해서 계속 같이 돌고(겹은 소리 없이 돌다가 제 막에서 커진다), 박자가 어긋나지 않는다.
+        /// 큰 충격이 나면 잠깐 물러났다가 돌아온다.
+        /// </summary>
+        void Music(bool on, int act, bool finale, float dt)
+        {
+            duck = Mathf.MoveTowards(duck, 0f, dt / 0.9f);
+            float level = musicVolume * master * (1f - musicDuck * duck);
+            var clip = music?.Pick(0);
+            if (clip == null) on = false;
+            if (on && !musicOn)
+            {
+                // 0.1초 뒤의 같은 순간에 전부 시작한다.
+                double at = AudioSettings.dspTime + 0.1;
+                musicSource.clip = clip; musicSource.volume = 0f; musicSource.pitch = 1f; musicSource.spatialBlend = 0f;
+                musicSource.PlayScheduled(at);
+                for (int i = 0; i < layerSources.Length; i++)
+                {
+                    var layer = musicLayers[i]?.Pick(0);
+                    if (layer == null) continue;
+                    var a = layerSources[i];
+                    a.clip = layer; a.volume = 0f; a.pitch = 1f; a.spatialBlend = 0f;
+                    a.PlayScheduled(at);
+                }
+            }
+            musicOn = on;
+            musicSource.volume = Mathf.MoveTowards(musicSource.volume, on ? Mathf.Clamp01(music.volume * music.Gain(0) * level) : 0f, 0.5f * dt);
+            if (!on && musicSource.isPlaying && musicSource.volume <= 0.001f) musicSource.Stop();
+            for (int i = 0; i < layerSources.Length; i++)
+            {
+                var a = layerSources[i];
+                var cue = musicLayers[i];
+                if (cue == null || a.clip == null) continue;
+                // 첫째 겹은 2막부터, 둘째 겹은 3막부터. 마무리에서는 전부.
+                bool heard = on && (act > i || finale);
+                a.volume = Mathf.MoveTowards(a.volume, heard ? Mathf.Clamp01(cue.volume * cue.Gain(0) * level) : 0f, 0.35f * dt);
+                if (!on && a.isPlaying && musicSource.volume <= 0.001f) a.Stop();
+            }
+        }
+
+        SkirmishLimiter limiter;
+        float limiterLookIn;
+        /// <summary>귀(AudioListener)에 넘침 막이를 단다. 여러 소리가 겹쳐 한계를 넘으면 찌그러지는 대신 잠깐 전체가 줄어든다.</summary>
+        void Limit(float dt)
+        {
+            if (limiter != null || !Application.isPlaying || (limiterLookIn -= dt) > 0f) return;
+            limiterLookIn = 1f;
+            var ear = FindFirstObjectByType<AudioListener>();
+            if (ear == null) return;
+            limiter = ear.GetComponent<SkirmishLimiter>();
+            if (limiter == null) limiter = ear.gameObject.AddComponent<SkirmishLimiter>();
+        }
+
         /// <summary>이번 프레임의 상태와 그 틱의 사건으로 소리를 낸다. 화면을 그릴 때 같이 부른다.</summary>
         public void Show(SkirmishState st, SkirmishSettings s, IReadOnlyList<SkirmishEvent> events, SkirmishSeat seat, float dt)
         {
@@ -191,12 +315,13 @@ namespace Anseong.Skirmish
             }
 
             CutTails(dt);
+            Limit(dt);
             // 계속 나는 소리.
             bool boss = SkirmishSettings.IsBoss(s, Mathf.Max(0, st.gruntIndex));
             Loop(ambienceSource, ambience, true, st.mech, true, ambienceVolume, dt, 0.5f);
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
             bool fightStage = st.stage == SceneStage.None || st.stage == SceneStage.Fight;
-            Loop(musicSource, music, playMusic && boss && fighting && fightStage, st.mech, true, musicVolume, dt, 0.5f);
+            Music(playMusic && boss && fighting && fightStage, st.act, st.finale != FinaleStep.None, dt);
             Loop(rotorSource, heliRotor, !s.singlePlayer, SkirmishSession.GunnerAt(st, s), gunner, gunner ? 0.55f : 1f, dt, 1f);
             Loop(cannonSource, cannonLoop, Time.time < cannonUntil, s.gunnerPost, gunner, gunner ? 0.7f : 1f, dt, 12f);
             Loop(alarmSource, jamAlarm, gunner && st.cannonJam > 0f, s.gunnerPost, true, 1f, dt, 8f);
@@ -215,17 +340,18 @@ namespace Anseong.Skirmish
             if (pilotFeel != null && !gunner)
             {
                 // 걷기 시작할 때 관절이 도는 소리, 발을 디딜 때마다 쿵. 세게 디딘 발일수록 크다.
-                if (pilotFeel.Starts != pilotStarts) { pilotStarts = pilotFeel.Starts; Play(mechServo, st.mech, true, 0.5f, 0.8f); }
-                if (pilotFeel.Steps != pilotSteps) { pilotSteps = pilotFeel.Steps; Play(mechStep, st.mech, true, 0.6f + 0.4f * pilotFeel.LastStepStrength); }
+                if (pilotFeel.Starts != pilotStarts) { pilotStarts = pilotFeel.Starts; Play(mechServo, st.mech, true, 0.5f, 0.8f, Low); }
+                if (pilotFeel.Steps != pilotSteps) { pilotSteps = pilotFeel.Steps; Play(mechStep, st.mech, true, 0.6f + 0.4f * pilotFeel.LastStepStrength, 1f, Low); }
                 lastMech = st.mech;
             }
             else
             {
                 mechWalked += Vector3.Distance(st.mech, lastMech);
                 lastMech = st.mech;
-                if (mechWalked >= mechStepEvery) { mechWalked = 0f; Play(mechStep, st.mech, !gunner, 1f); }
+                if (mechWalked >= mechStepEvery) { mechWalked = 0f; Play(mechStep, st.mech, !gunner, 1f, 1f, Low); }
             }
             bool bossAlive = st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead;
+            bool bossStepped = false;
             bool bossMoving = bossAlive && Vector3.Distance(st.gruntPosition, lastBoss) > 0.5f * dt;
             lastBoss = st.gruntPosition;
             // 보스의 발이 실제로 땅을 바꿔 디디는 순간을 알면 그때 소리를 낸다(걷든, 공격하며 내딛든).
@@ -240,13 +366,13 @@ namespace Anseong.Skirmish
                 if (bossMotion.Footfalls != bossFootfalls)
                 {
                     bossFootfalls = bossMotion.Footfalls;
-                    if (bossAlive) Play(bossStep, st.gruntPosition, false);
+                    if (bossAlive) { Play(bossStep, st.gruntPosition, false); bossStepped = true; }
                 }
             }
             else if (bossMoving)
             {
                 bossStepIn -= dt;
-                if (bossStepIn <= 0f) { bossStepIn = bossStepEvery; Play(bossStep, st.gruntPosition, false); }
+                if (bossStepIn <= 0f) { bossStepIn = bossStepEvery; Play(bossStep, st.gruntPosition, false); bossStepped = true; }
             }
             else bossStepIn = 0f;
 
@@ -265,6 +391,14 @@ namespace Anseong.Skirmish
             }
             lastStep = st.gruntStep;
 
+            // 조종석의 충격(떨림, 내려앉음, 손의 진동, 타격 멈춤): 소리와 같은 사건에서 같은 순간에 낸다. P1 화면에서만.
+            if (pilotFeel != null && !gunner && joltScale > 0f)
+            {
+                var jolt = SkirmishImpactFeel.Sum(events, st, bossStepped);
+                SkirmishImpactFeel.Apply(jolt, pilotFeel, joltScale);
+                if (jolt.stop > 0f && hitStopScale > 0f && s.singlePlayer) SkirmishHitStop.Hold(jolt.stop * hitStopScale);
+            }
+
             if (events == null) return;
             bool brokeNow = false;
             for (int i = 0; i < events.Count; i++)
@@ -275,68 +409,123 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.CannonShot: cannonUntil = Time.time + cannonTail; break;
                     case SkirmishEventKind.MechGunShot: Play(missile, e.From, !gunner, 0.5f, 1.4f); break;
                     case SkirmishEventKind.GruntTelegraph:
-                        Play(e.Id > (int)GruntAttack.Swing ? telegraphSpecial : telegraph, e.From, true);
+                        Play(e.Id > (int)GruntAttack.Swing ? telegraphSpecial : telegraph, e.From, true, 1f, 1f, Low);
                         break;
-                    case SkirmishEventKind.GruntBlocked: Clash(block, e.To, !gunner, 0.9f); break;
-                    case SkirmishEventKind.GruntPerfectBlock: Clash(block, e.To, !gunner, 1f, 1.2f, 1.25f); break;
-                    case SkirmishEventKind.ShellBlocked: Play(block, e.To, !gunner, 0.8f); Play(explodeSmall, e.From, false); break;
-                    // 보스의 포: 쏘는 소리는 터지는 소리를 높게, 모아 쏜 것은 낮고 크게.
-                    case SkirmishEventKind.BossCannonFired: Play(explodeLarge, e.From, false, e.Id == 1 ? 1.1f : 0.75f, e.Id == 1 ? 0.8f : 1.3f); break;
-                    case SkirmishEventKind.ShellReflected: Clash(block, e.From, !gunner, 1f, 1.2f, 1.4f); break;
-                    case SkirmishEventKind.ReflectedHit: Play(explodeLarge, e.To, false, 1.1f, 0.9f); break;
-                    case SkirmishEventKind.MechHit: Play(mechHit, e.To, !gunner); break;
-                    case SkirmishEventKind.PunchHit: Clash(st.swordBroken ? fistHit : swordHit, e.To, false, 0.8f); break;
+                    // 대검이 방패에 걸렸다: 쇳소리 + 낮은 울림. 큰 일격은 쿵 하는 무게를 더 얹는다.
+                    case SkirmishEventKind.GruntBlocked:
+                    {
+                        bool big = e.Id == (int)GruntAttack.BigSlam || e.Id == (int)GruntAttack.JumpSlam;
+                        Clash(block, e.To, !gunner, big ? 1f : 0.9f, big ? 1.15f : 1f, big ? 0.9f : 1f);
+                        if (big) Play(thud, e.To, !gunner, 0.9f, 0.9f, Key);
+                        break;
+                    }
+                    // 딱 맞춰 막았다: 같은 쇳소리 위에 맑게 울리는 쇳소리가 얹혀, 귀로도 "제때였다"를 안다.
+                    case SkirmishEventKind.GruntPerfectBlock:
+                        Clash(block, e.To, !gunner, 1f, 1.1f, 1.1f);
+                        Play(parry, e.To, !gunner, 1f, 0.6f, Key);
+                        break;
+                    case SkirmishEventKind.ShellBlocked:
+                        Clash(block, e.To, !gunner, 0.7f, 0.8f);
+                        Play(explodeSmall, e.From, false, 1f, 1f, Key);
+                        break;
+                    // 보스의 포: 날카로운 첫머리 + 낮은 울림. 멀리서 쏘면 소리가 섬광보다 늦게 닿는다. 그 뒤로 포탄이 날아오는 소리.
+                    case SkirmishEventKind.BossCannonFired:
+                    {
+                        bool big = e.Id == 1;
+                        float far = Vector3.Distance(e.From, st.mech);
+                        float late = soundSpeed > 0f ? Mathf.Min(far / soundSpeed, 0.5f) : 0f;
+                        Play(big ? cannonFireBig : cannonFire, e.From, false, 1f, 1f, Key, late);
+                        Play(cannonBoom, e.From, false, big ? 1f : 0.7f, big ? 0.85f : 1f, Key, late);
+                        // 날아오는 소리는 가장 커지는 때(파일의 0.55초쯤)가 닿는 순간에 오도록 맞춘다.
+                        float travel = Vector3.Distance(e.From, e.To) / Mathf.Max(1f, big ? s.bossChargedSpeed : s.bossShellSpeed);
+                        const float peak = 0.55f;
+                        float pitch = travel < peak ? Mathf.Min(peak / Mathf.Max(0.1f, travel), 1.6f) : 1f;
+                        Play(shellIncoming, st.mech, !gunner, big ? 1f : 0.7f, pitch * (big ? 0.85f : 1f), Mid, Mathf.Max(0f, travel - peak / pitch));
+                        if (big) duck = Mathf.Max(duck, 0.6f);
+                        break;
+                    }
+                    // 되받아쳤다: 딱 맞춰 막은 소리(같이 나오는 GruntPerfectBlock)에 더 낮은 쇳소리 하나.
+                    case SkirmishEventKind.ShellReflected: Play(parry, e.From, !gunner, 1f, 0.45f, Key); Play(thud, e.From, !gunner, 0.8f, 1f, Key); break;
+                    case SkirmishEventKind.ReflectedHit:
+                        Play(explodeLarge, e.To, false, 1.1f, 0.9f, Key);
+                        Play(metalCrash, e.To, false, 0.9f, 0.8f, Key);
+                        duck = Mathf.Max(duck, 0.8f);
+                        break;
+                    // 맞았다: 쇠가 찌그러지는 소리 + 낮은 쿵 + 땅까지 울리는 소리. 음악이 물러난다.
+                    case SkirmishEventKind.MechHit:
+                        Play(metalCrash, e.To, !gunner, 1f, 0.85f, Key);
+                        Play(thud, e.To, !gunner, 1f, 0.9f, Key);
+                        Play(mechHit, e.To, !gunner, 0.7f, 1f, Key);
+                        duck = 1f;
+                        break;
+                    // 내 검이 들어갔다. 검이 부러진 뒤(주먹)에는 쇳소리 대신 둔하고 무거운 소리.
+                    case SkirmishEventKind.PunchHit:
+                        if (st.swordBroken) { Play(fistHit, e.To, false, 1f, 1f, Key); Play(thud, e.To, false, 1f, 1f, Key); duck = Mathf.Max(duck, 0.7f); }
+                        else Clash(swordHit, e.To, false, 0.8f);
+                        break;
                     case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;
                     case SkirmishEventKind.GuardClosed: Clash(bounce, e.To, false, 0.4f, 0.6f, 0.8f); break;
                     case SkirmishEventKind.GuardBroken:
-                    case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false); break;
+                    case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false, 1f, 1f, Key); Play(metalCrash, e.To, false, 0.6f, 0.7f); break;
                     case SkirmishEventKind.GruntDown:
-                    case SkirmishEventKind.EnemyDown: Play(bossFall, e.To, false); break;
+                    case SkirmishEventKind.EnemyDown:
+                        Play(bossFall, e.To, false, 1f, 1f, Key);
+                        Play(groundSmash, e.To, false, 1f, 0.8f, Key, 0.25f);
+                        Play(debris, e.To, false, 1f, 0.8f, Mid, 0.5f);
+                        duck = 1f;
+                        break;
                     case SkirmishEventKind.ShieldBroken:
                     case SkirmishEventKind.SwordBroken:
                         // 방패와 검이 같이 나가면 한 번만 낸다.
-                        if (!brokeNow) Play(gearBreak, e.To, !gunner);
+                        if (!brokeNow) { Play(gearBreak, e.To, !gunner, 1f, 1f, Key); Play(metalCrash, e.To, !gunner, 1f, 1f, Key); duck = 1f; }
                         brokeNow = true;
                         break;
-                    case SkirmishEventKind.ActChanged: Play(actChange, e.From, true); break;
+                    // 막이 바뀐다: 크게 한 번 울리고, 보스의 몸에서 증기가 빠진다.
+                    case SkirmishEventKind.ActChanged: Play(actChange, e.From, true, 1f, 1f, Key); Play(steam, e.From, false, 1f, 0.7f, Mid, 0.2f); duck = 1f; break;
                     case SkirmishEventKind.HeliShot:
                         if (e.Id == 1) Play(heliShot, e.To, gunner);
                         else Play(bossSlamSwing, e.To, false, 0.8f);
                         break;
-                    case SkirmishEventKind.SwarmCalled: Play(radio, e.From, true); break;
-                    case SkirmishEventKind.ThrustPassed: Play(bossSwing, e.To, false, 1f, 0.8f); break;
-                    // 예고가 흔들림: 쇠가 삐걱하는 소리(보스 자리에서)와, 둘 다 알아듣는 신호음.
-                    // 대검이 땅을 침.
-                    case SkirmishEventKind.GruntWhiffed: Play(mechHit, e.To, false, 0.8f); break;
+                    case SkirmishEventKind.SwarmCalled: Play(radio, e.From, true, 1f, 1f, Low); break;
+                    case SkirmishEventKind.ThrustPassed: Play(bossSwing, e.To, false, 1f, 0.8f); Play(thud, e.To, false, 0.7f, 0.8f); break;
+                    // 대검이 땅을 침: 콘크리트가 깨지는 소리와 낮은 쿵, 조금 뒤에 조각이 떨어지는 소리.
+                    case SkirmishEventKind.GruntWhiffed:
+                        Play(groundSmash, e.To, false, 1f, 1f, Key);
+                        Play(thud, e.To, false, 0.8f, 0.8f, Key);
+                        Play(debris, e.To, false, 1f, 1f, Low, 0.3f);
+                        duck = Mathf.Max(duck, 0.7f);
+                        break;
                     // 확 빠지기: 분사 소리와 관절 소리, 멈춰 설 때 쿵.
-                    case SkirmishEventKind.MechDashed: Play(missile, e.From, !gunner, 0.8f, 0.7f); Play(mechServo, e.From, !gunner, 0.7f, 1.2f); break;
-                    case SkirmishEventKind.MechLanded: Play(mechStep, e.To, !gunner, 1.2f, 0.9f); Play(clashBody, e.To, !gunner, 0.5f); break;
+                    case SkirmishEventKind.MechDashed: Play(thruster, e.From, !gunner, 1f, 1.1f); Play(mechServo, e.From, !gunner, 0.7f, 1.2f, Low); break;
+                    case SkirmishEventKind.MechLanded: Play(mechStep, e.To, !gunner, 1.2f, 0.9f); Play(thud, e.To, !gunner, 0.8f); break;
                     case SkirmishEventKind.GruntEvaded: Play(bossSwing, e.From, false, 0.7f, 1.3f); Play(bossStep, e.From, false); break;
                     case SkirmishEventKind.GruntCovered: Clash(block, e.From, false, 0.3f, 0.8f, 0.9f); break;
-                    case SkirmishEventKind.GruntShaken: Clash(bounce, e.To, false, 0.4f, 0.9f, 0.7f); Play(weakShown, e.To, true, 0.8f, 0.8f); break;
-                    case SkirmishEventKind.SideStep: Play(mechServo, st.mech, !gunner); break;
+                    case SkirmishEventKind.GruntShaken: Clash(bounce, e.To, false, 0.4f, 0.9f, 0.7f); Play(weakShown, e.To, true, 0.8f, 0.8f, Low); break;
+                    case SkirmishEventKind.SideStep: Play(mechServo, st.mech, !gunner, 1f, 1f, Low); break;
                     case SkirmishEventKind.ShellIntercepted: Play(explodeSmall, e.To, false); break;
-                    case SkirmishEventKind.ShellMissed: Play(explodeLarge, e.To, false, 0.7f); break;
+                    // 포탄이 빗나가 땅에 꽂혔다.
+                    case SkirmishEventKind.ShellMissed: Play(explodeLarge, e.To, false, 0.8f); Play(groundSmash, e.To, false, 0.8f, 1.1f); Play(debris, e.To, false, 0.8f, 1f, Low, 0.25f); break;
                     case SkirmishEventKind.FurnaceHit: Play(explodeLarge, e.To, false); break;
                     case SkirmishEventKind.MissileFired: Play(missile, e.From, gunner); break;
                     case SkirmishEventKind.MissileHit: Play(explodeLarge, e.To, false); break;
-                    case SkirmishEventKind.WeakPointShown: Play(weakShown, e.To, true); break;
+                    case SkirmishEventKind.WeakPointShown: Play(weakShown, e.To, true, 1f, 1f, Low); break;
                     case SkirmishEventKind.WreckHit: Play(explodeSmall, e.To, false); break;
                     case SkirmishEventKind.StageChanged:
                         Play(e.Id == (int)SceneStage.Entrance ? actChange : radio, e.From, true, e.Id == (int)SceneStage.Entrance ? 0.8f : 1f);
                         break;
-                    case SkirmishEventKind.FinaleStarted: Play(actChange, e.From, true); break;
-                    case SkirmishEventKind.FinaleCaught: Clash(block, e.To, !gunner, 1f, 1.3f, 0.8f); break;
-                    case SkirmishEventKind.FinaleOpened: Play(explodeLarge, e.From, false, 1.2f); Play(bossStagger, e.From, false); break;
+                    case SkirmishEventKind.FinaleStarted: Play(actChange, e.From, true, 1f, 1f, Key); break;
+                    case SkirmishEventKind.FinaleCaught: Clash(block, e.To, !gunner, 1f, 1.3f, 0.8f); Play(thud, e.To, !gunner, 1f, 0.8f, Key); break;
+                    case SkirmishEventKind.FinaleOpened: Play(explodeLarge, e.From, false, 1.2f, 1f, Key); Play(bossStagger, e.From, false, 1f, 1f, Key); break;
                     case SkirmishEventKind.FinaleBlow:
-                        // 주먹과 같이 P2의 미사일이 꽂힌다.
-                        Play(missile, s.gunnerPost, gunner);
-                        Play(fistHit, e.From, false, 1.3f);
-                        Play(explodeLarge, e.From, false, 1.3f, 0.8f);
-                        Play(actChange, e.From, true, 0.8f);
+                        if (!s.singlePlayer) Play(missile, s.gunnerPost, gunner);
+                        Play(fistHit, e.From, false, 1.3f, 1f, Key);
+                        Play(metalCrash, e.From, false, 1f, 0.7f, Key);
+                        Play(explodeLarge, e.From, false, 1.3f, 0.8f, Key);
+                        Play(actChange, e.From, true, 0.8f, 1f, Key);
+                        duck = 1f;
                         break;
                     case SkirmishEventKind.Rebooting:
-                    case SkirmishEventKind.Failed: Play(reboot, st.mech, true); break;
+                    case SkirmishEventKind.Failed: Play(reboot, st.mech, true, 1f, 1f, Key); break;
                 }
             }
         }

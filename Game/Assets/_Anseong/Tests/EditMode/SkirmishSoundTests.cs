@@ -26,8 +26,8 @@ namespace Anseong.Tests
                 Assert.DoesNotThrow(() => sound.Show(session.State, settings, events, SkirmishSeat.Mech, 0.02f));
                 Assert.DoesNotThrow(() => sound.Show(session.State, settings, events, SkirmishSeat.Gunner, 0.02f));
                 Assert.DoesNotThrow(() => sound.Show(session.State, settings, null, SkirmishSeat.Gunner, 0.02f));
-                // 한 번 나는 소리 14개와 계속 나는 소리 6개가 만들어진다.
-                Assert.AreEqual(20, go.GetComponentsInChildren<AudioSource>(true).Length);
+                // 한 번 나는 소리 20개와 계속 나는 소리 6개가 만들어진다(음악의 겹은 꽂은 만큼 더).
+                Assert.AreEqual(26, go.GetComponentsInChildren<AudioSource>(true).Length);
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

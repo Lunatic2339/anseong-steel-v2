@@ -604,11 +604,18 @@ namespace Anseong.EditorTools
 
         const string ClipFolder = "Assets/_Anseong/Audio/Clips/";
 
+        /// <summary>소리 파일 하나(mp3 또는 ogg).</summary>
+        static AudioClip Clip(string name) =>
+            AssetDatabase.LoadAssetAtPath<AudioClip>(ClipFolder + name + ".mp3") ?? AssetDatabase.LoadAssetAtPath<AudioClip>(ClipFolder + name + ".ogg");
+
+        /// <summary>
+        /// volume은 "기준 크기의 몇 배로 들리게 할까"다. 파일마다 녹음된 크기가 달라서, 파일의 크기를 재어 맞추는 배수(gains)를 같이 넣는다.
+        /// </summary>
         static SkirmishSound.Cue Cue(float volume, float pitch, params string[] names)
         {
-            var clips = names.Select(n => AssetDatabase.LoadAssetAtPath<AudioClip>(ClipFolder + n + ".mp3")).Where(c => c != null).ToArray();
+            var clips = names.Select(Clip).Where(c => c != null).ToArray();
             if (clips.Length < names.Length) Debug.LogWarning("소리 파일이 없다: " + string.Join(", ", names));
-            return new SkirmishSound.Cue { clips = clips, volume = volume, pitch = pitch };
+            return new SkirmishSound.Cue { clips = clips, gains = clips.Select(SkirmishSound.Level).ToArray(), volume = volume, pitch = pitch };
         }
 
         /// <summary>소리 재생기를 붙이고 Audio/Clips의 파일을 꽂는다. 크기는 파일마다 달라서 여기서 맞춘다.</summary>
@@ -636,8 +643,12 @@ namespace Anseong.EditorTools
         {
             var effects = viewRoot.AddComponent<SkirmishEffects>();
             Material[] All(bool additive, params string[] names) => names.Select(n => EffectMaterial(n, additive)).Where(m => m != null).ToArray();
-            effects.spark = EffectMaterial("trace_01", true);
-            effects.flash = All(true, "star_08", "scorch_01", "scorch_02");
+            // 늘어나는 그림(불꽃 줄기, 포구 화염)은 날아가는 방향이 그림의 가로다. 원본은 세로라서 눕힌 것(_h)을 쓴다.
+            effects.spark = EffectMaterial("trace_01_h", true);
+            // 섬광은 터지는 모양만 쓴다(네 갈래 별 모양은 마법처럼 보여서 뺐다).
+            effects.flash = All(true, "scorch_01", "scorch_02");
+            effects.glow = EffectMaterial("flare_01", true);
+            effects.muzzle = EffectMaterial("muzzle_02_h", true);
             effects.fire = All(true, "fire_01", "fire_02", "flame_03");
             effects.ring = EffectMaterial("circle_03", true);
             effects.smoke = All(false, "smoke_04", "smoke_05", "smoke_07", "smoke_08");
@@ -648,52 +659,73 @@ namespace Anseong.EditorTools
 
         static SkirmishSound Sound(GameObject viewRoot, bool boss)
         {
-            // 긴 파일은 통째로 올리지 않고 흘려서 튼다.
-            foreach (var path in new[] { "Music/fight_synth_tense_loop" })
+            // 긴 파일은 통째로 올리지 않고 흘려서 튼다. 음악과 그 겹은 같은 순간에 시작해야 하므로 미리 올려 둔다(압축된 채로).
+            foreach (var (path, type) in new[]
             {
-                var importer = AssetImporter.GetAtPath(ClipFolder + path + ".mp3") as AudioImporter;
+                ("Music/layer_dark_drone_140.ogg", AudioClipLoadType.CompressedInMemory),
+                ("Music/layer_drums_a_140.ogg", AudioClipLoadType.CompressedInMemory),
+                ("Music/layer_drums_b_140.ogg", AudioClipLoadType.CompressedInMemory),
+            })
+            {
+                var importer = AssetImporter.GetAtPath(ClipFolder + path) as AudioImporter;
                 if (importer == null) continue;
                 var sample = importer.defaultSampleSettings;
-                if (sample.loadType == AudioClipLoadType.Streaming) continue;
-                sample.loadType = AudioClipLoadType.Streaming;
+                if (sample.loadType == type && importer.loadInBackground == false) continue;
+                sample.loadType = type;
                 importer.defaultSampleSettings = sample;
+                importer.loadInBackground = false;
                 importer.SaveAndReimport();
             }
             var sound = viewRoot.AddComponent<SkirmishSound>();
             sound.SetMusic(boss);
-            sound.music = Cue(1f, 1f, "Music/fight_synth_tense_loop");
+            // 아래 숫자는 "기준 크기의 몇 배"다(파일의 크기는 Cue가 재어 맞춘다). 싸움의 중심(맞음, 막음, 포)이 1 안팎, 걸음과 관절은 그 절반, 신호음은 더 작게.
+            // 음악: 어둡게 깔리는 곡 하나에 북이 2막과 3막에서 한 겹씩 얹힌다. 셋 다 빠르기 140에 길이가 박자에 딱 맞는다(크기는 파일에서 이미 맞췄다).
+            sound.music = Cue(1f, 1f, "Music/layer_dark_drone_140");
+            sound.musicLayers = new[] { Cue(1f, 1f, "Music/layer_drums_a_140"), Cue(1f, 1f, "Music/layer_drums_b_140") };
             sound.ambience = Cue(0.6f, 1f, "Ambience/factory_fans_loop");
             sound.heliRotor = Cue(0.5f, 1f, "Heli/rotor_loop_short");
             sound.cannonLoop = Cue(0.4f, 1f, "Heli/cannon_heavy_mg");
-            sound.droneLoop = Cue(1f, 1f, "Drone/fly_loop_mini");
-            sound.jamAlarm = Cue(1f, 1f, "Heli/jam_warning_beep");
+            sound.droneLoop = Cue(0.8f, 1f, "Drone/fly_loop_mini");
+            sound.jamAlarm = Cue(0.5f, 1f, "Heli/jam_warning_beep");
             // 낮고 크게: 35m 몸의 발소리.
-            sound.mechStep = Cue(0.9f, 0.85f, "Mech/step_1", "Mech/step_2", "Mech/step_3");
-            sound.mechServo = Cue(0.8f, 1f, "Mech/servo_1", "Mech/servo_2");
+            sound.mechStep = Cue(0.6f, 0.85f, "Mech/step_1", "Mech/step_2", "Mech/step_3");
+            sound.mechServo = Cue(0.3f, 1f, "Mech/servo_1", "Mech/servo_2");
             // 부딪히는 소리: 쇳소리는 음을 낮춰 틀고(낮고 길어진다), 밑에 낮은 울림을 겹친다. 깡통이 아니라 쇳덩이 소리가 나게.
-            sound.block = Cue(0.7f, 0.72f, "Mech/shield_block_1", "Mech/shield_block_2");
-            sound.swordHit = Cue(1f, 0.78f, "Mech/sword_hit_2", "Mech/sword_hit_1");
-            sound.fistHit = Cue(0.8f, 0.6f, "Mech/shield_block_2");
-            sound.bounce = Cue(0.9f, 0.75f, "Mech/shield_block_3");
-            sound.clashBody = Cue(0.5f, 0.9f, "Boss/slam_deep_boom", "Boss/slam_seismic");
+            sound.block = Cue(1f, 0.72f, "Mech/shield_block_1", "Mech/shield_block_2");
+            sound.swordHit = Cue(0.9f, 0.78f, "Mech/sword_hit_2", "Mech/sword_hit_1");
+            sound.fistHit = Cue(0.9f, 0.7f, "Mech/hit_pipe");
+            sound.bounce = Cue(0.6f, 0.75f, "Mech/shield_block_3");
+            sound.clashBody = Cue(0.6f, 0.9f, "Boss/slam_deep_boom", "Boss/slam_seismic");
             sound.gearBreak = Cue(1f, 1f, "Mech/gear_break_1");
-            sound.mechHit = Cue(0.7f, 1f, "Boss/slam_seismic");
-            sound.reboot = Cue(1f, 1f, "Heli/jam_overheat_vent");
-            sound.bossStep = Cue(1f, 1f, "Boss/step_1", "Boss/step_2", "Boss/step_3", "Boss/step_4", "Boss/step_5");
-            sound.bossSwing = Cue(1f, 1f, "Boss/swing_big");
-            sound.bossSlamSwing = Cue(1f, 1f, "Boss/swing_very_big", "Boss/swing_deep_heavy");
-            sound.bossThrust = Cue(1f, 1.2f, "Boss/swing_deep_heavy");
+            sound.mechHit = Cue(0.8f, 1f, "Boss/slam_seismic");
+            sound.metalCrash = Cue(1f, 1f, "Mech/hit_metal_crash");
+            sound.thud = Cue(0.9f, 1f, "Mech/thud_heavy");
+            sound.parry = Cue(0.7f, 1f, "Mech/parry_anvil_1", "Mech/parry_anvil_2");
+            sound.thruster = Cue(0.7f, 1f, "Mech/thruster_blast");
+            sound.reboot = Cue(0.7f, 1f, "Heli/jam_overheat_vent");
+            sound.bossStep = Cue(0.8f, 1f, "Boss/step_1", "Boss/step_2", "Boss/step_3", "Boss/step_4", "Boss/step_5");
+            sound.bossSwing = Cue(0.7f, 1f, "Boss/swing_big");
+            sound.bossSlamSwing = Cue(0.8f, 1f, "Boss/swing_very_big", "Boss/swing_deep_heavy");
+            sound.bossThrust = Cue(0.8f, 1.2f, "Boss/swing_deep_heavy");
             sound.bossStagger = Cue(0.8f, 1f, "Boss/fall_metal_door");
             sound.bossFall = Cue(1f, 1f, "Boss/fall_cinematic_impact");
+            // 보스의 포: 날카로운 첫머리(곡사포)와 낮은 울림, 모아 쏜 것은 더 큰 포. 날아오는 포탄, 땅에 꽂히는 소리.
+            sound.cannonFire = Cue(1f, 0.9f, "Boss/cannon_fire_crack");
+            sound.cannonFireBig = Cue(1.1f, 0.85f, "Boss/cannon_fire_large");
+            sound.cannonBoom = Cue(0.8f, 1f, "Boss/cannon_fire_boom");
+            sound.shellIncoming = Cue(0.6f, 1f, "Boss/shell_incoming_1", "Boss/shell_incoming_2");
+            sound.groundSmash = Cue(1f, 0.85f, "Boss/ground_smash");
+            sound.debris = Cue(0.5f, 0.8f, "Boss/debris_bricks");
+            sound.steam = Cue(0.6f, 1f, "Signal/steam_burst");
             sound.heliShot = Cue(1f, 1f, "Boss/slam_deep_boom");
-            sound.explodeSmall = Cue(0.9f, 1f, "Drone/explode_small_1", "Drone/explode_small_2", "Drone/explode_small_3");
+            sound.explodeSmall = Cue(0.7f, 1f, "Drone/explode_small_1", "Drone/explode_small_2", "Drone/explode_small_3");
             sound.explodeLarge = Cue(0.9f, 1f, "Drone/explode_large_1");
-            sound.missile = Cue(0.9f, 1f, "Mech/punch_whoosh");
-            sound.telegraph = Cue(0.5f, 1f, "Signal/telegraph_charge");
-            sound.telegraphSpecial = Cue(0.4f, 1f, "Signal/telegraph_machine_charge");
-            sound.actChange = Cue(0.9f, 1f, "Signal/act_change_boom");
-            sound.weakShown = Cue(0.8f, 1.5f, "Signal/radio_beep_2");
-            sound.radio = Cue(0.8f, 1f, "Signal/radio_beep_1");
+            sound.missile = Cue(0.6f, 1f, "Mech/punch_whoosh");
+            sound.telegraph = Cue(0.35f, 1f, "Signal/telegraph_charge");
+            sound.telegraphSpecial = Cue(0.35f, 1f, "Signal/telegraph_machine_charge");
+            sound.actChange = Cue(1f, 1f, "Signal/act_change_boom");
+            sound.weakShown = Cue(0.4f, 1.5f, "Signal/radio_beep_2");
+            sound.radio = Cue(0.4f, 1f, "Signal/radio_beep_1");
             EditorUtility.SetDirty(sound);
             return sound;
         }
