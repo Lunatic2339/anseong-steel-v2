@@ -154,8 +154,10 @@ namespace Anseong.Tests
             float before = 0f, fastest = 0f, widest = 0f;
             for (float t = 0f; t < 60f; t += Dt)
             {
-                s.SetMech(new MechInput { guard = true, guardSide = s.State.gruntSide }); s.SetGunner(default); s.Tick(Dt);
-                fastest = Mathf.Max(fastest, Mathf.Abs(Mathf.DeltaAngle(before, s.State.mechTurn)) / Dt);
+                // 방패는 보스 쪽을 덮는다(포탄과 땅 울림도 막는다).
+                s.SetMech(new MechInput { guard = true, guardSide = s.State.gruntSide, guardDirection = s.State.gruntPosition - s.State.mech }); s.SetGunner(default); s.Tick(Dt);
+                // 재기동해서 처음 자리로 돌아간 것은 몸을 돌린 것이 아니다.
+                if (s.State.phase == SkirmishPhase.Fighting) fastest = Mathf.Max(fastest, Mathf.Abs(Mathf.DeltaAngle(before, s.State.mechTurn)) / Dt);
                 before = s.State.mechTurn;
                 widest = Mathf.Max(widest, Mathf.Abs(s.State.mechTurn));
                 if (s.State.phase != SkirmishPhase.Fighting || !s.State.GruntAlive || s.State.gruntStep == GruntStep.Approach) continue;

@@ -285,6 +285,12 @@ namespace Anseong.Skirmish
                 var sideways = Vector3.Cross(Vector3.up, toGrunt.normalized) * (Chance(st, 8, 0.5f) ? 1f : -1f);
                 bool atShell = incoming != null && !telegraph;
                 // 보스가 멀어지면(유인, 밀려남) 걸어서 따라간다. 내려치는 순간에는 서 있는다.
+                // 땅 울림: 예고부터 충격이 지나갈 때까지 방패를 든다. 던진 구조물: 잘할 때는 떨어지는 동안 옆으로 걸어 벗어나고, 못할 때는 막아서 절반을 맞는다.
+                bool wave = telegraph && attack == GruntAttack.Quake || st.shells.Any(x => x.kind == ShellKind.Shockwave);
+                bool wreck = st.shells.Any(x => x.kind == ShellKind.Wreck);
+                if (wave) guard = true;
+                else if (wreck) guard = !good;
+                bool wreckWalk = wreck && good && !wave;
                 bool follow = !rush && st.gruntStep != GruntStep.Strike && st.gruntStep != GruntStep.Approach && toGrunt.magnitude > s.grunt.engageDistance + 3f;
                 // 세 번에 한 번쯤은 보통 일격을 막지 않고 뒤로 확 빠져서 헛치게 한다(빠지기가 있는 장면에서만).
                 bool dash = s.dashDistance > 0f && good && telegraph && (attack == GruntAttack.Slam || attack == GruntAttack.Swing)
@@ -295,7 +301,7 @@ namespace Anseong.Skirmish
                 return new MechInput
                 {
                     dash = dash,
-                    move = rushWalk ? (st.gruntImpactIn <= 2.5f ? sideways : Vector3.zero)
+                    move = wreckWalk ? sideways : rushWalk ? (st.gruntImpactIn <= 2.5f ? sideways : Vector3.zero)
                         : walk || follow && !dash ? toGrunt.normalized : step ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                     guard = guard,
                     guardDirection = atShell ? incoming.position - SkirmishSession.Chest(st, s) : st.gruntPosition - st.mech,
@@ -312,13 +318,13 @@ namespace Anseong.Skirmish
                 float t = st.stageTimer;
                 return new MechInput
                 {
+                    dash = t > 5f && t < 5.3f,
                     guard = t < 2f, guardDirection = Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward,
                     guardSide = t < 1f ? Anseong.Pilot.PilotSide.Left : Anseong.Pilot.PilotSide.Right,
                     punchSeq = t > 2f ? 1 : 0, punchDamage = 25f,
                     // 옆으로 한 걸음(튕기기)이 있는 장면이면 짧게, 걸어 다니는 장면이면 1초 걸었다가 돌아온다.
                     move = t > 2.5f && t < (s.sideStepDistance > 0f ? 2.8f : 3.5f) ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right
                         : s.sideStepDistance <= 0f && t >= 3.5f && t < 4.5f ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
-                    dash = t > 5f && t < 5.3f,
                 };
             }
             var shell = st.shells.FirstOrDefault(x => x.kind == ShellKind.BigShell);

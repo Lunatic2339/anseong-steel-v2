@@ -1091,6 +1091,43 @@ namespace Anseong.Skirmish
             Emit(SkirmishEventKind.BossCannonFired, charged ? 1 : 0, from, to);
         }
 
+        /// <summary>땅 울림: 보스가 내리밟은 자리(로봇 쪽으로 한 걸음 앞)에서 충격이 땅을 타고 퍼진다.</summary>
+        void FireQuake()
+        {
+            var toward = SkirmishMath.Flat(State.mech - grunt.Position);
+            if (toward == Vector3.zero) toward = Vector3.forward;
+            var origin = grunt.Position + toward * 6f;
+            origin.y = State.mech.y;
+            float speed = Mathf.Max(1f, grunt.Spec.quakeSpeed);
+            var shell = new SkirmishShell
+            {
+                id = nextShellId++, kind = ShellKind.Shockwave, position = origin, from = origin, to = origin,
+                velocity = toward * speed, target = -1, life = grunt.Spec.quakeReach / speed,
+            };
+            State.shells.Add(shell);
+            Emit(SkirmishEventKind.QuakeStruck, shell.id, origin, origin);
+        }
+
+        /// <summary>구조물 던지기: 왼손을 떠난 구조물이 높이 떠서 지금 로봇이 있는 자리에 떨어진다.</summary>
+        void ThrowWreck()
+        {
+            var toward = SkirmishMath.Flat(State.mech - grunt.Position);
+            if (toward == Vector3.zero) toward = Vector3.forward;
+            var hand = grunt.Position + Vector3.up * (Settings.gruntHeight * 0.95f) + toward * 8f;
+            var land = State.mech;
+            float flight = Mathf.Max(0.3f, grunt.Spec.throwFlight);
+            var shell = new SkirmishShell
+            {
+                id = nextShellId++, kind = ShellKind.Wreck, position = hand, from = hand, to = land, duration = flight,
+                velocity = (land - hand) / flight, target = -1, life = flight + 1f,
+            };
+            State.shells.Add(shell);
+            Emit(SkirmishEventKind.WreckThrown, shell.id, hand, land);
+        }
+
+        static readonly GruntSpec DefaultSpec = new GruntSpec();
+        int lastStrikeSeq;
+
         void CopyGrunt()
         {
             var st = State;
@@ -1163,6 +1200,8 @@ namespace Anseong.Skirmish
                 }
                 case GruntEventKind.Evaded: Emit(SkirmishEventKind.GruntEvaded, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.CannonFired: FireBossCannon(e.Amount > 0.5f); break;
+                case GruntEventKind.QuakeStruck: FireQuake(); break;
+                case GruntEventKind.Thrown: ThrowWreck(); break;
                 case GruntEventKind.Covered: Emit(SkirmishEventKind.GruntCovered, st.gruntIndex, center, Settings.gunnerPost); break;
                 case GruntEventKind.Shaken: Emit(SkirmishEventKind.GruntShaken, (int)e.Attack, Settings.gunnerPost, center); break;
                 // Id는 지나간 공격(찌르며 돌진, 모아 돌진).
@@ -1437,6 +1476,10 @@ namespace Anseong.Skirmish
         void TickShells(float dt)
         {
             var st = State; var s = Settings;
+            // 이번 틱에 검이나 주먹을 휘둘렀나(던진 구조물을 쳐서 떨어뜨릴 때 본다).
+            bool struck = mech.swinging || mech.punchSeq != lastStrikeSeq;
+            lastStrikeSeq = mech.punchSeq;
+            var bossSpec = grunt != null ? grunt.Spec : DefaultSpec;
             for (int i = st.shells.Count - 1; i >= 0; i--)
             {
                 var shell = st.shells[i];
@@ -1514,6 +1557,59 @@ namespace Anseong.Skirmish
                             Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
                             done = true;
                         }
+                        break;
+                    }
+
+                    case ShellKind.Shockwave:
+                    {
+                        // 충격의 앞머리가 땅을 타고 로봇 쪽으로 온다. 걸어도 물러나도 닿는다. 닿을 때 보스 쪽으로 막고 있으면 버틴다.
+                        shell.age += dt;
+                        var reach = st.mech - shell.from; reach.y = 0f;
+                        float distance = reach.magnitude, radius = shell.age * shell.velocity.magnitude;
+                        var outward = distance > 0.01f ? reach / distance : Vector3.forward;
+                        shell.position = shell.from + outward * Mathf.Min(radius, distance);
+                        if (radius >= distance)
+                        {
+                            bool blocked = st.guarding && st.guardDirection.sqrMagnitude > 0f && Vector3.Angle(st.guardDirection, -outward) <= s.guardDegrees;
+                            if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, shell.position + Vector3.up * 4f, MechChest);
+                            else
+                            {
+                                st.hull = Mathf.Max(0f, st.hull - bossSpec.quakeDamage);
+                                Emit(SkirmishEventKind.MechHit, shell.id, shell.position, MechChest);
+                            }
+                            done = true;
+                        }
+                        else if (shell.life <= 0f) done = true;
+                        break;
+                    }
+
+                    case ShellKind.Wreck:
+                    {
+                        // 던진 구조물: 높이 떠서 던진 순간 로봇이 있던 자리에 떨어진다.
+                        shell.age += dt;
+                        float u = Mathf.Clamp01(shell.age / Mathf.Max(0.1f, shell.duration));
+                        var before = shell.position;
+                        shell.position = Vector3.Lerp(shell.from, shell.to, u) + Vector3.up * (bossSpec.throwArc * 4f * u * (1f - u));
+                        if (dt > 0f) shell.velocity = (shell.position - before) / dt;
+                        // 내려오는 동안 가까이 왔을 때 검이나 주먹을 휘두르면 쳐서 떨어뜨린다.
+                        if (u > 0.5f && struck && Vector3.Distance(shell.position, MechChest) <= bossSpec.throwStrike)
+                        {
+                            Emit(SkirmishEventKind.ShellIntercepted, shell.id, MechChest, shell.position);
+                            done = true;
+                            break;
+                        }
+                        if (u < 1f) break;
+                        var off = st.mech - shell.to; off.y = 0f;
+                        if (off.magnitude <= bossSpec.throwRadius)
+                        {
+                            bool blocked = st.guarding && st.guardDirection.sqrMagnitude > 0f &&
+                                           Vector3.Angle(st.guardDirection, SkirmishMath.Flat(shell.from - MechChest)) <= s.guardDegrees;
+                            st.hull = Mathf.Max(0f, st.hull - bossSpec.throwDamage * (blocked ? 0.5f : 1f));
+                            if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, shell.position, MechChest);
+                            Emit(SkirmishEventKind.MechHit, shell.id, shell.position, MechChest);
+                        }
+                        else Emit(SkirmishEventKind.ShellMissed, shell.id, shell.position, shell.position);
+                        done = true;
                         break;
                     }
 

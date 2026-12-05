@@ -70,6 +70,35 @@ namespace Anseong.EditorTools
         /// 자리의 +Z가 포구 쪽, +Y가 팔뚝 쪽이다. 팔뚝 뼈의 자식이라 팔이 움직이면 같이 간다.
         /// 모델의 처음 자세(팔을 벌린 자세)에서 팔뚝의 아래쪽을 "아래"로 본다.
         /// </summary>
+        /// <summary>
+        /// 보스가 던지는 구조물의 본(꺼 둔 채 보스 밑에 둔다. SkirmishView가 이름으로 찾아 복제한다).
+        /// 맵 프로젝트에는 컨테이너 모델이 있어서 그것을 쓴다(길이 14m로 맞춘다). 없으면 만들지 않고, 화면이 쇳덩이 상자로 대신한다.
+        /// </summary>
+        static void BossThrown(Transform boss)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/MapShowcase/Prefabs/Prop_Container.prefab");
+            if (asset == null) return;
+            var holder = new GameObject("Boss thrown template").transform;
+            holder.SetParent(boss, false);
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            model.name = "Thrown container";
+            model.transform.SetParent(holder, false);
+            foreach (var collider in model.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(collider);
+            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length > 0)
+            {
+                var bounds = renderers[0].bounds;
+                foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+                float longest = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+                if (longest > 0.01f) model.transform.localScale *= 14f / longest;
+                bounds = renderers[0].bounds;
+                foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+                // 가운데를 쥐게 한다.
+                model.transform.position += holder.position - bounds.center;
+            }
+            holder.gameObject.SetActive(false);
+        }
+
         static Transform BossCannon(GameObject boss)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BossCannonFolder + "BossCannon.fbx");
@@ -420,6 +449,8 @@ namespace Anseong.EditorTools
             puppet.Bind(swordArm, shieldArm, sword, null, BossSwordLength);
             // 왼팔뚝 아래의 포(모델이 있을 때만). 겨누고 쏘는 동작은 BossMotion.cannon, 규칙은 GruntAttack.Shot과 ChargedShot.
             BossCannon(instance);
+            // 던지는 구조물(2026-12-05). 규칙은 GruntAttack.Throw, 날아가는 것은 SkirmishSession.ThrowWreck.
+            BossThrown(root);
             // 등 뒤의 불 셋(P2가 옆에서 본다. P1 눈에서는 몸통에 가려야 한다)과 헬기를 노릴 때의 붉은 선.
             var lightMaterial = Unlit("BossBackLight", Color.white);
             var lights = new Renderer[3];
@@ -531,6 +562,14 @@ namespace Anseong.EditorTools
             // 모으는 동안에는 0.10에서 0.17까지(내디디기 직전) 아주 천천히 이어 튼다.
             if (Clip("MS_thrust") != null)
                 motion.rush = new BossMotion.Move { clip = Clip("MS_thrust"), ready = 0.10f, hit = 0.40f, holdUntil = 0.17f, holdSpeed = 0.05f };
+            // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
+            // 발을 다 든 0.20에서 0.30까지는 버티는 동안 천천히 이어 튼다.
+            if (Clip("MS_stomp") != null)
+                motion.quake = new BossMotion.Move { clip = Clip("MS_stomp"), ready = 0.20f, hit = 0.44f, holdUntil = 0.30f, holdSpeed = 0.15f };
+            // 구조물 던지기(2026-12-05): MS_throw(Meshy). 잰 값(Logs/boss-blade.txt의 왼팔뚝 방향): 0.10~0.20에 몸을 숙여 왼손이 땅으로 내려가고(집는다),
+            // 0.43~0.45에 왼팔이 뒤로 젖혀지고, 0.475~0.525에 머리 위로 곧게 서고, 0.55에 앞으로 뻗는다(손을 떠난다). 그 뒤는 앞으로 걸어 나가는 동작이라 쓰지 않는 쪽이 낫다.
+            if (Clip("MS_throw") != null)
+                motion.hurl = new BossMotion.Move { clip = Clip("MS_throw"), ready = 0.50f, hit = 0.55f };
             // 왼팔 포(2026-12-05): Meshy의 글→동작으로 만든 것(docs/planning/boss-motions-meshy). 잰 값: 0.2에서 팔이 앞을 겨누고(왼팔뚝의 앞 성분 0.94),
             // 0.25~0.6에 반동으로 포구가 들리고 엉덩이가 2m 물러났다가, 0.85에 다시 수평으로 겨눈다. 그 뒤는 팔을 내린다.
             motion.cannon = new BossMotion.Move { clip = Clip("MS_cannon_fire"), start = 0f, ready = 0.2f, hit = 0.2f };
@@ -1042,7 +1081,8 @@ namespace Anseong.EditorTools
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
                             FeetTick();
                             if (session.State.gruntStep != GruntStep.Rise && session.State.gruntStep != GruntStep.Hold) left = true;
-                            if (left && (session.State.gruntStep == GruntStep.Idle || session.State.gruntStep == GruntStep.Rise)) break;
+                            // 날아가는 것(충격, 던진 구조물)이 있으면 그것이 끝날 때까지 찍는다.
+                            if (left && (session.State.gruntStep == GruntStep.Idle || session.State.gruntStep == GruntStep.Rise) && session.State.shells.Count == 0) break;
                         }
                         jumps.Add($"{name}	frames={frame}");
                         FeetReport(name);
@@ -1144,6 +1184,9 @@ namespace Anseong.EditorTools
                         foreach (var which in onlyStrips)
                         {
                             if (which == "cannon") CannonStrip();
+                            // quakehit, throwhit: 막지 않고 서서 맞는다.
+                            else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
+                            else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }
                             // rushhit: 모아 돌진을 막지 않고 서서 맞는다(조종석에서 본 모습).
                             else if (which == "rushhit") { standOpen = true; Strip("rushhit", GruntAttack.Rush); standOpen = false; }
                             else if (lineStrips.TryGetValue(which, out var lineStrip)) lineStrip();

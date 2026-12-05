@@ -76,6 +76,8 @@ namespace Anseong.Skirmish
         public Move kick = new Move(), sweep = new Move(), jumpSlam = new Move(), slide = new Move();
         [Tooltip("모아 돌진: 대검을 어깨 위로 당겨 버티다가(ready) 길게 내디디며 앞으로 내뻗는다(hit). 몸은 규칙이 옮긴다. 없으면 찌르며 돌진의 동작을 쓴다.")]
         public Move rush = new Move();
+        [Tooltip("땅 울림(발을 들었다 내리밟는다: ready = 발을 다 든 지점, hit = 디디는 지점)과 구조물 던지기(ready = 머리 위로 다 든 지점, hit = 손을 떠나는 지점).")]
+        public Move quake = new Move(), hurl = new Move();
         [Header("왼팔 포 (Meshy의 글→동작으로 만든 동작 하나를 나눠 쓴다. 지점은 BossMotionBlade로 잰 값이다)")]
         [Tooltip("팔을 들어 겨눈다(start → ready). 쏜 순간부터 반동을 받고(recoilFrom → recoilUntil) 다시 겨눈 채 선다(recoilUntil).")]
         public Move cannon = new Move();
@@ -213,6 +215,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.BigSlam: return bigSlam.Has ? bigSlam : slam;
                 case GruntAttack.Thrust: return thrust;
                 case GruntAttack.Rush: return rush.Has ? rush : thrust;
+                case GruntAttack.Quake: return quake.Has ? quake : kick;
+                case GruntAttack.Throw: return hurl.Has ? hurl : callSwarm;
                 case GruntAttack.Kick: return kick;
                 case GruntAttack.Sweep: return sweep.Has ? sweep : swing;
                 case GruntAttack.JumpSlam: return jumpSlam.Has ? jumpSlam : bigSlam.Has ? bigSlam : slam;
@@ -229,7 +233,7 @@ namespace Anseong.Skirmish
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
-            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip })
+            foreach (var clip in new[] { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip })
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
@@ -433,7 +437,7 @@ namespace Anseong.Skirmish
                            // 모아 돌진: 모으는 동안에는 발을 붙이고, 출발한 뒤(날아오는 동안, 멈춰 서는 동안, 헛찔러 미끄러지는 동안)에는 푼다.
                            || st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover || step == GruntStep.Stagger);
             bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || (finale && st.finale == FinaleStep.Blow);
-            feet.Want(!loose, !loose && !(attacking && st.gruntAttack == GruntAttack.Kick));
+            feet.Want(!loose, !loose && !(attacking && (st.gruntAttack == GruntAttack.Kick || st.gruntAttack == GruntAttack.Quake)));
             lastBlock = st.gruntBlock;
             lastStep = step;
             lastFinale = st.finale;

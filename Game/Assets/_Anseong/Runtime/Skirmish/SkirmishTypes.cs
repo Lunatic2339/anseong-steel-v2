@@ -39,6 +39,10 @@ namespace Anseong.Skirmish
         FurnaceShell,
         /// <summary>공중포대의 유도 미사일.</summary>
         Missile,
+        /// <summary>보스가 발을 굴러 땅을 타고 퍼지는 충격. position은 로봇 쪽으로 오는 앞머리, from이 내리밟은 자리. 닿을 때 막고 있으면 버틴다.</summary>
+        Shockwave,
+        /// <summary>보스가 던진 구조물. 높이 떠서 to에 떨어진다. 그 자리를 벗어나거나 가까이 왔을 때 검으로 쳐서 떨어뜨린다.</summary>
+        Wreck,
         /// <summary>보스의 왼팔 포가 쏜 포탄. 조준선이 멈춘 자리로 곧게 날아온다. 방패로 막거나 걸어서 벗어난다.</summary>
         CannonShell,
         /// <summary>보스가 모아 쏜 포탄. 그냥 막으면 절반이 들어오고, 딱 맞춰 막으면 되돌아간다.</summary>
@@ -127,6 +131,10 @@ namespace Anseong.Skirmish
         ShellReflected,
         /// <summary>되돌아간 포탄이 보스에게 맞음. To가 맞은 자리.</summary>
         ReflectedHit,
+        /// <summary>보스가 발을 내리밟아 땅이 울림. Id가 충격의 번호, From이 내리밟은 자리. 충격이 닿으면 ShellBlocked(버팀)나 MechHit이 나온다.</summary>
+        QuakeStruck,
+        /// <summary>보스가 구조물을 던짐. Id가 그 번호, From이 손, To가 떨어질 자리. 끝은 MechHit(맞음), ShellMissed(빗나가 땅에 떨어짐), ShellIntercepted(쳐서 떨어뜨림).</summary>
+        WreckThrown,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -300,6 +308,8 @@ namespace Anseong.Skirmish
         /// <summary>준비 장면에서 해 본 것(아래 Try 값들을 더한 것).</summary>
         public byte tried;
         public const byte TryLeft = 1, TryRight = 2, TrySwing = 4, TryStep = 8, TryWreck = 16, TryAllMech = 15, TryAll = 127;
+        /// <summary>뒤로 확 빠지기를 해 봤다(빠지기가 있는 장면의 1인 게임에서만 본다).</summary>
+        public const byte TryDash = 128;
 
         // 결과 화면에 쓰는 기록(기획안 "결과 화면"). 재기동해도 이어서 센다.
         /// <summary>싸운 실제 시간(초). 느린 시간과 상관없다.</summary>

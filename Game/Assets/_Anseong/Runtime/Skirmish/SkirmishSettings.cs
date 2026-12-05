@@ -457,7 +457,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
                                 },
                             },
                             // 3막: 검과 방패를 잃은 로봇에게 전부 쓴다. 막을 수 없는 돌진이 더해지고 가장 빠르다.
@@ -468,7 +468,7 @@ namespace Anseong.Skirmish
                                 {
                                     GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide,
                                     GruntAttack.Feint, GruntAttack.JumpSlam, GruntAttack.BigSlam, GruntAttack.Thrust,
-                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush,
+                                    GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Rush, GruntAttack.Quake, GruntAttack.Throw,
                                 },
                             },
                         },
@@ -479,7 +479,8 @@ namespace Anseong.Skirmish
                             holdSeconds = 0.5f, guardEveryDamage = 0f,
                             // 1막: 좌우 베기와 그 연속기, 끊는 발차기, 뒤로 빠져야 하는 회전 베기, 쫓아 들어오는 미끄러져 베기.
                             // 왼팔 포(2026-12-05): 근접 묶음을 몇 번 친 뒤에 50m까지 물러나서 쏜다. 세 발씩 끊어 쏘고 모아 쏘기로 끝낸다.
-                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.Shot, GruntAttack.ChargedShot },
+                            // 땅 울림(2026-12-05)은 1막부터, 구조물 던지기와 모아 돌진은 2막부터 나온다.
+                            attacks = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.Sweep, GruntAttack.Slide, GruntAttack.Shot, GruntAttack.ChargedShot, GruntAttack.Quake },
                             // 연속기: 가운데 일격은 막아도 끊기지 않고, 마지막을 막거나 딱 맞춰 막아야 틈이 난다.
                             comboFlow = true,
                             // 맞고 나서 2.5초 안에 또 맞은 것은 절반만 들어온다(2026-12-04 측정: 없으면 솜씨 30%인 자동 조작이 보스를 한 번도 못 깎고 쓰러졌다).

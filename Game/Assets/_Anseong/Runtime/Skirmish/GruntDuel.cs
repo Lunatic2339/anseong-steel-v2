@@ -67,6 +67,11 @@ namespace Anseong.Skirmish
         // 아래는 추진기(2026-12-05).
         /// <summary>모아 돌진. 멀리 물러나 추진기를 모았다가 대검을 앞세워 곧게 들어온다. 출발하는 순간 로봇이 있던 자리로 온다. 출발 전부터 옆으로 걷고 있으면 헛찌르고 긴 틈이 난다. 딱 맞춰 막아도 튕겨난다. 미리 막고 있으면 절반이 들어온다.</summary>
         Rush,
+        // 아래는 남은 원거리 수단(2026-12-05).
+        /// <summary>땅 울림. 발을 높이 들었다가 내리밟는다. 충격이 땅을 타고 퍼져서 걸어도 물러나도 닿는다. 닿을 때 보스 쪽으로 방패를 들고 있으면(어느 쪽이든) 버틴다.</summary>
+        Quake,
+        /// <summary>구조물 던지기. 물러나서 땅의 구조물을 집어 던진다. 높이 떠서 던지는 순간 로봇이 있던 자리에 떨어진다. 걸어서 그 자리를 벗어나거나, 가까이 왔을 때 검(주먹)을 휘둘러 쳐서 떨어뜨린다. 막으면 절반.</summary>
+        Throw,
     }
 
     public enum PunchResult : byte
@@ -126,6 +131,10 @@ namespace Anseong.Skirmish
         ThrustPassed,
         /// <summary>왼팔 포가 나감. Amount 1 = 모아 쏜 것. 포탄은 교전 규칙이 조준선이 멈춘 자리로 날린다.</summary>
         CannonFired,
+        /// <summary>발을 내리밟아 땅이 울림. 충격은 교전 규칙이 땅을 따라 퍼뜨린다.</summary>
+        QuakeStruck,
+        /// <summary>구조물이 손을 떠남. 교전 규칙이 지금 로봇이 있는 자리로 던진다.</summary>
+        Thrown,
     }
 
     public struct GruntEvent
@@ -299,6 +308,18 @@ namespace Anseong.Skirmish
         [Min(0), Tooltip("포를 쓴 뒤 다른 묶음을 이만큼 치기 전에는 다시 쓰지 않는다.")] public int shotRest = 2;
         [Min(0f), Tooltip("쏘고 바로 들어오는 줄에서 물러나 서는 거리(m). 미끄러져 베기(slideLunge)로 한 번에 들어올 수 있는 거리여야 한다.")] public float shotMidDistance = 36f;
 
+        [Header("땅 울림과 구조물 던지기 (2026-12-05)")]
+        [Min(0f), Tooltip("땅 울림의 멈춤(발을 든 채 버티는 시간).")] public float quakeHold = 1f;
+        [Min(1f), Tooltip("충격이 땅을 타고 퍼지는 빠르기(m/s).")] public float quakeSpeed = 45f;
+        [Min(1f), Tooltip("충격이 닿는 거리(m). 이보다 멀면 닿기 전에 사라진다.")] public float quakeReach = 110f;
+        [Min(0f), Tooltip("충격에 맞았을 때의 피해. 막고 있으면 없다.")] public float quakeDamage = 18f;
+        [Min(0f), Tooltip("구조물 던지기의 멈춤(집어서 머리 위로 드는 시간).")] public float throwHold = 1.8f;
+        [Min(0.3f), Tooltip("던진 구조물이 떨어지기까지(초).")] public float throwFlight = 2.2f;
+        [Min(0f), Tooltip("가장 높이 떴을 때의 높이(m, 던진 자리와 떨어질 자리를 이은 선 위로).")] public float throwArc = 26f;
+        [Min(0f), Tooltip("떨어진 자리에서 이 거리(m) 안에 로봇이 있으면 맞는다.")] public float throwRadius = 11f;
+        [Min(0f), Tooltip("구조물에 맞았을 때의 피해. 막고 있으면 절반.")] public float throwDamage = 35f;
+        [Min(0f), Tooltip("구조물이 로봇의 가슴에서 이 거리(m) 안에 왔을 때 검이나 주먹을 휘두르면 쳐서 떨어뜨린다.")] public float throwStrike = 24f;
+
         [Header("모아 돌진 (2026-12-05)")]
         [Min(0f), Tooltip("추진기를 모을 때 로봇에게서 떨어져 서는 거리(m).")] public float rushDistance = 60f;
         [Min(0f), Tooltip("모으는 시간(멈춤).")] public float rushHold = 2f;
@@ -446,7 +467,7 @@ namespace Anseong.Skirmish
         /// <summary>왼팔 포를 들고 있다: 겨누는 중이거나, 방금 쏘고 반동을 받는 중이거나, 다음 발을 쏘려고 든 채 서 있다. 화면이 팔을 내리지 않게 본다.</summary>
         public bool CannonUp => Aiming || IsShot(Attack) && !Breaker && (Step == GruntStep.Recover || Step == GruntStep.Idle && planned.Count > 0 && IsShot(planned.Peek()));
         /// <summary>멀리 물러나 서서 하는 공격인가(포, 모아 돌진).</summary>
-        public static bool StandsOff(GruntAttack attack) => IsShot(attack) || attack == GruntAttack.Rush;
+        public static bool StandsOff(GruntAttack attack) => IsShot(attack) || attack == GruntAttack.Rush || attack == GruntAttack.Throw;
         /// <summary>다음에 칠 것이 물러나 서서 하는 공격이다. 이 동안에는 맞붙는 거리가 아니라 <see cref="StandRange"/>에 선다(근접을 치다가 포로 넘어가는 줄이면 여기서 물러난다).</summary>
         public bool Ranging => planned.Count > 0 && StandsOff(planned.Peek());
         /// <summary>다음 공격을 하려고 서는 거리(m).</summary>
@@ -1001,7 +1022,9 @@ namespace Anseong.Skirmish
         float circleLeft, circleSign = -1f, settling;
         bool skipSettle;
         /// <summary>줄 안에서 다음 일격이 서 있던 자리에서 바로 들어오는 것이라, 그때까지 걷지 않고 서 있는다.</summary>
-        bool HoldGround => skipSettle && chainIndex > 0 && planned.Count > 0 && (planned.Peek() == GruntAttack.JumpSlam || planned.Peek() == GruntAttack.Slide);
+        bool HoldGround => skipSettle && chainIndex > 0 && planned.Count > 0 && FromWhereItStands(planned.Peek());
+        /// <summary>걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 하는 공격(뛰어 내려찍기, 미끄러져 베기, 땅 울림).</summary>
+        static bool FromWhereItStands(GruntAttack attack) => attack == GruntAttack.JumpSlam || attack == GruntAttack.Slide || attack == GruntAttack.Quake;
 
         /// <summary>보스가 이 점(헬기 자리)에 로봇보다 가까워지는 쪽으로는 돌지 않는다. 헬기 밑으로 들어가면 P2의 눈에서 기수에 가린다.</summary>
         public Vector3? Avoid;
@@ -1153,6 +1176,22 @@ namespace Anseong.Skirmish
             // 돌진하고 그 자리에서 내려친다. 멀리 있으면 더 자주.
             Add(gun * (0.6f + (far ? 0.6f : 0f)), MoveStyle.Far, 0.3f, GruntAttack.Rush, GruntAttack.Slam);
             Add(gun * 0.4f, MoveStyle.Far, 0.3f, GruntAttack.Rush);
+            // ── 땅 울림(2026-12-05). 걸어도 물러나도 닿는다. 움직여서 피하는 것들 사이에 섞는다. ──
+            // 물러나서 헛치게 하면 발을 구른다.
+            Add(0.45f + 0.5f * whiffsRecent, MoveStyle.Press, 0.2f, GruntAttack.Quake);
+            // 발을 구르고 바로 벤다(방패를 든 쪽을 다시 골라야 한다).
+            Add(0.5f, MoveStyle.Press, 0f, GruntAttack.Quake, GruntAttack.Swing, GruntAttack.Slam);
+            // 뒤로 빠지게 해 놓고 발을 구른다.
+            Add(0.4f + 0.3f * whiffsRecent, MoveStyle.Circle, 0.2f, GruntAttack.Sweep, GruntAttack.Quake);
+            // 포를 걸어서 피하는 로봇을 땅 울림으로 잡는다. 모아 돌진이 있으면 그 뒤에 들어온다(걷고, 버티고, 다시 걷는다).
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Quake);
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Quake, GruntAttack.Rush);
+            // ── 구조물 던지기(2026-12-05). 물러나서 던진다. 떨어지는 자리를 벗어나게 해 놓고 그다음 것을 넣는다. ──
+            Add(gun * 0.8f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.JumpSlam);
+            Add(gun * 0.7f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.Rush);
+            Add(gun * 0.6f, MoveStyle.Far, 0.3f, GruntAttack.Throw, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot);
+            // 베고 빠지며 던진다.
+            Add(gun * 0.6f, MoveStyle.Press, 0f, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Throw, GruntAttack.Quake);
 
             if (options.Count == 0)
             {
@@ -1206,7 +1245,7 @@ namespace Anseong.Skirmish
             {
                 circleLeft = 0f; retreatFor = 0f;
                 // 쏘고 나서 들어오는 일격(뛰어 내려찍기, 미끄러져 베기)은 걸어가서 자리를 잡지 않고 쏘던 자리에서 바로 들어온다.
-                if (planned.Peek() == GruntAttack.JumpSlam || planned.Peek() == GruntAttack.Slide) skipSettle = true;
+                if (FromWhereItStands(planned.Peek())) skipSettle = true;
                 if (IsShot(Attack) && IsShot(planned.Peek()))
                 {
                     // 이어 쏘는 발은 자리를 다시 잡지 않고 바로 겨눈다. 세 발마다, 그리고 모아 쏘기 앞에서 한 박자 쉰다.
@@ -1223,7 +1262,7 @@ namespace Anseong.Skirmish
             retreatFor = nextMove == MoveStyle.Back && Spec.plantFeet ? 0.9f : 0f;
             lureFor = 0f;
             // 뛰어 내려찍기와 미끄러져 베기는 걸어가서 자리를 잡지 않고 서 있던 곳에서 바로 들어온다.
-            if (planned.Count > 0 && (planned.Peek() == GruntAttack.JumpSlam || planned.Peek() == GruntAttack.Slide)) skipSettle = true;
+            if (planned.Count > 0 && FromWhereItStands(planned.Peek())) skipSettle = true;
             if (nextMove == MoveStyle.Lure)
             {
                 // 로봇에게서 멀어지는 쪽, 왼쪽, 오른쪽 가운데 싸움터 안에서 가장 멀리 갈 수 있는 쪽으로 간다(벽에 막힌 쪽은 고르지 않는다).
@@ -1398,6 +1437,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.Shot: holdFor = nextShot ? Spec.shotHoldNext : Spec.shotHold; break;
                 case GruntAttack.ChargedShot: holdFor = Spec.chargeHold; break;
                 case GruntAttack.Rush: holdFor = Spec.rushHold; strikeFor = Spec.rushSeconds; break;
+                case GruntAttack.Quake: holdFor = Spec.quakeHold; break;
+                case GruntAttack.Throw: holdFor = Spec.throwHold; break;
                 default: holdFor = Spec.holdSeconds; break;
             }
             int bit = 1 << (int)Attack;
@@ -1458,6 +1499,13 @@ namespace Anseong.Skirmish
                 bool charged = Attack == GruntAttack.ChargedShot;
                 Enter(GruntStep.Recover, (charged ? s.recoverSeconds * 1.5f : Spec.shotRecover) * Tempo);
                 Emit(GruntEventKind.CannonFired, charged ? 1f : 0f);
+                return;
+            }
+            if (Attack == GruntAttack.Quake || Attack == GruntAttack.Throw)
+            {
+                // 충격과 구조물은 교전 규칙이 실제로 보낸다. 맞았는지는 거기서 본다.
+                Enter(GruntStep.Recover, recover);
+                Emit(Attack == GruntAttack.Quake ? GruntEventKind.QuakeStruck : GruntEventKind.Thrown);
                 return;
             }
             // 물러나 있으면 대검이 닿지 않는다. 피해도 없고 틈도 없다(틈은 막아야 난다).

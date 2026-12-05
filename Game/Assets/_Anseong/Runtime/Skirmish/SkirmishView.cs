@@ -230,6 +230,7 @@ namespace Anseong.Skirmish
             }
             SyncShells(st);
             ShowCannon(st, s, now);
+            ShowHeldWreck(st);
             ShowTracers(events, now);
 
             if (furnaceLight != null)
@@ -355,7 +356,9 @@ namespace Anseong.Skirmish
                 stale.Remove(shell.id);
                 if (!shells.TryGetValue(shell.id, out var t))
                 {
-                    if (shell.kind >= ShellKind.CannonShell) t = Streak(shell.kind);
+                    if (shell.kind == ShellKind.Shockwave) t = QuakeRing(shell);
+                    else if (shell.kind == ShellKind.Wreck) t = ThrownWreck();
+                    else if (shell.kind >= ShellKind.CannonShell) t = Streak(shell.kind);
                     else
                     {
                         var template = shell.kind == ShellKind.BigShell ? bigShellTemplate
@@ -366,14 +369,110 @@ namespace Anseong.Skirmish
                     shells.Add(shell.id, t);
                 }
                 t.position = shell.position;
+                if (shell.kind == ShellKind.Shockwave) { GrowQuakeRing(shell, t); continue; }
+                // 던진 구조물은 날아가며 돈다.
+                if (shell.kind == ShellKind.Wreck) { t.Rotate(new Vector3(70f, 25f, 40f) * (Application.isPlaying ? Time.deltaTime : 0.02f), Space.Self); continue; }
                 if (shell.velocity.sqrMagnitude > 1e-4f) t.rotation = Quaternion.LookRotation(shell.velocity);
             }
             foreach (var id in stale)
             {
                 var go = shells[id].gameObject;
                 shells.Remove(id);
+                quakeOrigins.Remove(id);
                 if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
             }
+        }
+
+        // ── 땅 울림과 던지는 구조물(2026-12-05). 먼지·불꽃·소리는 SkirmishEffects와 SkirmishSound가 사건(QuakeStruck, WreckThrown)을 받아 얹는다. ──
+        readonly Dictionary<int, Vector3> quakeOrigins = new Dictionary<int, Vector3>();
+        const int QuakePoints = 64;
+        static readonly Color QuakeColor = new Color(0.82f, 0.76f, 0.65f, 0.85f);
+        Transform wreckTemplate, heldWreck, bossLeftHand;
+        bool wreckLooked;
+        float throwTotal;
+
+        /// <summary>땅 울림의 앞머리: 내리밟은 자리를 가운데로 땅 위에서 퍼져 나가는 고리. 가운데는 처음 본 자리로 기억한다.</summary>
+        Transform QuakeRing(SkirmishShell shell)
+        {
+            var line = new GameObject("Shockwave").AddComponent<LineRenderer>();
+            line.gameObject.hideFlags = HideFlags.DontSave;
+            line.transform.SetParent(transform, false);
+            line.sharedMaterial = Glow();
+            line.useWorldSpace = true;
+            line.loop = true;
+            line.positionCount = QuakePoints;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            quakeOrigins[shell.id] = shell.position;
+            return line.transform;
+        }
+
+        void GrowQuakeRing(SkirmishShell shell, Transform t)
+        {
+            if (!quakeOrigins.TryGetValue(shell.id, out var origin) || !t.TryGetComponent(out LineRenderer line)) return;
+            var flat = shell.position - origin; flat.y = 0f;
+            float radius = Mathf.Max(0.5f, flat.magnitude);
+            // 멀리 갈수록 넓고 옅어진다.
+            float width = Mathf.Lerp(2.5f, 6f, Mathf.Clamp01(radius / 60f));
+            var color = new Color(QuakeColor.r, QuakeColor.g, QuakeColor.b, QuakeColor.a * Mathf.Lerp(1f, 0.45f, Mathf.Clamp01(radius / 100f)));
+            line.startWidth = line.endWidth = width;
+            line.startColor = line.endColor = color;
+            for (int i = 0; i < QuakePoints; i++)
+            {
+                float angle = i * Mathf.PI * 2f / QuakePoints;
+                line.SetPosition(i, origin + new Vector3(Mathf.Cos(angle) * radius, 0.6f, Mathf.Sin(angle) * radius));
+            }
+        }
+
+        /// <summary>던지는 구조물의 본: 보스 밑에 "Boss thrown template"이 있으면(장면을 만들 때 넣는다) 그것, 없으면 쇳덩이 상자.</summary>
+        Transform WreckTemplate()
+        {
+            if (wreckLooked) return wreckTemplate;
+            wreckLooked = true;
+            if (grunt != null)
+                foreach (var t in grunt.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss thrown template") wreckTemplate = t;
+            if (wreckTemplate == null)
+            {
+                var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                box.name = "Boss thrown template";
+                box.hideFlags = HideFlags.DontSave;
+                var hit = box.GetComponent<Collider>();
+                if (hit != null) { if (Application.isPlaying) Destroy(hit); else DestroyImmediate(hit); }
+                box.transform.SetParent(transform, false);
+                box.transform.localScale = new Vector3(5f, 5f, 12f);
+                box.SetActive(false);
+                wreckTemplate = box.transform;
+            }
+            return wreckTemplate;
+        }
+
+        Transform ThrownWreck()
+        {
+            var t = Instantiate(WreckTemplate(), transform);
+            t.gameObject.hideFlags = HideFlags.DontSave;
+            t.gameObject.SetActive(true);
+            return t;
+        }
+
+        /// <summary>구조물 던지기의 예고: 집어 든 뒤부터 손을 떠날 때까지 구조물이 보스의 왼손에 들려 있다.</summary>
+        void ShowHeldWreck(SkirmishState st)
+        {
+            bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike;
+            bool throwing = st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead && st.gruntAttack == GruntAttack.Throw && telegraph;
+            if (!throwing) throwTotal = 0f; else throwTotal = Mathf.Max(throwTotal, st.gruntImpactIn);
+            // 예고의 처음 삼분의 일은 몸을 숙여 집는 동안이다. 그 뒤부터 손에 들려 있다.
+            bool held = throwing && throwTotal > 0.01f && 1f - st.gruntImpactIn / throwTotal >= 0.33f;
+            if (heldWreck == null)
+            {
+                if (!held) return;
+                heldWreck = Instantiate(WreckTemplate(), transform);
+                heldWreck.gameObject.hideFlags = HideFlags.DontSave;
+                var animator = grunt != null ? grunt.GetComponentInChildren<Animator>(true) : null;
+                bossLeftHand = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+            }
+            if (heldWreck.gameObject.activeSelf != held) heldWreck.gameObject.SetActive(held);
+            if (!held) return;
+            var at = bossLeftHand != null ? bossLeftHand.position : grunt.position + grunt.rotation * new Vector3(-9f, 30f, 6f);
+            heldWreck.SetPositionAndRotation(at, grunt.rotation * Quaternion.Euler(20f, 15f, 0f));
         }
 
         // ── 보스의 왼팔 포: 조준선, 포탄의 빛줄기, 모으는 동안 달아오르는 포 ──
