@@ -1714,6 +1714,7 @@ namespace Anseong.Skirmish
                 {
                     // 한 판에 한 번: 3초 "기체 재기동" 뒤에 그 장면의 처음부터.
                     st.rebootsLeft--;
+                    st.statReboots++;
                     st.rebootTimer = Settings.rebootSeconds;
                     st.phase = SkirmishPhase.Rebooting;
                     Emit(SkirmishEventKind.Rebooting, st.furnace <= 0 ? G4 : G3, st.mech, st.mech);
@@ -1783,4 +1784,3 @@ namespace Anseong.Skirmish
         }
     }
 }
-                    st.statReboots++;

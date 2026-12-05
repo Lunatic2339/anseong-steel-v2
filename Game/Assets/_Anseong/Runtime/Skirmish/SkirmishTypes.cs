@@ -207,6 +207,9 @@ namespace Anseong.Skirmish
         /// <summary>요격까지 남은 명중 수(큰 탄만).</summary>
         public int hitsLeft;
         public float life;
+        /// <summary>떠난 자리와 떨어질 자리, 떠난 뒤로 지난 시간과 날아가는 시간(땅 울림과 던진 구조물만. 규칙만 쓴다).</summary>
+        public Vector3 from, to;
+        public float age, duration;
     }
 
     [Serializable]
@@ -318,11 +321,11 @@ namespace Anseong.Skirmish
         public int statBlocks, statPerfect;
         /// <summary>로봇이 받은 피해의 합.</summary>
         public float statTaken;
+        /// <summary>P1의 검과 주먹이 틈에 제대로 들어간 횟수, 재기동한 횟수(서버에서만 센다. 1인 게임의 결과 화면용).</summary>
+        public int statHits, statReboots;
         /// <summary>P2가 떨어뜨린 자폭 드론 수.</summary>
         public int statDrones;
         /// <summary>P2가 보스에게 넣은 피해의 합(틈에 넣은 연사와 강한 탄).</summary>
-        /// <summary>뒤로 확 빠지기를 해 봤다(빠지기가 있는 장면의 1인 게임에서만 본다).</summary>
-        public const byte TryDash = 128;
         public float statGunnerDamage;
 
         /// <summary>보스전 마무리의 지금 단계.</summary>
@@ -331,8 +334,6 @@ namespace Anseong.Skirmish
         public float finaleProgress;
         /// <summary>같이 끝내기에서 각자 자기 몫을 하고 있다. 1인 게임에서는 finaleMech = 오른 주먹을 냈다, finaleGunner = 왼팔로 붙들고 있다.</summary>
         public bool finaleMech, finaleGunner;
-        /// <summary>P1의 검과 주먹이 틈에 제대로 들어간 횟수, 재기동한 횟수(서버에서만 센다. 1인 게임의 결과 화면용).</summary>
-        public int statHits, statReboots;
 
         /// <summary>고로가 더 버틸 수 있는 피격 수.</summary>
         public int furnace;

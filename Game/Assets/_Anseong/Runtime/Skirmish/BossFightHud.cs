@@ -313,11 +313,11 @@ namespace Anseong.Skirmish
             bossFlash.enabled = false;
             var label = Label("Boss name", bossRect, bossLeft + new Vector2(120f, 26f), new Vector2(240f, 30f), font, 22, TextAnchor.MiddleLeft);
             label.text = "적 기체";
-            openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), greenColor, out _, false, false);
-            // 보스의 자세가 얼마나 흔들렸는지(틈 밖에서 몰아칠 때 차오른다). 다 차면 자세가 무너져 초록 줄(틈)로 바뀐다.
             // 지금 몇째 막인지(Ⅰ Ⅱ Ⅲ). 줄의 오른쪽 끝 위. 막이 바뀌면 커졌다가 돌아온다.
             actLabel = Label("Boss act", bossRect, new Vector2(BossWidth * 0.5f - 16f, 28f), new Vector2(80f, 40f), font, 26, TextAnchor.MiddleCenter);
             actLabel.text = "Ⅰ";
+            openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), greenColor, out _, false, false);
+            // 보스의 자세가 얼마나 흔들렸는지(틈 밖에서 몰아칠 때 차오른다). 다 차면 자세가 무너져 초록 줄(틈)로 바뀐다.
             postureFill = Bar("Posture", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), whiteColor, out _, false, false);
 
             // P1: 막을 쪽의 붉은 호. 큰 고리의 왼쪽·오른쪽 토막만 그린다.
@@ -500,8 +500,6 @@ namespace Anseong.Skirmish
             var dim = new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.6f);
             resultMech.color = mech ? whiteColor : dim;
             resultGunner.color = mech ? dim : whiteColor;
-        }
-
             // 1인 게임: 한 사람의 기록을 왼쪽에, 등급을 오른쪽에. 두 사람 이름 줄은 없다.
             Active(resultMechName.gameObject, !single);
             Active(resultGunnerName.gameObject, !single);
@@ -530,6 +528,8 @@ namespace Anseong.Skirmish
             if (st.phase != SkirmishPhase.Cleared) return "";
             if (st.statReboots > 0) return "C";
             return st.statTaken <= 40f ? "S" : st.statTaken <= 100f ? "A" : "B";
+        }
+
         static string Mark(SkirmishState st, int bit, string name) => ((st.tried & bit) != 0 ? "■ " : "□ ") + name;
 
         /// <summary>헤드셋을 쓰고 있는가. 조작 안내의 말을 고른다(헤드셋이 아니면 키보드와 마우스).</summary>
@@ -614,8 +614,6 @@ namespace Anseong.Skirmish
             ((RectTransform)prompt.transform).anchoredPosition = new Vector2(0f, 200f);
             string big = "", small = "";
             bool mine = false, bar = false, lamps = false;
-            switch (st.finale)
-            {
             lampMechName.text = single ? "오른 주먹" : "기체";
             lampGunnerName.text = single ? "왼팔" : "지원";
             // 1인 게임: 세 단계 모두 P1의 일이다. 멀리서 시작됐으면 다가가는 것이 먼저다.
@@ -643,6 +641,8 @@ namespace Anseong.Skirmish
                         break;
                 }
             else
+            switch (st.finale)
+            {
                 case FinaleStep.Catch:
                     mine = mech; bar = mech;
                     if (mech) { big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라"; }
@@ -672,14 +672,14 @@ namespace Anseong.Skirmish
             {
                 lampMech.color = st.finaleMech ? greenColor : new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.25f);
                 lampGunner.color = st.finaleGunner ? greenColor : new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.25f);
-            }
-        }
                 // 1인 게임: 왼쪽 등불이 왼팔, 오른쪽 등불이 오른 주먹이다.
                 float side = single ? -1f : 1f;
                 lampMech.rectTransform.anchoredPosition = new Vector2(-70f * side, 0f);
                 lampMechName.rectTransform.anchoredPosition = new Vector2(-70f * side, -36f);
                 lampGunner.rectTransform.anchoredPosition = new Vector2(70f * side, 0f);
                 lampGunnerName.rectTransform.anchoredPosition = new Vector2(70f * side, -36f);
+            }
+        }
 
         Text Label(string name, Transform parent, Vector2 position, Vector2 size, Font font, int fontSize, TextAnchor anchor)
         {
@@ -720,10 +720,10 @@ namespace Anseong.Skirmish
             single = s.singlePlayer;
             if (resultGunner != null && resultGunner.gameObject.activeSelf == single) resultGunner.gameObject.SetActive(!single);
             if (canvas == null) Build();
-            Active(canvas.gameObject, !hide);
-            if (hide) return;
             finaleNear = !single || st.finale == FinaleStep.None || SkirmishSession.FinaleNear(st, s);
             titleNote = st.phase == SkirmishPhase.Waiting ? note ?? "" : "";
+            Active(canvas.gameObject, !hide);
+            if (hide) return;
             Place(seat, vr, s);
             group.alpha = opacity;
             bool mech = seat == SkirmishSeat.Mech;
@@ -763,8 +763,6 @@ namespace Anseong.Skirmish
                 if (open) { openFill.fillAmount = st.gruntTimer / openMax; bright = brightSeconds; }
                 bright -= dt;
                 bossAlpha.alpha = Mathf.MoveTowards(bossAlpha.alpha, bright > 0f ? 1f : idleAlpha, dt * 4f);
-                // P2의 헬기에서는 아래 가운데가 계기판에 가려서 위 가운데에 둔다.
-                ((RectTransform)bossGroup.transform).anchoredPosition = new Vector2(0f, mech ? -bossBarOffset : bossBarOffset);
                 // 막이 바뀔 때: 줄이 희게 번쩍이고(빠르게 사그라든다) 막 숫자가 크게 떴다가 제 크기로 돌아온다.
                 actFlash = Mathf.Max(0f, actFlash - dt);
                 float pulse = actFlashSeconds > 0f ? actFlash / actFlashSeconds : 0f;
@@ -773,6 +771,8 @@ namespace Anseong.Skirmish
                 actLabel.text = st.act <= 0 ? "Ⅰ" : st.act == 1 ? "Ⅱ" : "Ⅲ";
                 actLabel.rectTransform.localScale = Vector3.one * (1f + 2f * pulse * pulse);
                 actLabel.color = Color.Lerp(whiteColor, yellowColor, pulse);
+                // P2의 헬기에서는 아래 가운데가 계기판에 가려서 위 가운데에 둔다.
+                ((RectTransform)bossGroup.transform).anchoredPosition = new Vector2(0f, mech ? -bossBarOffset : bossBarOffset);
             }
 
             // 맞았으면: 맞은 부위를 번쩍이고 화면 표시만 흔든다.
@@ -922,9 +922,9 @@ namespace Anseong.Skirmish
 
             // 자막: P2의 헬기에서는 아래쪽이 기수에 가려서 보스 체력 줄 위에 둔다.
             subtitle.rectTransform.anchoredPosition = new Vector2(0f, mech ? subtitleY : bossBarOffset + 72f);
+            // 멈춰 있는 동안(dt 0)에도 자막의 시간은 가지 않는다.
             subtitleLeft -= dt;
             subtitle.text = subtitleLeft > 0f ? pendingLine : "";
-            // 멈춰 있는 동안(dt 0)에도 자막의 시간은 가지 않는다.
             subtitleBack.enabled = subtitle.text.Length > 0;
             if (subtitleBack.enabled)
             {
