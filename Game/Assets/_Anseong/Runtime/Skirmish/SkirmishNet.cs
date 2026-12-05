@@ -232,12 +232,19 @@ namespace Anseong.Skirmish
         {
             if (st.GruntAlive && st.finale != FinaleStep.None)
             {
-                // 마무리: 화면이 시키는 대로 한다(막기, 그다음 주먹).
+                // 마무리: 화면이 시키는 대로 한다. 멀면 걸어 들어가고, 막고, 가슴을 치고(1인 게임), 왼팔로 붙든 채 주먹을 낸다.
+                var toBoss = st.gruntPosition - st.mech;
+                toBoss.y = 0f;
+                bool one = s.singlePlayer;
                 return new MechInput
                 {
-                    guard = st.finale == FinaleStep.Catch, guardDirection = st.gruntPosition - st.mech, guardSide = Anseong.Pilot.PilotSide.Left,
+                    move = one && !SkirmishSession.FinaleNear(st, s) ? toBoss.normalized : Vector3.zero,
+                    guard = st.finale == FinaleStep.Catch || one && st.finale == FinaleStep.Together,
+                    guardDirection = st.gruntPosition - st.mech, guardSide = Anseong.Pilot.PilotSide.Left,
                     aim = (SkirmishSession.GruntCenter(st, s) - SkirmishSession.Gun(st, s)).normalized,
-                    punchSeq = Mathf.FloorToInt(st.elapsed / 0.2f), punchDamage = st.finale == FinaleStep.Together ? 25f : 0f,
+                    // 사람이 주먹을 내는 빠르기(0.6초에 한 번)로 친다.
+                    punchSeq = Mathf.FloorToInt(st.elapsed / 0.15f),
+                    punchDamage = st.finale == FinaleStep.Together || one && st.finale == FinaleStep.Open ? 25f : 0f,
                 };
             }
             if (st.GruntAlive)
@@ -301,7 +308,7 @@ namespace Anseong.Skirmish
             }
             if (st.stage == SceneStage.Setup)
             {
-                // 준비: 왼쪽으로 막고, 오른쪽으로 막고, 검을 휘두르고, 옆으로 한 걸음.
+                // 준비: 왼쪽으로 막고, 오른쪽으로 막고, 검을 휘두르고, 옆으로 한 걸음, 뒤로 확 빠지기.
                 float t = st.stageTimer;
                 return new MechInput
                 {
@@ -311,6 +318,7 @@ namespace Anseong.Skirmish
                     // 옆으로 한 걸음(튕기기)이 있는 장면이면 짧게, 걸어 다니는 장면이면 1초 걸었다가 돌아온다.
                     move = t > 2.5f && t < (s.sideStepDistance > 0f ? 2.8f : 3.5f) ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right
                         : s.sideStepDistance <= 0f && t >= 3.5f && t < 4.5f ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
+                    dash = t > 5f && t < 5.3f,
                 };
             }
             var shell = st.shells.FirstOrDefault(x => x.kind == ShellKind.BigShell);

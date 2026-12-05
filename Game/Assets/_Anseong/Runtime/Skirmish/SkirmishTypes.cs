@@ -143,7 +143,10 @@ namespace Anseong.Skirmish
         Fight,
     }
 
-    /// <summary>보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 두 사람이 차례로 해내야 넘어간다. 여기서는 지지 않는다.</summary>
+    /// <summary>
+    /// 보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 그것을 해내야 넘어간다. 여기서는 지지 않는다.
+    /// 1인 게임(2026-12-05)에서는 세 단계 모두 P1이 한다: 막아 받아 냄 → 드러난 가슴을 주먹으로 세 번 → 왼팔로 붙든 채 오른 주먹.
+    /// </summary>
     public enum FinaleStep : byte
     {
         None,
@@ -151,9 +154,9 @@ namespace Anseong.Skirmish
         Raise,
         /// <summary>P1: 왼팔을 들어 막는다.</summary>
         Catch,
-        /// <summary>P2: 가슴의 표시를 쏜다.</summary>
+        /// <summary>1인: P1이 가슴을 주먹으로 여러 번 친다. 2인: P2가 가슴의 표시를 쏜다.</summary>
         Open,
-        /// <summary>둘이 같이: P1은 주먹, P2는 왼손 지시기 버튼을 누르고 있는다.</summary>
+        /// <summary>1인: 왼팔로 대검을 붙든 채(막기) 오른 주먹. 2인: P1은 주먹, P2는 왼손 지시기 버튼을 누르고 있는다.</summary>
         Together,
         /// <summary>일격이 들어가 보스가 넘어가는 중.</summary>
         Blow,
@@ -308,14 +311,18 @@ namespace Anseong.Skirmish
         /// <summary>P2가 떨어뜨린 자폭 드론 수.</summary>
         public int statDrones;
         /// <summary>P2가 보스에게 넣은 피해의 합(틈에 넣은 연사와 강한 탄).</summary>
+        /// <summary>뒤로 확 빠지기를 해 봤다(빠지기가 있는 장면의 1인 게임에서만 본다).</summary>
+        public const byte TryDash = 128;
         public float statGunnerDamage;
 
         /// <summary>보스전 마무리의 지금 단계.</summary>
         public FinaleStep finale;
         /// <summary>그 단계에서 한 사람이 채우는 정도(0~1): 막고 있는 시간, 가슴을 맞힌 시간.</summary>
         public float finaleProgress;
-        /// <summary>같이 끝내기에서 각자 자기 몫을 하고 있다.</summary>
+        /// <summary>같이 끝내기에서 각자 자기 몫을 하고 있다. 1인 게임에서는 finaleMech = 오른 주먹을 냈다, finaleGunner = 왼팔로 붙들고 있다.</summary>
         public bool finaleMech, finaleGunner;
+        /// <summary>P1의 검과 주먹이 틈에 제대로 들어간 횟수, 재기동한 횟수(서버에서만 센다. 1인 게임의 결과 화면용).</summary>
+        public int statHits, statReboots;
 
         /// <summary>고로가 더 버틸 수 있는 피격 수.</summary>
         public int furnace;

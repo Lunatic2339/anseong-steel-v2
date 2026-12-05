@@ -20,7 +20,8 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("한글이 나오는 OS 글꼴(앞에서부터 있는 것).")] string[] osFontNames = { "Malgun Gothic", "맑은 고딕", "Arial" };
         [SerializeField, Min(0.5f), Tooltip("헤드셋: 눈앞 이 거리에 띄운다(m).")] float distance = 2.5f;
         [SerializeField, Range(0.2f, 1f), Tooltip("전체 비침(1 = 불투명).")] float opacity = 0.85f;
-        [SerializeField, Range(0.1f, 1f), Tooltip("보스 체력 줄이 평소에 흐린 정도. 값이 바뀌면 잠깐 밝아진다.")] float idleAlpha = 0.5f;
+        [SerializeField, Range(0.1f, 1f), Tooltip("보스 체력 줄이 평소에 흐린 정도. 값이 바뀌면 잠깐 밝아진다.")] float idleAlpha = 0.7f;
+        [SerializeField, Min(0f), Tooltip("막이 바뀔 때 보스 체력 줄이 희게 번쩍이고 막 숫자가 커졌다 돌아오는 시간(초).")] float actFlashSeconds = 1.2f;
         [SerializeField, Min(0f), Tooltip("값이 바뀐 뒤 밝게 남아 있는 시간(초).")] float brightSeconds = 1.5f;
         [SerializeField, Min(0f), Tooltip("깎인 만큼이 밝게 남아 있는 시간(초).")] float ghostHold = 0.5f;
         [SerializeField, Min(0.1f), Tooltip("남아 있던 부분이 줄어드는 빠르기(1초에 줄 전체의 몇 배).")] float ghostSpeed = 1.2f;
@@ -51,7 +52,9 @@ namespace Anseong.Skirmish
         readonly Image[] partFlash = new Image[5];
         readonly float[] flash = new float[5];
         GameObject bossGroup, statusPanel;
-        Text message, subtitle;
+        Text message, subtitle, actLabel;
+        Image subtitleBack, bossFlash;
+        float actFlash;
         Sprite white, ringSprite, thinRing;
         float ghost = 1f, ghostWait, maxHp, lastFraction = 1f, bright, openMax, lastHull = -1f, shakeLeft, subtitleLeft;
         int epoch = -1;
@@ -78,10 +81,13 @@ namespace Anseong.Skirmish
         GameObject prompt, promptBar, promptLamps;
         Text promptText, promptSub;
         Image promptFill, lampMech, lampGunner;
+        Text lampMechName, lampGunnerName, resultMechName, resultGunnerName, resultGrade, resultGradeName, resultNotice;
+        string titleNote = "";
         FinaleStep saidFinale;
         // 결과 화면.
         [SerializeField, Min(0f), Tooltip("싸움이 끝난 뒤 결과 화면이 뜰 때까지의 정적(초).")] float resultDelay = 3f;
         [SerializeField, Tooltip("결과 화면 맨 아래의 출처 한 줄.")] string credit = "보스 모델: OSCAR CREATIVO (Sketchfab, CC BY-NC 4.0)";
+        [SerializeField, Min(0f), Tooltip("결과가 뜬 뒤 이만큼 지나면 '헤드셋을 벗어 주세요'를 같이 띄운다(초).")] float resultNoticeAfter = 6f;
         // 앞 장면: 등장 영상 동안의 어둠과 영상이 뜰 자리.
         Image curtain;
         GameObject entranceCard;
@@ -97,6 +103,8 @@ namespace Anseong.Skirmish
         /// <summary>1막에서 이미 일어나는 일에 붙는 사령관 대사(기획안 대사 표 1-1, 3-1, 3-2). 상태만 보고 띄우므로 두 PC에서 같이 나온다.</summary>
         /// <summary>1인 게임이다(헬기와 P2가 없다). P2에게 하는 말을 하지 않는다.</summary>
         bool single;
+        /// <summary>1인 게임의 마무리에서 로봇이 보스에게 닿을 만큼 다가가 있다.</summary>
+        bool finaleNear = true;
 
         void Lines(SkirmishState st)
         {
@@ -111,7 +119,7 @@ namespace Anseong.Skirmish
             // 막이 바뀔 때(대사 표 3-12, 3-13). 체력 줄도 같이 밝힌다.
             if (st.act != saidAct)
             {
-                if (st.act > saidAct) bright = brightSeconds;
+                if (st.act > saidAct) { bright = brightSeconds + actFlashSeconds; actFlash = actFlashSeconds; }
                 if (st.act == 1 && saidAct == 0 && !single) Say("지원, 보스를 스캔해라. 약점이 뜨면 강한 탄을 꽂아라. 기체, 그동안 드론을 막아 줘라.", 4f);
                 saidAct = st.act;
             }
@@ -181,8 +189,8 @@ namespace Anseong.Skirmish
             if (st.finale != saidFinale)
             {
                 if (st.finale == FinaleStep.Raise) Say("거의 다 왔다. 마지막이다. 맞춰 막아라!", 4f);
-                else if (st.finale == FinaleStep.Open) Say("받아 냈다! 지원, 가슴을 쏴라!", 3f);
-                else if (st.finale == FinaleStep.Together) Say("가슴이 터졌다. 지금이다, 같이 꽂아라!", 4f);
+                else if (st.finale == FinaleStep.Open) Say(single ? "받아 냈다! 가슴을 쳐라!" : "받아 냈다! 지원, 가슴을 쏴라!", 3f);
+                else if (st.finale == FinaleStep.Together) Say(single ? "가슴이 터졌다. 지금이다, 꽂아라!" : "가슴이 터졌다. 지금이다, 같이 꽂아라!", 4f);
                 else if (st.finale == FinaleStep.Blow) Say("들어갔다!", 3f);
                 saidFinale = st.finale;
             }
@@ -295,13 +303,19 @@ namespace Anseong.Skirmish
             bossGroup = bossRect.gameObject;
             bossAlpha = bossGroup.AddComponent<CanvasGroup>();
             var bossLeft = new Vector2(-BossWidth * 0.5f, 0f);
-            bossFill = Bar("Boss hp", bossRect, bossLeft, new Vector2(BossWidth, 8f), redColor, out bossGhost, true);
+            bossFill = Bar("Boss hp", bossRect, bossLeft, new Vector2(BossWidth, 12f), redColor, out bossGhost, true);
             foreach (float mark in new[] { 1f / 3f, 2f / 3f })
-                Box("Act mark", bossRect, bossLeft + new Vector2(BossWidth * mark, 0f), new Vector2(2f, 18f), whiteColor);
-            var label = Label("Boss name", bossRect, bossLeft + new Vector2(120f, 22f), new Vector2(240f, 30f), font, 20, TextAnchor.MiddleLeft);
+                Box("Act mark", bossRect, bossLeft + new Vector2(BossWidth * mark, 0f), new Vector2(3f, 24f), whiteColor);
+            // 막이 바뀌는 순간 줄 전체가 희게 번쩍인다.
+            bossFlash = Box("Boss flash", bossRect, Vector2.zero, new Vector2(BossWidth + 8f, 20f), Color.white);
+            bossFlash.enabled = false;
+            var label = Label("Boss name", bossRect, bossLeft + new Vector2(120f, 26f), new Vector2(240f, 30f), font, 22, TextAnchor.MiddleLeft);
             label.text = "적 기체";
             openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), greenColor, out _, false, false);
             // 보스의 자세가 얼마나 흔들렸는지(틈 밖에서 몰아칠 때 차오른다). 다 차면 자세가 무너져 초록 줄(틈)로 바뀐다.
+            // 지금 몇째 막인지(Ⅰ Ⅱ Ⅲ). 줄의 오른쪽 끝 위. 막이 바뀌면 커졌다가 돌아온다.
+            actLabel = Label("Boss act", bossRect, new Vector2(BossWidth * 0.5f - 16f, 28f), new Vector2(80f, 40f), font, 26, TextAnchor.MiddleCenter);
+            actLabel.text = "Ⅰ";
             postureFill = Bar("Posture", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), whiteColor, out _, false, false);
 
             // P1: 막을 쪽의 붉은 호. 큰 고리의 왼쪽·오른쪽 토막만 그린다.
@@ -398,7 +412,10 @@ namespace Anseong.Skirmish
             Frame(diamondLines, "Diamond", diamond, Vector2.zero, new Vector2(34f, 34f), 4f);
             foreach (var line in diamondLines) line.color = greenColor;
 
-            subtitle = Label("Subtitle", root, new Vector2(0f, subtitleY), new Vector2(1000f, 44f), font, 26, TextAnchor.MiddleCenter);
+            // 자막: 밝은 바닥이나 하늘 위에서도 읽히게 글자 크기만 한 어두운 판을 깐다.
+            subtitleBack = Box("Subtitle back", root, new Vector2(0f, subtitleY), new Vector2(100f, 52f), new Color(0f, 0f, 0f, 0.62f));
+            subtitleBack.enabled = false;
+            subtitle = Label("Subtitle", root, new Vector2(0f, subtitleY), new Vector2(1200f, 48f), font, 32, TextAnchor.MiddleCenter);
             message = Label("Message", root, new Vector2(0f, 150f), new Vector2(1100f, 60f), font, 30, TextAnchor.MiddleCenter);
 
             // 마무리의 지시: 큰 글씨 한 줄, 작은 글씨 한 줄, 차오르는 줄, "같이 끝내기"의 두 칸(기체, 지원).
@@ -413,10 +430,12 @@ namespace Anseong.Skirmish
             promptLamps = lamps.gameObject;
             Box("Lamp P1 back", lamps, new Vector2(-70f, 0f), new Vector2(40f, 40f), backColor);
             lampMech = Box("Lamp P1", lamps, new Vector2(-70f, 0f), new Vector2(32f, 32f), whiteColor);
-            Label("Lamp P1 name", lamps, new Vector2(-70f, -36f), new Vector2(120f, 30f), font, 20, TextAnchor.MiddleCenter).text = "기체";
+            lampMechName = Label("Lamp P1 name", lamps, new Vector2(-70f, -36f), new Vector2(120f, 30f), font, 20, TextAnchor.MiddleCenter);
+            lampMechName.text = "기체";
             Box("Lamp P2 back", lamps, new Vector2(70f, 0f), new Vector2(40f, 40f), backColor);
             lampGunner = Box("Lamp P2", lamps, new Vector2(70f, 0f), new Vector2(32f, 32f), whiteColor);
-            Label("Lamp P2 name", lamps, new Vector2(70f, -36f), new Vector2(120f, 30f), font, 20, TextAnchor.MiddleCenter).text = "지원";
+            lampGunnerName = Label("Lamp P2 name", lamps, new Vector2(70f, -36f), new Vector2(120f, 30f), font, 20, TextAnchor.MiddleCenter);
+            lampGunnerName.text = "지원";
             prompt.SetActive(false);
 
             // 등장 영상이 뜰 자리. 영상이 아직 없어서 틀과 안내만 있다.
@@ -441,8 +460,16 @@ namespace Anseong.Skirmish
             resultTitle = Label("Result title", resultRect, new Vector2(0f, 170f), new Vector2(860f, 70f), font, 52, TextAnchor.MiddleCenter);
             resultTime = Label("Result time", resultRect, new Vector2(0f, 105f), new Vector2(860f, 40f), font, 28, TextAnchor.MiddleCenter);
             Box("Result line", resultRect, new Vector2(0f, 70f), new Vector2(800f, 2f), whiteColor);
-            Label("Result P1 name", resultRect, new Vector2(-210f, 35f), new Vector2(380f, 36f), font, 26, TextAnchor.MiddleCenter).text = "기체 (P1)";
-            Label("Result P2 name", resultRect, new Vector2(210f, 35f), new Vector2(380f, 36f), font, 26, TextAnchor.MiddleCenter).text = "지원 (P2)";
+            resultMechName = Label("Result P1 name", resultRect, new Vector2(-210f, 35f), new Vector2(380f, 36f), font, 26, TextAnchor.MiddleCenter);
+            resultMechName.text = "기체 (P1)";
+            resultGunnerName = Label("Result P2 name", resultRect, new Vector2(210f, 35f), new Vector2(380f, 36f), font, 26, TextAnchor.MiddleCenter);
+            resultGunnerName.text = "지원 (P2)";
+            // 1인 게임: 오른쪽 칸은 등급이다. 맨 아래에는 끝났다는 안내가 뜬다.
+            resultGradeName = Label("Result grade name", resultRect, new Vector2(210f, 35f), new Vector2(380f, 36f), font, 26, TextAnchor.MiddleCenter);
+            resultGradeName.text = "등급";
+            resultGrade = Label("Result grade", resultRect, new Vector2(210f, -50f), new Vector2(380f, 130f), font, 110, TextAnchor.MiddleCenter);
+            resultNotice = Label("Result notice", resultRect, new Vector2(0f, -140f), new Vector2(860f, 36f), font, 28, TextAnchor.MiddleCenter);
+            resultNotice.text = "체험이 끝났습니다. 헤드셋을 벗어 주세요.";
             resultMech = Label("Result P1", resultRect, new Vector2(-210f, -55f), new Vector2(380f, 130f), font, 26, TextAnchor.MiddleCenter);
             resultGunner = Label("Result P2", resultRect, new Vector2(210f, -55f), new Vector2(380f, 130f), font, 26, TextAnchor.MiddleCenter);
             var creditText = Label("Result credit", resultRect, new Vector2(0f, -180f), new Vector2(860f, 30f), font, 22, TextAnchor.MiddleCenter);
@@ -473,6 +500,34 @@ namespace Anseong.Skirmish
             resultGunner.color = mech ? dim : whiteColor;
         }
 
+            // 1인 게임: 한 사람의 기록을 왼쪽에, 등급을 오른쪽에. 두 사람 이름 줄은 없다.
+            Active(resultMechName.gameObject, !single);
+            Active(resultGunnerName.gameObject, !single);
+            string grade = single ? Grade(st) : "";
+            Active(resultGradeName.gameObject, grade.Length > 0);
+            Active(resultGrade.gameObject, grade.Length > 0);
+            Active(resultNotice.gameObject, single && resultWait >= resultDelay + resultNoticeAfter);
+            if (single)
+            {
+                resultMech.color = whiteColor;
+                resultMech.text = $"막은 횟수  {st.statBlocks}\n딱 맞춰 막음  {st.statPerfect}\n넣은 타격  {st.statHits}\n받은 피해  {Mathf.RoundToInt(st.statTaken)}"
+                                  + (st.statReboots > 0 ? $"\n재기동  {st.statReboots}" : "");
+                // 등급이 없으면(졌을 때) 기록을 가운데에 둔다.
+                resultMech.rectTransform.anchoredPosition = new Vector2(grade.Length > 0 ? -210f : 0f, st.statReboots > 0 ? -35f : -25f);
+                resultGrade.text = grade;
+                resultGrade.color = grade == "S" ? yellowColor : grade == "A" ? greenColor : whiteColor;
+            }
+        }
+
+        /// <summary>
+        /// 1인 게임의 결과 등급. 격파했을 때만 매긴다. 재기동했으면 C, 아니면 받은 피해로 S(40 이하), A(100 이하), B.
+        /// 기준은 자동 플레이로 잡은 첫 값이다(솜씨 80%가 A쯤). 사람으로 재 보고 고친다.
+        /// </summary>
+        public static string Grade(SkirmishState st)
+        {
+            if (st.phase != SkirmishPhase.Cleared) return "";
+            if (st.statReboots > 0) return "C";
+            return st.statTaken <= 40f ? "S" : st.statTaken <= 100f ? "A" : "B";
         static string Mark(SkirmishState st, int bit, string name) => ((st.tried & bit) != 0 ? "■ " : "□ ") + name;
 
         /// <summary>헤드셋을 쓰고 있는가. 조작 안내의 말을 고른다(헤드셋이 아니면 키보드와 마우스).</summary>
@@ -491,7 +546,8 @@ namespace Anseong.Skirmish
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
             if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
-            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라. 오른손 B 버튼은 뒤로 확 빠지기다" : "W A S D로 걸어 봐라. 스페이스는 뒤로 확 빠지기다";
+            if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라" : "W A S D로 걸어 봐라";
+            if ((st.tried & SkirmishState.TryDash) == 0) return vr ? "오른손 B 버튼으로 뒤로 확 빠져 봐라" : "스페이스로 뒤로 확 빠져 봐라";
             return "좋다. 곧 시작한다";
         }
 
@@ -508,7 +564,8 @@ namespace Anseong.Skirmish
             {
                 promptText.text = HowTo(st);
                 promptSub.text = Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
-                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "걷기");
+                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "걷기")
+                                 + "    " + Mark(st, SkirmishState.TryDash, "뒤로 빠지기");
             }
             else if (st.lift < 1f)
             {
@@ -537,7 +594,9 @@ namespace Anseong.Skirmish
             Active(promptLamps, false);
             promptText.color = whiteColor;
             promptText.text = "안성제철";
-            promptSub.text = mech ? "기체 조종석  ·  두 사람이 준비되면 시작합니다" : "지원 헬기 사수 자리  ·  두 사람이 준비되면 시작합니다";
+            // 1인 게임: 운영자가 시작한다. 판이 끝나고 돌아왔을 때는 운영 쪽이 준 한 줄(헤드셋을 벗어 주세요)을 띄운다.
+            promptSub.text = single ? (titleNote.Length > 0 ? titleNote : "기체 조종석  ·  곧 시작합니다")
+                : mech ? "기체 조종석  ·  두 사람이 준비되면 시작합니다" : "지원 헬기 사수 자리  ·  두 사람이 준비되면 시작합니다";
             return true;
         }
 
@@ -555,6 +614,33 @@ namespace Anseong.Skirmish
             bool mine = false, bar = false, lamps = false;
             switch (st.finale)
             {
+            lampMechName.text = single ? "오른 주먹" : "기체";
+            lampGunnerName.text = single ? "왼팔" : "지원";
+            // 1인 게임: 세 단계 모두 P1의 일이다. 멀리서 시작됐으면 다가가는 것이 먼저다.
+            if (single && !finaleNear)
+            {
+                mine = true;
+                big = "다가가라!";
+                small = Headset ? "왼손 스틱을 앞으로" : "W로 걸어 들어가라";
+            }
+            else if (single)
+                switch (st.finale)
+                {
+                    case FinaleStep.Catch:
+                        mine = true; bar = true;
+                        big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라";
+                        break;
+                    case FinaleStep.Open:
+                        mine = true; bar = true;
+                        big = "가슴을 쳐라!"; small = Headset ? "오른손 트리거를 쥐고 앞으로 내질러라. 터질 때까지" : "마우스 왼쪽 버튼. 터질 때까지";
+                        break;
+                    case FinaleStep.Together:
+                        mine = true; lamps = true;
+                        big = st.finaleGunner ? "오른 주먹을 꽂아라!" : "왼팔로 붙들어라!";
+                        small = Headset ? "왼손 트리거를 당긴 채로, 오른 주먹을 앞으로" : "Q를 누른 채로 마우스 왼쪽 버튼";
+                        break;
+                }
+            else
                 case FinaleStep.Catch:
                     mine = mech; bar = mech;
                     if (mech) { big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라"; }
@@ -586,6 +672,12 @@ namespace Anseong.Skirmish
                 lampGunner.color = st.finaleGunner ? greenColor : new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.25f);
             }
         }
+                // 1인 게임: 왼쪽 등불이 왼팔, 오른쪽 등불이 오른 주먹이다.
+                float side = single ? -1f : 1f;
+                lampMech.rectTransform.anchoredPosition = new Vector2(-70f * side, 0f);
+                lampMechName.rectTransform.anchoredPosition = new Vector2(-70f * side, -36f);
+                lampGunner.rectTransform.anchoredPosition = new Vector2(70f * side, 0f);
+                lampGunnerName.rectTransform.anchoredPosition = new Vector2(70f * side, -36f);
 
         Text Label(string name, Transform parent, Vector2 position, Vector2 size, Font font, int fontSize, TextAnchor anchor)
         {
@@ -624,11 +716,12 @@ namespace Anseong.Skirmish
         public void Show(SkirmishState st, SkirmishSettings s, SkirmishSeat seat, bool vr, bool hide, string note, float dt)
         {
             single = s.singlePlayer;
-            if (lampGunner != null && lampGunner.gameObject.activeSelf == single) lampGunner.gameObject.SetActive(!single);
             if (resultGunner != null && resultGunner.gameObject.activeSelf == single) resultGunner.gameObject.SetActive(!single);
             if (canvas == null) Build();
             Active(canvas.gameObject, !hide);
             if (hide) return;
+            finaleNear = !single || st.finale == FinaleStep.None || SkirmishSession.FinaleNear(st, s);
+            titleNote = st.phase == SkirmishPhase.Waiting ? note ?? "" : "";
             Place(seat, vr, s);
             group.alpha = opacity;
             bool mech = seat == SkirmishSeat.Mech;
@@ -670,6 +763,14 @@ namespace Anseong.Skirmish
                 bossAlpha.alpha = Mathf.MoveTowards(bossAlpha.alpha, bright > 0f ? 1f : idleAlpha, dt * 4f);
                 // P2의 헬기에서는 아래 가운데가 계기판에 가려서 위 가운데에 둔다.
                 ((RectTransform)bossGroup.transform).anchoredPosition = new Vector2(0f, mech ? -bossBarOffset : bossBarOffset);
+                // 막이 바뀔 때: 줄이 희게 번쩍이고(빠르게 사그라든다) 막 숫자가 크게 떴다가 제 크기로 돌아온다.
+                actFlash = Mathf.Max(0f, actFlash - dt);
+                float pulse = actFlashSeconds > 0f ? actFlash / actFlashSeconds : 0f;
+                bossFlash.enabled = pulse > 0f;
+                bossFlash.color = new Color(1f, 1f, 1f, pulse * pulse);
+                actLabel.text = st.act <= 0 ? "Ⅰ" : st.act == 1 ? "Ⅱ" : "Ⅲ";
+                actLabel.rectTransform.localScale = Vector3.one * (1f + 2f * pulse * pulse);
+                actLabel.color = Color.Lerp(whiteColor, yellowColor, pulse);
             }
 
             // 맞았으면: 맞은 부위를 번쩍이고 화면 표시만 흔든다.
@@ -702,7 +803,8 @@ namespace Anseong.Skirmish
             Prompt(st, mech);
             Result(st, mech, dt);
             // 등장 영상: 0.5초에 걸쳐 어두워지고, 끝나면 다시 0.5초에 걸쳐 밝아진다.
-            bool entrance = st.stage == SceneStage.Entrance && st.phase == SkirmishPhase.Fighting;
+            // 보스가 걸어 나오는 등장에서는 가리지 않는다(조종석에서 그대로 본다). 어둠과 틀은 걸어 나오지 않는 장면에만 쓴다.
+            bool entrance = st.stage == SceneStage.Entrance && st.phase == SkirmishPhase.Fighting && !s.entranceWalk;
             dark = Mathf.MoveTowards(dark, entrance ? 1f : 0f, dt * 2f);
             curtain.enabled = dark > 0f;
             curtain.color = new Color(0f, 0f, 0f, dark);
@@ -820,7 +922,15 @@ namespace Anseong.Skirmish
             subtitle.rectTransform.anchoredPosition = new Vector2(0f, mech ? subtitleY : bossBarOffset + 72f);
             subtitleLeft -= dt;
             subtitle.text = subtitleLeft > 0f ? pendingLine : "";
-            message.text = note ?? "";
+            // 멈춰 있는 동안(dt 0)에도 자막의 시간은 가지 않는다.
+            subtitleBack.enabled = subtitle.text.Length > 0;
+            if (subtitleBack.enabled)
+            {
+                subtitleBack.rectTransform.anchoredPosition = subtitle.rectTransform.anchoredPosition;
+                subtitleBack.rectTransform.sizeDelta = new Vector2(subtitle.preferredWidth + 48f, 52f);
+            }
+            // 대기 화면에서는 제목 밑의 한 줄로 띄운다.
+            message.text = st.phase == SkirmishPhase.Waiting && single ? "" : note ?? "";
             // 어두운 동안에는 영상 자리와 자막만 남긴다.
             if (dark >= 1f) { Active(statusPanel, false); Active(reticle.gameObject, false); }
         }

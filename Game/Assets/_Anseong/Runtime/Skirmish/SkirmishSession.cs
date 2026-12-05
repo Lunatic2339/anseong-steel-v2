@@ -40,6 +40,7 @@ namespace Anseong.Skirmish
         bool waveShellDone;     // 맞붙을 적의 "지나가면 한 발"을 이미 쐈는가
         float finaleTimer, finaleWait, finaleWind;   // 마무리: 단계가 끝날 때까지, 그 단계에서 기다린 시간, P1의 주먹이 유효한 남은 시간
         float fightSeconds;     // 보스와 맞붙은 뒤 흐른 실제 초
+        bool finaleComing;      // 마무리를 시작할 때가 됐는데 보스가 멀다: 들어오는 중
         float real;             // 이번 틱의 실제 초(느린 시간과 상관없음)
         bool actEnded;          // 맞붙은 적의 체력이 endAtHp까지 내려가 싸움이 끝남
         float droneTimer;       // 다음 자폭 드론까지 남은 초
@@ -107,8 +108,9 @@ namespace Anseong.Skirmish
             waveShellDone = false;
             actEnded = false;
             introLaunched = 0; introGap = 0f; introRetried = false;
-            tallyHull = -1f;
+            tallyHull = -1f; setupDone = 0f;
             finaleTimer = finaleWait = finaleWind = fightSeconds = 0f;
+            finaleComing = false;
             droneTimer = 0f;
             weakIndex = -1;
             scanSpent = false;
@@ -137,6 +139,7 @@ namespace Anseong.Skirmish
             State.statSeconds = old.statSeconds; State.statBlocks = old.statBlocks; State.statPerfect = old.statPerfect;
             State.missFeint = old.missFeint; State.missBig = old.missBig; State.missThrust = old.missThrust; State.cannonBounced = old.cannonBounced;
             State.statTaken = old.statTaken; State.statDrones = old.statDrones; State.statGunnerDamage = old.statGunnerDamage;
+            State.statHits = old.statHits; State.statReboots = old.statReboots;
             startAct = old.act;
             var st = State;
             st.rebootsLeft = left;
@@ -235,6 +238,9 @@ namespace Anseong.Skirmish
         }
 
         float tallyHull = -1f;
+        float setupDone;        // 준비 장면에서 해 볼 것을 다 한 뒤 흐른 초
+        /// <summary>1인 게임인가(헬기와 P2가 없다). 앞 장면과 마무리를 P1 혼자 하는 것으로 돌린다.</summary>
+        bool One => Solo || Settings.singlePlayer;
         bool introRetried;      // 자폭 드론 장면을 한 번 다시 했다
         int introLaunched;      // 장면 1에서 띄운 자폭 드론 수
         float introGap;         // 다음 드론까지 남은 초
@@ -247,7 +253,11 @@ namespace Anseong.Skirmish
             if (next != SceneStage.Setup) st.lift = 1f;
             if (next == SceneStage.Drones) { introLaunched = 0; introGap = 1.5f; }
             if (next == SceneStage.Fight) gruntWait = 0f;
-            Emit(SkirmishEventKind.StageChanged, (int)next, st.mech, st.mech);
+            // 자폭 드론은 연습이다: 거기서 깎인 내구도는 보스가 나올 때 다시 채운다.
+            if (next == SceneStage.Entrance) { st.hull = Settings.mechHull; tallyHull = st.hull; }
+            // 등장 장면의 사건은 보스가 나타나는 자리에서 난다(효과와 소리가 그 자리에 붙는다).
+            bool walkIn = next == SceneStage.Entrance && Settings.entranceWalk;
+            Emit(SkirmishEventKind.StageChanged, (int)next, walkIn ? Settings.entranceFrom : st.mech, st.mech);
         }
 
         /// <summary>운영자가 지금 장면을 넘긴다(준비, 자폭 드론, 등장 영상). 보스전에서는 다음 막으로, 마지막 막에서는 마무리로 넘긴다.</summary>
@@ -257,36 +267,47 @@ namespace Anseong.Skirmish
             if (!Settings.intro || st.phase != SkirmishPhase.Fighting || st.stage == SceneStage.None) return;
             if (st.stage == SceneStage.Fight) { SkipAct(); return; }
             st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);
+            // 걸어 나오던 보스는 치우고, 보스전의 제자리에서 새로 나오게 한다.
+            if (st.stage == SceneStage.Entrance && grunt != null) { grunt = null; nextWave = 0; st.gruntIndex = -1; st.gruntHp = 0f; }
             Stage(st.stage + 1);
         }
 
         /// <summary>
-        /// 보스전 앞의 장면들(기획안 5절). 준비(P2 이륙, 조작을 한 번씩 해 봄) → 자폭 드론 여섯 → 등장 영상 → 보스전.
-        /// 아직 보스전이 아니면 true(보스를 내보내지 않는다).
+        /// 보스전 앞의 장면들. 준비(조작을 한 번씩 해 봄) → 자폭 드론(막기 연습) → 등장(보스가 걸어 나온다) → 보스전.
+        /// 1인 게임에서는 헬기의 이륙과 P2의 몫(폐차 쏘기)이 없다. 아직 보스전이 아니면 true(보스의 싸움 규칙을 돌리지 않는다).
         /// </summary>
-        bool Intro(bool punched)
+        bool Intro(bool punched, float dt)
         {
             var st = State; var s = Settings;
             if (!s.intro || st.stage == SceneStage.Fight) return false;
             if (st.stage == SceneStage.None)
             {
                 Stage(SceneStage.Setup);
-                st.lift = s.liftSeconds > 0f ? 0f : 1f;
+                st.lift = s.liftSeconds > 0f && !One ? 0f : 1f;
                 st.tried = 0;
+                setupDone = 0f;
             }
             st.stageTimer += real;
             switch (st.stage)
             {
                 case SceneStage.Setup:
-                    if (s.liftSeconds > 0f) st.lift = Mathf.Clamp01(st.stageTimer / s.liftSeconds);
+                    // 헬기가 없는 판에서는 떠오르기를 기다리지 않는다.
+                    st.lift = s.liftSeconds > 0f && !One ? Mathf.Clamp01(st.stageTimer / s.liftSeconds) : 1f;
                     if (st.guarding) st.tried |= st.guardSide == Anseong.Pilot.PilotSide.Left ? SkirmishState.TryLeft : SkirmishState.TryRight;
                     if (punched) st.tried |= SkirmishState.TrySwing;
                     // 옆으로 한 걸음이 있는 장면이면 그것을, 걸어 다니는 장면이면 3 넘게 걸어 본 것을 친다.
                     if (Mathf.Abs(st.sideStep) > 1f || s.sideStepDistance <= 0f && Vector3.Distance(home, s.mechStart) > 3f) st.tried |= SkirmishState.TryStep;
                     // 혼자 할 때는 P2의 몫(폐차 셋)을 한 것으로 친다. 폐차가 없는 장면도 마찬가지다.
-                    if (st.lift >= 1f && (Solo || s.wrecks == null || s.wrecks.Length == 0)) st.tried |= SkirmishState.TryAll - SkirmishState.TryAllMech;
+                    if (st.lift >= 1f && (One || s.wrecks == null || s.wrecks.Length == 0)) st.tried |= SkirmishState.TryAll - SkirmishState.TryAllMech;
                     for (int i = s.wrecks != null ? s.wrecks.Length : 0; i < 3; i++) st.tried |= (byte)(SkirmishState.TryWreck << i);
-                    if ((st.tried & SkirmishState.TryAll) == SkirmishState.TryAll && st.lift >= 1f || s.setupSeconds > 0f && st.stageTimer >= s.setupSeconds) Stage(SceneStage.Drones);
+                    // 1인 게임: 뒤로 확 빠지기도 한 번 해 본다(회전 베기의 답이다). 빠지기가 없는 장면이나 둘이 하는 판에서는 한 것으로 친다.
+                    foreach (var e in Events) if (e.Kind == SkirmishEventKind.MechDashed) st.tried |= SkirmishState.TryDash;
+                    if (!One || s.dashDistance <= 0f) st.tried |= SkirmishState.TryDash;
+                    const byte Everything = SkirmishState.TryAll | SkirmishState.TryDash;
+                    bool all = (st.tried & Everything) == Everything && st.lift >= 1f;
+                    // 다 해 봤으면 한 숨 돌리고 넘어간다("좋다. 곧 시작한다"가 읽히게).
+                    setupDone = all ? setupDone + real : 0f;
+                    if (all && setupDone >= s.setupDoneHold || s.setupSeconds > 0f && st.stageTimer >= s.setupSeconds) Stage(SceneStage.Drones);
                     break;
                 case SceneStage.Drones:
                     introGap -= real;
@@ -301,7 +322,26 @@ namespace Anseong.Skirmish
                     if (introLaunched >= s.introDrones && !flying) Stage(SceneStage.Entrance);
                     break;
                 case SceneStage.Entrance:
-                    if (st.stageTimer >= s.entranceSeconds) Stage(SceneStage.Fight);
+                    if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)
+                    {
+                        // 보스가 나타나 로봇 앞까지 걸어온다. 조종석에 앉은 채로 본다. 다 와서 서면 보스전이다.
+                        if (grunt == null)
+                        {
+                            var wave = s.grunts[0];
+                            grunt = new GruntDuel(s.entranceFrom, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
+                            st.gruntIndex = 0;
+                            nextWave = 1;
+                            waveShellDone = false;
+                            StartActs();
+                        }
+                        grunt.Solo = Solo;
+                        grunt.Tick(dt, home, false, st.guardSide);
+                        foreach (var e in grunt.Events)
+                            if (!ShellEvent(grunt, st.gruntIndex, e)) OnGruntEvent(e);
+                        CopyGrunt();
+                        if (grunt.Step != GruntStep.Approach) Stage(SceneStage.Fight);
+                    }
+                    else if (st.stageTimer >= s.entranceSeconds) Stage(SceneStage.Fight);
                     break;
             }
             return st.stage != SceneStage.Fight;
@@ -337,6 +377,8 @@ namespace Anseong.Skirmish
         void Tally(float dt)
         {
             var st = State;
+            // 기록은 보스전의 것이다. 준비와 자폭 드론 연습은 세지 않는다.
+            if (Settings.intro && st.stage != SceneStage.Fight) { tallyHull = st.hull; return; }
             st.statSeconds += dt;
             // 내구도가 줄어든 만큼이 받은 피해다(막이 바뀌며 가득 차는 것은 세지 않는다).
             if (tallyHull >= 0f && st.hull < tallyHull) st.statTaken += tallyHull - st.hull;
@@ -348,6 +390,7 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GruntBlocked:
                     case SkirmishEventKind.ShellBlocked: st.statBlocks++; break;
                     case SkirmishEventKind.ShellIntercepted: st.statDrones++; break;
+                    case SkirmishEventKind.PunchHit: st.statHits++; break;
                 }
         }
 
@@ -507,9 +550,9 @@ namespace Anseong.Skirmish
             var st = State; var s = Settings;
             bool punched = mech.punchSeq != lastPunchSeq && mech.punchDamage > 0f;
             lastPunchSeq = mech.punchSeq;
-            if (Intro(punched)) return;
+            if (Intro(punched, dt)) return;
             if (s.grunts == null || s.grunts.Length == 0) return;
-            if (Finale(punched) || EndAct()) return;
+            if (Finale(punched) || !finaleComing && EndAct()) return;
             if (grunt == null || !grunt.Alive)
             {
                 if (back != null)
@@ -661,7 +704,13 @@ namespace Anseong.Skirmish
             st.rebootsLeft = Mathf.Max(st.rebootsLeft, s.reboots);
             st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);
             st.weakTimer = 0f; st.lockTarget = -1; st.lockProgress = 0f;
-            if (act.breakWeapons && !st.swordBroken) grunt.BeginBreaker(); else grunt.Regroup(s.actBreakSeconds);
+            if (act.breakWeapons && !st.swordBroken) grunt.BeginBreaker();
+            else
+            {
+                grunt.Regroup(s.actBreakSeconds);
+                // 막이 넘어가는 순간이 눈에 보이게: 선을 넘긴 일격에 시간이 잠깐 느려진다(검과 방패가 부서질 때와 같은 길이).
+                st.slowMotion = Mathf.Max(st.slowMotion, s.breakSlowSeconds);
+            }
             ApplyAct();
             var center = grunt.Position + Vector3.up * (s.gruntHeight * 0.5f);
             Emit(SkirmishEventKind.ActChanged, st.act, center, MechChest);
@@ -701,10 +750,12 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>
-        /// 보스전 마무리(기획안 2026-11-28): 체력이 끝 선까지 내려가거나 맞붙은 지 finaleAfterSeconds가 지나면 시작한다.
-        /// 시간이 느려지고, 보스는 공격하지 않으며, 화면이 알려 주는 일을 두 사람이 차례로 해야 넘어간다:
-        /// P1이 막아 받아 냄 → P2가 가슴의 표시를 쏴서 터뜨림 → P1의 주먹과 P2의 지시기 버튼이 같은 때에 → 쓰러짐.
-        /// 여기서는 지지 않는다. 마무리 중이면 true(이 틱에 보스의 보통 규칙을 돌리지 않는다).
+        /// 보스전 마무리: 체력이 끝 선까지 내려가거나 맞붙은 지 finaleAfterSeconds가 지나면 시작한다.
+        /// 시간이 느려지고, 보스는 공격하지 않으며, 화면이 알려 주는 일을 해내야 넘어간다. 여기서는 지지 않는다.
+        /// 1인 게임(2026-12-05): 세 단계 모두 P1의 일이다. 막아서 마지막 대검을 받아 냄 → 드러난 가슴을 주먹으로 세 번 쳐서 터뜨림
+        /// → 왼팔로 대검을 붙든 채(막기) 오른 주먹을 꽂음 → 쓰러짐. 멀리서 시작됐으면 먼저 걸어서 다가가야 한다.
+        /// 2인: P1이 막아 받아 냄 → P2가 가슴의 표시를 쏴서 터뜨림 → P1의 주먹과 P2의 지시기 버튼이 같은 때에 → 쓰러짐.
+        /// 마무리 중이면 true(이 틱에 보스의 보통 규칙을 돌리지 않는다).
         /// </summary>
         bool Finale(bool punched)
         {
@@ -720,6 +771,14 @@ namespace Anseong.Skirmish
                 bool late = s.finaleAfterSeconds > 0f && fightSeconds >= s.finaleAfterSeconds
                             && !grunt.Breaker && grunt.Step != GruntStep.Regroup;
                 if (grunt.Hp > end && !late) return false;
+                // 1인 게임: 보스가 멀리(포를 쏘던 자리 같은 곳) 있을 때는 바로 시작하지 않는다. 대검으로 치러 들어오게 하고, 닿을 거리에 오면 시작한다.
+                // 로봇이 걸어갈 수 없는 곳에 보스가 서 있을 수 있어서다(로봇이 걷는 범위가 더 좁다).
+                if (One && !FinaleNear(st, s))
+                {
+                    if (!finaleComing) { finaleComing = true; grunt.ForceAt(0f, GruntAttack.Slam); }
+                    return false;
+                }
+                finaleComing = false;
                 grunt.Halt();
                 st.shells.RemoveAll(x => x.kind == ShellKind.BigShell);
                 st.weakTimer = 0f; st.lockTarget = -1; st.lockProgress = 0f; st.cannonJam = 0f;
@@ -732,6 +791,9 @@ namespace Anseong.Skirmish
             st.weakPoint = FinaleChest;
             finaleWait += real;
             bool auto = s.finaleAutoSeconds > 0f && finaleWait >= s.finaleAutoSeconds;
+            bool one = One;
+            // 1인 게임: 주먹이 닿을 만큼 다가가 있어야 한다.
+            bool near = !one || FinaleNear(st, s);
             switch (st.finale)
             {
                 case FinaleStep.Raise:
@@ -739,25 +801,37 @@ namespace Anseong.Skirmish
                     if (finaleTimer <= 0f) { st.finale = FinaleStep.Catch; finaleWait = 0f; }
                     break;
                 case FinaleStep.Catch:
-                    st.finaleProgress = st.guarding ? Mathf.Clamp01(st.finaleProgress + real / s.finaleCatchHold) : 0f;
+                    st.finaleProgress = st.guarding && near ? Mathf.Clamp01(st.finaleProgress + real / s.finaleCatchHold) : 0f;
                     if (st.finaleProgress >= 1f || auto) FinaleNext(FinaleStep.Open, SkirmishEventKind.FinaleCaught);
                     break;
                 case FinaleStep.Open:
                 {
-                    // 혼자 할 때는 자동이 쏜다.
-                    var aim = gunner.aim;
-                    bool on = Solo || (gunner.fire && SkirmishMath.Direction(ref aim)
-                                       && Vector3.Angle(aim, st.weakPoint - s.gunnerPost) <= s.finaleAimDegrees);
-                    if (on) st.finaleProgress = Mathf.Clamp01(st.finaleProgress + real / s.finaleOpenSeconds);
+                    if (one)
+                    {
+                        // 1인 게임: 드러난 가슴을 주먹으로 친다. 한 대마다 한 칸씩 찬다.
+                        if (punched && near)
+                        {
+                            st.finaleProgress = Mathf.Clamp01(st.finaleProgress + 1f / Mathf.Max(1, s.finaleOpenPunches) + 1e-4f);
+                            Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, FinaleChest);
+                        }
+                    }
+                    else
+                    {
+                        var aim = gunner.aim;
+                        bool on = gunner.fire && SkirmishMath.Direction(ref aim)
+                                  && Vector3.Angle(aim, st.weakPoint - s.gunnerPost) <= s.finaleAimDegrees;
+                        if (on) st.finaleProgress = Mathf.Clamp01(st.finaleProgress + real / s.finaleOpenSeconds);
+                    }
                     if (st.finaleProgress >= 1f || auto) FinaleNext(FinaleStep.Together, SkirmishEventKind.FinaleOpened);
                     break;
                 }
                 case FinaleStep.Together:
-                    // 주먹을 낸 뒤 잠깐은 P2를 기다려 준다. P2는 누르고 있는 동안이 자기 몫이다.
-                    if (punched) finaleWind = s.finaleWindSeconds;
+                    // 주먹을 낸 뒤 잠깐은 다른 한쪽을 기다려 준다. 2인: P2는 지시기 버튼을 누르고 있는 동안이 자기 몫이다.
+                    // 1인: 왼팔로 대검을 붙들고 있는 동안(막기)이 다른 한쪽이다.
+                    if (punched && near) finaleWind = s.finaleWindSeconds;
                     finaleWind -= real;
                     st.finaleMech = finaleWind > 0f;
-                    st.finaleGunner = Solo || gunner.lockHeld;
+                    st.finaleGunner = one ? st.guarding && near : gunner.lockHeld;
                     if ((st.finaleMech && st.finaleGunner) || auto)
                     {
                         finaleTimer = s.finaleBlowSeconds;
@@ -779,6 +853,14 @@ namespace Anseong.Skirmish
             }
             CopyGrunt();
             return true;
+        }
+
+        /// <summary>1인 게임의 마무리: 로봇이 보스에게 주먹이 닿을 만큼 다가가 있는가(화면도 같은 계산으로 "다가가라"를 띄운다).</summary>
+        public static bool FinaleNear(SkirmishState st, SkirmishSettings s)
+        {
+            var gap = st.mech - st.gruntPosition;
+            gap.y = 0f;
+            return gap.magnitude <= s.grunt.engageDistance + s.finaleNear;
         }
 
         /// <summary>맞붙은 적의 체력이 그 막의 끝(endAtHp)까지 내려갔으면 싸움을 끝낸다. 끝났으면 true.</summary>
@@ -1605,3 +1687,4 @@ namespace Anseong.Skirmish
         }
     }
 }
+                    st.statReboots++;

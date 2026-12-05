@@ -12,8 +12,10 @@ namespace Anseong.Skirmish
     /// Z2 교전을 두 PC에 맞춰 돌린다. 규칙(<see cref="SkirmishSession"/>)은 서버(호스트)에서만 돌고, 상태는 1초에 30번 모든 PC에 보낸다.
     /// 호스트 = 메카(P1), 접속한 PC = 공중포대(P2). 사수 입력은 접속한 PC가 서버에 보낸다(비신뢰, 늦게 온 것은 덮어씀).
     /// 접속·시작 화면은 기존 <see cref="SessionBootstrap"/>을 그대로 쓴다: 1인 = 혼자(빈 자리는 자동 조작), 호스트 = 메카, 클라이언트 = 공중포대.
-    /// 운영자 키(모니터 앞 키보드): R 재시작, Enter 사수 없이 시작, B 빈 자리 자동 켜고 끄기, C 착용자 정면 다시 맞추기, G 혼자일 때 자리 바꾸기,
-    /// K 차폐판 부수기(장면 6이 들어오기 전까지의 확인용).
+    /// 전시(1인 게임)의 흐름: 대기 화면 → 운영자의 Enter → 준비 장면부터 결과까지 → 결과 화면 → 대기 화면. 한 장짜리 안내는 docs/운영자-조작-안내.md.
+    /// 운영자 키(모니터 앞 키보드): Enter 시작(결과 화면에서는 대기 화면으로), N 지금 장면 넘기기, R 처음(대기 화면)으로, P 잠시 멈춤,
+    /// C 착용자 정면 다시 맞추기, V 팔 보정 건너뛰기, F1 모니터의 안내 줄 켜고 끄기.
+    /// 확인용: B 빈 자리 자동 켜고 끄기, G 혼자일 때 자리 바꾸기, K 차폐판 부수기.
     /// 메뉴 'Anseong → Sandbox → Build Z2 Skirmish'가 NetworkObject와 함께 씬에 놓는다.
     /// </summary>
     public class SkirmishServer : NetworkBehaviour, ITunable
@@ -25,9 +27,26 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("소리. 없으면 소리 없이 돈다.")] SkirmishSound sound;
         [SerializeField, Tooltip("사수가 없으면 자동 조작이 공중포대를 맡는다.")] bool botFillsEmptySeat = true;
         [SerializeField, Range(10, 60), Tooltip("상태·입력을 보내는 횟수(초당).")] int sendRate = 30;
-        [SerializeField, Min(0f), Tooltip("싸움이 끝난 뒤 이 시간(초)이 지나면 처음(운영자가 시작하기를 기다리는 화면)으로 돌아간다. 정적 3초 + 결과 화면 15초. 0 = 돌아가지 않는다.")] float resultSeconds = 18f;
+        [SerializeField, Min(0f), Tooltip("싸움이 끝난 뒤 이 시간(초)이 지나면 처음(운영자가 시작하기를 기다리는 화면)으로 돌아간다. 정적 3초 + 결과 화면. 운영자가 Enter를 누르면 바로 돌아간다. 0 = 돌아가지 않는다.")] float resultSeconds = 30f;
+        [SerializeField, Tooltip("헤드셋을 벗으면(헤드셋이 착용 여부를 알려 줄 때만) 싸움을 멈추고, 다시 쓰면 잇는다.")] bool pauseWhenHeadsetOff = true;
+        [SerializeField, Min(0.5f), Tooltip("헤드셋을 벗은 지 이만큼 지나면 멈춘다(초). 잠깐 고쳐 쓰는 것은 넘어간다.")] float headsetOffSeconds = 2f;
+        [SerializeField, Min(0f), Tooltip("판이 끝나고 대기 화면으로 돌아온 뒤 '헤드셋을 벗어 주세요'를 띄워 두는 시간(초). 헤드셋을 벗은 것이 보이면 바로 지운다.")] float afterGameNoticeSeconds = 25f;
         float endedFor;
         bool waitForOperator;
+        // 운영: 멈춤(운영자의 P, 헤드셋을 벗음), 판이 끝난 뒤의 안내, 모니터의 안내 줄.
+        bool pausedByKey, pausedByHeadset, headsetIgnored, showOperatorLine = true;
+        float headsetOffFor, afterGameFor = -1f;
+        Font operatorFont;
+        GUIStyle operatorStyle;
+
+        /// <summary>싸움이 멈춰 있다(운영자가 멈췄거나 체험자가 헤드셋을 벗었다).</summary>
+        public bool Paused => pausedByKey || pausedByHeadset;
+
+        /// <summary>
+        /// 전시용 판(준비 장면부터 도는 1인 게임)은 늘 운영자의 Enter로 시작한다. 켜자마자, R로 되돌린 뒤, 결과 뒤 모두 대기 화면에서 기다린다.
+        /// 자동 확인은 기다리지 않는다.
+        /// </summary>
+        bool OperatorStarts => waitForOperator || settings.intro && settings.singlePlayer && !AutoRunning;
         [SerializeField, Range(0.2f, 3f), Tooltip("이 시간(초) 동안 사수 입력이 안 오면 끊긴 것으로 보고 포를 멈춘다.")] float gunnerStaleSeconds = 0.75f;
 
         const float Step = 0.02f;
@@ -41,6 +60,7 @@ namespace Anseong.Skirmish
         GunnerInput remoteGunner;
         float remoteGunnerAt = -100f, accumulator, nextSend;
         bool gunnerConnected, forcedStart, soloAsGunner, watching;
+        bool autoIntro;     // 자동 확인이 보스전 앞 장면도 그대로 돈다(-autoIntro)
         SceneStage stageBefore = SceneStage.None;
         Vector3 mechAim = Vector3.forward, gunnerAim = Vector3.forward;
         Vector3 mechBefore;     // 직전 틱의 메카 위치(틱 사이를 잇는 데 쓴다)
@@ -174,8 +194,14 @@ namespace Anseong.Skirmish
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
-                if (keyboard.rKey.wasPressedThisFrame) ResetSession();
-                if (keyboard.enterKey.wasPressedThisFrame) forcedStart = true;
+                if (keyboard.rKey.wasPressedThisFrame) { ResetSession(); afterGameFor = -1f; }
+                bool enter = keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame;
+                bool finished = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
+                // 결과 화면에서의 Enter는 대기 화면으로 돌아가는 것이다(다음 사람이 앉으면 한 번 더 눌러 시작한다).
+                if (enter && finished) BackToTitle();
+                else if (enter && st.phase == SkirmishPhase.Waiting) forcedStart = true;
+                if (keyboard.pKey.wasPressedThisFrame) TogglePause(st);
+                if (keyboard.f1Key.wasPressedThisFrame) showOperatorLine = !showOperatorLine;
                 if (keyboard.bKey.wasPressedThisFrame) botFillsEmptySeat = !botFillsEmptySeat;
                 if (keyboard.cKey.wasPressedThisFrame && local.VrActive) { local.Recenter(); if (hud != null) hud.Replace(); }
                 if (keyboard.gKey.wasPressedThisFrame && Solo) soloAsGunner = !soloAsGunner;
@@ -200,19 +226,19 @@ namespace Anseong.Skirmish
             // 결과를 다 보여 줬으면 처음으로 돌아가 다음 사람을 기다린다. 이때는 운영자가 Enter를 눌러야 시작한다.
             bool over = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
             endedFor = over ? endedFor + Time.unscaledDeltaTime : 0f;
-            if (over && resultSeconds > 0f && endedFor >= resultSeconds && !AutoRunning)
-            {
-                ResetSession();
-                waitForOperator = true;
-                st = session.State;
-            }
-            if (st.phase == SkirmishPhase.Waiting && (waitForOperator ? forcedStart : Solo || gunnerConnected || forcedStart))
+            if (over && resultSeconds > 0f && endedFor >= resultSeconds && !AutoRunning) BackToTitle();
+            st = session.State;
+            if (st.phase == SkirmishPhase.Waiting && (OperatorStarts ? forcedStart : Solo || gunnerConnected || forcedStart))
             {
                 waitForOperator = false;
+                forcedStart = false;
+                afterGameFor = -1f;
+                headsetIgnored = false;
                 session.SetReady(true, true);
             }
-            // 자동 확인은 보스전부터 잰다.
-            if (AutoRunning) while (session.State.phase == SkirmishPhase.Fighting && session.State.stage != SceneStage.None && session.State.stage != SceneStage.Fight) session.SkipStage();
+            UpdatePause(session.State);
+            // 자동 확인은 보스전부터 잰다(-autoIntro를 주면 준비 장면부터 그대로 돈다).
+            if (AutoRunning && !autoIntro) while (session.State.phase == SkirmishPhase.Fighting && session.State.stage != SceneStage.None && session.State.stage != SceneStage.Fight) session.SkipStage();
 
             bool localIsMech = seat == SkirmishSeat.Mech;
             var mechInput = localIsMech && !local.UseBot ? local.Mech : SkirmishBots.Mech(st, settings);
@@ -257,7 +283,123 @@ namespace Anseong.Skirmish
             StateRpc(NetSkirmishState.From(session.State, mechAim, gunnerAim));
         }
 
-        string WaitingText() => Solo ? "" : gunnerConnected ? "" : "공중포대 사수 접속을 기다리는 중 (Enter: 사수 없이 시작)";
+        string WaitingText()
+        {
+            var st = session.State;
+            if (Paused && st.phase != SkirmishPhase.Waiting) return pausedByHeadset ? "잠시 멈춤  ·  헤드셋을 쓰면 이어집니다" : "잠시 멈춤";
+            if (st.phase == SkirmishPhase.Waiting && afterGameFor >= 0f) return "체험이 끝났습니다  ·  헤드셋을 벗어 주세요";
+            if (st.phase != SkirmishPhase.Waiting) return "";
+            return Solo ? "" : gunnerConnected ? "" : "공중포대 사수 접속을 기다리는 중 (Enter: 사수 없이 시작)";
+        }
+
+        /// <summary>결과를 다 보여 줬거나 운영자가 넘겼을 때: 대기 화면으로 돌아가 다음 사람을 기다린다.</summary>
+        void BackToTitle()
+        {
+            ResetSession();
+            waitForOperator = true;
+            afterGameFor = 0f;
+        }
+
+        void TogglePause(SkirmishState st)
+        {
+            if (pausedByHeadset)
+            {
+                // 헤드셋이 벗은 것으로 잘못 읽힐 때: 운영자가 풀면 이 판에서는 헤드셋 착용 여부를 더 보지 않는다.
+                pausedByHeadset = false;
+                headsetIgnored = true;
+                return;
+            }
+            bool playing = st.phase == SkirmishPhase.Fighting || st.phase == SkirmishPhase.Rebooting;
+            pausedByKey = !pausedByKey && playing;
+        }
+
+        /// <summary>헤드셋이 착용 여부를 알려 주면 그 값. 알려 주지 않으면(헤드셋 없음, 지원하지 않는 기기) known이 false다.</summary>
+        static bool HeadsetWorn(out bool known)
+        {
+            var device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+            bool worn = true;
+            known = device.isValid && device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.userPresence, out worn);
+            return !known || worn;
+        }
+
+        /// <summary>
+        /// 멈춤: 싸우는 중에만 선다. 규칙과 동작, 소리가 모두 서고(Time.timeScale 0), 풀면 그 자리에서 이어진다.
+        /// 대기 화면과 결과 화면에서는 멈출 것이 없다. 헤드셋을 벗은 것이 보이면 대기 화면의 '벗어 주세요'도 지운다.
+        /// </summary>
+        void UpdatePause(SkirmishState st)
+        {
+            bool playing = st.phase == SkirmishPhase.Fighting || st.phase == SkirmishPhase.Rebooting;
+            bool worn = HeadsetWorn(out bool known);
+            headsetOffFor = known && !worn ? headsetOffFor + Time.unscaledDeltaTime : 0f;
+            bool off = headsetOffFor >= headsetOffSeconds;
+            if (!playing) pausedByKey = pausedByHeadset = false;
+            else if (pauseWhenHeadsetOff && !headsetIgnored && local.VrActive && !AutoRunning) pausedByHeadset = off;
+            else pausedByHeadset = false;
+            if (afterGameFor >= 0f)
+            {
+                afterGameFor += Time.unscaledDeltaTime;
+                if (off || afterGameFor >= afterGameNoticeSeconds) afterGameFor = -1f;
+            }
+            float scale = Paused ? 0f : 1f;
+            if (Time.timeScale != scale) Time.timeScale = scale;
+            if (AudioListener.pause != Paused) AudioListener.pause = Paused;
+        }
+
+        void OnDisable()
+        {
+            // 멈춘 채로 장면이 닫혀도 다음 장면까지 멈춰 있지 않게.
+            if (Time.timeScale == 0f) Time.timeScale = 1f;
+            AudioListener.pause = false;
+        }
+
+        /// <summary>
+        /// 모니터에만 보이는 운영자 안내 줄(헤드셋 안에는 그려지지 않는다). 지금 장면과 쓸 수 있는 키를 보여 준다. F1로 켜고 끈다.
+        /// </summary>
+        void OnGUI()
+        {
+            if (!showOperatorLine || session == null || !IsSpawned || !IsServer || !settings.singlePlayer) return;
+            if (AutoRunning && !autoIntro) return;
+            if (operatorStyle == null)
+            {
+                operatorFont = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Arial" }, 18);
+                operatorStyle = new GUIStyle(GUI.skin.label) { font = operatorFont, fontSize = 18, richText = false };
+                operatorStyle.normal.textColor = Color.white;
+            }
+            string text = OperatorLine(session.State);
+            var size = operatorStyle.CalcSize(new GUIContent(text));
+            var box = new Rect(12f, 64f, size.x + 20f, size.y + 10f);
+            var before = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = before;
+            GUI.Label(new Rect(box.x + 10f, box.y + 5f, size.x, size.y), text, operatorStyle);
+        }
+
+        /// <summary>운영자 안내 줄의 글: 첫 줄은 지금 무엇을 하는 중인지, 둘째 줄은 지금 쓸 수 있는 키.</summary>
+        string OperatorLine(SkirmishState st)
+        {
+            const string always = "R 처음으로  ·  C 정면 맞추기  ·  F1 안내 숨기기";
+            if (st.phase == SkirmishPhase.Waiting)
+                return (afterGameFor >= 0f ? "대기 화면 (앞사람이 헤드셋을 벗는 중)" : "대기 화면") + "\nEnter 시작  ·  C 정면 맞추기  ·  F1 안내 숨기기";
+            if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed)
+            {
+                int left = Mathf.Max(0, Mathf.CeilToInt(resultSeconds - endedFor));
+                return (st.phase == SkirmishPhase.Cleared ? "결과: 격파" : "결과: 패배") + $"  ·  {left}초 뒤 대기 화면으로\nEnter 지금 대기 화면으로  ·  " + always;
+            }
+            if (Paused)
+                return (pausedByHeadset ? "잠시 멈춤 (헤드셋을 벗음. 다시 쓰면 이어짐)" : "잠시 멈춤") + "\nP 이어 하기  ·  " + always;
+            string where;
+            if (st.phase == SkirmishPhase.Rebooting) where = "기체 재기동 중";
+            else if (st.stage == SceneStage.Setup)
+                where = SkirmishLocalInput.CalibrationStep < 2 ? $"준비: 팔 보정 {SkirmishLocalInput.CalibrationStep + 1}/2 (V 건너뛰기)" : "준비: 조작을 한 번씩 해 보는 중";
+            else if (st.stage == SceneStage.Drones) where = "자폭 드론 (막기 연습)";
+            else if (st.stage == SceneStage.Entrance) where = "보스 등장";
+            else if (st.finale != FinaleStep.None)
+                where = "마무리: " + (st.finale == FinaleStep.Catch || st.finale == FinaleStep.Raise ? "막아서 받아내기" : st.finale == FinaleStep.Open ? "가슴 치기"
+                    : st.finale == FinaleStep.Together ? "왼팔로 붙들고 오른 주먹" : "쓰러지는 중");
+            else where = $"보스전 {st.act + 1}막  ·  보스 체력 {Mathf.CeilToInt(st.gruntHp)}  ·  기체 내구도 {Mathf.CeilToInt(st.hull)}";
+            return where + "\nN 넘기기  ·  P 잠시 멈춤  ·  " + always;
+        }
 
         /// <summary>자동 접속 확인으로 돌고 있다(개발 빌드·에디터에서만 true가 될 수 있다).</summary>
         bool AutoRunning
@@ -277,6 +419,7 @@ namespace Anseong.Skirmish
             session.Reset();
             mechBefore = session.State.mech;
             forcedStart = false;
+            pausedByKey = pausedByHeadset = false;
             pending.Clear();
             Debug.Log("[Skirmish] 교전 재시작", this);
         }
@@ -304,7 +447,7 @@ namespace Anseong.Skirmish
             // 상태는 1초에 30번 오므로 그 사이 탄은 속도대로 미리 움직여 둔다(느린 시간 동안에는 느리게).
             float pace = shown.slowMotion > 0f ? settings.perfectSlowScale : 1f;
             foreach (var shell in shown.shells) shell.position += shell.velocity * (Time.deltaTime * pace);
-            Present(shown, SkirmishSeat.Gunner, StatesReceived == 0 ? "호스트 상태를 기다리는 중" : "메카 조종사를 기다리는 중");
+            Present(shown, SkirmishSeat.Gunner, StatesReceived == 0 ? "호스트 상태를 기다리는 중" : shown.phase == SkirmishPhase.Waiting ? "메카 조종사를 기다리는 중" : "");
         }
 
         void Present(SkirmishState st, SkirmishSeat seat, string waiting)
@@ -385,8 +528,19 @@ namespace Anseong.Skirmish
             shotTexture.Apply();
             System.IO.File.WriteAllBytes(path, shotTexture.EncodeToJPG(85));
         }
-        float nextShotAt;
+        float nextShotAt, shotEvery = 0.2f, autoLinger = -1f, autoTimeout = 300f;
         int shotCount;
+
+        /// <summary>사진 이름에 붙는 장면 이름: 보스전 앞 장면, 마무리의 단계, 결과, 그 밖에는 보스의 동작.</summary>
+        static string ShotLabel(SkirmishState st)
+        {
+            if (st.phase == SkirmishPhase.Waiting) return "Waiting";
+            if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed) return "Result";
+            if (st.phase == SkirmishPhase.Rebooting) return "Reboot";
+            if (st.stage != SceneStage.None && st.stage != SceneStage.Fight) return st.stage.ToString();
+            if (st.finale != FinaleStep.None) return "Finale" + st.finale;
+            return st.gruntStep.ToString();
+        }
         float autoStarted = -1f, autoEndedAt = -1f;
         bool autoWasServer;
 
@@ -412,6 +566,10 @@ namespace Anseong.Skirmish
             // 화면 그리는 시간(교전 중, 맵이 다 불러와진 뒤). 헤드셋은 한 장에 13.9ms(72Hz) 안쪽이어야 한다.
             public bool mapLoaded;
             public int frames, screenWidth, screenHeight;
+            // 결과 화면의 기록(보스전만 센다)과 등급.
+            public float fightSeconds, taken;
+            public int blocks, perfect, hits, reboots;
+            public string grade;
             public float averageMs, p95Ms, worstMs;
         }
 
@@ -428,6 +586,15 @@ namespace Anseong.Skirmish
             if (skill != null && float.TryParse(skill, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float skillValue))
                 SkirmishBots.Skill = Mathf.Clamp01(skillValue);
             if (autoResultPath == null) return;
+            // -autoIntro: 준비 장면, 자폭 드론, 등장 영상을 넘기지 않고 처음부터 돈다(한 판 전체를 볼 때).
+            // -autoShotEvery 1: 사진 간격(초). -autoLinger 12: 끝난 뒤 이만큼 더 돌려 결과 화면까지 찍는다. -autoTimeout 600: 기다리는 한도(초).
+            var args = System.Environment.GetCommandLineArgs();
+            autoIntro = System.Array.IndexOf(args, "-autoIntro") >= 0;
+            float Number(string name, float fallback) =>
+                float.TryParse(SessionRules.ArgValue(args, name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value) ? value : fallback;
+            shotEvery = Mathf.Max(0.05f, Number("-autoShotEvery", shotEvery));
+            autoLinger = Number("-autoLinger", autoLinger);
+            autoTimeout = Number("-autoTimeout", autoTimeout);
             mapLoader = FindAnyObjectByType<SkirmishMapLoader>();
             // 그리는 시간을 재려면 화면 주사율에 묶이지 않아야 한다.
             QualitySettings.vSyncCount = 0;
@@ -460,11 +627,13 @@ namespace Anseong.Skirmish
             // 에디터의 사진 찍기와 달리 동작 사이의 이음과 입자 효과가 게임에서 보이는 그대로 찍힌다. -autoAsGunner를 같이 주면 혼자 하는 판을 P2 눈으로 본다.
             if (autoShots == null) autoShots = SessionRules.ArgValue(System.Environment.GetCommandLineArgs(), "-autoShots") ?? "";
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-autoAsGunner") >= 0) soloAsGunner = true;
-            if (autoShots.Length > 0 && st.phase == SkirmishPhase.Fighting && Time.unscaledTime >= nextShotAt)
+            // 끝난 뒤를 더 돌릴 때(-autoLinger)는 결과 화면도 찍는다.
+            bool shootNow = st.phase == SkirmishPhase.Fighting || autoLinger > 0f && st.phase != SkirmishPhase.Waiting;
+            if (autoShots.Length > 0 && shootNow && Time.unscaledTime >= nextShotAt)
             {
-                nextShotAt = Time.unscaledTime + 0.2f;
+                nextShotAt = Time.unscaledTime + shotEvery;
                 System.IO.Directory.CreateDirectory(autoShots);
-                StartCoroutine(SaveShot(System.IO.Path.Combine(autoShots, $"shot-{shotCount++:0000}-{st.gruntStep}.jpg")));
+                StartCoroutine(SaveShot(System.IO.Path.Combine(autoShots, $"shot-{shotCount++:0000}-{ShotLabel(st)}.jpg")));
             }
             // 맵이 있으면 다 불러와지고 2초 뒤부터, 교전 중인 동안만 잰다.
             bool mapReady = mapLoader == null || mapLoader.Loaded;
@@ -476,9 +645,9 @@ namespace Anseong.Skirmish
             bool ended = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
             if (ended && autoEndedAt < 0f) autoEndedAt = Time.unscaledTime;
             // 1인 보스전은 서툰 조작으로 3분을 넘긴다(2026-12-04 측정). 5분까지 기다린다.
-            bool timedOut = Time.unscaledTime - autoStarted > 300f;
+            bool timedOut = Time.unscaledTime - autoStarted > autoTimeout;
             // 호스트는 끝난 뒤 2초 더 돌려 마지막 상태가 상대 PC에 닿게 한다. 받는 쪽은 바로 기록한다.
-            float linger = IsSpawned && IsServer ? 2f : 0.3f;
+            float linger = autoLinger > 0f ? autoLinger : IsSpawned && IsServer ? 2f : 0.3f;
             if (!timedOut && (autoEndedAt < 0f || Time.unscaledTime - autoEndedAt < linger)) return;
             var result = new AutoResult
             {
@@ -492,6 +661,8 @@ namespace Anseong.Skirmish
                 listeners = FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(l => l.enabled),
                 audioOutput = AudioSettings.GetConfiguration().speakerMode + " " + AudioSettings.outputSampleRate + "Hz" + (AudioListener.pause ? " paused" : ""),
                 mapLoaded = mapLoader != null && mapLoader.Loaded, frames = frameMs.Count,
+                fightSeconds = st.statSeconds, taken = st.statTaken, blocks = st.statBlocks, perfect = st.statPerfect,
+                hits = st.statHits, reboots = st.statReboots, grade = BossFightHud.Grade(st),
                 screenWidth = Screen.width, screenHeight = Screen.height,
             };
             if (frameMs.Count > 0)

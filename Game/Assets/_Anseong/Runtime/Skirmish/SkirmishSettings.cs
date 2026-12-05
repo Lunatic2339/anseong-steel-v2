@@ -210,8 +210,14 @@ namespace Anseong.Skirmish
         public int introFastDrone = 4;
         [Min(1f), Tooltip("빨리 오는 드론의 빠르기(보통의 몇 배).")]
         public float introFastSpeed = 2.2f;
-        [Min(0f), Tooltip("등장 영상의 길이. 영상이 아직 없어 어두운 화면에 안내만 뜬다.")]
+        [Min(0f), Tooltip("보스가 걸어 나오지 않는 장면에서 등장 장면의 길이(초).")]
         public float entranceSeconds = 20f;
+        [Tooltip("등장 장면: 보스가 entranceFrom에서 나타나 로봇 앞까지 걸어온다. 조종석에 앉은 채로 본다(시야를 옮기지 않는다). 다 오면 보스전이 시작된다.")]
+        public bool entranceWalk;
+        [Tooltip("등장 장면에서 보스가 나타나는 자리(맵에서는 불타는 벽돌 건물 안).")]
+        public Vector3 entranceFrom;
+        [Min(0f), Tooltip("준비 장면에서 해 볼 것을 다 한 뒤 다음 장면으로 넘어가기까지의 숨 고르기(초).")]
+        public float setupDoneHold = 1.5f;
 
         [Header("마무리 (보스 체력이 끝 선까지 내려간 뒤. 모두 실제 초)")]
         [Min(0f), Tooltip("보스가 대검을 드는 시간. 이 뒤에 P1의 지시가 뜬다.")]
@@ -220,6 +226,10 @@ namespace Anseong.Skirmish
         public float finaleCatchHold = 0.3f;
         [Min(0.1f), Tooltip("P2가 가슴의 표시를 이만큼 맞히면 터진다.")]
         public float finaleOpenSeconds = 1.5f;
+        [Min(1), Tooltip("1인 게임: P1이 드러난 가슴을 주먹으로 이만큼 치면 터진다.")]
+        public int finaleOpenPunches = 3;
+        [Min(0f), Tooltip("1인 게임: 마무리는 보스에게 이만큼(서는 거리에 더한 값) 안으로 다가가야 할 수 있다. 멀리서 시작됐으면 걸어 들어간다.")]
+        public float finaleNear = 10f;
         [Range(1f, 30f), Tooltip("가슴의 표시에서 이 각도 안을 겨누고 쏘면 맞은 것으로 본다.")]
         public float finaleAimDegrees = 7f;
         [Min(0.1f), Tooltip("P1이 주먹을 낸 뒤 이만큼은 P2를 기다려 준다.")]
@@ -354,6 +364,8 @@ namespace Anseong.Skirmish
             };
             // 보스도 같은 통로 안에만 선다.
             s.arenaZones = s.mechZones;
+            // 등장: 정면 165m의 불타는 벽돌 건물 안(서쪽 벽의 구멍 뒤)에서 나타나 걸어온다.
+            s.entranceFrom = new Vector3(284f, 0f, 660f);
             return s;
         }
 
@@ -414,6 +426,10 @@ namespace Anseong.Skirmish
                 missileRecharge = 20f,
                 // 시간으로 끊지 않는다(2026-12-01 선우): 준비 장면은 다 해 볼 때까지, 보스전과 마무리는 끝날 때까지. 막히면 운영자가 N으로 넘긴다.
                 setupSeconds = 0f,
+                // 1인 게임: 자폭 드론은 막기 연습이다. 넷이면 된다(넷째가 빠르다).
+                introDrones = 4,
+                // 등장: 보스가 앞 150에서 나타나 걸어온다(맵에서는 불타는 건물 안에서).
+                entranceWalk = true, entranceFrom = mech + facing * new Vector3(0f, 0f, 150f),
                 finaleAutoSeconds = 0f,
                 finaleAfterSeconds = 0f,
                 rangedEnemies = false,
