@@ -59,6 +59,14 @@ namespace Anseong.Skirmish
             }
         }
 
+        /// <summary>상자 하나를 켜고 끈다(보스가 떨쳐 낸 포처럼 몸에서 떨어진 것).</summary>
+        public void SetActive(Part part, bool on)
+        {
+            if (part == null || part.box == null || part.box.enabled == on) return;
+            part.box.enabled = on;
+            if (part.debug != null) part.debug.gameObject.SetActive(showBoxes && on);
+        }
+
         /// <summary>그 종류(방패 등)의 상자를 모두 켜고 끈다(렌더러가 안 보이면 켜도 꺼 둔다). Sync 뒤에 부른다.</summary>
         public void SetKind(Kind kind, bool on)
         {

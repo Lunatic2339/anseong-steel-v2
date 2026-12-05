@@ -218,7 +218,7 @@ namespace Anseong.Skirmish
 
         // ── 판정 상자(2026-12-06): 보스와 로봇의 실제 모양대로 닿았는지 잰다 ──
         HitBody bossHits, robotHits;
-        HitBody.Part bossBlade, robotBlade;
+        HitBody.Part bossBlade, robotBlade, cannonPart;
         SkirmishMechArms hitArms;
         bool bossHitsLooked, bladePrevValid, robotBladePrevValid;
         Vector3 bladePrevPos, robotBladePrevPos; Quaternion bladePrevRot, robotBladePrevRot;
@@ -270,6 +270,7 @@ namespace Anseong.Skirmish
             var attach = new List<Transform>();
             if (cannonRoot != null) attach.Add(cannonRoot);
             int body = bossHits.BuildBody(animator, skip, attach);
+            if (cannonRoot != null) foreach (var p in bossHits.Parts) if (p.bone == cannonRoot) cannonPart = p;
             if (sword != null) bossBlade = bossHits.AddBlade(sword.GetComponentInChildren<Renderer>(), "대검", hand);
             Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 대검 {(bossBlade != null ? "있음" : "없음")}");
         }
@@ -282,6 +283,8 @@ namespace Anseong.Skirmish
             if (bossBlade == null || robotHits == null || hand == null) return;
             bossHits.Sync(); robotHits.Sync();
             if (hitArms != null) robotHits.SetKind(HitBody.Kind.Shield, hitArms.ShieldUp);
+            // 떨쳐 낸 포는 땅에 굴러도 보스의 몸이 아니다.
+            bossHits.SetActive(cannonPart, !cannonLoose);
             Physics.SyncTransforms();
             if (bladePrevValid && HitQuery.First(bossBlade, bladePrevPos, bladePrevRot, robotHits, out var contact))
             {
