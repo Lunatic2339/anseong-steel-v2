@@ -98,6 +98,8 @@ namespace Anseong.Skirmish
             bossMotion = puppet != null ? puppet.GetComponent<BossMotion>() : null;
         }
         [SerializeField, Tooltip("보스의 온몸 동작(받은 동작 파일). 있으면 몸을 통째로 기울이는 임시 표현을 쓰지 않는다.")] BossMotion bossMotion;
+        /// <summary>보스의 온몸 동작. 교전 규칙이 여기서 보스 공격의 닿음을 가져간다.</summary>
+        public BossMotion BossMotion => bossMotion;
         [SerializeField, Tooltip("P2의 스캔이 끝났을 때 보스의 약점 자리에 뜨는 표시.")] Transform weakMarker;
         public void BindWeakMarker(Transform marker) => weakMarker = marker;
 

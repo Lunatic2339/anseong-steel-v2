@@ -379,6 +379,7 @@ namespace Anseong.Skirmish
         }
 
         static readonly Collider[] buffer = new Collider[64];
+        static readonly HashSet<Collider> already = new HashSet<Collider>();
 
         /// <summary>
         /// 검 상자(blade)가 앞 틱에 쥔 자리(fromPos, fromRot)에서 지금 자리로 움직이는 동안 target의 상자들 가운데 처음 닿는 것.
@@ -401,6 +402,10 @@ namespace Anseong.Skirmish
             float travel = (toPos - fromPos).magnitude + Quaternion.Angle(fromRot, toRot) * Mathf.Deg2Rad * reach;
             float thin = Mathf.Max(0.3f, Mathf.Min(half.x, Mathf.Min(half.y, half.z)));
             int steps = Mathf.Clamp(Mathf.CeilToInt(travel / thin), 1, 48);
+            // 앞 틱에 이미 겹쳐 있던 상자는 새로 닿은 것이 아니다(서 있을 때부터 칼끼리 겹쳐 있는 것 같은). 새로 들어간 상자만 본다.
+            already.Clear();
+            int before = Physics.OverlapBoxNonAlloc(fromPos + fromRot * relPos, half, buffer, fromRot * relRot, ~0, QueryTriggerInteraction.Collide);
+            for (int c = 0; c < before; c++) already.Add(buffer[c]);
             for (int i = 1; i <= steps; i++)
             {
                 float u = (float)i / steps;
@@ -409,13 +414,15 @@ namespace Anseong.Skirmish
                 var pos = aPos + aRot * relPos;
                 var rot = aRot * relRot;
                 int count = Physics.OverlapBoxNonAlloc(pos, half, buffer, rot, ~0, QueryTriggerInteraction.Collide);
-                float best = -1f; HitBody.Part bestPart = null; Collider bestCollider = null;
+                float best = -1f; int bestRank = -1; HitBody.Part bestPart = null; Collider bestCollider = null;
                 for (int c = 0; c < count; c++)
                 {
-                    if (!target.TryGet(buffer[c], out var part)) continue;
+                    if (already.Contains(buffer[c]) || !target.TryGet(buffer[c], out var part)) continue;
                     var other = buffer[c].transform;
                     if (!Physics.ComputePenetration(blade.box, pos, rot, buffer[c], other.position, other.rotation, out _, out float depth)) depth = 0f;
-                    if (depth > best) { best = depth; bestPart = part; bestCollider = buffer[c]; }
+                    // 같은 순간에 방패(또는 검)와 몸에 함께 닿았으면 방패가 먼저다: 몸 앞에 들고 있는 것이 받는다.
+                    int rank = part.kind == HitBody.Kind.Body ? 0 : 1;
+                    if (rank > bestRank || rank == bestRank && depth > best) { best = depth; bestRank = rank; bestPart = part; bestCollider = buffer[c]; }
                 }
                 if (bestPart == null) continue;
                 // 닿은 자리: 상대 상자에서 날 상자 가운데에 가장 가까운 점과, 그 점에서 날 상자에 가장 가까운 점의 가운데.

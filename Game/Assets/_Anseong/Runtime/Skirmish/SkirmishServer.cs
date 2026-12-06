@@ -260,6 +260,10 @@ namespace Anseong.Skirmish
 
             session.SetMech(mechInput);
             session.SetGunner(gunnerInput);
+            // 보스의 대검과 발이 로봇의 무엇에 닿았는지는 화면의 판정 상자가 잰다. 근접 공격의 맞음과 막힘을 이것으로 정한다.
+            var bossMotion = view.BossMotion;
+            session.ContactRules = settings.contactRules && bossMotion != null && bossMotion.HitsReady;
+            if (bossMotion != null) { var touch = bossMotion.TakeTouch(); if (session.ContactRules) session.SetBossTouch(touch); }
             accumulator = Mathf.Min(accumulator + Time.deltaTime, 0.25f);
             while (accumulator >= Step)
             {

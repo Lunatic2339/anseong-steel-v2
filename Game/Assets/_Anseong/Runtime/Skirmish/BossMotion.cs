@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Anseong.Pilot;
 using UnityEngine;
@@ -219,10 +219,23 @@ namespace Anseong.Skirmish
         // ── 판정 상자(2026-12-06): 보스와 로봇의 실제 모양대로 닿았는지 잰다 ──
         HitBody bossHits, robotHits;
         HitBody.Part bossBlade, robotBlade, cannonPart;
+        // 대검의 날과 자루(자루 치기도 닿는다), 발차기에 닿는 종아리와 발.
+        readonly List<HitBody.Part> bossBladeParts = new List<HitBody.Part>(), legParts = new List<HitBody.Part>();
+        Vector3[] legPrevPos = new Vector3[0]; Quaternion[] legPrevRot = new Quaternion[0];
+        bool legPrevValid;
         SkirmishMechArms hitArms;
         bool bossHitsLooked, bladePrevValid, robotBladePrevValid;
         Vector3 bladePrevPos, robotBladePrevPos; Quaternion bladePrevRot, robotBladePrevRot;
         string lastTouched, lastStruck;
+        BossTouch touchPending;
+        /// <summary>보스와 로봇의 판정 상자가 다 있다. 이때만 규칙이 닿음으로 맞음과 막힘을 정한다.</summary>
+        public bool HitsReady => bossBlade != null && robotHits != null && hitArms != null;
+        /// <summary>이번 틱에 보스의 종아리나 발이 로봇에 닿았나(발차기).</summary>
+        public bool LegHit { get; private set; }
+        public HitQuery.Contact LegHitContact { get; private set; }
+        /// <summary>앞에서 가져간 뒤로 보스의 대검과 발이 로봇의 무엇에 처음 닿았나. 가져가면 비운다(규칙이 1초에 50번 가져간다).</summary>
+        public BossTouch TakeTouch() { var t = touchPending; touchPending = default; return t; }
+        static TouchKind Touched(HitBody.Kind kind) => kind == HitBody.Kind.Shield ? TouchKind.Shield : kind == HitBody.Kind.Blade ? TouchKind.Sword : TouchKind.Body;
         /// <summary>보스의 판정 상자(몸, 포, 대검). 아직 안 만들었으면 null.</summary>
         public HitBody BossHits => bossHits;
         /// <summary>로봇의 판정 상자(몸, 검, 방패).</summary>
@@ -272,13 +285,25 @@ namespace Anseong.Skirmish
             int body = bossHits.BuildBody(animator, skip, attach);
             if (cannonRoot != null) foreach (var p in bossHits.Parts) if (p.bone == cannonRoot) cannonPart = p;
             if (sword != null) bossBlade = bossHits.AddBlade(sword.GetComponentInChildren<Renderer>(), "대검", hand);
-            Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 대검 {(bossBlade != null ? "있음" : "없음")}");
+            bossBladeParts.Clear(); legParts.Clear();
+            foreach (var p in bossHits.Parts) if (p.kind == HitBody.Kind.Blade) bossBladeParts.Add(p);
+            if (animator.isHuman)
+                foreach (var bone in new[] { HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes })
+                {
+                    var t = animator.GetBoneTransform(bone);
+                    if (t != null) foreach (var p in bossHits.Parts) if (p.bone == t && p.kind == HitBody.Kind.Body) legParts.Add(p);
+                }
+            legPrevPos = new Vector3[legParts.Count]; legPrevRot = new Quaternion[legParts.Count];
+            Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 대검 {(bossBlade != null ? "있음" : "없음")}, 다리 {legParts.Count}개");
         }
 
-        /// <summary>보스의 대검이 앞 틱에서 이번 틱 사이에 로봇의 어디에 처음 닿았나(지금은 재서 적기만 한다, 판정은 아직 시간으로).</summary>
+        /// <summary>
+        /// 보스의 대검(날, 자루)과 다리가 앞 틱에서 이번 틱 사이에 로봇의 어디에 처음 닿았나. 닿은 것은 규칙이 가져갈 때까지 모아 둔다(TakeTouch).
+        /// 규칙이 근접 공격의 맞음과 막힘을 이것으로 정한다(GruntDuel.ContactRules).
+        /// </summary>
         void TraceHits()
         {
-            BladeHit = false;
+            BladeHit = false; LegHit = false;
             if (!bossHitsLooked) BuildBossHits();
             if (bossBlade == null || robotHits == null || hand == null) return;
             bossHits.Sync(); robotHits.Sync();
@@ -286,12 +311,27 @@ namespace Anseong.Skirmish
             // 떨쳐 낸 포는 땅에 굴러도 보스의 몸이 아니다.
             bossHits.SetActive(cannonPart, !cannonLoose);
             Physics.SyncTransforms();
-            if (bladePrevValid && HitQuery.First(bossBlade, bladePrevPos, bladePrevRot, robotHits, out var contact))
-            {
-                BladeHit = true;
-                BladeHitContact = contact;
-            }
+            if (bladePrevValid)
+                foreach (var part in bossBladeParts)
+                    if (part.box.enabled && HitQuery.First(part, bladePrevPos, bladePrevRot, robotHits, out var contact) && (!BladeHit || contact.at < BladeHitContact.at))
+                    {
+                        BladeHit = true;
+                        BladeHitContact = contact;
+                    }
             bladePrevPos = hand.position; bladePrevRot = hand.rotation; bladePrevValid = true;
+            for (int i = 0; i < legParts.Count; i++)
+            {
+                var leg = legParts[i];
+                if (legPrevValid && HitQuery.First(leg, legPrevPos[i], legPrevRot[i], robotHits, out var kick) && (!LegHit || kick.at < LegHitContact.at))
+                {
+                    LegHit = true;
+                    LegHitContact = kick;
+                }
+                legPrevPos[i] = leg.anchor.position; legPrevRot[i] = leg.anchor.rotation;
+            }
+            legPrevValid = legParts.Count > 0;
+            if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = Touched(BladeHitContact.part.kind); touchPending.bladePart = BladeHitContact.part.name; }
+            if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = Touched(LegHitContact.part.kind); touchPending.legPart = LegHitContact.part.name; }
             RobotBladeHit = false;
             if (robotBlade != null && robotBlade.box.enabled && robotBlade.anchor != null)
             {
@@ -677,6 +717,8 @@ namespace Anseong.Skirmish
         int current = -1;
         float loopTime, deathTime, staggerTime, recoverTime, holdTime, heldAt, blockTime, lastBlock;
         float strikeTime, strikeTotal, riseTime, riseFrom, blendNow, blendLeft, raiseSeconds;
+        // 내려치는 동안 마지막으로 보인 자리(동작 길이 대비)와 그 동작. 닿아서 일찍 판정이 나면 회복이 여기서 이어 간다.
+        float strikeShown = -1f; AnimationClip strikeClip;
         [SerializeField, Range(0.2f, 1f), Tooltip("예고(드는 단계 + 버티는 단계) 가운데 대검을 드는 데 쓰는 몫. 클수록 천천히 무겁게 든다.")] float raiseShare = 0.7f;
         int riseClip = -1, shown = -1;
         Vector3 lastPosition, velocity;
@@ -906,7 +948,7 @@ namespace Anseong.Skirmish
             bool struck = lastHp > 0f && st.gruntHp < lastHp - 0.01f;
             lastHp = st.gruntHp;
             MoveRate = 0f;
-            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; }
+            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) strikeShown = -1f; }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
             var breaker = (BreakerStage)st.gruntBreaker;
             lookTarget = st.mech + Vector3.up * lookHeight;
@@ -1140,6 +1182,7 @@ namespace Anseong.Skirmish
                         bindShown = at;
                     }
                     Set(move.clip, move.clip.length * at, false);
+                    strikeShown = at; strikeClip = move.clip;
                     break;
                 }
                 case GruntStep.Recover:
@@ -1147,9 +1190,11 @@ namespace Anseong.Skirmish
                     recoverTime += dt;
                     // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
                     float until = Mathf.Max(move.hit, move.end);
-                    float rest = move.clip.length * (until - move.hit);
+                    // 칼이 다 내려오기 전에 로봇에 닿아 판정이 났으면(닿음 판정) 내려오던 자리에서 이어 간다. 치는 자세로 건너뛰지 않는다.
+                    float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
+                    float rest = move.clip.length * (until - start);
                     float quick = s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
-                    Set(move.clip, Mathf.Min(move.clip.length * move.hit + recoverTime * quick, move.clip.length * until), false);
+                    Set(move.clip, Mathf.Min(move.clip.length * start + recoverTime * quick, move.clip.length * until), false);
                     break;
                 case GruntStep.Stagger:
                     staggerTime += dt;

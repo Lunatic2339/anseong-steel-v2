@@ -75,7 +75,7 @@ namespace Anseong.Skirmish
         Vector3 leftHandLocal, rightHandLocal;
         FieldInfo shieldLocalInput;
         PropertyInfo shieldProgress;
-        MethodInfo shieldSetDeployed;
+        MethodInfo shieldSetDeployed, shieldAdvance;
 
         public ShieldMode ShieldMode { get => shieldMode; set => shieldMode = value; }
 
@@ -319,6 +319,7 @@ namespace Anseong.Skirmish
             shieldInputBlocked = type.GetField("inputBlocked");
             shieldRenderer = type.GetField("shield")?.GetValue(shield) as Renderer;
             shieldSetDeployed = type.GetMethod("SetDeployed");
+            shieldAdvance = type.GetMethod("Advance");
         }
 
         void Prepare(Arm arm, PilotSide side)
@@ -342,6 +343,8 @@ namespace Anseong.Skirmish
                 shieldLocalInput?.SetValue(shield, byButton);
                 shieldInputBlocked?.SetValue(shield, menuOpen);
                 if (!byButton) shieldSetDeployed?.Invoke(shield, new object[] { shieldOpen && !shieldBroken });
+                // 에디터에서 찍을 때는 방패의 Update가 돌지 않아 접힌 채로 남는다(판정 상자도 꺼진다). 펴고 접기를 바로 끝낸다.
+                if (snap && !Application.isPlaying) shieldAdvance?.Invoke(shield, new object[] { 10f });
                 if (shieldRenderer != null && shieldRenderer.enabled == shieldBroken) shieldRenderer.enabled = !shieldBroken;
                 // 방패를 들면 시야를 거의 다 덮어 보스의 예고가 안 보인다. 들고 있는 동안, 든 사람의 화면에서만 비치게 한다.
                 // 가리는 것은 방패만이 아니다. 방패의 가운데 판과, 방패를 든 왼팔 전체가 얼굴 앞을 지나간다.

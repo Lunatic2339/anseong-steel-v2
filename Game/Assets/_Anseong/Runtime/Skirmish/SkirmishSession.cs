@@ -175,6 +175,13 @@ namespace Anseong.Skirmish
         }
 
         public void SetMech(MechInput input) => mech = input;
+        /// <summary>근접 공격을 닿음으로 판정한다(GruntDuel.ContactRules). 화면의 판정 상자가 준비됐을 때만 켠다.</summary>
+        public bool ContactRules;
+        BossTouch bossTouch;
+        /// <summary>화면이 잰 보스 공격의 닿음(BossMotion.TakeTouch). 다음 틱에 보스에게 넘긴다.</summary>
+        public void SetBossTouch(BossTouch touch) { if (bossTouch.blade == TouchKind.None) { bossTouch.blade = touch.blade; bossTouch.bladePart = touch.bladePart; } if (bossTouch.leg == TouchKind.None) { bossTouch.leg = touch.leg; bossTouch.legPart = touch.legPart; } }
+        /// <summary>지금 보스(없으면 null). 확인 도구가 닿음 판정의 결과를 읽는다.</summary>
+        public GruntDuel Boss => grunt;
         public void SetGunner(GunnerInput input) => gunner = input;
 
         public Vector3 MechChest => Chest(State, Settings);
@@ -595,6 +602,9 @@ namespace Anseong.Skirmish
             grunt.Dodge = Mathf.Abs(st.sideStep);
             grunt.RobotSwinging = mech.swinging;
             grunt.Bounds = Settings.arenaZones != null && Settings.arenaZones.Length > 0 ? Confine : (System.Func<Vector3, Vector3>)null;
+            grunt.ContactRules = ContactRules;
+            grunt.Touch(bossTouch);
+            bossTouch = default;
             grunt.Tick(dt, home, st.guarding, st.guardSide);
             FollowWithHeli(dt);
             if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));

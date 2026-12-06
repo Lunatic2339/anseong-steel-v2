@@ -507,7 +507,7 @@ namespace Anseong.Skirmish
     /// 같은 입력을 같은 순서로 넣으면 항상 같은 결과가 나온다(난수 없음).
     /// 쓰는 순서: Tick → (그 틱의 Punch, CannonHit, Freeze) → Events 읽기. Tick이 Events를 비운다.
     /// </summary>
-    public sealed class GruntDuel
+    public sealed partial class GruntDuel
     {
         public readonly GruntSettings Settings;
         public readonly GruntSpec Spec;
@@ -1046,6 +1046,8 @@ namespace Anseong.Skirmish
 
             if (Bounds != null && Step != GruntStep.Approach) Position = Bounds(Position);
 
+            // 닿음 판정(ContactRules): 내려치는 동안 대검이나 발이 로봇에 닿았으면 남은 시간을 기다리지 않고 그 자리에서 판정한다.
+            TouchImpact(guarding);
             Timer -= dt;
             // 한 틱에 여러 단계가 끝날 수 있다. 남은 시간은 다음 단계로 넘긴다.
             for (int guard = 0; Timer <= 0f && Alive && guard < 8; guard++)
@@ -1064,7 +1066,10 @@ namespace Anseong.Skirmish
                         break;
                     case GruntStep.Rise: Enter(GruntStep.Hold, holdFor * phaseScale); break;
                     case GruntStep.Hold: Enter(GruntStep.Strike, strikeFor * phaseScale); BeginStrike(); break;
-                    case GruntStep.Strike: Impact(guarding, guardSide); break;
+                    case GruntStep.Strike:
+                        // 닿음 판정: 다 내려쳤는데 아직 안 닿았으면 화면이 마지막 자세를 재어 올 때까지 조금 기다린다(그래도 안 닿으면 헛친 것).
+                        if (AwaitTouch(dt, guarding)) break;
+                        Impact(guarding, guardSide); break;
                     case GruntStep.Stagger:
                         // 지나쳤던 돌진은 돌아서서 제자리로 걸어온다.
                         if (passed) { passed = false; Enter(GruntStep.Recover, Settings.recoverSeconds * Tempo); break; }
@@ -1851,6 +1856,8 @@ namespace Anseong.Skirmish
         /// <summary>일격의 순간 로봇이 대검이 닿지 않는 곳까지 물러나 있나.</summary>
         bool OutOfReach()
         {
+            // 닿음 판정 중이면 실제로 닿았는지가 곧 닿는 거리다.
+            if (touchJudging) return !touchReached;
             if (Spec.reachMiss <= 0f) return false;
             var flat = Position - lastRobot;
             flat.y = 0f;
@@ -1997,7 +2004,8 @@ namespace Anseong.Skirmish
         void Impact(bool guarding, PilotSide guardSide)
         {
             var s = Settings;
-            if (leapTotal > 0f && !Breaker && Travels(Attack)) { Position = leapTo; leapTotal = 0f; }
+            // 닿아서 일찍 판정이 났으면 그 자리에 선다(로봇에 부딪힌 자리를 지나 내려앉지 않는다).
+            if (leapTotal > 0f && !Breaker && Travels(Attack)) { if (!touchJudging) Position = leapTo; leapTotal = 0f; }
             bool chained = Spec.comboFlow && planned.Count > 0;
             float recover = (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
             if (Breaker)
@@ -2064,7 +2072,7 @@ namespace Anseong.Skirmish
                     return;
                 case GruntAttack.Thrust:
                     // 막을 수 없다. 옆으로 비켜 있으면 지나쳐서 등을 보인 채 멈춘다(긴 틈).
-                    if ((Spec.dodgeByWalking ? WalkedAside() : Dodge) > Spec.dodgeDistance)
+                    if (NoReach((Spec.dodgeByWalking ? WalkedAside() : Dodge) > Spec.dodgeDistance))
                     {
                         // 걸어서 피했으면 보스는 로봇이 있던 자리로 내지른다(피한 로봇의 옆을 지나간다).
                         var toward = SkirmishMath.Flat((Spec.dodgeByWalking ? telegraphRobot : lastRobot) - Position);
@@ -2084,7 +2092,7 @@ namespace Anseong.Skirmish
                     var lane = SkirmishMath.Flat(takeoffRobot - leapFrom);
                     var moved = lastRobot - takeoffRobot; moved.y = 0f;
                     float aside = lane == Vector3.zero ? 0f : Mathf.Abs(Vector3.Dot(moved, Vector3.Cross(Vector3.up, lane)));
-                    if (aside > Spec.rushWidth)
+                    if (NoReach(aside > Spec.rushWidth))
                     {
                         planned.Clear();
                         passed = true;
@@ -2097,7 +2105,7 @@ namespace Anseong.Skirmish
                         return;
                     }
                     // 한 단계만 모은 것(흰빛)은 닿는 순간 쳐내면 튕겨난다. 두 단계부터(붉은빛)는 쳐낼 수 없다.
-                    if (ChargeLevel <= 1 && guarding && guardHeldFor <= s.perfectWindow)
+                    if (ChargeLevel <= 1 && guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
                         planned.Clear();
                         Enter(GruntStep.Stagger, Spec.bigStagger);
@@ -2117,7 +2125,7 @@ namespace Anseong.Skirmish
                 case GruntAttack.Sweep:
                     // 뒤로 빠져 있으면 크게 헛쳐서 긴 틈이 난다. 딱 맞춰 막아도 튕겨난다. 그냥 막으면 절반이 들어온다.
                     if (OutOfReach()) { Open(Spec.sweepStagger); return; }
-                    if (guarding && guardHeldFor <= s.perfectWindow)
+                    if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
                         planned.Clear();
                         Enter(GruntStep.Stagger, s.staggerSeconds + s.perfectBonus);
@@ -2131,8 +2139,8 @@ namespace Anseong.Skirmish
                 {
                     // 뛰는 순간 로봇이 있던 자리에 떨어진다. 거기서 벗어났으면 헛치고 긴 틈이 난다.
                     var moved = lastRobot - takeoffRobot; moved.y = 0f;
-                    if (moved.magnitude > Spec.jumpRadius) { Open(Spec.jumpStagger); return; }
-                    if (guarding && guardHeldFor <= s.perfectWindow)
+                    if (NoReach(moved.magnitude > Spec.jumpRadius)) { Open(Spec.jumpStagger); return; }
+                    if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
                         planned.Clear();
                         Enter(GruntStep.Stagger, Spec.bigStagger);
@@ -2145,7 +2153,7 @@ namespace Anseong.Skirmish
                 }
                 case GruntAttack.BigSlam:
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
-                    if (guarding && (guardHeldFor <= s.perfectWindow || Shaken))
+                    if (guarding && (JustInTime(guardHeldFor <= s.perfectWindow) || Shaken))
                     {
                         Enter(GruntStep.Stagger, Spec.bigStagger);
                         Emit(GruntEventKind.PerfectBlocked);
@@ -2157,7 +2165,7 @@ namespace Anseong.Skirmish
             }
             if (guarding && guardSide == Side)
             {
-                bool perfect = guardHeldFor <= s.perfectWindow || Shaken;
+                bool perfect = JustInTime(guardHeldFor <= s.perfectWindow) || Shaken;
                 // 연속기의 가운데: 그냥 막아서는 끊기지 않는다. 다음 일격이 이어진다.
                 if (chained && !perfect)
                 {

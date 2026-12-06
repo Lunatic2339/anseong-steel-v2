@@ -192,6 +192,8 @@ namespace Anseong.Skirmish
         public bool intro;
         [Tooltip("1인 게임(2026-12-04 선우): 헬기와 P2가 없다. 규칙은 혼자 하는 갈래로 돌고, 헬기의 모습과 소리, P2에게 하는 말을 끈다.")]
         public bool singlePlayer;
+        [Tooltip("닿음 판정(2026-12-06): 보스 근접 공격의 맞음과 막힘을 대검이나 발이 실제로 로봇의 무엇(방패, 검, 몸)에 닿았는지로 정한다. 끄면 예전처럼 내려치기가 끝나는 시간과 막는 쪽으로 정한다.")]
+        public bool contactRules = true;
         [Tooltip("P2의 헬기가 떠오르기 시작하는 자리(로봇 오른발 옆).")]
         public Vector3 gunnerStart;
         [Min(0f), Tooltip("떠오르는 데 걸리는 시간. 0이면 처음부터 제자리에 있다(멀미가 나면 0으로).")]

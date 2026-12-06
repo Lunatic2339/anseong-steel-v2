@@ -755,6 +755,11 @@ namespace Anseong.EditorTools
                 // 로봇을 이 방향으로 걷게 한다(없으면 자동 조작대로). 보스가 따라 걷는 모습을 찍을 때 쓴다.
                 Vector3? walkTo = null;
                 bool standOpen = false, standGuard = false;
+                // 닿음 조사(BOSS_STRIP=contacts)의 로봇: "막기" 예고부터 바른 쪽으로 막음, "쳐내기" 닿기 0.25초 전에 막음, "맞기" 막지 않음. null이면 자동 조작.
+                string surveyMode = null;
+                // 닿음 판정: 화면의 판정 상자가 잰 닿음을 규칙에 넘긴다(게임과 같게). 환경 변수 BOSS_TOUCH=0이면 예전처럼 시간으로 정한다.
+                bool touchRules = System.Environment.GetEnvironmentVariable("BOSS_TOUCH") != "0";
+                BossMotion touchMotion = null;
                 void Tick()
                 {
                     var mech = SkirmishBots.Mech(session.State, settings);
@@ -764,9 +769,20 @@ namespace Anseong.EditorTools
                     if (standOpen) { mech.guard = false; mech.move = Vector3.zero; mech.dash = false; }
                     // 줄을 찍을 때: 막기는 하되 제자리에 서 있는다(따라 걸어가면 보스가 남은 포를 버려서 줄이 끝까지 안 나온다).
                     if (standGuard) { mech.move = Vector3.zero; mech.dash = false; }
+                    if (surveyMode != null)
+                    {
+                        var now = session.State;
+                        bool coming = now.gruntStep == GruntStep.Rise || now.gruntStep == GruntStep.Hold || now.gruntStep == GruntStep.Strike;
+                        mech.move = Vector3.zero; mech.dash = false; mech.punchDamage = 0f;
+                        mech.guardSide = now.gruntSide;
+                        mech.guard = surveyMode == "막기" ? coming : surveyMode == "쳐내기" && coming && now.gruntImpactIn <= 0.25f;
+                    }
                     if (SkirmishMath.Direction(ref mech.aim)) aim = mech.aim;
                     session.SetMech(mech);
                     session.SetGunner(attack ? SkirmishBots.Gunner(session.State, settings) : default);
+                    if (touchMotion == null) touchMotion = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
+                    session.ContactRules = touchRules && session.Settings.contactRules && touchMotion != null && touchMotion.HitsReady;
+                    if (touchMotion != null) { var touch = touchMotion.TakeTouch(); if (session.ContactRules) session.SetBossTouch(touch); }
                     session.Tick(0.02f);
                     view.Show(session, aim, 0f);
                     // 효과(불꽃, 연기, 먼지)도 사진에 찍히게 같이 흘린다.
@@ -1462,6 +1478,101 @@ namespace Anseong.EditorTools
                         standOpen = false;
                         jumps.Add($"burst	frames={frame}");
                     }
+                    // 닿음 조사(BOSS_STRIP=contacts): 근접 공격마다 보스의 대검이나 발이 실제로 로봇의 무엇에 닿는지와 그 판정을 적는다. 사진은 찍지 않는다.
+                    // 로봇은 제자리에 서서 세 가지로 받는다(surveyMode). 공격마다 두 번씩. strips/contacts.txt
+                    void ContactSurvey()
+                    {
+                        var rows = new List<string> { $"닿음 판정 {(touchRules ? "켬" : "끔(시간으로 판정)")}", "공격	받기	거리	막기(쪽)/공격쪽	처음 닿음(단계, 남은 시간)	판정	규칙이 본 닿음" };
+                        // BOSS_HITBOX=1이면 판정 상자를 그리고, 판정이 난 순간마다 옆에서 한 장 찍는다(strips/contacts/공격-받기-번째.png).
+                        bool shoot = System.Environment.GetEnvironmentVariable("BOSS_HITBOX") == "1";
+                        HitBody.ShowNew = shoot;
+                        Directory.CreateDirectory(folder + "/strips/contacts");
+                        if (shoot)
+                        {
+                            // 방패 상자가 펴진 방패와 맞는지: 서 있는 로봇을 앞쪽 비스듬히, 왼쪽(방패 쪽), 위에서 상자 없이 한 번, 상자를 그려 한 번 찍는다.
+                            Special(GruntAttack.Slam);
+                            surveyMode = "맞기";
+                            Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "방패 보기");
+                            for (int i = 0; i < 3; i++) Tick();
+                            var chest = session.State.mech + Vector3.up * 22f;
+                            var ahead = SkirmishMath.Flat(session.State.gruntPosition - session.State.mech);
+                            var rightSide = Vector3.Cross(Vector3.up, ahead);
+                            var views = new (string name, Vector3 eye)[]
+                            {
+                                ("front", chest + (ahead - rightSide).normalized * 48f + Vector3.up * 4f),
+                                ("left", chest - rightSide * 48f),
+                                ("top", chest + Vector3.up * 50f - ahead * 6f),
+                            };
+                            foreach (bool boxes in new[] { false, true })
+                                foreach (var v in views)
+                                {
+                                    foreach (var hb in Object.FindObjectsByType<HitBody>(FindObjectsSortMode.None)) hb.ShowBoxes = boxes;
+                                    Pilot(false);
+                                    Look(v.eye, chest);
+                                    Hud(SkirmishSeat.Mech, true);
+                                    Shot($"strips/contacts/robot-{v.name}-{(boxes ? "box" : "plain")}", v.eye, chest, 50f);
+                                }
+                            surveyMode = null;
+                        }
+                        var tries = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.LowCut, GruntAttack.Backhand, GruntAttack.Slide,
+                            GruntAttack.TurnCut, GruntAttack.Sweep, GruntAttack.BigSlam, GruntAttack.JumpSlam, GruntAttack.Thrust, GruntAttack.Rush };
+                        foreach (var a in tries)
+                            foreach (var mode in new[] { "막기", "쳐내기", "맞기" })
+                            {
+                                Special(a);
+                                surveyMode = mode;
+                                try { Until(st => st.gruntAttack == a && st.gruntStep == GruntStep.Rise, a + " 예고"); }
+                                catch (System.Exception) { rows.Add($"{a}	{mode}	나오지 않음"); surveyMode = null; continue; }
+                                int verdicts = 0; string first = null; float distance = 0f; string guardText = "";
+                                for (int tick = 0; tick < 1500 && verdicts < 2; tick++)
+                                {
+                                    var stepBefore = session.State.gruntStep;
+                                    Tick();
+                                    var st = session.State;
+                                    if (stepBefore == GruntStep.Rise && st.gruntStep != GruntStep.Rise || stepBefore != GruntStep.Strike && st.gruntStep == GruntStep.Strike)
+                                    {
+                                        var gap = st.gruntPosition - st.mech; gap.y = 0f; distance = gap.magnitude;
+                                    }
+                                    bool strikeStep = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike || stepBefore == GruntStep.Strike;
+                                    if (bossMotion != null && strikeStep && first == null)
+                                    {
+                                        bool kick = a == GruntAttack.Kick;
+                                        bool hit = kick ? bossMotion.LegHit : bossMotion.BladeHit;
+                                        if (hit)
+                                        {
+                                            var c = kick ? bossMotion.LegHitContact : bossMotion.BladeHitContact;
+                                            first = $"{c.part.name}({c.part.kind}) {stepBefore} {st.gruntImpactIn:0.00}s 깊이 {c.depth:0.0}";
+                                        }
+                                    }
+                                    if (st.gruntStep == GruntStep.Strike) guardText = $"{(st.guarding ? st.guardSide.ToString() : "-")}/{st.gruntSide}";
+                                    foreach (var e in session.Events)
+                                    {
+                                        string verdict = e.Kind == SkirmishEventKind.MechHit ? "맞음" : e.Kind == SkirmishEventKind.GruntBlocked ? "막음"
+                                            : e.Kind == SkirmishEventKind.GruntPerfectBlock ? "쳐냄" : e.Kind == SkirmishEventKind.GruntWhiffed ? "헛침"
+                                            : e.Kind == SkirmishEventKind.ThrustPassed ? "지나침" : null;
+                                        if (verdict == null) continue;
+                                        var boss = session.Boss;
+                                        string ruled = boss != null && session.ContactRules ? $"{boss.LastTouch} {boss.LastTouchPart}" : "-";
+                                        rows.Add($"{a}	{mode}	{distance:0.0}m	{guardText}	{first ?? "안 닿음"}	{verdict}	{ruled}");
+                                        verdicts++; first = null;
+                                        if (shoot)
+                                        {
+                                            foreach (var hb in Object.FindObjectsByType<HitBody>(FindObjectsSortMode.None)) hb.ShowBoxes = true;
+                                            var mid = (st.mech + st.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                            var eye = mid + facing * new Vector3(Mathf.Max(62f, Vector3.Distance(st.mech, st.gruntPosition) * 1.45f), 6f, 0f);
+                                            Pilot(false);
+                                            Look(eye, mid);
+                                            Hud(SkirmishSeat.Mech, true);
+                                            string modeName = mode == "막기" ? "guard" : mode == "쳐내기" ? "parry" : "open";
+                                            Shot($"strips/contacts/{a}-{modeName}-{verdicts}", eye, mid, 50f);
+                                        }
+                                    }
+                                }
+                                if (verdicts == 0) rows.Add($"{a}	{mode}	판정이 안 남");
+                                surveyMode = null;
+                            }
+                        File.WriteAllLines(folder + "/strips/contacts" + (touchRules ? "" : "-timer") + ".txt", rows);
+                    }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
@@ -1472,6 +1583,7 @@ namespace Anseong.EditorTools
                             else if (which == "finale") FinaleStrip();
                             else if (which == "act2") Act2Strip();
                             else if (which == "burst") BurstStrip();
+                            else if (which == "contacts") ContactSurvey();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }
                             else if (which == "throwhit") { standOpen = true; Strip("throwhit", GruntAttack.Throw); standOpen = false; }
