@@ -160,6 +160,8 @@ namespace Anseong.MapShowcase.Editor
 
         const string HiddenList = "Assets/MapShowcase/Lighting/SC_ArenaHidden.txt";
         const string ReplacedHolder = "SC_Replaced";
+        /// 이보다 동쪽은 등장 영상의 기준 사진(스토리보드)에 찍히는 곳이다. 거기 있는 것은 사진과 달라지지 않게 그대로 둔다.
+        public const float StoryEast = 150f;
 
         static GameObject CloneProp(string name, Transform holder, Vector3 position, float yaw, bool solid)
         {
@@ -195,7 +197,7 @@ namespace Anseong.MapShowcase.Editor
             }
             var holder = new GameObject(ReplacedHolder).transform;
             var hidden = new List<string>();
-            var lamps = new List<Vector3>();
+            var lamps = new List<Vector3>(); var loops = new List<Transform>();
             string[] pipeNames = { "Integration western process return", "Integration eastern process supply", "Integration utility trestle", "Integration branch saddle",
                 "Integration plant utility branch", "Integration isolated process pipe end" };
             int nPipe = 0, nSteel = 0;
@@ -203,11 +205,38 @@ namespace Anseong.MapShowcase.Editor
             {
                 string n = t.name; bool hide = false;
                 if (n == "Z3C burned supply truck") hide = true;
-                else if (n.StartsWith("broken service lamp")) { hide = true; var r = t.GetComponentInChildren<Renderer>(); if (r != null) lamps.Add(new Vector3(r.bounds.center.x, 0f, r.bounds.center.z)); }
+                else if (n.StartsWith("broken service lamp")) { var r = t.GetComponentInChildren<Renderer>(); if (r != null && r.bounds.center.x < StoryEast) { hide = true; lamps.Add(new Vector3(r.bounds.center.x, 0f, r.bounds.center.z)); } }
                 else if (n.StartsWith("fallen buckled steel")) { hide = true; nSteel++; }
-                else if (pipeNames.Any(k => n.StartsWith(k))) { hide = true; nPipe++; }
+                else if (pipeNames.Any(k => n.StartsWith(k)))
+                {
+                    var r = t.GetComponent<Renderer>(); if (r == null) continue;
+                    // 맵을 한 바퀴 도는 한 덩어리 배관은 끄고, 영상 구도에 찍히는 동쪽 부분만 잘라 그대로 남긴다
+                    if (n.StartsWith("Integration western process return")) { hide = true; loops.Add(t); }
+                    else if (r.bounds.center.x < StoryEast) hide = true;
+                    if (hide) nPipe++;
+                }
                 if (!hide) continue;
                 hidden.Add(GlobalObjectId.GetGlobalObjectIdSlow(t.gameObject).ToString());
+            }
+            int kept = 0;
+            foreach (var loop in loops)
+            {
+                var mf = loop.GetComponent<MeshFilter>(); var src = mf != null ? mf.sharedMesh : null;
+                if (src == null || !src.isReadable) { Debug.LogWarning("[Arena] 배관 메쉬를 읽을 수 없습니다: " + loop.name); continue; }
+                var l2w = loop.localToWorldMatrix; var vs = src.vertices; var east = new bool[vs.Length];
+                for (int i = 0; i < vs.Length; i++) east[i] = l2w.MultiplyPoint3x4(vs[i]).x > StoryEast;
+                var cut = Object.Instantiate(src);
+                for (int sub = 0; sub < src.subMeshCount; sub++)
+                {
+                    var tri = src.GetTriangles(sub); var keep = new List<int>();
+                    for (int i = 0; i < tri.Length; i += 3) if (east[tri[i]] && east[tri[i + 1]] && east[tri[i + 2]]) { keep.Add(tri[i]); keep.Add(tri[i + 1]); keep.Add(tri[i + 2]); }
+                    cut.SetTriangles(keep, sub);
+                }
+                cut.RecalculateBounds();
+                var piece = Piece("Thin pipe east " + kept, holder, SavedMesh("SC_ThinPipeEast_" + kept, cut), null);
+                piece.GetComponent<MeshRenderer>().sharedMaterials = loop.GetComponent<Renderer>().sharedMaterials;
+                piece.transform.SetPositionAndRotation(loop.position, loop.rotation); piece.transform.localScale = loop.lossyScale;
+                kept++;
             }
             // 끄는 것은 다 모은 뒤에(찾는 도중에 끄면 자식이 빠진다)
             {
@@ -223,9 +252,9 @@ namespace Anseong.MapShowcase.Editor
             CloneProp("Prop_DumpTruck", holder, new Vector3(30f, 0.02f, 656f), 80f, true);
             foreach (var at in lamps) CloneProp("Prop_LightMast", holder, at, 90f, true);
             int bridges = 0;
-            foreach (float z in new[] { 540f, 570f, 715f, 745f, 775f }) { CloneProp("Prop_PipeBridge", holder, new Vector3(245f, 0.02f, z), 0f, false); bridges++; }
-            foreach (float z in new[] { 495f, 525f, 555f, 585f, 675f, 705f, 735f, 765f }) { CloneProp("Prop_PipeBridge", holder, new Vector3(-210f, 0.02f, z), 0f, false); bridges++; }
-            for (float x = -195f; x <= 231f; x += 30f) { CloneProp("Prop_PipeBridge", holder, new Vector3(x, 0.02f, 800f), 90f, false); bridges++; }
+            // 배관 다리는 영상 구도에 안 찍히는 서쪽에만: 서쪽 줄은 끊김 없이, 북쪽 줄은 X 135까지(그 동쪽은 원래의 가는 배관)
+            for (float z = 495f; z <= 796f; z += 30f) { CloneProp("Prop_PipeBridge", holder, new Vector3(-210f, 0.02f, z), 0f, false); bridges++; }
+            for (float x = -195f; x <= 136f; x += 30f) { CloneProp("Prop_PipeBridge", holder, new Vector3(x, 0.02f, 800f), 90f, false); bridges++; }
             Debug.Log($"[Arena] REPLACED lumps: pipe pieces off {nPipe}, steel off {nSteel}, lamps {lamps.Count}, pipe bridges {bridges}, hidden {hidden.Count}");
         }
 
@@ -423,6 +452,8 @@ namespace Anseong.MapShowcase.Editor
         }
 
         /// <summary>격납고 자리와 걸어 나오는 길(문에서 로봇 자리까지, 폭 30)에 서 있는 것을 끈다. 끈 것의 이름을 적는다.</summary>
+        static Rect clearExtra;
+
         static void ClearSortieLane()
         {
             var off = new List<GameObject>();
@@ -433,8 +464,11 @@ namespace Anseong.MapShowcase.Editor
                 var root = r.transform.root.name;
                 if (root == ArenaHolder || root == ReplacedHolder || root == "SC_Ground" || root == "SC_Forecourt") continue;
                 var b = r.bounds;
-                if (b.max.y < 0.6f || b.size.x > 60f || b.size.z > 60f || !Inside(b.center)) continue;
+                if (b.max.y < 0.6f || b.size.x > 60f || b.size.z > 60f) continue;
+                bool underChimney = clearExtra.Contains(new Vector2(b.center.x, b.center.z));
+                if (!Inside(b.center) && !underChimney) continue;
                 var lod = r.GetComponentInParent<LODGroup>();
+                if (!underChimney && b.center.x > 50f && b.max.y < 2f) continue;   // 영상 구도에 찍히는 도로 위 승용차는 둔다(로봇이 넘어 다닌다)
                 var thing = lod != null ? lod.gameObject : r.gameObject;
                 if (!off.Contains(thing)) { off.Add(thing); Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] cleared {0} at X {1:0} Z {2:0}", Path(thing.transform), b.center.x, b.center.z)); }
             }
@@ -444,6 +478,11 @@ namespace Anseong.MapShowcase.Editor
                 var p = l.transform.position;
                 if (p.x > DoorX - 70f && p.x < DoorX + 2f && Mathf.Abs(p.z - ShowcaseForecourt.Robot.z) < 36f && !off.Contains(l.gameObject)) { off.Add(l.gameObject); Debug.Log("[Arena] light off " + Path(l.transform)); }
             }
+            // 같은 모양의 연기 기둥이 남서쪽에 나란히 서 있어 복사한 티가 났다. 영상 구도에 안 찍히는 둘을 끈다
+            var fires = GameObject.Find("SC_Fires");
+            if (fires != null) foreach (Transform f in fires.transform)
+                foreach (var at in new[] { new Vector2(-280f, 400f), new Vector2(-150f, 190f) })
+                    if (f.gameObject.activeSelf && Vector2.Distance(new Vector2(f.position.x, f.position.z), at) < 5f) { off.Add(f.gameObject); Debug.Log("[Arena] fire off at " + at); }
             Hide(ClearedList, off);
         }
 
@@ -455,11 +494,13 @@ namespace Anseong.MapShowcase.Editor
             var holder = new GameObject(ArenaHolder);
             var parts = holder.AddComponent<ArenaParts>();
             SortieHangar(holder.transform, parts);
+            FallingCrane(holder.transform, parts);
             ClearSortieLane();
             ThrowPipes(holder.transform, parts);
             ThrowChunks(holder.transform, parts);
-            FallingCrane(holder.transform, parts);
             SwordScar(holder.transform, parts);
+            var fires = GameObject.Find("SC_Fires");
+            if (fires != null) foreach (Transform f in fires.transform) Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] fire {0} active {1} at {2} scale {3}", f.name, f.gameObject.activeSelf, f.position.ToString("F0"), f.localScale.ToString("F1")));
         }
 
         public static void Arena()
@@ -503,14 +544,14 @@ namespace Anseong.MapShowcase.Editor
             Shot($"{folder}/parts-1-pipes-from-robot.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(20f, 10f, 676f), 60);
             Shot($"{folder}/parts-2-pipes-close.jpg", new Vector3(20f, 22f, 640f), new Vector3(20f, 10f, 676f), 60);
             Shot($"{folder}/parts-3-chunks.jpg", new Vector3(215f, 14f, 640f), new Vector3(250f, 4f, 662f), 60);
-            Shot($"{folder}/parts-4-crane-standing.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(210f, 20f, 590f), 70);
+            Shot($"{folder}/parts-4-crane-standing.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(12f, 20f, 595f), 70);
             foreach (var f in new[] { 0.35f, 0.7f, 1f })
             {
                 parts.crane.Fallen = f;
-                Shot($"{folder}/parts-5-crane-fallen{Mathf.RoundToInt(f * 100):000}.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(210f, 20f, 600f), 70);
+                Shot($"{folder}/parts-5-crane-fallen{Mathf.RoundToInt(f * 100):000}.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(12f, 14f, 605f), 70);
             }
-            Shot($"{folder}/parts-6-crane-fallen-from-east.jpg", new Vector3(262f, 30f, 650f), new Vector3(200f, 10f, 615f), 70);
-            Shot($"{folder}/parts-6b-crane-fallen-high.jpg", new Vector3(210f, 120f, 520f), new Vector3(210f, 0f, 625f), 60);
+            Shot($"{folder}/parts-6-crane-fallen-from-east.jpg", new Vector3(-18f, 30f, 632f), new Vector3(30f, 8f, 612f), 80);
+            Shot($"{folder}/parts-6b-crane-fallen-high.jpg", new Vector3(12f, 120f, 520f), new Vector3(12f, 0f, 625f), 60);
             parts.crane.Fallen = 0f;
             parts.PlaceScar(new Vector3(118f, 0f, 640f), new Vector3(1f, 0f, 0.4f));
             parts.PlaceScar(new Vector3(135f, 0f, 622f), new Vector3(0.3f, 0f, 1f), 28f);
@@ -557,7 +598,8 @@ namespace Anseong.MapShowcase.Editor
         {
             const float z = 676f;
             float top = 11f;
-            foreach (float x in new[] { 5f, 35f })
+            // 영상의 "끝-마주-섬" 구도(111, 570에서 북쪽을 봄)는 이 줄에서 X 14보다 동쪽을 찍는다. 그 밖(서쪽)에 둔다
+            foreach (float x in new[] { -40f, -10f })
             {
                 var bridge = CloneProp("Prop_PipeBridge", holder, new Vector3(x, 0.02f, z), 90f, false);
                 if (bridge != null) { bridge.name = "Pipe bridge (west yard)"; top = BoundsOf(bridge).max.y; }
@@ -579,7 +621,7 @@ namespace Anseong.MapShowcase.Editor
             if (library != null) materials = materials.Select(_ => library).ToArray();
             const float length = 18f, thick = 1.6f;
             var list = new List<Transform>();
-            var places = new[] { new Vector3(-3f, 0f, z - 1.6f), new Vector3(19f, 0f, z - 1.6f), new Vector3(41f, 0f, z - 1.6f), new Vector3(8f, 0f, z + 1.6f), new Vector3(31f, 0f, z + 1.6f) };
+            var places = new[] { new Vector3(-48f, 0f, z - 1.6f), new Vector3(-26f, 0f, z - 1.6f), new Vector3(-4f, 0f, z - 1.6f), new Vector3(-37f, 0f, z + 1.6f), new Vector3(-14f, 0f, z + 1.6f) };
             for (int i = 0; i < places.Length; i++)
             {
                 var pipe = Fitted("Throw pipe " + (i + 1), holder, best, materials, new Vector3(thick, thick, length), true);
@@ -597,7 +639,8 @@ namespace Anseong.MapShowcase.Editor
             var mf = low != null ? low.GetComponentInChildren<MeshFilter>() : null;
             if (mf == null) { Debug.LogError("[Arena] 잔해 모델을 찾지 못했습니다"); return; }
             var materials = mf.GetComponent<Renderer>().sharedMaterials;
-            var places = new[] { new Vector3(243f, 3.2f, 647f), new Vector3(251f, 3.6f, 661f), new Vector3(245f, 3.0f, 675f), new Vector3(257f, 3.4f, 653f) };
+            // 잔해 더미 속에 거의 묻어 둔다(영상 기준 사진의 건물 앞 모습이 달라지지 않게). 게임이 집어 올리면 드러난다
+            var places = new[] { new Vector3(250.5f, 0.6f, 668f), new Vector3(253f, 0.6f, 651f), new Vector3(259f, 1.0f, 660f), new Vector3(267f, 0.8f, 661f) };
             var sizes = new[] { new Vector3(7.5f, 5.6f, 6.6f), new Vector3(6.4f, 6.2f, 7.2f), new Vector3(7f, 5f, 6f), new Vector3(6f, 5.4f, 6.8f) };
             var list = new List<Transform>();
             for (int i = 0; i < places.Length; i++)
@@ -611,26 +654,33 @@ namespace Anseong.MapShowcase.Editor
         }
 
         /// <summary>
-        /// 통로 남쪽에 쓰러지는 크레인 하나. 항만 크레인 모델(높이 41)을 문형 크레인 동쪽에 세운다. 북쪽 발끝을 축으로 통로 쪽(북)으로 눕는다.
+        /// 통로 남쪽에 쓰러지는 굴뚝 하나(게임에서는 crane 칸). 제철소 굴뚝 모델을 높이 45로 줄여 출격 격납고 동남쪽에 세운다.
+        /// 항만 크레인은 부두에서 먼 마당에 어울리지 않았고 영상 기준 사진에도 찍혔다. 굴뚝은 사진에 안 찍히는 서쪽에 선다.
+        /// 북쪽 밑동을 축으로 통로 쪽(북)으로 눕는다.
         /// </summary>
         static void FallingCrane(Transform holder, ArenaParts parts)
         {
-            float cx = F("-craneX", 210f), north = F("-craneNorth", 590f);
-            var pivot = new GameObject("Arena crane").transform; pivot.SetParent(holder, false);
-            var crane = CloneProp("Prop_HarborCrane", pivot, Vector3.zero, 270f, false);
-            if (crane == null) return;
-            var b = BoundsOf(crane);
-            crane.transform.position += new Vector3(cx - b.center.x, 0.02f - b.min.y, north - b.max.z);
-            b = BoundsOf(crane);
-            crane.transform.SetParent(null, true); pivot.position = new Vector3(cx, 0f, north); crane.transform.SetParent(pivot, true);
-            var shadow = crane.transform.Find("shadow");
+            float cx = F("-craneX", 12f), north = F("-craneNorth", 590f), tall = F("-craneTall", 45f);
+            var pivot = new GameObject("Arena chimney (falls)").transform; pivot.SetParent(holder, false);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{R}/Prefabs/Prop_Chimney.prefab");
+            if (prefab == null) { Debug.LogError("[Arena] 굴뚝 모델을 찾지 못했습니다"); return; }
+            var stack = Object.Instantiate(prefab); stack.name = "Chimney";
+            foreach (var c in stack.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            stack.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            var b = BoundsOf(stack);
+            stack.transform.localScale *= tall / b.size.y;
+            b = BoundsOf(stack);
+            stack.transform.position += new Vector3(cx - b.center.x, 0.02f - b.min.y, north - b.max.z);
+            b = BoundsOf(stack);
+            pivot.position = new Vector3(cx, 0f, north); stack.transform.SetParent(pivot, true);
             var toppler = pivot.gameObject.AddComponent<ArenaToppler>();
             var footprint = Rect.MinMaxRect(b.min.x, north, b.max.x, north + b.max.y);
-            toppler.Bind(Quaternion.identity, new Vector3(F("-craneLie", 90f), 0f, 0f), footprint, shadow != null ? new[] { shadow.gameObject } : new GameObject[0]);
-            // 쓰러진 자리의 것은 치운다(깔려서 뚫고 나오지 않게)
-            toppler.Fallen = 1f; var lying = BoundsOf(crane); toppler.Fallen = 0f;
+            toppler.Bind(Quaternion.identity, new Vector3(F("-craneLie", 90f), 0f, 0f), footprint, new GameObject[0]);
+            toppler.Fallen = 1f; var lying = BoundsOf(stack); toppler.Fallen = 0f;
             parts.crane = toppler;
-            Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] crane standing X {0:0.0}~{1:0.0} Z {2:0.0}~{3:0.0} top {4:0.0}; fallen X {5:0.0}~{6:0.0} Z {7:0.0}~{8:0.0} top {9:0.0}; lane left north of it {10:0.0} (of 66)",
+            // 서 있는 자리와 쓰러질 자리의 소품은 치운다(깔려서 뚫고 나오지 않게)
+            clearExtra = Rect.MinMaxRect(b.min.x - 3f, b.min.z - 3f, b.max.x + 3f, lying.max.z + 3f);
+            Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] chimney standing X {0:0.0}~{1:0.0} Z {2:0.0}~{3:0.0} top {4:0.0}; fallen X {5:0.0}~{6:0.0} Z {7:0.0}~{8:0.0} top {9:0.0}; lane left north of it {10:0.0} (of 66)",
                 b.min.x, b.max.x, b.min.z, b.max.z, b.max.y, lying.min.x, lying.max.x, lying.min.z, lying.max.z, lying.max.y, 666f - lying.max.z));
         }
 

@@ -234,7 +234,7 @@ namespace Anseong.EditorTools
                             {
                                 if (t.name == "Brick hall (blown open)" && mesh != null)
                                     foreach (var filter in t.GetComponentsInChildren<MeshFilter>()) filter.sharedMesh = mesh;
-                                else if (t.name == "Blown hall rubble" || t.name == "Blown hall fire" || t.name.StartsWith("Blown hall inside")) t.gameObject.SetActive(!intact);
+                                else if (t.name == "Blown hall rubble" || t.name == "Blown hall fire" || t.name.StartsWith("Blown hall inside") || t.name.StartsWith("Throw chunk")) t.gameObject.SetActive(!intact);
                             }
                             // 껐다 켠 불은 처음부터 다시 타기 시작한다. 앞으로 돌려 놓는다.
                             if (!intact)
