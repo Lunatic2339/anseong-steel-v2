@@ -30,6 +30,9 @@ namespace Anseong.MapShowcase.Editor
             var ground = new Vector3(r.x, 3f, r.z - 14f);   // take-off beside the robot's foot
             for (int i = 0; i <= 8; i++) pts.Add(Vector3.Lerp(ground, h, i / 8f));
             foreach (var d in new[] { new Vector3(4, 0, 0), new Vector3(-4, 0, 0), new Vector3(0, 4, 0), new Vector3(0, -4, 0), new Vector3(0, 0, 4), new Vector3(0, 0, -4) }) pts.Add(h + d);
+            // the walk out of the sortie hangar and the rest of the lane the fight moves along (1-player plan of 2026-12-05)
+            for (float x = ShowcaseArena.DoorX - ShowcaseArena.StartBehindDoor; x <= 250f; x += 14f) foreach (var dz in new[] { -8f, 8f }) pts.Add(new Vector3(x, 30f, r.z + dz));
+            for (float x = -10f; x <= 250f; x += 40f) foreach (var z in new[] { 606f, 660f }) pts.Add(new Vector3(x, 30f, z));
             return pts;
         }
 
@@ -162,6 +165,7 @@ namespace Anseong.MapShowcase.Editor
             {
                 if (!r.enabled || r.name == "SC_ContactShadow" || r.GetComponent<MeshFilter>() == null || r.GetComponent<MeshFilter>().sharedMesh == null) continue;
                 if (r.sharedMaterials.Any(m => m == null || m.renderQueue >= 2450)) continue;   // cut-out and see-through surfaces are left alone
+                if (r.transform.root.name == "SC_Arena") continue;   // the game moves these (shutter, thrown pipes and chunks, the crane that falls)
                 cands.Add(r);
             }
             var seen = Seen(cands);

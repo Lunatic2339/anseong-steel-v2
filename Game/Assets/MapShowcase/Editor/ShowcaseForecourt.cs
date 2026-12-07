@@ -28,7 +28,16 @@ namespace Anseong.MapShowcase.Editor
             var p = new Vector2(x, z);
             float d = Mathf.Min((p - new Vector2(Robot.x, Robot.z)).magnitude, (p - new Vector2(Boss.x, Boss.z)).magnitude) - ClearRadius;
             float dx = Mathf.Max(Boss.x - x, 0, x - (Boss.x + RoadEast)), dz = Mathf.Max(Mathf.Abs(z - Boss.z) - RoadHalfWidth, 0);
-            return Mathf.Min(d, Mathf.Sqrt(dx * dx + dz * dz));
+            return Mathf.Min(Mathf.Min(d, Mathf.Sqrt(dx * dx + dz * dz)), SortieClearDistance(x, z));
+        }
+
+        /// The sortie hangar (door at X -20, facing east) and the lane the player walks from it to the robot's place: distance to that area.
+        public static float SortieClearDistance(float x, float z)
+        {
+            const float door = -20f, west = -90f, hangarHalf = 36f, laneHalf = 15f;
+            float half = x < door ? hangarHalf : laneHalf;
+            float dx = Mathf.Max(west - x, 0, x - Robot.x), dz = Mathf.Max(Mathf.Abs(z - Robot.z) - half, 0);
+            return Mathf.Sqrt(dx * dx + dz * dz) - (dx <= 0 && dz <= 0 ? Mathf.Min(half - Mathf.Abs(z - Robot.z), Mathf.Min(x - west, Robot.x - x)) : 0);
         }
 
         static float ClearDistance(Bounds b)

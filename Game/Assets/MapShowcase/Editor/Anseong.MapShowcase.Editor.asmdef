@@ -1,5 +1,5 @@
 {
   "name": "Anseong.MapShowcase.Editor",
-  "references": ["Unity.Postprocessing.Runtime"],
+  "references": ["Unity.Postprocessing.Runtime", "Anseong.Runtime"],
   "includePlatforms": ["Editor"]
 }

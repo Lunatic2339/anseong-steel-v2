@@ -6,6 +6,7 @@ using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Anseong.Skirmish;
 
 namespace Anseong.MapShowcase.Editor
 {
@@ -219,7 +220,7 @@ namespace Anseong.MapShowcase.Editor
             File.WriteAllLines(HiddenList, hidden); AssetDatabase.ImportAsset(HiddenList);
 
             // 도로 한가운데 있던 트럭은 걸어 나오는 길 밖(도로 북쪽 가장자리)에 덤프트럭으로
-            CloneProp("Prop_DumpTruck", holder, new Vector3(30f, 0.02f, 651f), 75f, true);
+            CloneProp("Prop_DumpTruck", holder, new Vector3(30f, 0.02f, 656f), 80f, true);
             foreach (var at in lamps) CloneProp("Prop_LightMast", holder, at, 90f, true);
             int bridges = 0;
             foreach (float z in new[] { 540f, 570f, 715f, 745f, 775f }) { CloneProp("Prop_PipeBridge", holder, new Vector3(245f, 0.02f, z), 0f, false); bridges++; }
@@ -255,6 +256,448 @@ namespace Anseong.MapShowcase.Editor
             Shot($"{folder}/{tag}-7-robot-west.jpg", new Vector3(100, 30, 632), new Vector3(-100, 15, 632), 75);
             Shot($"{folder}/{tag}-8-boss-exit.jpg", new Vector3(218, 10, 660), new Vector3(276, 22, 660), 60);
             Debug.Log("[Arena] LUMP SHOTS DONE");
+        }
+
+        // ---------- 출격 격납고, 셔터, 걸어 나오는 길
+
+        const string ArenaHolder = "SC_Arena";
+        const string ClearedList = "Assets/MapShowcase/Lighting/SC_ArenaCleared.txt";
+        const string R = "Assets/MapShowcase";
+        public const float DoorX = -20f;            // 셔터가 있는 자리. 문은 동쪽(+X)을 본다
+        public const float StartBehindDoor = 14f;   // 로봇이 셔터에서 이만큼 안쪽에 서서 시작한다
+
+        static void RestoreHidden(string file)
+        {
+            if (!File.Exists(file)) return;
+            var lines = File.ReadAllLines(file).Where(l => l.Length > 0).ToArray();
+            var ids = new GlobalObjectId[lines.Length];
+            for (int i = 0; i < lines.Length; i++) GlobalObjectId.TryParse(lines[i], out ids[i]);
+            var found = new Object[lines.Length];
+            GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(ids, found);
+            foreach (var o in found) if (o is GameObject g) g.SetActive(true);
+        }
+
+        static void Hide(string file, IEnumerable<GameObject> things)
+        {
+            var list = things.Distinct().ToList();
+            var ids = list.Select(g => GlobalObjectId.GetGlobalObjectIdSlow(g).ToString()).ToList();
+            foreach (var g in list) g.SetActive(false);
+            File.WriteAllLines(file, ids); AssetDatabase.ImportAsset(file);
+        }
+
+        static Material SavedMaterial(string name, Material made)
+        {
+            string path = $"{R}/Materials/{name}.mat";
+            var old = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (old != null) { old.shader = made.shader; old.CopyPropertiesFromMaterial(made); EditorUtility.SetDirty(old); return old; }
+            AssetDatabase.CreateAsset(made, path); return made;
+        }
+
+        static Mesh SavedMesh(string name, Mesh made)
+        {
+            string path = $"{R}/Meshes/{name}.asset";
+            var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (old != null) { old.Clear(); EditorUtility.CopySerialized(made, old); old.name = name; EditorUtility.SetDirty(old); return old; }
+            made.name = name; AssetDatabase.CreateAsset(made, path); return made;
+        }
+
+        class Quads
+        {
+            public List<Vector3> v = new List<Vector3>(); public List<Vector2> uv = new List<Vector2>(); public List<int> t = new List<int>();
+            /// 네 점을 a→b→c→d로 주면 그 차례가 시계 방향으로 보이는 쪽이 앞이다. 그림은 tile 미터에 한 장.
+            public void Add(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float tile)
+            {
+                int i = v.Count; v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+                float w = (b - a).magnitude / tile, h = (d - a).magnitude / tile;
+                uv.Add(new Vector2(0, 0)); uv.Add(new Vector2(w, 0)); uv.Add(new Vector2(w, h)); uv.Add(new Vector2(0, h));
+                t.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+            }
+            public Mesh Build()
+            {
+                var m = new Mesh(); m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+                m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds(); return m;
+            }
+        }
+
+        static GameObject Piece(string name, Transform parent, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name); go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return go;
+        }
+
+        /// <summary>
+        /// 출격 격납고. 영상용 격납고(남쪽, B01)와 같은 모델을 통로 서쪽 도로 위에 문이 동쪽을 보게 하나 더 세운다.
+        /// 겉은 받아 둔 격납고 모델의 껍데기, 안은 받아 둔 공장 벽돌 재질을 어둡게 입힌 벽과 천장, 문에는 값 하나로 오르내리는 셔터.
+        /// 틀(Sortie hangar)의 원점은 셔터 한가운데의 땅이고 +z가 문 밖이다.
+        /// </summary>
+        static void SortieHangar(Transform holder, ArenaParts parts)
+        {
+            var frame = new GameObject("Sortie hangar").transform; frame.SetParent(holder, false);
+            frame.SetPositionAndRotation(new Vector3(DoorX, 0f, ShowcaseForecourt.Robot.z), Quaternion.Euler(0f, 90f, 0f));
+
+            // 겉: 남쪽 격납고의 모델 자리(셔터 기준)를 그대로 옮긴다
+            var source = GameObject.Find("B01_Hangar");
+            var model = source != null ? source.transform.Find("model") : null;
+            var shellMesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{R}/Meshes/B01_Hangar_Shell.asset");
+            var shellMaterial = AssetDatabase.LoadAssetAtPath<Material>($"{R}/Buildings/B01_Hangar/B01_Hangar.mat");
+            if (model == null || shellMesh == null || shellMaterial == null) { Debug.LogError("[Arena] 격납고 모델을 찾지 못했습니다"); return; }
+            var oldDoor = new Vector3(0f, 0f, 3.3f);
+            var shell = Piece("Sortie hangar shell", frame, shellMesh, shellMaterial);
+            shell.transform.localPosition = model.position - oldDoor; shell.transform.localRotation = model.rotation; shell.transform.localScale = model.lossyScale;
+
+            // 안: 안쪽을 보는 벽·천장·문틀. 안쪽 치수는 남쪽 격납고의 안(폭 60, 깊이 56, 높이 48)과 같다
+            const float half = 29.6f, front = -2.3f, back = -58f, top = 47.5f, doorHalf = 12.5f, doorTop = 37.5f, tile = 9f;
+            var brick = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/ExternalReferenceCandidate/Materials/SOURCE_modular_factory_facade__modular_factory_facade_brick.mat");
+            var trim = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/ExternalReferenceCandidate/Materials/SOURCE_modular_factory_facade__modular_factory_facade_trim_01.mat");
+            float dim = F("-hangarDim", 0.42f);
+            Material Dark(string name, Material from, float k)
+            {
+                var m = new Material(from != null ? from : new Material(Shader.Find("Standard")));
+                m.color = new Color(k, k, k); m.SetFloat("_Glossiness", 0.15f);
+                if (m.HasProperty("_GlossMapScale")) m.SetFloat("_GlossMapScale", 0.2f);
+                return SavedMaterial(name, m);
+            }
+            var wallMaterial = Dark("SC_HangarInsideWall", brick, dim);
+            var roofMaterial = Dark("SC_HangarInsideRoof", trim, dim * 0.7f);
+            var walls = new Quads();
+            // 뒤벽, 왼벽(-x), 오른벽(+x): 안에서 보이게
+            walls.Add(new Vector3(-half, 0, back), new Vector3(half, 0, back), new Vector3(half, top, back), new Vector3(-half, top, back), tile);
+            walls.Add(new Vector3(-half, 0, front), new Vector3(-half, 0, back), new Vector3(-half, top, back), new Vector3(-half, top, front), tile);
+            walls.Add(new Vector3(half, 0, back), new Vector3(half, 0, front), new Vector3(half, top, front), new Vector3(half, top, back), tile);
+            // 앞벽(문 양옆과 문 위)
+            walls.Add(new Vector3(half, 0, front), new Vector3(doorHalf, 0, front), new Vector3(doorHalf, top, front), new Vector3(half, top, front), tile);
+            walls.Add(new Vector3(-doorHalf, 0, front), new Vector3(-half, 0, front), new Vector3(-half, top, front), new Vector3(-doorHalf, top, front), tile);
+            walls.Add(new Vector3(doorHalf, doorTop, front), new Vector3(-doorHalf, doorTop, front), new Vector3(-doorHalf, top, front), new Vector3(doorHalf, top, front), tile);
+            // 문틀의 안쪽 면(벽 두께 2.3)
+            walls.Add(new Vector3(doorHalf, 0, front), new Vector3(doorHalf, 0, 0.6f), new Vector3(doorHalf, doorTop, 0.6f), new Vector3(doorHalf, doorTop, front), tile);
+            walls.Add(new Vector3(-doorHalf, 0, 0.6f), new Vector3(-doorHalf, 0, front), new Vector3(-doorHalf, doorTop, front), new Vector3(-doorHalf, doorTop, 0.6f), tile);
+            walls.Add(new Vector3(-doorHalf, doorTop, front), new Vector3(doorHalf, doorTop, front), new Vector3(doorHalf, doorTop, 0.6f), new Vector3(-doorHalf, doorTop, 0.6f), tile);
+            Piece("Sortie hangar inside walls", frame, SavedMesh("SC_SortieHangar_Walls", walls.Build()), wallMaterial);
+            var roof = new Quads();
+            roof.Add(new Vector3(-half, top, front), new Vector3(-half, top, back), new Vector3(half, top, back), new Vector3(half, top, front), tile);
+            Piece("Sortie hangar inside roof", frame, SavedMesh("SC_SortieHangar_Roof", roof.Build()), roofMaterial);
+
+            // 셔터
+            var shutter = new GameObject("Arena shutter").transform; shutter.SetParent(frame, false);
+            var steel = new Material(Shader.Find("Standard")) { color = new Color(0.16f, 0.17f, 0.18f) };
+            steel.SetFloat("_Metallic", 0.7f); steel.SetFloat("_Glossiness", 0.4f);
+            steel = SavedMaterial("SC_ShutterSteel", steel);
+            void Bar(string name, Vector3 centre, Vector3 size)
+            {
+                var bar = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.DestroyImmediate(bar.GetComponent<Collider>());
+                bar.name = name; bar.transform.SetParent(shutter, false); bar.transform.localPosition = centre; bar.transform.localScale = size;
+                bar.GetComponent<Renderer>().sharedMaterial = steel;
+            }
+            const float width = 25f;
+            Bar("Guide rail left", new Vector3(-width * 0.5f - 0.3f, doorTop * 0.5f, 0f), new Vector3(0.9f, doorTop, 1.1f));
+            Bar("Guide rail right", new Vector3(width * 0.5f + 0.3f, doorTop * 0.5f, 0f), new Vector3(0.9f, doorTop, 1.1f));
+            Bar("Roll housing", new Vector3(0f, doorTop + 1.1f, 0f), new Vector3(width + 2.4f, 2.6f, 2.6f));
+            var garage = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/ExternalReferenceCandidate/Materials/SOURCE_modular_factory_facade__modular_factory_facade_garage.mat");
+            var sheetMaterial = new Material(garage != null ? garage : steel);
+            // 금속성이 높으면 흐린 하늘 아래에서 거의 검게 나온다
+            sheetMaterial.SetTexture("_MetallicGlossMap", null); sheetMaterial.DisableKeyword("_METALLICGLOSSMAP");
+            sheetMaterial.SetFloat("_Metallic", 0.1f); sheetMaterial.SetFloat("_Glossiness", 0.3f);
+            sheetMaterial = SavedMaterial("SC_Shutter", sheetMaterial);
+            var curtain = new GameObject("Shutter curtain"); curtain.transform.SetParent(shutter, false);
+            var sheetInside = new Material(sheetMaterial); sheetInside.color = new Color(dim * 0.8f, dim * 0.8f, dim * 0.8f);
+            sheetInside = SavedMaterial("SC_ShutterInside", sheetInside);
+            var curtainFilter = curtain.AddComponent<MeshFilter>(); curtain.AddComponent<MeshRenderer>().sharedMaterials = new[] { sheetMaterial, sheetInside };
+            // 문으로 들어오는 빛: 문 위 안쪽에서 격납고 바닥과 로봇 앞을 비춘다. 셔터가 열린 만큼 밝아진다
+            var lampObject = new GameObject("Door daylight"); lampObject.transform.SetParent(shutter, false);
+            lampObject.transform.localPosition = new Vector3(0f, doorTop - 2f, -1f);
+            lampObject.transform.localRotation = Quaternion.LookRotation(new Vector3(0f, -doorTop + 6f, -30f));
+            var lamp = lampObject.AddComponent<Light>(); lamp.type = LightType.Spot; lamp.spotAngle = 110f; lamp.innerSpotAngle = 60f; lamp.range = 90f;
+            lamp.color = new Color(0.86f, 0.9f, 1f); lamp.shadows = LightShadows.None; lamp.renderMode = LightRenderMode.ForcePixel;
+            var control = shutter.gameObject.AddComponent<ArenaShutter>();
+            control.Bind(curtainFilter, new[] { lamp }, F("-doorLight", 1.6f), width, doorTop);
+            control.Open = 0f;
+
+            var start = new GameObject("Robot start").transform; start.SetParent(frame, false); start.localPosition = new Vector3(0f, 0f, -StartBehindDoor);
+            var door = new GameObject("Hangar door").transform; door.SetParent(frame, false);
+            parts.robotStart = start; parts.hangarDoor = door; parts.shutter = control;
+            var b = shell.GetComponent<Renderer>().bounds;
+            Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] sortie hangar X {0:0.0}~{1:0.0} Z {2:0.0}~{3:0.0} top {4:0.0}; door X {5}; robot start {6} faces +X; walk to robot place {7:0.0}",
+                b.min.x, b.max.x, b.min.z, b.max.z, b.max.y, DoorX, start.position, ShowcaseForecourt.Robot.x - start.position.x));
+        }
+
+        /// <summary>격납고 자리와 걸어 나오는 길(문에서 로봇 자리까지, 폭 30)에 서 있는 것을 끈다. 끈 것의 이름을 적는다.</summary>
+        static void ClearSortieLane()
+        {
+            var off = new List<GameObject>();
+            bool Inside(Vector3 c) { return ShowcaseForecourt.SortieClearDistance(c.x, c.z) <= 0f; }
+            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (r is ParticleSystemRenderer) continue;
+                var root = r.transform.root.name;
+                if (root == ArenaHolder || root == ReplacedHolder || root == "SC_Ground" || root == "SC_Forecourt") continue;
+                var b = r.bounds;
+                if (b.max.y < 0.6f || b.size.x > 60f || b.size.z > 60f || !Inside(b.center)) continue;
+                var lod = r.GetComponentInParent<LODGroup>();
+                var thing = lod != null ? lod.gameObject : r.gameObject;
+                if (!off.Contains(thing)) { off.Add(thing); Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] cleared {0} at X {1:0} Z {2:0}", Path(thing.transform), b.center.x, b.center.z)); }
+            }
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (l.type == LightType.Directional || l.transform.root.name == ArenaHolder) continue;
+                var p = l.transform.position;
+                if (p.x > DoorX - 70f && p.x < DoorX + 2f && Mathf.Abs(p.z - ShowcaseForecourt.Robot.z) < 36f && !off.Contains(l.gameObject)) { off.Add(l.gameObject); Debug.Log("[Arena] light off " + Path(l.transform)); }
+            }
+            Hide(ClearedList, off);
+        }
+
+        /// <summary>싸움터에서 게임이 쓰는 것들을 다시 만든다(지난번 것을 지우고). 열려 있는 장면에.</summary>
+        public static void ArenaOpen()
+        {
+            var old = GameObject.Find(ArenaHolder); if (old != null) Object.DestroyImmediate(old);
+            RestoreHidden(ClearedList);
+            var holder = new GameObject(ArenaHolder);
+            var parts = holder.AddComponent<ArenaParts>();
+            SortieHangar(holder.transform, parts);
+            ClearSortieLane();
+            ThrowPipes(holder.transform, parts);
+            ThrowChunks(holder.transform, parts);
+            FallingCrane(holder.transform, parts);
+            SwordScar(holder.transform, parts);
+        }
+
+        public static void Arena()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            ReplaceLumpsOpen();
+            ArenaOpen();
+            ShowcasePerf.ApplyOpen();
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene); AssetDatabase.SaveAssets();
+            Debug.Log("[Arena] ARENA SAVED");
+        }
+
+        /// <summary>조종석 눈높이에서 출격 장면을 찍는다. -out 폴더</summary>
+        public static void ArenaShots()
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            ShowcaseForecourt.HideReviewRoots();
+            string folder = ShowcaseCapture.Arg("-out", "Logs/arena");
+            Directory.CreateDirectory(folder);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);
+            var parts = Object.FindAnyObjectByType<ArenaParts>();
+            var start = parts.robotStart.position; var eye = start + Vector3.up * ShowcaseForecourt.EyeHeight; var ahead = eye + new Vector3(200f, -8f, 0f);
+            foreach (var open in new[] { 0f, 0.15f, 0.4f, 0.7f, 1f })
+            {
+                parts.shutter.Open = open;
+                Shot($"{folder}/sortie-1-cockpit-open{Mathf.RoundToInt(open * 100):000}.jpg", eye, ahead, 80);
+            }
+            Shot($"{folder}/sortie-2-cockpit-left.jpg", eye, eye + new Vector3(30f, -5f, 60f), 80);
+            Shot($"{folder}/sortie-3-at-door.jpg", new Vector3(DoorX + 2f, 30f, start.z), new Vector3(DoorX + 200f, 22f, start.z), 80);
+            Shot($"{folder}/sortie-4-halfway.jpg", new Vector3(40f, 30f, start.z), new Vector3(240f, 22f, start.z + 6f), 80);
+            Shot($"{folder}/sortie-5-arrived.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(280f, 20f, 640f), 80);
+            Shot($"{folder}/sortie-6-look-back.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(DoorX - 20f, 20f, start.z), 60);
+            parts.shutter.Open = 0.5f;
+            Shot($"{folder}/sortie-7-outside-half.jpg", new Vector3(45f, 14f, 600f), new Vector3(DoorX, 20f, start.z), 60);
+            parts.shutter.Open = 0f;
+            Shot($"{folder}/sortie-8-outside-closed.jpg", new Vector3(60f, 40f, 560f), new Vector3(DoorX - 20f, 15f, start.z), 60);
+            Shot($"{folder}/sortie-8b-north-side.jpg", new Vector3(20f, 30f, 720f), new Vector3(DoorX - 30f, 20f, start.z), 60);
+            TopView(folder + "/sortie-9-top.png", 25f, 630f, 200f);
+            // 보스가 쓰는 것
+            Shot($"{folder}/parts-1-pipes-from-robot.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(20f, 10f, 676f), 60);
+            Shot($"{folder}/parts-2-pipes-close.jpg", new Vector3(20f, 22f, 640f), new Vector3(20f, 10f, 676f), 60);
+            Shot($"{folder}/parts-3-chunks.jpg", new Vector3(215f, 14f, 640f), new Vector3(250f, 4f, 662f), 60);
+            Shot($"{folder}/parts-4-crane-standing.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(210f, 20f, 590f), 70);
+            foreach (var f in new[] { 0.35f, 0.7f, 1f })
+            {
+                parts.crane.Fallen = f;
+                Shot($"{folder}/parts-5-crane-fallen{Mathf.RoundToInt(f * 100):000}.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(210f, 20f, 600f), 70);
+            }
+            Shot($"{folder}/parts-6-crane-fallen-from-east.jpg", new Vector3(262f, 30f, 650f), new Vector3(200f, 10f, 615f), 70);
+            Shot($"{folder}/parts-6b-crane-fallen-high.jpg", new Vector3(210f, 120f, 520f), new Vector3(210f, 0f, 625f), 60);
+            parts.crane.Fallen = 0f;
+            parts.PlaceScar(new Vector3(118f, 0f, 640f), new Vector3(1f, 0f, 0.4f));
+            parts.PlaceScar(new Vector3(135f, 0f, 622f), new Vector3(0.3f, 0f, 1f), 28f);
+            Shot($"{folder}/parts-7-scar-from-robot.jpg", ShowcaseForecourt.Robot + Vector3.up * 30f, new Vector3(126f, 0f, 632f), 60);
+            Shot($"{folder}/parts-8-scar-close.jpg", new Vector3(104f, 9f, 630f), new Vector3(120f, 0f, 641f), 55);
+            Debug.Log("[Arena] ARENA SHOTS DONE");
+        }
+
+        // ---------- 보스가 쓰는 것
+
+        static Bounds BoundsOf(GameObject go)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>().Where(r => r.name != "SC_ContactShadow").ToArray();
+            var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); return b;
+        }
+
+        /// <summary>mesh를 길이 방향이 z가 되게 눕히고 size에 맞춰 늘려, 가운데가 원점인 물건으로 만든다.</summary>
+        static GameObject Fitted(string name, Transform parent, Mesh mesh, Material[] materials, Vector3 size, bool longestToZ)
+        {
+            var wrap = new GameObject(name); wrap.transform.SetParent(parent, false);
+            var body = new GameObject("model"); body.transform.SetParent(wrap.transform, false);
+            body.AddComponent<MeshFilter>().sharedMesh = mesh; body.AddComponent<MeshRenderer>().sharedMaterials = materials;
+            var b = mesh.bounds; var rot = Quaternion.identity;
+            if (longestToZ)
+            {
+                if (b.size.x >= b.size.y && b.size.x >= b.size.z) rot = Quaternion.Euler(0f, -90f, 0f);
+                else if (b.size.y >= b.size.x && b.size.y >= b.size.z) rot = Quaternion.Euler(90f, 0f, 0f);
+            }
+            // 돌린 뒤의 크기: 축이 바뀐다
+            var turned = rot * b.size; turned = new Vector3(Mathf.Abs(turned.x), Mathf.Abs(turned.y), Mathf.Abs(turned.z));
+            var want = new Vector3(size.x / turned.x, size.y / turned.y, size.z / turned.z);
+            // body의 축척은 mesh의 축 기준이므로 되돌려 넣는다
+            var inMesh = Quaternion.Inverse(rot) * want; inMesh = new Vector3(Mathf.Abs(inMesh.x), Mathf.Abs(inMesh.y), Mathf.Abs(inMesh.z));
+            body.transform.localRotation = rot; body.transform.localScale = inMesh;
+            body.transform.localPosition = -(rot * Vector3.Scale(b.center, inMesh));
+            return wrap;
+        }
+
+        /// <summary>
+        /// 서쪽 마당 북쪽 가장자리(통로 바로 밖, Z 672~680)에 배관 다리 두 칸을 세우고, 그 위에 뜯어 던질 파이프 다섯을 따로 얹는다.
+        /// 파이프는 받아 둔 공장 배관 모델(곧은 조각)을 길이 18, 굵기 1.6으로 늘린 것이다. 축은 z, 원점은 가운데.
+        /// </summary>
+        static void ThrowPipes(Transform holder, ArenaParts parts)
+        {
+            const float z = 676f;
+            float top = 11f;
+            foreach (float x in new[] { 5f, 35f })
+            {
+                var bridge = CloneProp("Prop_PipeBridge", holder, new Vector3(x, 0.02f, z), 90f, false);
+                if (bridge != null) { bridge.name = "Pipe bridge (west yard)"; top = BoundsOf(bridge).max.y; }
+            }
+            Mesh best = null; Material[] materials = null; float bestRatio = 0f; string bestName = "";
+            foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/ThirdParty/AcquiredModels/modular_industrial_pipes_01" }))
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                foreach (var mf in model.GetComponentsInChildren<MeshFilter>())
+                {
+                    var sz = mf.sharedMesh.bounds.size; float longest = Mathf.Max(sz.x, sz.y, sz.z), second = sz.x + sz.y + sz.z - longest - Mathf.Min(sz.x, sz.y, sz.z);
+                    float ratio = longest / Mathf.Max(second, 0.001f);
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] pipe model {0} size {1} ratio {2:0.0}", model.name, sz.ToString("F2"), ratio));
+                    if (ratio > bestRatio) { bestRatio = ratio; best = mf.sharedMesh; materials = mf.GetComponent<Renderer>().sharedMaterials; bestName = model.name; }
+                }
+            }
+            if (best == null) { Debug.LogError("[Arena] 배관 모델을 찾지 못했습니다"); return; }
+            var library = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/Materials/Acquired_modular_industrial_pipes_01_group01.mat");
+            if (library != null) materials = materials.Select(_ => library).ToArray();
+            const float length = 18f, thick = 1.6f;
+            var list = new List<Transform>();
+            var places = new[] { new Vector3(-3f, 0f, z - 1.6f), new Vector3(19f, 0f, z - 1.6f), new Vector3(41f, 0f, z - 1.6f), new Vector3(8f, 0f, z + 1.6f), new Vector3(31f, 0f, z + 1.6f) };
+            for (int i = 0; i < places.Length; i++)
+            {
+                var pipe = Fitted("Throw pipe " + (i + 1), holder, best, materials, new Vector3(thick, thick, length), true);
+                pipe.transform.SetPositionAndRotation(new Vector3(places[i].x, top + thick * 0.5f, places[i].z), Quaternion.Euler(0f, 90f, 0f));
+                list.Add(pipe.transform);
+            }
+            parts.pipes = list.ToArray();
+            Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] pipes {0} from {1} on bridge top {2:0.0}: {3}", list.Count, bestName, top, string.Join(" ", list.Select(t => t.position.ToString("F1")))));
+        }
+
+        /// <summary>벽돌 건물 앞 잔해 위에 집어 던질 쇳덩이 넷. 받아 둔 잔해 더미 모델(가벼운 것)을 지름 7쯤의 덩어리로 뭉친 것. 원점은 가운데.</summary>
+        static void ThrowChunks(Transform holder, ArenaParts parts)
+        {
+            var low = AssetDatabase.LoadAssetAtPath<GameObject>($"{R}/Prefabs/Prop_Wreckage_Low.prefab");
+            var mf = low != null ? low.GetComponentInChildren<MeshFilter>() : null;
+            if (mf == null) { Debug.LogError("[Arena] 잔해 모델을 찾지 못했습니다"); return; }
+            var materials = mf.GetComponent<Renderer>().sharedMaterials;
+            var places = new[] { new Vector3(243f, 3.2f, 647f), new Vector3(251f, 3.6f, 661f), new Vector3(245f, 3.0f, 675f), new Vector3(257f, 3.4f, 653f) };
+            var sizes = new[] { new Vector3(7.5f, 5.6f, 6.6f), new Vector3(6.4f, 6.2f, 7.2f), new Vector3(7f, 5f, 6f), new Vector3(6f, 5.4f, 6.8f) };
+            var list = new List<Transform>();
+            for (int i = 0; i < places.Length; i++)
+            {
+                var chunk = Fitted("Throw chunk " + (i + 1), holder, mf.sharedMesh, materials, sizes[i], false);
+                chunk.transform.SetPositionAndRotation(places[i], Quaternion.Euler(i * 23f - 20f, i * 77f, i * 31f - 30f));
+                list.Add(chunk.transform);
+            }
+            parts.chunks = list.ToArray();
+            Debug.Log("[Arena] chunks " + string.Join(" ", list.Select(t => t.position.ToString("F1"))));
+        }
+
+        /// <summary>
+        /// 통로 남쪽에 쓰러지는 크레인 하나. 항만 크레인 모델(높이 41)을 문형 크레인 동쪽에 세운다. 북쪽 발끝을 축으로 통로 쪽(북)으로 눕는다.
+        /// </summary>
+        static void FallingCrane(Transform holder, ArenaParts parts)
+        {
+            float cx = F("-craneX", 210f), north = F("-craneNorth", 590f);
+            var pivot = new GameObject("Arena crane").transform; pivot.SetParent(holder, false);
+            var crane = CloneProp("Prop_HarborCrane", pivot, Vector3.zero, 270f, false);
+            if (crane == null) return;
+            var b = BoundsOf(crane);
+            crane.transform.position += new Vector3(cx - b.center.x, 0.02f - b.min.y, north - b.max.z);
+            b = BoundsOf(crane);
+            crane.transform.SetParent(null, true); pivot.position = new Vector3(cx, 0f, north); crane.transform.SetParent(pivot, true);
+            var shadow = crane.transform.Find("shadow");
+            var toppler = pivot.gameObject.AddComponent<ArenaToppler>();
+            var footprint = Rect.MinMaxRect(b.min.x, north, b.max.x, north + b.max.y);
+            toppler.Bind(Quaternion.identity, new Vector3(F("-craneLie", 90f), 0f, 0f), footprint, shadow != null ? new[] { shadow.gameObject } : new GameObject[0]);
+            // 쓰러진 자리의 것은 치운다(깔려서 뚫고 나오지 않게)
+            toppler.Fallen = 1f; var lying = BoundsOf(crane); toppler.Fallen = 0f;
+            parts.crane = toppler;
+            Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Arena] crane standing X {0:0.0}~{1:0.0} Z {2:0.0}~{3:0.0} top {4:0.0}; fallen X {5:0.0}~{6:0.0} Z {7:0.0}~{8:0.0} top {9:0.0}; lane left north of it {10:0.0} (of 66)",
+                b.min.x, b.max.x, b.min.z, b.max.z, b.max.y, lying.min.x, lying.max.x, lying.min.z, lying.max.z, lying.max.y, 666f - lying.max.z));
+        }
+
+        /// <summary>
+        /// 대검이 가른 땅 자국의 본(길이 20, 축은 z). 어두운 골과 양옆으로 들린 깨진 바닥 조각. 조각은 받아 둔 바위 모델을 납작하게 눌러
+        /// 바닥 재질을 입힌 것이고 한 메쉬로 합쳐 둔다. 꺼 둔 채로 두고 게임이 ArenaParts.PlaceScar로 복사해 놓는다.
+        /// </summary>
+        static void SwordScar(Transform holder, ArenaParts parts)
+        {
+            var scar = new GameObject("Sword scar template"); scar.transform.SetParent(holder, false);
+            var rng = new System.Random(20261208);
+            float Rand(float a, float b) { return a + (float)rng.NextDouble() * (b - a); }
+            // 골: 가운데가 넓고 양끝이 뾰족한 들쭉날쭉한 띠
+            const int steps = 16; const float length = 20f;
+            var gouge = new Quads(); var core = new Quads();
+            var left = new float[steps + 1]; var right = new float[steps + 1];
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps, wide = Mathf.Sin(t * Mathf.PI);
+                left[i] = -(0.25f + 1.7f * wide) * Rand(0.75f, 1.25f); right[i] = (0.25f + 1.7f * wide) * Rand(0.75f, 1.25f);
+            }
+            for (int i = 0; i < steps; i++)
+            {
+                float z0 = -length * 0.5f + length * i / steps, z1 = -length * 0.5f + length * (i + 1) / steps;
+                gouge.Add(new Vector3(left[i], 0.07f, z0), new Vector3(left[i + 1], 0.07f, z1), new Vector3(right[i + 1], 0.07f, z1), new Vector3(right[i], 0.07f, z0), 4f);
+                core.Add(new Vector3(left[i] * 0.4f, 0.09f, z0), new Vector3(left[i + 1] * 0.4f, 0.09f, z1), new Vector3(right[i + 1] * 0.4f, 0.09f, z1), new Vector3(right[i] * 0.4f, 0.09f, z0), 4f);
+            }
+            var scorch = AssetDatabase.LoadAssetAtPath<Material>("Assets/Map35/Materials/local_scorch.mat");
+            var black = new Material(Shader.Find("Standard")) { color = new Color(0.03f, 0.03f, 0.035f) }; black.SetFloat("_Glossiness", 0.05f);
+            black = SavedMaterial("SC_ScarCore", black);
+            Piece("Scar scorch", scar.transform, SavedMesh("SC_SwordScar_Scorch", gouge.Build()), scorch != null ? scorch : black);
+            Piece("Scar gouge", scar.transform, SavedMesh("SC_SwordScar_Gouge", core.Build()), black);
+            // 들린 조각: 깨진 포장 판. 다각형 판을 골 양옆에 바깥으로 기울여 놓고 한 메쉬로 합친다
+            var sv = new List<Vector3>(); var suv = new List<Vector2>(); var st = new List<int>();
+            const int slabs = 26;
+            for (int i = 0; i < slabs; i++)
+            {
+                float t = Rand(0.05f, 0.95f), wide = Mathf.Sin(t * Mathf.PI), side = i % 2 == 0 ? -1f : 1f;
+                int corners = rng.Next(4, 7); float radius = Rand(0.9f, 2.1f) * (0.6f + 0.4f * wide), thick = Rand(0.3f, 0.55f);
+                var at = new Vector3(side * (0.5f + 1.7f * wide + radius * Rand(0.5f, 1.1f)), thick * 0.4f + radius * 0.12f, -length * 0.5f + length * t);
+                var turn = Quaternion.Euler(Rand(-10f, 10f), Rand(0f, 360f), 0f);
+                turn = Quaternion.AngleAxis(-side * Rand(8f, 32f), Vector3.forward) * turn;   // 골 쪽이 들린다
+                var ring = new Vector3[corners];
+                for (int k = 0; k < corners; k++) { float a = (k + Rand(-0.25f, 0.25f)) / corners * Mathf.PI * 2f, r = radius * Rand(0.7f, 1.1f); ring[k] = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r); }
+                Vector3 P(Vector3 local) { return at + turn * local; }
+                Vector2 UV(Vector3 w) { return new Vector2(w.x + w.y * 0.6f, w.z + w.y * 0.6f) / 6f; }
+                void Tri(Vector3 a, Vector3 b, Vector3 c) { int n = sv.Count; sv.Add(a); sv.Add(b); sv.Add(c); suv.Add(UV(a)); suv.Add(UV(b)); suv.Add(UV(c)); st.Add(n); st.Add(n + 1); st.Add(n + 2); }
+                var up = Vector3.up * thick * 0.5f;
+                for (int k = 0; k < corners; k++)
+                {
+                    var p0 = ring[k]; var p1 = ring[(k + 1) % corners];
+                    Tri(P(up), P(p1 + up), P(p0 + up));                    // 윗면
+                    Tri(P(-up), P(p0 - up), P(p1 - up));                   // 아랫면
+                    Tri(P(p0 + up), P(p1 + up), P(p1 - up)); Tri(P(p0 + up), P(p1 - up), P(p0 - up));   // 옆면
+                }
+            }
+            {
+                var all = new Mesh(); all.SetVertices(sv); all.SetUVs(0, suv); all.SetTriangles(st, 0);
+                all.RecalculateNormals(); all.RecalculateTangents(); all.RecalculateBounds();
+                var slab = AssetDatabase.LoadAssetAtPath<Material>($"{R}/Materials/SC_Ground_Asphalt.mat");
+                var broken = new Material(slab != null ? slab : black); broken.color = new Color(0.6f, 0.58f, 0.56f);
+                broken = SavedMaterial("SC_ScarSlab", broken);
+                Piece("Scar slabs", scar.transform, SavedMesh("SC_SwordScar_Slabs", all), broken);
+                Debug.Log($"[Arena] scar template: slabs {slabs}, triangles {st.Count / 3}");
+            }
+            scar.SetActive(false);
+            parts.scarTemplate = scar;
         }
     }
 }
