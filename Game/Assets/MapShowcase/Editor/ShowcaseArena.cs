@@ -699,5 +699,33 @@ namespace Anseong.MapShowcase.Editor
             scar.SetActive(false);
             parts.scarTemplate = scar;
         }
+
+        /// <summary>플레이어가 서는 자리마다 사방 여섯 방향을 찍는다(어색한 것을 찾는 점검용). -out 폴더</summary>
+        public static void Audit()
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            ShowcaseForecourt.HideReviewRoots();
+            string folder = ShowcaseCapture.Arg("-out", "Logs/audit");
+            Directory.CreateDirectory(folder);
+            foreach (var ps in Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (ps.transform.parent == null || ps.transform.parent.GetComponent<ParticleSystem>() == null) ps.Simulate(26f, true, true);
+            var parts = Object.FindAnyObjectByType<ArenaParts>(); if (parts != null) parts.shutter.Open = 1f;
+            var spots = new (string name, Vector3 at)[] { ("a-door", new Vector3(-14, 30, 632)), ("b-walk", new Vector3(40, 30, 632)), ("c-robot", new Vector3(100, 30, 632)),
+                ("d-east", new Vector3(175, 30, 632)), ("e-hall", new Vector3(232, 30, 645)), ("f-westyard", new Vector3(20, 30, 655)) };
+            foreach (var spot in spots)
+                for (int i = 0; i < 6; i++)
+                {
+                    float yaw = i * 60f;   // 0 북, 90 동
+                    var dir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+                    Shot($"{folder}/{spot.name}-{yaw:000}.jpg", spot.at, spot.at + dir * 100f + Vector3.down * 12f, 75);
+                }
+            // 땅 가까이에서 본 것(로봇 발치의 소품이 어떻게 보이는지)
+            Shot($"{folder}/g-low-robot-east.jpg", new Vector3(100, 6, 632), new Vector3(200, 6, 625), 70);
+            Shot($"{folder}/g-low-robot-south.jpg", new Vector3(100, 6, 632), new Vector3(110, 8, 560), 70);
+            Shot($"{folder}/g-low-east-props.jpg", new Vector3(150, 10, 632), new Vector3(170, 2, 600), 60);
+            Shot($"{folder}/g-low-furnace.jpg", new Vector3(100, 10, 640), new Vector3(100, 30, 700), 75);
+            TopView(folder + "/top.png", 60f, 630f, 150f);
+            Debug.Log("[Arena] AUDIT DONE");
+        }
     }
 }
