@@ -1,0 +1,124 @@
+켜진 모델 2545, 그중 받아 온 진짜 모델 1551, 덩어리 994. 꺼 둔 것 2378
+무리 | 종류 | 모양 | 재질 | 개수 | 싸움터 둘레(X -230~340, Z 480~800) 안 | 그 안에서 가장 큰 것
+02 Interaction markers and scale details | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 그림 있음 | 147 | 28 | 02 Interaction markers and scale details/road centre dash X 47~53 Z 630~630 높이 0.1
+18 Connected landscape and steelworks | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 83 | 26 | 18 Connected landscape and steelworks/Integration western process return 2 X -209~247 Z -55~803 높이 8.7
+SC_Forecourt | 기본 도형(Cube) | 서 있음 | 단색 | 9 | 9 | SC_Forecourt/Blown hall inside north X 268~302 Z 675~676 높이 30.0
+01 Buildings and traversable ground | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 514 | 4 | 01 Buildings and traversable ground/B07 Crane 68m / underside 62m/Industrial B07 rail trolley and hoist/Industrial_B07_rail_trolley_and_hoist material 0 X 38~142 Z 526~584 높이 67.9
+13 Geological coast and industrial ground | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 단색 | 19 | 4 | 13 Geological coast and industrial ground/Combat yard expansion joints X -60~210 Z 0~650 높이 0.0
+11 Nine-sector close details | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 32 | 4 | 11 Nine-sector close details/Surface completion - grounded damage and signs/fallen buckled steel - old rubble placement X 251~257 Z 479~488 높이 1.9
+18 Connected landscape and steelworks | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 그림 있음 | 18 | 3 | 18 Connected landscape and steelworks/Integration B08 furnace supply from coast faded service centre X 162~346 Z 745~745 높이 0.0
+10 Reused industrial districts | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 5 | 2 | 10 Reused industrial districts/broken service lamp 6 X 332~334 Z 500~500 높이 12.0
+18 Connected landscape and steelworks | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 단색 | 5 | 1 | 18 Connected landscape and steelworks/Integration retained cut slope toe X -501~435 Z -160~901 높이 2.5
+12 Invasion damage and wreckage | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 1 | 1 | 12 Invasion damage and wreckage/Z3C burned supply truck X 8~16 Z 630~640 높이 3.7
+01 Buildings and traversable ground | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 그림 있음 | 49 | 0 | 
+02 Interaction markers and scale details | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 33 | 0 | 
+11 Nine-sector close details | 기본 도형(Quad) | 바닥 | 단색 | 25 | 0 | 
+01 Buildings and traversable ground | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 단색 | 1 | 0 | 
+18 Connected landscape and steelworks | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 단색 | 3 | 0 | 
+11 Nine-sector close details | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 단색 | 2 | 0 | 
+15 CC0 scanned and authored equipment | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 단색 | 10 | 0 | 
+13 Geological coast and industrial ground | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 그림 있음 | 9 | 0 | 
+02 Interaction markers and scale details | 기본 도형(Cube) | 서 있음 | 그림 있음 | 2 | 0 | 
+13 Geological coast and industrial ground | 기본 도형(Cylinder) | 서 있음 | 단색 | 7 | 0 | 
+11 Nine-sector close details | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 그림 있음 | 9 | 0 | 
+02 Interaction markers and scale details | 기본 도형(Cylinder) | 서 있음 | 단색 | 1 | 0 | 
+03 Landscape and river | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 단색 | 1 | 0 | 
+02 Interaction markers and scale details | 기본 도형(Cube) | 서 있음 | 단색 | 3 | 0 | 
+13 Geological coast and industrial ground | 코드로 만든 메쉬(Map35/Meshes) | 바닥 | 그림 있음 | 1 | 0 | 
+01 Buildings and traversable ground | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 단색 | 2 | 0 | 
+13 Geological coast and industrial ground | 코드로 만든 메쉬(Map35/Meshes) | 서 있음 | 단색 | 1 | 0 | 
+01 Buildings and traversable ground | 기본 도형(Cube) | 서 있음 | 단색 | 2 | 0 | 
+
+# 싸움터 둘레에 서 있는 덩어리 전부
+01 Buildings and traversable ground/B07 Crane 68m / underside 62m/Industrial B07 rail trolley and hoist/Industrial_B07_rail_trolley_and_hoist material 0 | X 38~142 Z 526~584 높이 54.0~67.9 | Industrial_B07_rail_trolley_and_hoist_0 physical UV | 그림
+01 Buildings and traversable ground/B07 Crane 68m / underside 62m/Industrial B07 rail trolley and hoist/Industrial_B07_rail_trolley_and_hoist material 1 | X 38~142 Z 550~562 높이 54.2~67.6 | Industrial_B07_rail_trolley_and_hoist_1 physical UV | 그림
+01 Buildings and traversable ground/B07 Crane 68m / underside 62m/Industrial B07 rail trolley and hoist/Industrial_B07_rail_trolley_and_hoist material 2 | X 40~140 Z 551~560 높이 56.0~67.8 | Industrial_B07_rail_trolley_and_hoist_2 physical UV | 그림
+01 Buildings and traversable ground/B07 Crane 68m / underside 62m/Industrial B07 rail trolley and hoist/Industrial_B07_rail_trolley_and_hoist material 3 | X 86~94 Z 552~558 높이 62.6~64.2 | Industrial_B07_rail_trolley_and_hoist_3 physical UV | 그림
+10 Reused industrial districts/broken service lamp 6 | X 332~334 Z 500~500 높이 0.0~12.0 | StreetLight_LowPoly physical UV | 그림
+10 Reused industrial districts/broken service lamp 7 | X 332~334 Z 580~580 높이 0.0~12.0 | StreetLight_LowPoly physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/fallen buckled steel - old rubble placement | X 243~247 Z 477~483 높이 0.0~2.6 | Architecture_I_0_500_0_600 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/fallen buckled steel - old rubble placement | X 243~248 Z 477~485 높이 0.0~3.1 | Architecture_I_0_500_0_600 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/fallen buckled steel - old rubble placement | X 245~249 Z 476~484 높이 0.0~3.6 | Architecture_I_0_500_0_600 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/fallen buckled steel - old rubble placement | X 251~257 Z 479~488 높이 0.0~1.9 | Architecture_I_0_500_0_600 physical UV | 그림
+12 Invasion damage and wreckage/Z3C burned supply truck | X 8~16 Z 630~640 높이 0.0~3.7 | ScrapDumpTruck_LowPoly physical UV | 그림
+18 Connected landscape and steelworks/Integration branch saddle 6 20 | X 225~225 Z 739~741 높이 0.0~6.6 | Landscape_Integration branch saddle 6 20 physical UV | 그림
+18 Connected landscape and steelworks/Integration branch saddle 6 42 | X 203~203 Z 739~741 높이 0.0~6.6 | Landscape_Integration branch saddle 6 42 physical UV | 그림
+18 Connected landscape and steelworks/Integration branch saddle 6 64 | X 181~181 Z 739~741 높이 0.0~6.6 | Landscape_Integration branch saddle 6 64 physical UV | 그림
+18 Connected landscape and steelworks/Integration isolated process pipe end | X 243~244 Z 522~522 높이 6.4~7.3 | Cylinder physical UV | 그림
+18 Connected landscape and steelworks/Integration isolated process pipe end | X 245~245 Z 522~522 높이 7.2~8.1 | Cylinder physical UV | 그림
+18 Connected landscape and steelworks/Integration isolated process pipe end | X 246~247 Z 522~522 높이 8.0~8.9 | Cylinder physical UV | 그림
+18 Connected landscape and steelworks/Integration plant utility branch 6 | X 161~245 Z 740~740 높이 6.7~7.3 | Landscape_Integration plant utility branch 6 physical UV | 그림
+18 Connected landscape and steelworks/Integration retained cut slope toe | X -501~435 Z -160~901 높이 -0.2~2.5 | Landscape_Integration retained cut slope toe | 단색
+18 Connected landscape and steelworks/Integration utility trestle 10 | X -213~-207 Z 589~591 높이 0.0~8.1 | Landscape_Integration utility trestle 10 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 11 | X -213~-207 Z 631~633 높이 0.0~8.1 | Landscape_Integration utility trestle 11 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 12 | X -213~-207 Z 673~675 높이 0.0~8.1 | Landscape_Integration utility trestle 12 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 13 | X -213~-207 Z 715~717 높이 0.0~8.1 | Landscape_Integration utility trestle 13 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 14 | X -213~-207 Z 757~759 높이 0.0~8.1 | Landscape_Integration utility trestle 14 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 22 | X 242~248 Z 537~539 높이 0.0~8.1 | Landscape_Integration utility trestle 22 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 23 | X 242~248 Z 596~598 높이 0.0~8.1 | Landscape_Integration utility trestle 23 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 24 | X 242~248 Z 654~656 높이 0.0~8.1 | Landscape_Integration utility trestle 24 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 25 | X 242~248 Z 711~713 높이 0.0~8.1 | Landscape_Integration utility trestle 25 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 26 | X 242~248 Z 773~775 높이 0.0~8.1 | Landscape_Integration utility trestle 26 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 27 | X -178~-176 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 27 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 28 | X -120~-118 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 28 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 29 | X -62~-60 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 29 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 30 | X -4~-2 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 30 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 33 | X 170~172 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 33 physical UV | 그림
+18 Connected landscape and steelworks/Integration utility trestle 34 | X 228~230 Z 798~804 높이 0.0~8.1 | Landscape_Integration utility trestle 34 physical UV | 그림
+18 Connected landscape and steelworks/Integration western process return 0 | X -212~244 Z -55~800 높이 6.3~7.3 | Landscape_Integration western process return 0 physical UV | 그림
+18 Connected landscape and steelworks/Integration western process return 1 | X -210~245 Z -55~801 높이 7.3~7.9 | Landscape_Integration western process return 1 physical UV | 그림
+18 Connected landscape and steelworks/Integration western process return 2 | X -209~247 Z -55~803 높이 8.1~8.7 | Landscape_Integration western process return 2 physical UV | 그림
+SC_Forecourt/Blown hall inside back | X 299~300 Z 644~676 높이 0.0~30.0 | Cube | 단색
+SC_Forecourt/Blown hall inside back top | X 299~300 Z 654~666 높이 30.0~39.5 | Cube | 단색
+SC_Forecourt/Blown hall inside north | X 268~302 Z 675~676 높이 0.0~30.0 | Cube | 단색
+SC_Forecourt/Blown hall inside ridge | X 268~302 Z 654~666 높이 39.0~40.0 | Cube | 단색
+SC_Forecourt/Blown hall inside ridge north | X 268~302 Z 665~666 높이 30.0~39.5 | Cube | 단색
+SC_Forecourt/Blown hall inside ridge south | X 268~302 Z 653~654 높이 30.0~39.5 | Cube | 단색
+SC_Forecourt/Blown hall inside roof north | X 268~302 Z 666~676 높이 29.5~30.5 | Cube | 단색
+SC_Forecourt/Blown hall inside roof south | X 268~302 Z 644~654 높이 29.5~30.5 | Cube | 단색
+SC_Forecourt/Blown hall inside south | X 268~302 Z 643~644 높이 0.0~30.0 | Cube | 단색
+
+# 먼 곳의 큰 덩어리(대각선 25 넘는 것)
+01 Buildings and traversable ground/18 Installed district work lighting/Departure light lintel cross support | X -13~13 Z 0~1 높이 38.9~39.2 | Cube physical UV | 그림
+01 Buildings and traversable ground/18 Installed district work lighting/Valve anchored flood mast | X -149~-149 Z 330~330 높이 0.6~26.0 | Cube physical UV | 그림
+01 Buildings and traversable ground/B02 maintenance service yard/Contact fittings and service markings/Maintenance fittings Wide_Palette_B02_metal | X -102~-66 Z 24~47 높이 0.0~3.1 | Maintenance_combined_Wide_Palette_B02_metal physical UV | 그림
+01 Buildings and traversable ground/Scenario environment corrections/Scenario connector physical guidance/Scenario_connector_physical_guidance material 0 | X -30~92 Z 374~465 높이 0.1~7.9 | Scenario_connector_physical_guidance_0 physical UV | 그림
+01 Buildings and traversable ground/Scenario environment corrections/Scenario connector physical guidance/Scenario_connector_physical_guidance material 2 | X -31~92 Z 375~465 높이 0.4~8.2 | Scenario_connector_physical_guidance_2 physical UV | 그림
+03 Landscape and river/open sea to horizon | X 430~10430 Z -5000~7000 높이 -1.6~-0.6 | Integration_SeaContactBase | 단색
+11 Nine-sector close details/Surface completion - grounded damage and signs/mounted opaque sign backing 38 | X -20~20 Z 0~0 높이 40.6~47.4 | Cube physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 0 | X 89~99 Z 177~216 높이 0.2~10.1 | Z2_connected_damaged_process_line_0 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 1 | X 92~99 Z 177~226 높이 0.0~9.3 | Z2_connected_damaged_process_line_1 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 2 | X 92~99 Z 177~226 높이 0.1~9.3 | Z2_connected_damaged_process_line_2 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 3 | X 92~99 Z 178~226 높이 0.1~9.3 | Z2_connected_damaged_process_line_3 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 4 | X 89~100 Z 177~223 높이 0.4~9.4 | Z2_connected_damaged_process_line_4 physical UV | 그림
+11 Nine-sector close details/Surface completion - grounded damage and signs/Z2 B04 process-line rupture and fire trail/Z2 connected damaged process line/Z2_connected_damaged_process_line material 5 | X 88~100 Z 187~210 높이 0.0~0.6 | Z2_connected_damaged_process_line_5 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/B03 to B04 process main 0 | X 108~125 Z 45~110 높이 3.7~6.5 | Landscape_B03 to B04 process main 0 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/B03 to B04 process main 1 | X 108~127 Z 45~110 높이 4.4~7.2 | Landscape_B03 to B04 process main 1 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/B03 to B04 process main 2 | X 108~128 Z 45~110 높이 5.1~7.9 | Landscape_B03 to B04 process main 2 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/Process pipe low trestles | X -186~130 Z 51~308 높이 0.0~5.9 | Landscape_Process pipe low trestles physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/Rolling mill pressure utility 0 | X -185~-165 Z 265~323 높이 4.6~5.4 | Landscape_Rolling mill pressure utility 0 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/Rolling mill pressure utility 1 | X -185~-165 Z 265~323 높이 5.4~6.2 | Landscape_Rolling mill pressure utility 1 physical UV | 그림
+13 Geological coast and industrial ground/Connected process utilities outside combat lanes/Rolling mill pressure utility 2 | X -185~-165 Z 265~323 높이 6.2~7.0 | Landscape_Rolling mill pressure utility 2 physical UV | 그림
+13 Geological coast and industrial ground/Harbor mooring bollards | X 425~426 Z -93~771 높이 0.0~0.7 | Landscape_Harbor mooring bollards physical UV | 그림
+13 Geological coast and industrial ground/Harbor wall rubber fenders | X 430~431 Z -94~772 높이 -1.9~0.2 | Landscape_Harbor wall rubber fenders physical UV | 그림
+13 Geological coast and industrial ground/South harbor rubble mound breakwater | X 437~562 Z -125~-70 높이 -3.5~-0.1 | Landscape_South harbor rubble mound breakwater | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #30/Integration coastal rock volume 1 LOD0 part0 | X 433~484 Z -137~-90 높이 -5.2~0.6 | Landscape_Integration coastal rock volume 1 LOD0 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #30/Integration coastal rock volume 1 LOD1 part0 | X 433~484 Z -137~-90 높이 -5.2~0.5 | Landscape_Integration coastal rock volume 1 LOD1 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #31/Integration coastal rock volume 2 LOD0 part0 | X 417~471 Z -96~-45 높이 -5.2~0.7 | Landscape_Integration coastal rock volume 2 LOD0 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #31/Integration coastal rock volume 2 LOD1 part0 | X 417~471 Z -96~-45 높이 -5.2~0.7 | Landscape_Integration coastal rock volume 2 LOD1 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #32/Integration coastal rock volume 3 LOD0 part0 | X 430~471 Z 750~801 높이 -5.2~0.4 | Landscape_Integration coastal rock volume 3 LOD0 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #32/Integration coastal rock volume 3 LOD1 part0 | X 430~471 Z 750~801 높이 -5.2~0.4 | Landscape_Integration coastal rock volume 3 LOD1 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #33/Integration coastal rock volume 4 LOD0 part0 | X 418~464 Z 781~839 높이 -5.2~0.6 | Landscape_Integration coastal rock volume 4 LOD0 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #33/Integration coastal rock volume 4 LOD1 part0 | X 418~464 Z 781~839 높이 -5.2~0.5 | Landscape_Integration coastal rock volume 4 LOD1 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #34/Integration coastal rock volume 5 LOD0 part0 | X 429~478 Z 816~872 높이 -5.2~0.7 | Landscape_Integration coastal rock volume 5 LOD0 part0 | 단색
+15 CC0 scanned and authored equipment/Acquired coast_rocks_01 #34/Integration coastal rock volume 5 LOD1 part0 | X 429~478 Z 816~872 높이 -5.2~0.7 | Landscape_Integration coastal rock volume 5 LOD1 part0 | 단색
+18 Connected landscape and steelworks/Integration damaged berth exposed slab section | X 427~445 Z 403~437 높이 -0.8~-0.1 | Landscape_Integration damaged berth exposed slab section | 단색
+18 Connected landscape and steelworks/Integration eastern process supply 0 | X 243~244 Z 43~430 높이 6.3~7.3 | Landscape_Integration eastern process supply 0 physical UV | 그림
+18 Connected landscape and steelworks/Integration eastern process supply 1 | X 245~245 Z 43~430 높이 7.3~7.9 | Landscape_Integration eastern process supply 1 physical UV | 그림
+18 Connected landscape and steelworks/Integration eastern process supply 2 | X 246~247 Z 43~430 높이 8.1~8.7 | Landscape_Integration eastern process supply 2 physical UV | 그림
+18 Connected landscape and steelworks/Integration plant utility branch 0 | X -210~-120 Z 62~65 높이 6.7~7.3 | Landscape_Integration plant utility branch 0 physical UV | 그림
+18 Connected landscape and steelworks/Integration plant utility branch 2 | X -210~-162 Z 335~335 높이 6.7~7.3 | Landscape_Integration plant utility branch 2 physical UV | 그림
+18 Connected landscape and steelworks/Integration plant utility branch 4 | X 107~245 Z 45~45 높이 6.7~7.3 | Landscape_Integration plant utility branch 4 physical UV | 그림
+18 Connected landscape and steelworks/Integration plant utility branch 5 | X 124~245 Z 145~145 높이 6.7~7.3 | Landscape_Integration plant utility branch 5 physical UV | 그림
+18 Connected landscape and steelworks/Integration shore attached rock embankment -240 | X 401~465 Z -240~-48 높이 -5.7~-0.1 | Landscape_Integration shore attached rock embankment -240 | 단색
+18 Connected landscape and steelworks/Integration shore attached rock embankment 755 | X 401~465 Z 755~925 높이 -5.7~-0.1 | Landscape_Integration shore attached rock embankment 755 | 단색
