@@ -20,6 +20,8 @@ namespace Anseong.Skirmish
         public TouchKind blade, leg;
         /// <summary>처음 닿은 로봇 상자의 이름(기록용).</summary>
         public string bladePart, legPart;
+        /// <summary>처음 닿은 자리(월드). 불꽃과 소리가 여기서 난다.</summary>
+        public Vector3 bladePoint, legPoint;
         public bool Any => blade != TouchKind.None || leg != TouchKind.None;
     }
 
@@ -40,6 +42,10 @@ namespace Anseong.Skirmish
         public TouchKind LastTouch { get; private set; }
         /// <summary>마지막으로 판정한 닿음이 처음 닿은 로봇 상자(기록용).</summary>
         public string LastTouchPart { get; private set; }
+        /// <summary>마지막으로 판정한 닿음의 자리(월드).</summary>
+        public Vector3 LastTouchPoint { get; private set; }
+        /// <summary>이번 틱의 판정이 실제로 닿은 것으로 났다(사건의 자리를 LastTouchPoint로 쓴다).</summary>
+        public bool TouchedNow { get; private set; }
 
         BossTouch touch;
         float touchWaited;
@@ -48,8 +54,8 @@ namespace Anseong.Skirmish
         /// <summary>화면이 잰 닿음을 받는다. 다음 Tick에서 쓴다. 여러 번 받으면 처음 닿은 것을 남긴다.</summary>
         public void Touch(BossTouch t)
         {
-            if (touch.blade == TouchKind.None && t.blade != TouchKind.None) { touch.blade = t.blade; touch.bladePart = t.bladePart; }
-            if (touch.leg == TouchKind.None && t.leg != TouchKind.None) { touch.leg = t.leg; touch.legPart = t.legPart; }
+            if (touch.blade == TouchKind.None && t.blade != TouchKind.None) { touch.blade = t.blade; touch.bladePart = t.bladePart; touch.bladePoint = t.bladePoint; }
+            if (touch.leg == TouchKind.None && t.leg != TouchKind.None) { touch.leg = t.leg; touch.legPart = t.legPart; touch.legPoint = t.legPoint; }
         }
 
         /// <summary>대검이나 발이 실제로 로봇에 가는 근접 공격. 이것만 닿음으로 판정한다.</summary>
@@ -68,6 +74,7 @@ namespace Anseong.Skirmish
             bool kick = Attack == GruntAttack.Kick;
             var kind = kick ? touch.leg : touch.blade;
             if (kind == TouchKind.None) return;
+            LastTouchPoint = kick ? touch.legPoint : touch.bladePoint;
             ImpactByTouch(kind, kick ? touch.legPart : touch.bladePart, guarding);
         }
 
@@ -89,6 +96,7 @@ namespace Anseong.Skirmish
                            || kind == TouchKind.Sword && RobotSwinging;
             LastTouch = kind;
             LastTouchPart = part;
+            TouchedNow = touchReached;
             touch = default; touchWaited = 0f;
             // 방패나 검에 닿았으면 막은 쪽이 맞는 것이다(어느 쪽을 막고 있었는지는 닿은 자리가 이미 말해 준다).
             bool guarded = kind == TouchKind.Shield || kind == TouchKind.Sword;

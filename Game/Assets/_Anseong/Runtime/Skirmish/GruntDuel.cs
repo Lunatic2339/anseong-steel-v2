@@ -909,6 +909,7 @@ namespace Anseong.Skirmish
         public void Tick(float dt, Vector3 robot, bool guarding, PilotSide guardSide)
         {
             Events.Clear();
+            TouchedNow = false;
             lastRobot = robot;
             if (!Alive || dt <= 0f) return;
             sinceHit += dt;

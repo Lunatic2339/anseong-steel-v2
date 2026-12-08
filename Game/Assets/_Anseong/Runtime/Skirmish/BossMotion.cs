@@ -330,8 +330,19 @@ namespace Anseong.Skirmish
                 legPrevPos[i] = leg.anchor.position; legPrevRot[i] = leg.anchor.rotation;
             }
             legPrevValid = legParts.Count > 0;
-            if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = Touched(BladeHitContact.part.kind); touchPending.bladePart = BladeHitContact.part.name; }
-            if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = Touched(LegHitContact.part.kind); touchPending.legPart = LegHitContact.part.name; }
+            if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = Touched(BladeHitContact.part.kind); touchPending.bladePart = BladeHitContact.part.name; touchPending.bladePoint = BladeHitContact.point; }
+            if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = Touched(LegHitContact.part.kind); touchPending.legPart = LegHitContact.part.name; touchPending.legPoint = LegHitContact.point; }
+            // 내려치는 동안 처음 닿은 자리를 동작 시간으로 적어 둔다(앞 프레임과 이번 프레임 사이 어디서 닿았는지까지). 판정이 나면 거기서 튕긴다.
+            if (lastStep == GruntStep.Strike && strikeJudged && strikeTouch == TouchKind.None && strikeShown >= 0f)
+            {
+                bool kick = strikeAttack == GruntAttack.Kick;
+                if (kick ? LegHit : BladeHit)
+                {
+                    var c = kick ? LegHitContact : BladeHitContact;
+                    strikeTouch = Touched(c.part.kind);
+                    strikeTouchAt = Mathf.Lerp(strikePrevShown, strikeShown, c.at);
+                }
+            }
             RobotBladeHit = false;
             if (robotBlade != null && robotBlade.box.enabled && robotBlade.anchor != null)
             {
@@ -719,6 +730,37 @@ namespace Anseong.Skirmish
         float strikeTime, strikeTotal, riseTime, riseFrom, blendNow, blendLeft, raiseSeconds;
         // 내려치는 동안 마지막으로 보인 자리(동작 길이 대비)와 그 동작. 닿아서 일찍 판정이 나면 회복이 여기서 이어 간다.
         float strikeShown = -1f; AnimationClip strikeClip;
+        // 닿음(2026-12-08): 내려치다 로봇에 닿은 동작 자리. 닿은 뒤에는 칼이 몸을 지나가지 않고 온 길로 튕겨 돌아간다(막혔으면 그 뒤 반응 동작, 맞혔으면 거둬들임).
+        TouchKind strikeTouch;
+        float strikeTouchAt = -1f, strikePrevShown = -1f, strikeFrom, recoverTotal = 1f;
+        GruntAttack strikeAttack;
+        bool strikeJudged;
+        [SerializeField, Range(0.05f, 0.5f), Tooltip("닿은 칼이 온 길로 튕겨 돌아가는 시간(초). 그동안 동작을 거꾸로 튼다.")] float bounceSeconds = 0.22f;
+        [SerializeField, Range(0f, 1f), Tooltip("튕겨 돌아가는 양: 닿은 자리에서 내려치기를 시작한 자리까지의 몫.")] float bounceShare = 0.2f;
+        [SerializeField, Range(0.05f, 0.8f), Tooltip("쳐내졌을 때 튕겨 돌아가는 시간(초). 그냥 막혔을 때보다 크게 튕긴다.")] float parriedBounceSeconds = 0.32f;
+        [SerializeField, Range(0f, 1f), Tooltip("쳐내졌을 때 튕겨 돌아가는 양.")] float parriedBounceShare = 0.45f;
+        [SerializeField, Min(0.01f), Tooltip("튕긴 뒤 튕겨나는 동작으로 넘어가는 시간(초). 튕김이 이미 펑 하고 났으므로 짧지 않아도 된다(0.1초면 대검이 휙 돈다, 12-08).")] float blendAfterBounce = 0.3f;
+        bool parried;
+        /// <summary>화면이 알려 준다: 방금 일격이 쳐내졌다(딱 맞춰 막음). 더 크게 튕긴다.</summary>
+        public void Parried() => parried = true;
+        float BounceTime => parried ? parriedBounceSeconds : bounceSeconds;
+        /// <summary>마지막 일격이 로봇의 무엇에 닿았나(화면이 잰 것). 내려치기를 새로 들면 비운다.</summary>
+        public TouchKind StrikeTouch => strikeTouch;
+
+        /// <summary>닿은 뒤 t초의 동작 자리: total초 동안 닿은 자리에서 온 길로 튕겼다가(bounceSeconds) 내려치기를 시작한 자리까지 거둬들인다.</summary>
+        float Bounced(float t, float total)
+        {
+            float c = strikeTouchAt, r = Mathf.Min(strikeFrom, c);
+            float b = c - (c - r) * (parried ? parriedBounceShare : bounceShare);
+            float bounce = BounceTime;
+            if (t < bounce)
+            {
+                float u = t / bounce;
+                return Mathf.Lerp(c, b, 1f - (1f - u) * (1f - u));
+            }
+            float v = Mathf.Clamp01((t - bounce) / Mathf.Max(0.05f, total - bounce));
+            return Mathf.Lerp(b, r, v * v * (3f - 2f * v));
+        }
         [SerializeField, Range(0.2f, 1f), Tooltip("예고(드는 단계 + 버티는 단계) 가운데 대검을 드는 데 쓰는 몫. 클수록 천천히 무겁게 든다.")] float raiseShare = 0.7f;
         int riseClip = -1, shown = -1;
         Vector3 lastPosition, velocity;
@@ -948,7 +990,7 @@ namespace Anseong.Skirmish
             bool struck = lastHp > 0f && st.gruntHp < lastHp - 0.01f;
             lastHp = st.gruntHp;
             MoveRate = 0f;
-            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) recoverTime = 0f; if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) strikeShown = -1f; }
+            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) { recoverTime = 0f; recoverTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) { strikeShown = -1f; strikeTouch = TouchKind.None; strikeTouchAt = -1f; parried = false; } }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
             var breaker = (BreakerStage)st.gruntBreaker;
             lookTarget = st.mech + Vector3.up * lookHeight;
@@ -1182,13 +1224,22 @@ namespace Anseong.Skirmish
                         bindShown = at;
                     }
                     Set(move.clip, move.clip.length * at, false);
-                    strikeShown = at; strikeClip = move.clip;
+                    strikePrevShown = lastStep == GruntStep.Strike && strikeShown >= 0f ? strikeShown : from;
+                    strikeShown = at; strikeClip = move.clip; strikeFrom = from; strikeAttack = st.gruntAttack;
+                    // 닿음 판정으로 정하는 일격만 닿은 뒤에 튕긴다(막 전환의 두 손 내리찍기는 힘겨루기로 따로 간다).
+                    strikeJudged = s.contactRules && GruntDuel.ByContact(st.gruntAttack) && !bindWatch;
                     break;
                 }
                 case GruntStep.Recover:
                     if (move == null || !move.Has) { Arms(); break; }
                     recoverTime += dt;
                     // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
+                    // 맞혔다(또는 막혔지만 틈 없이 이어 간다): 칼이 몸을 지나가지 않고 온 길로 튕겼다가 거둬들인다.
+                    if (strikeTouch != TouchKind.None && strikeTouchAt >= 0f && strikeClip == move.clip)
+                    {
+                        Set(move.clip, move.clip.length * Bounced(recoverTime, recoverTotal), false);
+                        break;
+                    }
                     float until = Mathf.Max(move.hit, move.end);
                     // 칼이 다 내려오기 전에 로봇에 닿아 판정이 났으면(닿음 판정) 내려오던 자리에서 이어 간다. 치는 자세로 건너뛰지 않는다.
                     float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
@@ -1218,7 +1269,15 @@ namespace Anseong.Skirmish
                         Set(hitClip, hitTime, false);
                         break;
                     }
-                    Set(stagger, Mathf.Min(staggerTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
+                    // 막혔다·쳐내졌다: 닿은 자리에서 칼이 온 길로 튕긴 뒤에 튕겨나는 동작으로 넘어간다(넘어가는 동안 칼이 방패를 지나가지 않게).
+                    float bounced = strikeTouch != TouchKind.None && strikeTouchAt >= 0f && strikeClip != null ? BounceTime : 0f;
+                    if (staggerTime < bounced)
+                    {
+                        Set(strikeClip, strikeClip.length * Bounced(staggerTime, bounced), false);
+                        break;
+                    }
+                    if (bounced > 0f) blendOverride = blendAfterBounce;
+                    Set(stagger, Mathf.Min(staggerTime - bounced, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                     break;
                 default:
                     // 서 있다가 맞으면 대검으로 막아 낸다. 다시 맞으면 막는 자세를 이어 간다.

@@ -1102,6 +1102,9 @@ namespace Anseong.EditorTools
                     void Strip(string name, params GruntAttack[] attacks)
                     {
                         Special(attacks);
+                        // 환경 변수 BOSS_GUARD=guard|parry|open: 로봇이 제자리에서 예고부터 막는다 / 닿기 0.25초 전에 막는다 / 막지 않는다(자동 조작은 무작위로 틀린다).
+                        string guardMode = System.Environment.GetEnvironmentVariable("BOSS_GUARD");
+                        surveyMode = guardMode == "guard" ? "막기" : guardMode == "parry" ? "쳐내기" : guardMode == "open" ? "맞기" : null;
                         Until(st => st.gruntAttack == attacks[0] && st.gruntStep == GruntStep.Rise, name + " 예고 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0; bool left = false;
@@ -1141,6 +1144,7 @@ namespace Anseong.EditorTools
                         }
                         jumps.Add($"{name}	frames={frame}");
                         FeetReport(name);
+                        surveyMode = null;
                     }
                     // 발: 로봇이 뒤로, 그다음 옆으로 걸을 때 보스가 따라오는 모습. 발 동작을 튼 빠르기도 같이 적는다.
                     void Walk(string name, Vector3 direction)

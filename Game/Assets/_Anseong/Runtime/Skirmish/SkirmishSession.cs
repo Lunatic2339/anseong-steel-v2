@@ -179,7 +179,7 @@ namespace Anseong.Skirmish
         public bool ContactRules;
         BossTouch bossTouch;
         /// <summary>화면이 잰 보스 공격의 닿음(BossMotion.TakeTouch). 다음 틱에 보스에게 넘긴다.</summary>
-        public void SetBossTouch(BossTouch touch) { if (bossTouch.blade == TouchKind.None) { bossTouch.blade = touch.blade; bossTouch.bladePart = touch.bladePart; } if (bossTouch.leg == TouchKind.None) { bossTouch.leg = touch.leg; bossTouch.legPart = touch.legPart; } }
+        public void SetBossTouch(BossTouch touch) { if (bossTouch.blade == TouchKind.None) { bossTouch.blade = touch.blade; bossTouch.bladePart = touch.bladePart; bossTouch.bladePoint = touch.bladePoint; } if (bossTouch.leg == TouchKind.None) { bossTouch.leg = touch.leg; bossTouch.legPart = touch.legPart; bossTouch.legPoint = touch.legPoint; } }
         /// <summary>지금 보스(없으면 null). 확인 도구가 닿음 판정의 결과를 읽는다.</summary>
         public GruntDuel Boss => grunt;
         public void SetGunner(GunnerInput input) => gunner = input;
@@ -1180,20 +1180,22 @@ namespace Anseong.Skirmish
         {
             var st = State;
             var center = grunt.Position + Vector3.up * (Settings.gruntHeight * 0.5f);
+            // 닿음 판정으로 난 막힘·맞음은 실제로 닿은 자리에서 일어난다(불꽃, 소리). 아니면 로봇의 가슴.
+            var struckAt = grunt.TouchedNow ? grunt.LastTouchPoint : MechChest;
             switch (e.Kind)
             {
                 case GruntEventKind.Arrived: Emit(SkirmishEventKind.GruntArrived, st.gruntIndex, center, MechChest); break;
                 case GruntEventKind.TelegraphStarted: Emit(SkirmishEventKind.GruntTelegraph, (int)e.Attack, center, MechChest); break;
-                case GruntEventKind.Blocked: Missed(e.Attack, false); Emit(SkirmishEventKind.GruntBlocked, (int)e.Attack, center, MechChest); break;
+                case GruntEventKind.Blocked: Missed(e.Attack, false); Emit(SkirmishEventKind.GruntBlocked, (int)e.Attack, center, struckAt); break;
                 case GruntEventKind.PerfectBlocked:
                     Missed(e.Attack, false);
                     st.slowMotion = Settings.perfectSlowSeconds;
-                    Emit(SkirmishEventKind.GruntPerfectBlock, (int)e.Attack, center, MechChest);
+                    Emit(SkirmishEventKind.GruntPerfectBlock, (int)e.Attack, center, struckAt);
                     break;
                 case GruntEventKind.RobotHit:
                     Missed(e.Attack, true);
                     st.hull = Mathf.Max(0f, st.hull - e.Amount);
-                    Emit(SkirmishEventKind.MechHit, -1, center, MechChest);
+                    Emit(SkirmishEventKind.MechHit, -1, center, struckAt);
                     break;
                 case GruntEventKind.HeliShot:
                 {

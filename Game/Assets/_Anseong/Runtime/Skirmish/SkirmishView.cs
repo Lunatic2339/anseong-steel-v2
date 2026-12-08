@@ -158,6 +158,8 @@ namespace Anseong.Skirmish
             for (int i = 0; events != null && i < events.Count; i++)
             {
                 if (events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced) punchUntil = now + 0.15f;
+                // 쳐냈다: 보스의 대검이 닿은 자리에서 더 크게 튕겨 돌아간다.
+                if (events[i].Kind == SkirmishEventKind.GruntPerfectBlock && bossMotion != null) bossMotion.Parried();
                 // 타격 멈춤: 꽂힌 순간 적(규칙 쪽)과 함께 로봇 오른팔도 선다. 튕길 때는 서지 않는다.
                 if (events[i].Kind == SkirmishEventKind.PunchHit && mechArms != null)
                     mechArms.HoldRight(st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds);

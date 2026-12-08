@@ -248,6 +248,10 @@ namespace Anseong.Skirmish
                 // 로봇의 몸이 맞는 자리: 가슴 속이 아니라 조종석 바로 앞의 장갑(가슴 속에서 터지면 P1에게는 아무것도 안 보인다).
                 var toward = e.From - e.To; toward.y = 0f;
                 var armor = e.To + (toward.sqrMagnitude > 1e-4f ? toward.normalized : Vector3.forward) * 6f + Vector3.up * 3f;
+                // 닿음 판정(2026-12-08): 규칙이 대검이 실제로 닿은 자리를 주면(로봇의 가슴이 아니면) 바로 그 자리에서 튄다.
+                if ((e.Kind == SkirmishEventKind.GruntBlocked || e.Kind == SkirmishEventKind.GruntPerfectBlock || e.Kind == SkirmishEventKind.MechHit)
+                    && (e.To - SkirmishSession.Chest(st, s)).sqrMagnitude > 1f)
+                    clash = armor = e.To;
                 switch (e.Kind)
                 {
                     // 대검이 방패에 걸렸다: 로봇의 가슴 앞, 보스 쪽에서 불꽃이 로봇 쪽으로 튄다. 쇳가루가 날리고 불똥이 떨어진다.
