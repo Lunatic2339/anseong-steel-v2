@@ -1,0 +1,14 @@
+Video game HUD concept for a VR mecha action game. The reference image is a screenshot from our game: the pilot's view from inside the cockpit of our 35 m robot, a silver-white window frame with thin cyan light strips, a low front wall and a floor plate, the giant green enemy robot ahead holding a huge slab sword, our robot's white sword arm in the lower view, a grey overcast steelworks. It still shows a placeholder HUD (a small white robot outline in a box and a thin orange bar): remove it and draw the new HUD design described below instead. Keep the cockpit, the enemy robot, the scene and the camera exactly the same.
+
+Show this one moment of the fight: the enemy is raising its sword on the LEFT side, about to strike, so the pilot must block on the left. The HUD shows:
+- Enemy health: about 70 percent left, with one small notch at 40 percent where the second act begins, and right under it a thin gauge of the enemy's balance, about half full.
+- Our robot's state: a small simple line outline of our robot seen from behind (head, body, two arms, two legs, a shield on the left arm, a sword in the right hand). The line color shows damage; now everything is fine, so the lines are white.
+- A clear red warning that the attack comes from the left.
+- A small indicator that the quick backward dash is ready to use.
+- One subtitle line from the commander near the bottom, drawn only as a short dark strip with soft blurred placeholder marks, no readable letters.
+
+Rules: colors have fixed meanings: red = block now or danger, yellow = step aside, green = opening to attack, white = status. No numbers and no readable text or letters anywhere. Keep the middle of the view clear so nothing covers the enemy robot. Nothing is stuck to the pilot's face: every element sits at a fixed place in the cockpit or in the world. The style matches the cockpit: few elements, thin clean lines, white and cyan with red only for the warning, calm and restrained, not flashy sci-fi, no clutter, no glow haze.
+
+Design B, built into the cockpit itself: the HUD lives on the cockpit's own parts instead of floating in the air. The enemy health is a light strip running along the top beam (roof arch) of the window, with the balance gauge as a thinner strip under it. The left-side warning turns the cyan light strip of the LEFT window post red and bright. Our robot's outline is a small hologram standing on a slim projector on top of the low front wall, at the lower left. The dash indicator is a short row of small lights along the top of the low front wall, at the lower right. The subtitle strip is a slim display set into the low front wall in the middle.
+
+Realistic 3D game screenshot, same lighting as the reference.
