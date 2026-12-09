@@ -556,10 +556,18 @@ namespace Anseong.EditorTools
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
             // 그때까지는 의뢰서가 정한 재료를 그대로, 의뢰서와 같은 공격에 쓴다(팀원이 만드는 것은 바꾸지 않는다, 2026-12-05 선우).
             // 막는 쪽은 이 동작들에서 칼이 들어오는 쪽에 맞춘다(GruntDuel.IncomingSide).
-            // 내려치기 = GS_attack_1(AN_slam): 대검을 어깨 위로 넘겨 머리 위에 들고(0.575) 거의 정수리에서 앞으로 내려친다(0.85에 칼끝이 앞 17m, 높이 41m).
-            motion.slam = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.575f, hit = 0.85f };
-            // 가로 베기 = GS_slash_1(AN_swing): 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m). 로봇의 왼쪽에서 들어온다.
-            motion.swing = new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
+            // 팀원 A가 낸 것(2026-12-09)이 동작 폴더에 있으면 그것을 쓴다. 지점은 팀원 표의 프레임(1부터)을 BossMotionBlade로 확인한 값(Logs/an-blade.txt).
+            // 내려치기 = AN_slam(80장): 머리 위로 든 채 0.4초 버티고(36번, 0.443), 칼끝이 앞 30m 아래까지 내려온다(45번, 0.557).
+            // 없으면 재료 GS_attack_1: 대검을 어깨 위로 넘겨 머리 위에 들고(0.575) 거의 정수리에서 앞으로 내려친다(0.85에 칼끝이 앞 17m, 높이 41m).
+            motion.slam = Clip("AN_slam") != null
+                ? new BossMotion.Move { clip = Clip("AN_slam"), ready = 0.443f, hit = 0.557f }
+                : new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.575f, hit = 0.85f };
+            // 가로 베기 = AN_swing(63장): 대검을 오른어깨 뒤로 뺀 자세(26번, 0.403)에서 로봇의 왼쪽으로 들어와 칼끝이 앞 가운데 36m를 지난다(35번, 0.548).
+            // 팀원 표의 닿는 순간 30은 칼끝이 아직 보스 등 뒤라(앞 -10m) 잰 값을 쓴다.
+            // 없으면 재료 GS_slash_1: 오른어깨 위로 높이 들었다가(0.44) 비스듬히 내려 앞을 가른다(0.53에 칼끝이 앞 39m). 로봇의 왼쪽에서 들어온다.
+            motion.swing = Clip("AN_swing") != null
+                ? new BossMotion.Move { clip = Clip("AN_swing"), ready = 0.403f, hit = 0.548f }
+                : new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
             // 반대쪽 가로 베기 = GS_slash_3(AN_swing2): 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
             // 팀원 것이 오기 전에는 회전 베기와 같은 동작이다(회전 베기의 재료는 GS_high_spin_attack_1 → AN_spin).
             motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
@@ -597,8 +605,12 @@ namespace Anseong.EditorTools
                 : motion.slam;
             motion.thrust = new BossMotion.Move { clip = Clip("GS_attack_1"), ready = 0.12f, hit = 0.33f };
             // 1인 보스의 공격(2026-12-04). 지점은 BossMotionBlade로 잰 값(Logs/boss-blade.txt)이다.
-            // 발차기: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
-            motion.kick = new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
+            // 발차기 = AN_kick(78장, 팀원 A): 무릎을 당겨 들고(24번, 0.299) 오른발을 앞으로 뻗는다(32번, 0.403. 발끝이 앞 16m, 높이 14m).
+            // 2026-12-09 닿음 조사(BOSS_STRIP=contacts): 22m 앞 로봇에 여섯 번 다 닿지 않았다(헛침). 팀원 원본 GS_kick_1은 발끝이 앞 26m까지 나갔다.
+            // 없으면 재료 GS_kick_1: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
+            motion.kick = Clip("AN_kick") != null
+                ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.403f }
+                : new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
             // 회전 베기: 대검을 높이 들었다가(0.15) 왼쪽 끝(0.45)에서 오른쪽 끝(0.55)까지 넓게 쓸어 낸다(GS_slash_3, 제자리 동작).
             // 몸을 한 바퀴 돌리는 GS_high_spin_attack_1 은 가운데 토막만 쓰면 넘어가는 순간 몸통이 130도쯤 홱 돌았다(기록: 초당 2950도). 쓰지 않는다.
             motion.sweep = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.55f };
