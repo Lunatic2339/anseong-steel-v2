@@ -1536,8 +1536,9 @@ namespace Anseong.Skirmish
                     if (move == null || !move.Has) { Arms(); break; }
                     recoverTime += dt;
                     // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
-                    // 맞혔다(또는 막혔지만 틈 없이 이어 간다): 칼이 몸을 지나가지 않고 온 길로 튕겼다가 거둬들인다.
-                    if (strikeTouch != TouchKind.None && strikeTouchAt >= 0f && strikeClip == move.clip)
+                    // 방패에 막혔다(틈 없이 이어 간다): 칼이 방패를 지나가지 않고 온 길로 튕겼다가 거둬들인다.
+                    // 몸에 맞았으면 튕기지 않고 끝까지 휘두른다(2026-12-09 선우: 고심해서 만든 때리는 동작이 칼 하나에 막혀 안 보인다. 적어도 맞을 때는 끝까지 보여야 한다).
+                    if (strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip == move.clip)
                     {
                         Set(move.clip, move.clip.length * Bounced(recoverTime, recoverTotal), false);
                         break;
@@ -1547,7 +1548,8 @@ namespace Anseong.Skirmish
                     float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
                     float rest = move.clip.length * (until - start);
                     // 줄 파일의 일격: 규칙의 거두는 단계가 줄 파일 속 거두는 움직임의 길이라, 그 시간에 딱 맞춰 튼다(끝이 곧 다음 일격을 드는 움직임의 시작).
-                    float quick = chainAt >= 0 ? rest / Mathf.Max(0.05f, recoverTotal)
+                    // 몸에 맞아 판정이 일찍 났으면 남은 내려치기도 거두는 단계에 들어 있다(규칙이 그만큼 늘인다): 그 시간에 맞춰 끝까지 휘두른다.
+                    float quick = chainAt >= 0 || strikeTouch == TouchKind.Body ? rest / Mathf.Max(0.05f, recoverTotal)
                         : s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
                     Set(move.clip, Mathf.Min(move.clip.length * start + recoverTime * quick, move.clip.length * until), false);
                     break;

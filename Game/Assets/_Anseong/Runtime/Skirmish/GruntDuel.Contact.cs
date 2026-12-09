@@ -120,8 +120,11 @@ namespace Anseong.Skirmish
             touch = default; touchWaited = 0f; swordPushed = false;
             // 방패에 닿았으면 막은 쪽이 맞는 것이다(어느 쪽을 막고 있었는지는 닿은 자리가 이미 말해 준다). 검은 막지 못한다.
             bool guarded = kind == TouchKind.Shield;
+            // 몸에 맞았으면 대검은 튕기지 않고 끝까지 휘두른다(화면). 남은 내려치기 시간만큼 거두는 단계를 늘여 그 휘두름이 원래 빠르기로 보이게 한다.
+            float strikeLeft = Mathf.Max(0f, Timer);
             try { Impact(guarded, Side); }
             finally { touchJudging = false; }
+            if (kind == TouchKind.Body && Step == GruntStep.Recover) Timer += strikeLeft;
         }
 
         /// <summary>닿음 판정 중이면 닿지 않았는가, 아니면 규칙의 거리로 본 값.</summary>

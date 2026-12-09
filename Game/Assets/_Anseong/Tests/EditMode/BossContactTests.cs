@@ -122,6 +122,25 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 몸에_일찍_맞으면_남은_내려치기만큼_거두기가_늘어_끝까지_휘두른다()
+        {
+            // 2026-12-09 선우: 고심해서 만든 때리는 동작이 끝까지 보여야 한다. 화면은 몸에 맞아도 튕기지 않고 휘두르며, 규칙은 그 시간을 준다.
+            var early = Engaged();
+            Until(early, GruntStep.Strike);
+            float leftEarly = early.Timer;
+            Tick(early, Body);
+            Assert.AreEqual(GruntStep.Recover, early.Step);
+
+            var late = Engaged();
+            Until(late, GruntStep.Strike);
+            while (late.Timer > 2f * Dt) late.Tick(Dt, Robot, false, PilotSide.Right);
+            float leftLate = late.Timer;
+            Tick(late, Body);
+            Assert.AreEqual(GruntStep.Recover, late.Step);
+            Assert.AreEqual(leftEarly - leftLate, early.Timer - late.Timer, 0.05f, "일찍 맞을수록 남은 내려치기만큼 오래 거둔다");
+        }
+
+        [Test]
         public void 검을_밀고_들어와도_그_뒤에_방패에_닿으면_막는다()
         {
             var g = Engaged();
