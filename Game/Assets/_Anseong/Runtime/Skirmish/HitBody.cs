@@ -556,8 +556,9 @@ namespace Anseong.Skirmish
         /// <summary>
         /// 검 상자(blade)가 앞 틱에 쥔 자리(fromPos, fromRot)에서 지금 자리로 움직이는 동안 target의 상자들 가운데 처음 닿는 것.
         /// 사이 자세는 쥔 자리를 축으로 돌려 만든다(날의 가운데를 곧게 옮기면 큰 호의 안쪽을 지나간다). 부르기 전에 Physics.SyncTransforms().
+        /// only를 주면 그것이 true인 부분만 본다(보스 대검의 판정은 로봇의 검을 빼고 방패와 몸만, 2026-12-09).
         /// </summary>
-        public static bool First(HitBody.Part blade, Vector3 fromPos, Quaternion fromRot, HitBody target, out Contact contact)
+        public static bool First(HitBody.Part blade, Vector3 fromPos, Quaternion fromRot, HitBody target, out Contact contact, System.Predicate<HitBody.Part> only = null)
         {
             contact = default;
             if (blade == null || blade.box == null || target == null) return false;
@@ -601,7 +602,7 @@ namespace Anseong.Skirmish
                 MeshCollider bestMover = null, bestOther = null; Vector3 bestMoverPos = default; Quaternion bestMoverRot = default;
                 foreach (var part in candidates)
                 {
-                    if (already.Contains(part)) continue;
+                    if (already.Contains(part) || only != null && !only(part)) continue;
                     if (!Touching(blade, hulls, aPos, aRot, part, out float depth, out var mover, out var other, out var moverPos, out var moverRot)) continue;
                     // 같은 순간에 방패(또는 검)와 몸에 함께 닿았으면 방패가 먼저다: 몸 앞에 들고 있는 것이 받는다.
                     int rank = part.kind == HitBody.Kind.Body ? 0 : 1;
@@ -632,6 +633,42 @@ namespace Anseong.Skirmish
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// 검 상자(blade)가 지금 자리에서 target의 only 부분과 겹쳐 있으면 그 가운데 가장 깊은 것. 앞 틱부터 겹쳐 있던 것도 센다.
+        /// First는 새로 닿은 것만 보므로, 내려치기 전부터 방패에 걸쳐 있던 대검은 이것으로 따로 본다(2026-12-09).
+        /// </summary>
+        public static bool Resting(HitBody.Part blade, HitBody target, System.Predicate<HitBody.Part> only, out Contact contact)
+        {
+            contact = default;
+            if (blade == null || blade.box == null || target == null) return false;
+            var tr = blade.box.transform;
+            var anchor = blade.anchor != null ? blade.anchor : tr;
+            var aPos = anchor.position; var aRot = anchor.rotation;
+            var inv = Quaternion.Inverse(aRot);
+            int hulls = Shapes ? blade.hulls.Count : 0;
+            if (hullPos.Length < hulls) { hullPos = new Vector3[hulls]; hullRot = new Quaternion[hulls]; }
+            for (int k = 0; k < hulls; k++)
+            {
+                var h = blade.hulls[k];
+                if (h == null) continue;
+                hullPos[k] = inv * (h.transform.position - aPos);
+                hullRot[k] = inv * h.transform.rotation;
+            }
+            var scale = tr.lossyScale;
+            var half = new Vector3(Mathf.Abs(blade.box.size.x * scale.x), Mathf.Abs(blade.box.size.y * scale.y), Mathf.Abs(blade.box.size.z * scale.z)) * 0.5f;
+            Gather(tr.position, hulls > 0 ? half + Vector3.one * Margin : half, tr.rotation, target);
+            float best = -1f; HitBody.Part bestPart = null;
+            foreach (var part in candidates)
+            {
+                if (only != null && !only(part)) continue;
+                if (!Touching(blade, hulls, aPos, aRot, part, out float depth, out _, out _, out _, out _)) continue;
+                if (depth > best) { best = depth; bestPart = part; }
+            }
+            if (bestPart == null) return false;
+            contact = new Contact { part = bestPart, point = bestPart.box.ClosestPoint(tr.position), depth = Mathf.Max(0f, best), at = 0f };
+            return true;
         }
 
         /// <summary>움직이는 상자(여유를 더한 것)에 걸린 target의 부분들(상자나 겉모양이 걸리면).</summary>

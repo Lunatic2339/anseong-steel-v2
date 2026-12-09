@@ -86,19 +86,62 @@ namespace Anseong.Tests
             CollectionAssert.DoesNotContain(seen, GruntEventKind.PerfectBlocked);
         }
 
+        static readonly BossTouch Pushed = new BossTouch { sword = true, swordPoint = Robot + Vector3.up * 20f };
+
+        /// <summary>내려치기가 끝날 때까지(또는 판정이 날 때까지) 그 사건들을 모은다.</summary>
+        static List<GruntEventKind> ToEnd(GruntDuel g, bool guarding = false, PilotSide side = PilotSide.Right)
+        {
+            var seen = new List<GruntEventKind>();
+            for (float t = 0f; g.Step == GruntStep.Strike && t < 3f; t += Dt)
+            {
+                g.Tick(Dt, Robot, guarding, side);
+                seen.AddRange(g.Events.Select(e => e.Kind));
+            }
+            return seen;
+        }
+
         [Test]
-        public void 검을_휘두르는_중에_받으면_쳐내고_세워_두기만_하면_막는다()
+        public void 검으로는_막지_못한다_보스가_검을_밀고_들어와_끝까지_다른_데_안_닿으면_맞는다()
+        {
+            // 2026-12-09 선우: 검에 닿자마자 보스가 튕겨 나가는 것이 이상하다. 보스가 검을 밀고 들어와 피해를 준다.
+            foreach (bool swinging in new[] { false, true })
+            {
+                var g = Engaged();
+                Until(g, GruntStep.Strike);
+                g.RobotSwinging = swinging;
+                var first = Tick(g, Pushed);
+                CollectionAssert.DoesNotContain(first, GruntEventKind.Blocked, "검에 닿은 순간 막지 않는다");
+                CollectionAssert.DoesNotContain(first, GruntEventKind.PerfectBlocked, "검을 휘두르고 있어도 쳐내지 못한다");
+                Assert.AreEqual(GruntStep.Strike, g.Step, "검에 닿아도 그 자리에서 판정하지 않고 계속 내려친다");
+                var seen = ToEnd(g);
+                CollectionAssert.Contains(seen, GruntEventKind.RobotHit, "밀린 검째 맞는다");
+                CollectionAssert.DoesNotContain(seen, GruntEventKind.Blocked);
+                CollectionAssert.DoesNotContain(seen, GruntEventKind.PerfectBlocked);
+                CollectionAssert.DoesNotContain(seen, GruntEventKind.Whiffed);
+            }
+        }
+
+        [Test]
+        public void 검을_밀고_들어와도_그_뒤에_방패에_닿으면_막는다()
+        {
+            var g = Engaged();
+            Until(g, GruntStep.Strike);
+            Tick(g, Pushed);
+            var seen = Tick(g, Shield);
+            CollectionAssert.Contains(seen, GruntEventKind.Blocked);
+            CollectionAssert.DoesNotContain(seen, GruntEventKind.RobotHit);
+        }
+
+        [Test]
+        public void 예전_화면이_검을_닿음으로_보내도_막지_않는다()
         {
             var g = Engaged();
             Until(g, GruntStep.Strike);
             g.RobotSwinging = true;
-            CollectionAssert.Contains(Tick(g, Sword), GruntEventKind.PerfectBlocked);
-
-            var h = Engaged();
-            Until(h, GruntStep.Strike);
-            var seen = Tick(h, Sword);
-            CollectionAssert.Contains(seen, GruntEventKind.Blocked);
-            CollectionAssert.DoesNotContain(seen, GruntEventKind.PerfectBlocked);
+            var first = Tick(g, Sword);
+            CollectionAssert.DoesNotContain(first, GruntEventKind.Blocked);
+            CollectionAssert.DoesNotContain(first, GruntEventKind.PerfectBlocked);
+            CollectionAssert.Contains(ToEnd(g), GruntEventKind.RobotHit);
         }
 
         [Test]

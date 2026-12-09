@@ -253,8 +253,15 @@ namespace Anseong.Skirmish
         public HitBody BossHits => bossHits;
         /// <summary>로봇의 판정 상자(몸, 검, 방패).</summary>
         public HitBody RobotHits => robotHits;
-        /// <summary>이번 틱에 보스의 대검이 로봇에 닿았나, 닿았으면 어디에 처음 닿았나.</summary>
+        /// <summary>이번 틱에 보스의 대검이 로봇에 닿았나, 닿았으면 어디에 처음 닿았나. 로봇의 검은 빼고 잰다(방패와 몸).</summary>
         public bool BladeHit { get; private set; }
+        /// <summary>이번 틱에 보스의 대검이나 발이 로봇의 검에 새로 닿았나(검으로는 막지 못한다. 보스가 밀고 들어온다).</summary>
+        public bool SwordPushed { get; private set; }
+        public HitQuery.Contact SwordPushedContact { get; private set; }
+        static bool IsSword(HitBody.Part part) => part.kind == HitBody.Kind.Blade;
+        static bool NotSword(HitBody.Part part) => part.kind != HitBody.Kind.Blade;
+        /// <summary>막는 데 쓰는 부분: 펴 든 방패와, 방패를 펴 들고 있을 때 그 팔(아래팔과 손).</summary>
+        bool IsGuard(HitBody.Part part) => part.kind == HitBody.Kind.Shield || part.kind == HitBody.Kind.Body && guardArm.Contains(part) && hitArms != null && hitArms.ShieldUp;
         public HitQuery.Contact BladeHitContact { get; private set; }
         /// <summary>이번 틱에 로봇의 검이 보스에 닿았나, 닿았으면 어디에 처음 닿았나.</summary>
         public bool RobotBladeHit { get; private set; }
@@ -347,13 +354,27 @@ namespace Anseong.Skirmish
             // 떨쳐 낸 포는 땅에 굴러도 보스의 몸이 아니다.
             bossHits.SetActive(cannonPart, !cannonLoose);
             Physics.SyncTransforms();
+            // 판정은 로봇의 방패와 몸으로만 한다. 로봇의 검에 닿은 것은 따로 적는다(검으로는 막지 못하고 보스가 밀고 들어온다, 2026-12-09).
+            SwordPushed = false;
             if (bladePrevValid)
                 foreach (var part in bossBladeParts)
-                    if (part.box.enabled && HitQuery.First(part, bladePrevPos, bladePrevRot, robotHits, out var contact) && (!BladeHit || contact.at < BladeHitContact.at))
+                {
+                    if (!part.box.enabled) continue;
+                    if (HitQuery.First(part, bladePrevPos, bladePrevRot, robotHits, out var contact, NotSword) && (!BladeHit || contact.at < BladeHitContact.at))
                     {
                         BladeHit = true;
                         BladeHitContact = contact;
                     }
+                    if (HitQuery.First(part, bladePrevPos, bladePrevRot, robotHits, out var pushed, IsSword) && (!SwordPushed || pushed.at < SwordPushedContact.at))
+                    {
+                        SwordPushed = true;
+                        SwordPushedContact = pushed;
+                    }
+                }
+            // 내려치기 전부터 방패(펴 든 방패, 방패를 든 팔)에 걸쳐 있던 대검: 새로 닿은 것이 아니라 First가 보지 않는다. 내려치는 동안 걸쳐 있으면 방패로 받은 것이다(2026-12-09).
+            if (!BladeHit && lastStep == GruntStep.Strike)
+                foreach (var part in bossBladeParts)
+                    if (part.box.enabled && HitQuery.Resting(part, robotHits, IsGuard, out var resting)) { BladeHit = true; BladeHitContact = resting; break; }
             // 내려치는 동안 대검 끝이 몸에 대해 움직인 쪽(보스 기준. 미끄러져 들어오는 몸의 이동은 뺀다). 닿은 뒤에는 온 길로 튕기므로 닿은 틱까지만 적는다.
             if (animator != null)
             {
@@ -365,16 +386,22 @@ namespace Anseong.Skirmish
             for (int i = 0; i < legParts.Count; i++)
             {
                 var leg = legParts[i];
-                if (legPrevValid && HitQuery.First(leg, legPrevPos[i], legPrevRot[i], robotHits, out var kick) && (!LegHit || kick.at < LegHitContact.at))
+                if (legPrevValid && HitQuery.First(leg, legPrevPos[i], legPrevRot[i], robotHits, out var kick, NotSword) && (!LegHit || kick.at < LegHitContact.at))
                 {
                     LegHit = true;
                     LegHitContact = kick;
+                }
+                if (legPrevValid && HitQuery.First(leg, legPrevPos[i], legPrevRot[i], robotHits, out var kickPushed, IsSword) && (!SwordPushed || kickPushed.at < SwordPushedContact.at))
+                {
+                    SwordPushed = true;
+                    SwordPushedContact = kickPushed;
                 }
                 legPrevPos[i] = leg.anchor.position; legPrevRot[i] = leg.anchor.rotation;
             }
             legPrevValid = legParts.Count > 0;
             if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = TouchedPart(BladeHitContact.part); touchPending.bladePart = BladeHitContact.part.name; touchPending.bladePoint = BladeHitContact.point; }
             if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = TouchedPart(LegHitContact.part); touchPending.legPart = LegHitContact.part.name; touchPending.legPoint = LegHitContact.point; }
+            if (SwordPushed && !touchPending.sword) { touchPending.sword = true; touchPending.swordPoint = SwordPushedContact.point; }
             // 내려치는 동안 처음 닿은 자리를 동작 시간으로 적어 둔다(앞 프레임과 이번 프레임 사이 어디서 닿았는지까지). 판정이 나면 거기서 튕긴다.
             if (lastStep == GruntStep.Strike && strikeJudged && strikeTouch == TouchKind.None && strikeShown >= 0f)
             {
