@@ -531,6 +531,24 @@ namespace Anseong.EditorTools
             else if (d2 != null && Clip("GS_crouching_4") != null) { motion.death = d2; motion.deathFrom = 0.5f; motion.deathSpeed = 0.5f; }
             else motion.death = d1 != null && (d2 == null || d1.averageSpeed.z <= d2.averageSpeed.z) ? d1 : d2;
             motion.staggerHold = 0.55f;
+            // 쳐내짐(2026-12-08): 딱 맞춰 막으면 대검이 들어오던 쪽의 반대로 튕겨 나간다. Meshy로 만든 넷(MS_parried_*)에서 튕기는 토막만 쓴다.
+            // 닿는 순간 대검 끝이 움직이던 쪽의 반대에 가장 가까운 것을 고른다(BossMotion.PickParry). 지점은 BossMotionBlade로 잰 값(키 35m 기준, Logs/parried-blade.txt):
+            //   side3: 0.10에 앞 오른쪽 아래(높이 18)에서 막혀 0.10~0.20에 오른쪽 위로 튕기고(16, 17), 0.25~0.45에 오른쪽 뒤에 벌어져 있다가 0.47부터 0.85까지 돌아온다. 발 제자리.
+            //   left : 0.14에 앞 오른쪽 아래에서 막혀 0.15~0.30에 머리 위를 넘어 왼쪽 어깨 뒤로 튕기고(-44, 36. 끝 빠르기 364m/s), 0.55부터 0.90까지 돌아온다.
+            //   up   : 0.12에 앞 오른쪽에서 막혀 0.125~0.20에 위로 튕긴다(8, 20). 0.24부터는 뒤로 여러 걸음 물러나서(엉덩이 22m) 0.225까지만 쓰고, 틈이 끝나면 다음 동작으로 넘어간다.
+            //   down : 0.33에 왼쪽 위에서 내려오다 막혀 0.33~0.45에 왼쪽 아래로 처박히고(-10, -22) 윗몸이 숙여졌다가 0.62부터 0.90까지 일어선다.
+            // side2는 끝에 몸이 옆으로 돌아가서 쓰지 않는다. 찌르기처럼 앞으로만 들어온 것은 첫째(side3)를 쓴다.
+            var parries = new List<BossMotion.Parry>();
+            void AddParry(string name, Vector2 toward, float from, float open, float back, float end)
+            {
+                var clip = Clip(name);
+                if (clip != null) parries.Add(new BossMotion.Parry { clip = clip, toward = toward, from = from, open = open, back = back, end = end });
+            }
+            AddParry("MS_parried_side3", new Vector2(16f, 17f), 0.10f, 0.22f, 0.47f, 0.85f);
+            AddParry("MS_parried_left", new Vector2(-44f, 36f), 0.14f, 0.30f, 0.55f, 0.90f);
+            AddParry("MS_parried_up", new Vector2(8f, 20f), 0.12f, 0.20f, 0.225f, 0.225f);
+            AddParry("MS_parried_down", new Vector2(-10f, -22f), 0.33f, 0.45f, 0.62f, 0.90f);
+            motion.parries = parries.ToArray();
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
@@ -1107,7 +1125,7 @@ namespace Anseong.EditorTools
                         surveyMode = guardMode == "guard" ? "막기" : guardMode == "parry" ? "쳐내기" : guardMode == "open" ? "맞기" : null;
                         Until(st => st.gruntAttack == attacks[0] && st.gruntStep == GruntStep.Rise, name + " 예고 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
-                        int frame = 0; bool left = false;
+                        int frame = 0; bool left = false, parryLogged = false;
                         for (int tick = 0; tick < 800; tick++)
                         {
                             if (tick % (every > 0 ? every : 5) == 0)
@@ -1138,6 +1156,12 @@ namespace Anseong.EditorTools
                             }
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
                             FeetTick();
+                            // 쳐내졌으면 어느 튕겨나는 동작을 골랐는지와 닿을 때 대검 끝이 움직이던 쪽(보스 기준 x 오른쪽, y 위, z 앞).
+                            if (!parryLogged && bossMotion != null && bossMotion.ParryClip != null)
+                            {
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	쳐내짐 → {bossMotion.ParryClip.name}	대검 끝이 움직이던 쪽 {bossMotion.StrikeSweep.normalized:F2}");
+                                parryLogged = true;
+                            }
                             if (session.State.gruntStep != GruntStep.Rise && session.State.gruntStep != GruntStep.Hold) left = true;
                             // 날아가는 것(충격, 던진 구조물)이 있으면 그것이 끝날 때까지 찍는다.
                             if (left && (session.State.gruntStep == GruntStep.Idle || session.State.gruntStep == GruntStep.Rise) && session.State.shells.Count == 0) break;
@@ -1580,8 +1604,12 @@ namespace Anseong.EditorTools
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
                     if (cannonOnly)
                     {
-                        foreach (var which in onlyStrips)
+                        foreach (var asked in onlyStrips)
                         {
+                            // slide@side3 처럼 적으면 쳐내졌을 때 그 튕겨나는 동작을 쓴다(파일 이름은 slide-side3).
+                            var picked = asked.Split('@');
+                            string which = picked[0];
+                            BossMotion.ForceParry = picked.Length > 1 ? picked[1] : null;
                             if (which == "cannon") CannonStrip();
                             else if (which == "break") BreakStrip();
                             else if (which == "finale") FinaleStrip();
@@ -1595,8 +1623,9 @@ namespace Anseong.EditorTools
                             else if (which == "rushhit") { standOpen = true; Strip("rushhit", GruntAttack.Rush); standOpen = false; }
                             else if (lineStrips.TryGetValue(which, out var lineStrip)) lineStrip();
                             else if (DocStrip(which)) { }
-                            else if (System.Enum.TryParse(which, true, out GruntAttack one)) Strip(which, one);
+                            else if (System.Enum.TryParse(which, true, out GruntAttack one)) Strip(asked.Replace('@', '-'), one);
                         }
+                        BossMotion.ForceParry = null;
                         File.WriteAllLines(folder + "/strips/jumps-" + string.Join("-", onlyStrips) + (System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1" ? "-free" : "") + ".txt", jumps);
                     }
                     else

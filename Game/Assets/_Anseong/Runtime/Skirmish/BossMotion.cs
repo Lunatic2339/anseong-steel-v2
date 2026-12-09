@@ -318,6 +318,13 @@ namespace Anseong.Skirmish
                         BladeHit = true;
                         BladeHitContact = contact;
                     }
+            // 내려치는 동안 대검 끝이 몸에 대해 움직인 쪽(보스 기준. 미끄러져 들어오는 몸의 이동은 뺀다). 닿은 뒤에는 온 길로 튕기므로 닿은 틱까지만 적는다.
+            if (animator != null)
+            {
+                var tipHere = animator.transform.InverseTransformPoint(hand.position + hand.TransformDirection(bladeAxis).normalized * swordLength);
+                if (sweepPrevValid && lastStep == GruntStep.Strike && strikeTouch == TouchKind.None && (tipHere - sweepPrev).sqrMagnitude > 1e-8f) strikeSweep = tipHere - sweepPrev;
+                sweepPrev = tipHere; sweepPrevValid = true;
+            }
             bladePrevPos = hand.position; bladePrevRot = hand.rotation; bladePrevValid = true;
             for (int i = 0; i < legParts.Count; i++)
             {
@@ -372,6 +379,8 @@ namespace Anseong.Skirmish
 #if UNITY_EDITOR
         /// <summary>찍는 도구가 켜면 보스의 대검이 로봇의 무엇에 닿고 떨어지는지 적는다.</summary>
         public static List<string> HitLog;
+        /// <summary>찍는 도구가 정하면 쳐내졌을 때 이름에 이것이 든 튕겨나는 동작을 쓴다(방향과 상관없이 그 동작을 보려고).</summary>
+        public static string ForceParry;
 #endif
 
         void BossBlade(out Vector3 hilt, out Vector3 tip)
@@ -617,6 +626,24 @@ namespace Anseong.Skirmish
         public static List<string> MeetLog;
 #endif
 
+        /// <summary>쳐내졌을 때의 튕겨나는 동작 하나. 대검이 어느 쪽으로 튕겨 나가는지와, 동작의 어디를 쓰는지(동작 길이에 대한 비율).</summary>
+        [System.Serializable]
+        public class Parry
+        {
+            public AnimationClip clip;
+            [Tooltip("이 동작에서 대검 끝이 튕겨 나가는 쪽(보스 기준 x = 오른쪽, y = 위). 들어오던 대검의 반대쪽에 가장 가까운 것을 고른다.")] public Vector2 toward;
+            [Range(0f, 1f), Tooltip("튕기기 직전(동작 속 대검이 막히는 자리). 여기서 시작한다.")] public float from;
+            [Range(0f, 1f), Tooltip("다 튕겨 나간 자리. 여기까지는 제 빠르기로 튼다.")] public float open;
+            [Range(0f, 1f), Tooltip("벌어진 채 버티다가 되돌아오기 시작하는 자리. open에서 여기까지를 틈이 열린 동안 늘여 튼다.")] public float back;
+            [Range(0f, 1f), Tooltip("다 되돌아온 자리. 틈이 끝나는 때에 맞춰 여기에 닿는다. back과 같으면 되돌아오는 부분 없이 다음 동작으로 넘어간다.")] public float end;
+        }
+
+        [Header("쳐내짐 (딱 맞춰 막았을 때 대검이 들어오던 쪽의 반대로 튕겨 나간다)")]
+        [Tooltip("방향마다의 튕겨나는 동작. 닿는 순간 대검 끝이 움직이던 쪽의 반대에 가장 가까운 것을 쓴다. 비어 있으면 막혔을 때와 같은 반응(stagger)을 크게 튼다.")]
+        public Parry[] parries = new Parry[0];
+        [SerializeField, Range(0.02f, 0.4f), Tooltip("튕겨나는 동작이 있을 때, 닿은 자리에서 칼이 온 길로 튕기는 시간(초). 큰 튕김은 그 동작이 한다.")] float parryLead = 0.08f;
+        [SerializeField, Min(0.01f), Tooltip("튕긴 뒤 튕겨나는 동작으로 넘어가는 시간(초).")] float parryBlend = 0.2f;
+
         [Header("틈에 맞기 (튕겨나 있거나 무릎 꿇은 동안 검·주먹이 들어갈 때)")]
         [Tooltip("서서 맞는 동작. 맞을 때마다 차례로 쓴다.")] public AnimationClip[] hitStand = new AnimationClip[0];
         [Tooltip("무릎 꿇은 채 맞는 동작.")] public AnimationClip hitKneel;
@@ -743,15 +770,59 @@ namespace Anseong.Skirmish
         bool parried;
         /// <summary>화면이 알려 준다: 방금 일격이 쳐내졌다(딱 맞춰 막음). 더 크게 튕긴다.</summary>
         public void Parried() => parried = true;
-        float BounceTime => parried ? parriedBounceSeconds : bounceSeconds;
+        // 쳐내졌을 때 고른 튕겨나는 동작(없으면 null). 튕겨난 동안의 길이(틈이 끝나는 때에 되돌아오기를 맞춘다).
+        Parry parry;
+        float staggerTotal = 1f;
+        // 내려치는 동안 대검 끝이 마지막으로 움직인 쪽(보스 기준). 닿으면 거기서 멈춘다. 쳐내졌을 때 튕겨 나갈 쪽을 이것의 반대로 고른다.
+        Vector3 strikeSweep, sweepPrev;
+        bool sweepPrevValid;
+        float BounceTime => parry != null ? parryLead : parried ? parriedBounceSeconds : bounceSeconds;
         /// <summary>마지막 일격이 로봇의 무엇에 닿았나(화면이 잰 것). 내려치기를 새로 들면 비운다.</summary>
         public TouchKind StrikeTouch => strikeTouch;
+        /// <summary>지금 튼 튕겨나는 동작(쳐내졌을 때만, 확인용).</summary>
+        public AnimationClip ParryClip => parry != null ? parry.clip : null;
+        /// <summary>마지막 일격에서 닿을 때까지 대검 끝이 움직인 쪽(보스 기준, 확인용).</summary>
+        public Vector3 StrikeSweep => strikeSweep;
+
+        /// <summary>
+        /// 들어오던 대검의 반대쪽으로 튕겨 나가는 동작을 고른다. 대검 끝이 움직이던 쪽에서 앞뒤(로봇 쪽으로 들어가는 것)는 빼고 좌우·위아래만 본다.
+        /// 거의 앞으로만 들어왔으면(찌르기) 첫째 것을 쓴다.
+        /// </summary>
+        public static Parry PickParry(Parry[] parries, Vector3 strikeSweep)
+        {
+            if (parries == null) return null;
+            Parry best = null, first = null;
+            float bestScore = float.NegativeInfinity;
+            var across = new Vector2(strikeSweep.x, strikeSweep.y);
+            bool sideways = across.sqrMagnitude > 0.09f * strikeSweep.sqrMagnitude && across.sqrMagnitude > 1e-6f;
+            foreach (var p in parries)
+            {
+                if (p == null || p.clip == null) continue;
+                if (first == null) first = p;
+                if (!sideways || p.toward.sqrMagnitude < 1e-6f) continue;
+                float score = Vector2.Dot(p.toward.normalized, -across.normalized);
+                if (score > bestScore) { bestScore = score; best = p; }
+            }
+            return best ?? first;
+        }
+
+        /// <summary>쳐내진 뒤 t초의 튕겨나는 동작 자리(비율): 제 빠르기로 튕겨 나가고, 벌어진 채 늘여 버티다가, 틈이 끝날 때 되돌아온다. 틈이 짧으면 통째로 줄인다.</summary>
+        public static float ParryAt(Parry p, float t, float total)
+        {
+            float len = Mathf.Max(0.01f, p.clip.length);
+            float go = Mathf.Max(0f, p.open - p.from) * len, home = Mathf.Max(0f, p.end - p.back) * len;
+            if (total <= go + home + 0.1f) return Mathf.Lerp(p.from, p.end, Mathf.Clamp01(t / Mathf.Max(0.05f, total)));
+            if (t < go) return p.from + t / len;
+            float homeAt = total - home;
+            if (t < homeAt) return Mathf.Lerp(p.open, p.back, (t - go) / (homeAt - go));
+            return Mathf.Min(p.end, p.back + (t - homeAt) / len);
+        }
 
         /// <summary>닿은 뒤 t초의 동작 자리: total초 동안 닿은 자리에서 온 길로 튕겼다가(bounceSeconds) 내려치기를 시작한 자리까지 거둬들인다.</summary>
         float Bounced(float t, float total)
         {
             float c = strikeTouchAt, r = Mathf.Min(strikeFrom, c);
-            float b = c - (c - r) * (parried ? parriedBounceShare : bounceShare);
+            float b = c - (c - r) * (parry != null ? bounceShare : parried ? parriedBounceShare : bounceShare);
             float bounce = BounceTime;
             if (t < bounce)
             {
@@ -919,6 +990,7 @@ namespace Anseong.Skirmish
             var all = new List<AnimationClip> { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip,
                 lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed };
             if (hitStand != null) all.AddRange(hitStand);
+            if (parries != null) foreach (var p in parries) if (p != null) all.Add(p.clip);
             foreach (var clip in all)
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             cannonMain = cannon.Has ? clips.IndexOf(cannon.clip) : -1;
@@ -990,7 +1062,7 @@ namespace Anseong.Skirmish
             bool struck = lastHp > 0f && st.gruntHp < lastHp - 0.01f;
             lastHp = st.gruntHp;
             MoveRate = 0f;
-            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; } if (step == GruntStep.Recover) { recoverTime = 0f; recoverTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) { strikeShown = -1f; strikeTouch = TouchKind.None; strikeTouchAt = -1f; parried = false; } }
+            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; parry = null; staggerTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Recover) { recoverTime = 0f; recoverTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) { strikeShown = -1f; strikeTouch = TouchKind.None; strikeTouchAt = -1f; parried = false; parry = null; strikeSweep = Vector3.zero; } }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
             var breaker = (BreakerStage)st.gruntBreaker;
             lookTarget = st.mech + Vector3.up * lookHeight;
@@ -1270,10 +1342,25 @@ namespace Anseong.Skirmish
                         break;
                     }
                     // 막혔다·쳐내졌다: 닿은 자리에서 칼이 온 길로 튕긴 뒤에 튕겨나는 동작으로 넘어간다(넘어가는 동안 칼이 방패를 지나가지 않게).
+                    // 쳐내졌으면 들어오던 대검의 반대쪽으로 튕겨 나가는 동작을 고른다(큰 튕김은 그 동작이 하고, 온 길로 튕기는 것은 짧게).
+                    if (parried && parry == null && strikeClip != null)
+                    {
+                        parry = PickParry(parries, strikeSweep);
+#if UNITY_EDITOR
+                        if (!string.IsNullOrEmpty(ForceParry) && parries != null)
+                            foreach (var p in parries) if (p != null && p.clip != null && p.clip.name.Contains(ForceParry)) parry = p;
+#endif
+                    }
                     float bounced = strikeTouch != TouchKind.None && strikeTouchAt >= 0f && strikeClip != null ? BounceTime : 0f;
                     if (staggerTime < bounced)
                     {
                         Set(strikeClip, strikeClip.length * Bounced(staggerTime, bounced), false);
+                        break;
+                    }
+                    if (parry != null)
+                    {
+                        if (bounced > 0f) blendOverride = parryBlend;
+                        Set(parry.clip, parry.clip.length * ParryAt(parry, staggerTime - bounced, staggerTotal - bounced), false);
                         break;
                     }
                     if (bounced > 0f) blendOverride = blendAfterBounce;
