@@ -319,32 +319,78 @@ namespace Anseong.EditorTools
         }
 
         /// <summary>
-        /// P1 조종석 임시 틀(사람 크기, 원점 = 조종사 발밑, 정면 = +Z). 헤드셋으로 기둥 자리와 계기판 높이를 정하는 용도다.
-        /// 적과 자기 팔이 눈보다 아래에 있으므로 앞 아래쪽은 비운다: 앞 창턱은 0.5m, 계기판 윗변은 눈에서 약 45° 아래.
+        /// P1 조종석(사람 크기, 원점 = 조종사 발밑, 정면 = +Z). 적과 자기 팔이 눈보다 아래에 있으므로 앞 아래쪽은 비운다: 앞 창턱은 0.5m.
+        /// 앞 창틀은 시안 C의 모델(Art/Cockpit, 출처.md)이다: 양옆 기둥, 위 아치와 아래 창턱의 가로 보, 그 사이의 유리. 모델이 없으면 막대로 대신한다.
+        /// 계기판은 두지 않는다(선우 2026-12-09: "계기판 없이 깔끔하게"). 뒷벽, 지붕, 옆판, 발판은 아직 임시 상자다.
         /// </summary>
-        /// <param name="hudMount">계기판 글자가 붙는 자리.</param>
+        /// <param name="hudMount">예전 계기판 글자가 붙던 자리(교전 시험 장면의 헤드셋 화면이 쓴다. 보스전은 쓰지 않는다).</param>
         static Transform Cockpit(out Transform hudMount)
         {
             var frame = Lit("CockpitFrame", new Color(0.24f, 0.27f, 0.3f));
-            var panel = Lit("CockpitPanel", new Color(0.1f, 0.15f, 0.18f));
-            var accent = Unlit("CockpitAccent", new Color(0.15f, 0.85f, 0.9f));
-            var root = new GameObject("Cockpit (P1, 임시 틀)").transform;
-            const float half = 1.02f, back = -1.2f, front = 1.15f, top = 2.38f, sill = 0.5f, rearSill = 0.9f;
+            var root = new GameObject("Cockpit (P1)").transform;
+            const float half = 1.02f, back = -1.2f, front = 1.15f, top = 2.38f, sill = 0.5f;
 
-            Box("Rear footplate", root, new Vector3(0f, -0.03f, -0.45f), new Vector3(1.8f, 0.06f, 1.5f), frame);
+            // 바닥판은 아래 앞 유리가 시작하는 곳(floorFront)까지 온다. 그 앞은 창턱까지 비스듬한 유리라서 발아래 앞이 내려다보인다.
+            const float floorFront = 0.9f;
+            Box("Floor plate", root, new Vector3(0f, -0.03f, (back + floorFront) * 0.5f), new Vector3(2f * half, 0.06f, floorFront - back), frame);
             Box("Rear wall", root, new Vector3(0f, 1.2f, back), new Vector3(2.1f, 2.4f, 0.06f), frame);
             Box("Roof", root, new Vector3(0f, top + 0.04f, -0.15f), new Vector3(2.1f, 0.05f, 2.1f), frame);
-            Bar("Top front bar", root, new Vector3(-half, top, front - 0.2f), new Vector3(half, top, front - 0.2f), 0.08f, frame);
-            Bar("Front sill", root, new Vector3(-half, sill, front), new Vector3(half, sill, front), 0.06f, frame);
             foreach (float x in new[] { -half, half })
-            {
-                Bar("Pillar", root, new Vector3(x, sill, front), new Vector3(x, top, front - 0.2f), 0.07f, frame);
-                Bar("Side sill", root, new Vector3(x, rearSill, back), new Vector3(x, sill, front), 0.06f, frame);
                 Box("Side panel", root, new Vector3(x, 0.45f, -0.45f), new Vector3(0.04f, 0.9f, 1.5f), frame);
+
+            // 앞 창틀. 기둥은 휜 바깥쪽(빛줄이 붙은 짙은 뼈대 면)이 옆 바깥을, 흰 장갑 면이 조종사를 보게 놓는다.
+            // 그러면 창이 가운데에서 넓어진다(시안 C의 모양). 한쪽을 놓아 보고 흰 면이 조종사를 못 보면 반대쪽을 놓는다:
+            // 모델을 돌리기만 해서는 흰 면의 앞뒤를 못 바꾸므로, 맞게 놓인 쪽을 거울로 비춰 다른 쪽을 만든다.
+            // 기둥의 양 끝은 가로 보 안으로 조금 들어가게(extra) 길게 둔다.
+            var toPilot = new Vector3(0f, 0f, -1f);
+            Transform Post(Transform parent, float x, out bool whiteToPilot) =>
+                CockpitPart("CockpitPost", parent, new Vector3(x, sill, front), new Vector3(x, top, front - 0.2f), new Vector3(Mathf.Sign(x), 0f, 0f), 0.08f, toPilot, out whiteToPilot);
+            var firstPost = Post(root, -half, out bool leftWhite);
+            float baseX = -half;
+            if (firstPost != null && !leftWhite)
+            {
+                Object.DestroyImmediate(firstPost.gameObject);
+                firstPost = Post(root, half, out _);
+                baseX = half;
             }
-            var dash = Box("Dashboard", root, new Vector3(0f, 0.7f, 0.62f), new Vector3(1.3f, 0.04f, 0.42f), panel);
-            dash.localRotation = Quaternion.Euler(-40f, 0f, 0f);
-            Bar("Dashboard edge light", root, new Vector3(-0.65f, 0.84f, 0.78f), new Vector3(0.65f, 0.84f, 0.78f), 0.012f, accent);
+            var mirror = new GameObject("Post mirror (반대쪽 기둥의 거울)").transform;
+            mirror.SetParent(root, false);
+            mirror.localScale = new Vector3(-1f, 1f, 1f);
+            var secondPost = firstPost != null ? Post(mirror, baseX, out _) : null;
+            // 가로 보: 흰 면이 조종사를 보게(위 아치는 아래로 비스듬히, 아래 창턱은 위로 비스듬히). 빛줄은 흰 면에 수직인 면에 있어서
+            // 빛줄 쪽을 둘 중 하나로 놓아 보고, 흰 면이 반대를 보면 다른 하나로 놓는다(가로 보는 좌우가 같아서 거울이 필요 없다).
+            Transform Beam(float y, float z, Vector3 white)
+            {
+                var from = new Vector3(-half - 0.08f, y, z);
+                var to = new Vector3(half + 0.08f, y, z);
+                var strip = Vector3.Cross(Vector3.right, white).normalized;
+                var beam = CockpitPart("CockpitBeam", root, from, to, strip, 0f, white, out bool whiteOk);
+                if (beam != null && !whiteOk)
+                {
+                    Object.DestroyImmediate(beam.gameObject);
+                    beam = CockpitPart("CockpitBeam", root, from, to, -strip, 0f, white, out _);
+                }
+                return beam;
+            }
+            var topBeam = Beam(top, front - 0.2f, new Vector3(0f, -0.5f, -1f));
+            var sillBeam = Beam(sill, front, new Vector3(0f, 0.5f, -1f));
+            if (firstPost == null || secondPost == null || topBeam == null || sillBeam == null)
+            {
+                foreach (var part in new[] { firstPost, secondPost, topBeam, sillBeam }) if (part != null) Object.DestroyImmediate(part.gameObject);
+                Bar("Top front bar", root, new Vector3(-half, top, front - 0.2f), new Vector3(half, top, front - 0.2f), 0.08f, frame);
+                Bar("Front sill", root, new Vector3(-half, sill, front), new Vector3(half, sill, front), 0.06f, frame);
+                foreach (float x in new[] { -half, half }) Bar("Pillar", root, new Vector3(x, sill, front), new Vector3(x, top, front - 0.2f), 0.07f, frame);
+            }
+            // 유리: 기둥 사이 앞면 한 장과 창턱 아래에서 바닥판까지 한 장. 면은 거의 비치고 하늘과 빛만 옅게 비친다.
+            var glassMaterial = CockpitGlass();
+            void Glass(string name, Vector3 from, Vector3 to)
+            {
+                var up = to - from;
+                var pane = Box(name, root, (from + to) * 0.5f, new Vector3(2f * half, up.magnitude, 0.006f), glassMaterial);
+                pane.localRotation = Quaternion.LookRotation(Vector3.Cross(Vector3.right, up).normalized, up.normalized);
+            }
+            Glass("Front glass", new Vector3(0f, sill, front), new Vector3(0f, top, front - 0.2f));
+            Glass("Lower front glass", new Vector3(0f, 0f, floorFront), new Vector3(0f, sill, front));
 
             hudMount = new GameObject("HUD mount").transform;
             hudMount.SetParent(root, false);
@@ -352,6 +398,114 @@ namespace Anseong.EditorTools
             hudMount.localRotation = Quaternion.Euler(50f, 0f, 0f);
             foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return root;
+        }
+
+        const string CockpitFolder = "Assets/_Anseong/Art/Cockpit/";
+
+        /// <summary>
+        /// 창틀 부품 모델 하나(Art/Cockpit/name.fbx)를 a에서 b까지 눕힌다: 긴 축이 a→b, 길이가 두 점 사이에 extra를 더한 만큼이 되게 키운다.
+        /// 빛줄 쪽(빛 질감에 칠해진 꼭짓점들이 몸통 가운데에서 벗어난 쪽)이 face를 보게 돌린다. 기둥은 빛줄이 휜 바깥쪽 면에 있다.
+        /// whiteTo를 주면 흰 장갑 쪽(바탕색이 밝은 꼭짓점들이 벗어난 쪽)이 그쪽을 보는지 whiteFacing으로 알려 준다.
+        /// 돌리기만 해서는 흰 면의 앞뒤를 고를 수 없어서, 틀리면 부르는 쪽이 거울로 비춘 자리를 쓴다.
+        /// 모델이나 질감이 없으면 null.
+        /// </summary>
+        static Transform CockpitPart(string name, Transform parent, Vector3 a, Vector3 b, Vector3 face, float extra, Vector3 whiteTo, out bool whiteFacing)
+        {
+            whiteFacing = false;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(CockpitFolder + name + ".fbx");
+            string glowPath = CockpitFolder + name + "_emission.png", basePath = CockpitFolder + name + "_base_color.png";
+            if (asset == null || !File.Exists(glowPath) || !File.Exists(basePath)) return null;
+            var glow = new Texture2D(2, 2);
+            glow.LoadImage(File.ReadAllBytes(glowPath));
+            var paint = new Texture2D(2, 2);
+            paint.LoadImage(File.ReadAllBytes(basePath));
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            model.name = name;
+            model.transform.SetParent(parent, false);
+            // 꼭짓점을 모델 뿌리 기준으로 옮겨 재고, 빛 질감이 칠해진 꼭짓점과 흰 장갑 꼭짓점을 따로 모은다.
+            Vector3 sum = Vector3.zero, litSum = Vector3.zero, whiteSum = Vector3.zero, min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            int count = 0, litCount = 0, whiteCount = 0;
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = filter.sharedMesh;
+                if (mesh == null) continue;
+                var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                var vertices = mesh.vertices;
+                var uv = mesh.uv;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    var p = toRoot.MultiplyPoint3x4(vertices[i]);
+                    sum += p; count++;
+                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                    if (i >= uv.Length) continue;
+                    if (glow.GetPixelBilinear(uv[i].x, uv[i].y).maxColorComponent > 0.3f) { litSum += p; litCount++; }
+                    else if (paint.GetPixelBilinear(uv[i].x, uv[i].y).grayscale > 0.65f) { whiteSum += p; whiteCount++; }
+                }
+            }
+            Object.DestroyImmediate(glow);
+            Object.DestroyImmediate(paint);
+            if (count == 0 || litCount == 0) { Object.DestroyImmediate(model); return null; }
+            var size = max - min;
+            int longAxis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            var along = Vector3.zero;
+            along[longAxis] = 1f;
+            var lightSide = Vector3.ProjectOnPlane(litSum / litCount - sum / count, along).normalized;
+            var direction = (b - a).normalized;
+            var rotation = Quaternion.LookRotation(direction, Vector3.ProjectOnPlane(face, direction).normalized)
+                * Quaternion.Inverse(Quaternion.LookRotation(along, lightSide));
+            float scale = ((b - a).magnitude + extra) / size[longAxis];
+            model.transform.localRotation = rotation;
+            model.transform.localScale = Vector3.one * scale;
+            model.transform.localPosition = (a + b) * 0.5f - rotation * ((min + max) * 0.5f * scale);
+            var whiteSide = whiteCount > 0 ? Vector3.ProjectOnPlane(Vector3.ProjectOnPlane(whiteSum / whiteCount - sum / count, along), lightSide) : Vector3.zero;
+            whiteFacing = whiteTo != Vector3.zero && Vector3.Dot(rotation * whiteSide, whiteTo) > 0f;
+
+            var material = ModelMaterial(CockpitFolder, name);
+            // Meshy가 준 쇠 값(평균 0.3~0.5)대로 두면 흐린 하늘 아래 조종석 안쪽 면이 시안보다 훨씬 어둡게 보인다(2026-12-09 첫 사진).
+            // 흰 장갑이 희게 보이도록 쇠 질감을 빼고 쇠 느낌을 낮게 고정한다.
+            material.SetTexture("_MetallicGlossMap", null);
+            material.DisableKeyword("_METALLICGLOSSMAP");
+            material.SetFloat("_Metallic", 0.15f);
+            material.SetFloat("_Glossiness", 0.4f);
+            EditorUtility.SetDirty(material);
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
+            foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
+            Debug.Log($"{LogPrefix} COCKPIT_PART {name} @{parent.name}: 긴 축 {"XYZ"[longAxis]}, 빛줄 쪽 {lightSide}, 흰 면 {whiteSide.normalized} (맞음 {whiteFacing}), 배율 {scale:0.000}, 빛 {litCount} 흰 {whiteCount} / {count}");
+            return model.transform;
+        }
+
+        /// <summary>조종석 앞 유리. 면은 거의 비치고(알파 0.05) 매끈해서 하늘과 빛만 옅게 비친다.</summary>
+        static Material CockpitGlass()
+        {
+            var material = Lit("CockpitGlass", new Color(0.78f, 0.88f, 0.92f, 0.05f));
+            if (BuiltIn)
+            {
+                // Standard의 Transparent: 면의 색은 알파만큼, 반사는 그대로 더한다.
+                material.SetFloat("_Mode", 3f);
+                material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                material.SetFloat("_ZWrite", 0f);
+                material.DisableKeyword("_ALPHATEST_ON");
+                material.DisableKeyword("_ALPHABLEND_ON");
+                material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                material.SetFloat("_Glossiness", 0.93f);
+                material.SetFloat("_Metallic", 0f);
+            }
+            else
+            {
+                // URP Lit의 투명(미리 곱한 알파: 반사는 남긴다).
+                material.SetFloat("_Surface", 1f);
+                material.SetFloat("_Blend", 1f);
+                material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                material.SetFloat("_ZWrite", 0f);
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                material.SetFloat("_Smoothness", 0.93f);
+            }
+            material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         public static Transform LastCockpit { get; private set; }

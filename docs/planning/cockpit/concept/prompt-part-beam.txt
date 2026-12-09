@@ -1,0 +1,5 @@
+The reference image shows our chosen mech cockpit, seen from the pilot's eyes: one big curved glass window framed by two slim armored posts at the far left and right edges and a thin roof arch at the top. Match that frame's design language exactly: silver-white armor plates over a dark charcoal steel core, clean panel lines, a few bolts, lightly worn edges, and one thin cyan light strip. Heavy and solid but clean, not busy.
+
+Design one frame beam, like the thin roof arch at the top edge of the reference image: a long slim horizontal beam, about fourteen times longer than it is tall, straight, with a gently rounded front face. Silver-white armor plates on the front, the dark charcoal core visible in the gaps, the thin cyan light strip running along its lower edge. Both ends are cut flat.
+
+Show ONLY this one part as a standalone 3D game asset: no glass, no cockpit, no robot, no scenery, no other parts. Three-quarter view, the whole part inside the frame with margin, centered on a plain pure white background, no shadow, no text. Hard-surface 3D game asset concept render, soft studio lighting.
