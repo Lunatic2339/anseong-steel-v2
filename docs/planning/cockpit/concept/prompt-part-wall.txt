@@ -1,0 +1,5 @@
+The reference image shows our chosen mech cockpit, seen from the pilot's eyes: one big curved glass window framed by two slim armored posts at the far left and right edges and a thin roof arch at the top. Match that frame's design language exactly: silver-white armor plates over a dark charcoal steel core, clean panel lines, a few bolts, lightly worn edges, and one thin cyan light strip. Heavy and solid but clean, not busy.
+
+Design one interior wall panel for the inside of this cockpit: a flat upright rectangular armored panel, width 7 to height 8, about one twentieth as thick as it is wide. Dark charcoal steel base with a few large clean silver-white armor plates, crisp panel lines, a few bolts, one or two small vent grilles, and three or four small cyan indicator lights, all on the front face. Calm and clean, not busy. The front face is the detailed one.
+
+Show ONLY this one part as a standalone 3D game asset: no glass, no cockpit, no robot, no scenery, no other parts. Three-quarter view, the whole part inside the frame with margin, centered on a plain pure white background, no shadow, no text. Hard-surface 3D game asset concept render, soft studio lighting.

@@ -43,6 +43,25 @@ PARTS = {
         "fourteen times longer than it is tall, straight, with a gently rounded front face. Silver-white armor plates on the front, "
         "the dark charcoal core visible in the gaps, the thin cyan light strip running along its lower edge. Both ends are cut flat."
     ) + ASSET, '1536x1024'),
+    # 2026-12-09 선우 "바꿔 줘": 뒷벽·지붕·옆판·바닥도 같은 결로. 벽판 하나를 뒷벽과 지붕에 같이 쓴다.
+    'wall': (COMMON + (
+        "Design one interior wall panel for the inside of this cockpit: a flat upright rectangular armored panel, width 7 to height 8, "
+        "about one twentieth as thick as it is wide. Dark charcoal steel base with a few large clean silver-white armor plates, crisp "
+        "panel lines, a few bolts, one or two small vent grilles, and three or four small cyan indicator lights, all on the front face. "
+        "Calm and clean, not busy. The front face is the detailed one."
+    ) + ASSET, '1024x1024'),
+    'side': (COMMON + (
+        "Design one low interior side panel for this cockpit, the kind that runs along the floor at the left and right of a standing "
+        "pilot: a flat upright rectangular armored panel, about two and a third times longer than it is tall, about one fifteenth as "
+        "thick as it is tall. Dark charcoal steel with a silver-white armored trim along its top edge, a thin cyan light line under that "
+        "trim, crisp panel lines, a few bolts and one long low vent grille, all on the front face. Calm and clean, not busy."
+    ) + ASSET, '1536x1024'),
+    'floor': (COMMON + (
+        "Design the floor plate that the standing pilot of this cockpit stands on: a flat rectangular plate, about as long as it is "
+        "wide and about one thirtieth as thick, lying flat. Dark charcoal steel diamond-plate tread in the middle, a silver-white "
+        "armored border frame with a few bolts, and two short cyan guide light strips set into the top of the border along one edge. "
+        "Seen at an angle from above. Calm and clean, not busy."
+    ) + ASSET, '1536x1024'),
 }
 
 

@@ -328,15 +328,26 @@ namespace Anseong.EditorTools
         {
             var frame = Lit("CockpitFrame", new Color(0.24f, 0.27f, 0.3f));
             var root = new GameObject("Cockpit (P1)").transform;
-            const float half = 1.02f, back = -1.2f, front = 1.15f, top = 2.38f, sill = 0.5f;
+            // 뒷벽은 눈(발밑 위 원점) 뒤 0.5m. 더 뒤로 두면 자기 로봇 몸통(v066 Spine)의 등 위쪽이 조종석 안으로 들어와
+            // 뒤나 옆 아래를 볼 때 검은 덩어리로 보인다(2026-12-09 사진: 조종석 기준 z -1.14 ~ -0.52에 들어옴).
+            const float half = 1.02f, back = -0.5f, front = 1.15f, top = 2.38f, sill = 0.5f;
 
-            // 바닥판은 아래 앞 유리가 시작하는 곳(floorFront)까지 온다. 그 앞은 창턱까지 비스듬한 유리라서 발아래 앞이 내려다보인다.
-            const float floorFront = 0.9f;
-            Box("Floor plate", root, new Vector3(0f, -0.03f, (back + floorFront) * 0.5f), new Vector3(2f * half, 0.06f, floorFront - back), frame);
-            Box("Rear wall", root, new Vector3(0f, 1.2f, back), new Vector3(2.1f, 2.4f, 0.06f), frame);
-            Box("Roof", root, new Vector3(0f, top + 0.04f, -0.15f), new Vector3(2.1f, 0.05f, 2.1f), frame);
+            // 바닥판은 창턱 바로 밑까지 오고, 창턱 아래(바닥에서 sill까지)는 옆판과 같은 낮은 벽으로 막는다.
+            // 예전에는 그 자리를 유리로 비워 발아래 앞이 내려다보였는데, 앞의 U자 틀 밑에 바닥이 없어 보여 어색했다(선우 2026-12-09).
+            // 바닥판, 뒷벽, 옆판, 앞 낮은 벽은 창틀과 같은 결의 판 모델이다. 모델이 없으면 상자로 대신한다.
+            // 바닥판의 청록 등은 앞(창 쪽) 변에, 옆판과 앞 낮은 벽의 빛줄은 윗변에 오게 한다.
+            // 옆판은 몸 옆까지만 둔다(sideFront). 앞까지 오면 끝이 앞 아래 양 구석을 막는다(2026-12-09 사진).
+            const float floorFront = front, roofFront = front - 0.2f, wallHeight = top + 0.05f, sideFront = 0.35f;
+            float floorMid = (back + floorFront) * 0.5f, floorLength = floorFront - back;
+            if (CockpitPanel("CockpitFloor", root, new Vector3(0f, 0f, floorMid), Vector3.up, Vector3.forward, new Vector2(2f * half, floorLength), true) == null)
+                Box("Floor plate", root, new Vector3(0f, -0.03f, floorMid), new Vector3(2f * half, 0.06f, floorLength), frame);
+            if (CockpitPanel("CockpitSide", root, new Vector3(0f, sill * 0.5f, front), Vector3.back, Vector3.up, new Vector2(2f * half, sill), true) == null)
+                Box("Front low wall", root, new Vector3(0f, sill * 0.5f, front + 0.02f), new Vector3(2f * half, sill, 0.04f), frame);
+            if (CockpitPanel("CockpitWall", root, new Vector3(0f, wallHeight * 0.5f, back), Vector3.forward, Vector3.up, new Vector2(2f * half + 0.08f, wallHeight), false) == null)
+                Box("Rear wall", root, new Vector3(0f, 1.2f, back), new Vector3(2.1f, 2.4f, 0.06f), frame);
             foreach (float x in new[] { -half, half })
-                Box("Side panel", root, new Vector3(x, 0.45f, -0.45f), new Vector3(0.04f, 0.9f, 1.5f), frame);
+                if (CockpitPanel("CockpitSide", root, new Vector3(x, 0.45f, (back + sideFront) * 0.5f), new Vector3(-Mathf.Sign(x), 0f, 0f), Vector3.up, new Vector2(sideFront - back, 0.9f), true) == null)
+                    Box("Side panel", root, new Vector3(x, 0.45f, -0.45f), new Vector3(0.04f, 0.9f, 1.5f), frame);
 
             // 앞 창틀. 기둥은 휜 바깥쪽(빛줄이 붙은 짙은 뼈대 면)이 옆 바깥을, 흰 장갑 면이 조종사를 보게 놓는다.
             // 그러면 창이 가운데에서 넓어진다(시안 C의 모양). 한쪽을 놓아 보고 흰 면이 조종사를 못 보면 반대쪽을 놓는다:
@@ -359,11 +370,9 @@ namespace Anseong.EditorTools
             var secondPost = firstPost != null ? Post(mirror, baseX, out _) : null;
             // 가로 보: 흰 면이 조종사를 보게(위 아치는 아래로 비스듬히, 아래 창턱은 위로 비스듬히). 빛줄은 흰 면에 수직인 면에 있어서
             // 빛줄 쪽을 둘 중 하나로 놓아 보고, 흰 면이 반대를 보면 다른 하나로 놓는다(가로 보는 좌우가 같아서 거울이 필요 없다).
-            Transform Beam(float y, float z, Vector3 white)
+            Transform Beam(Vector3 from, Vector3 to, Vector3 white)
             {
-                var from = new Vector3(-half - 0.08f, y, z);
-                var to = new Vector3(half + 0.08f, y, z);
-                var strip = Vector3.Cross(Vector3.right, white).normalized;
+                var strip = Vector3.Cross((to - from).normalized, white).normalized;
                 var beam = CockpitPart("CockpitBeam", root, from, to, strip, 0f, white, out bool whiteOk);
                 if (beam != null && !whiteOk)
                 {
@@ -372,8 +381,20 @@ namespace Anseong.EditorTools
                 }
                 return beam;
             }
-            var topBeam = Beam(top, front - 0.2f, new Vector3(0f, -0.5f, -1f));
-            var sillBeam = Beam(sill, front, new Vector3(0f, 0.5f, -1f));
+            var topBeam = Beam(new Vector3(-half - 0.08f, top, roofFront), new Vector3(half + 0.08f, top, roofFront), new Vector3(0f, -0.5f, -1f));
+            var sillBeam = Beam(new Vector3(-half - 0.08f, sill, front), new Vector3(half + 0.08f, sill, front), new Vector3(0f, 0.5f, -1f));
+            // 지붕은 유리이고 가장자리를 같은 가로 보로 두른다: 뒤(뒷벽 위)와 양옆. 판으로 덮으면 올려다볼 때 새까만 천장이 된다(2026-12-09 사진).
+            var roofParts = new[]
+            {
+                Beam(new Vector3(-half - 0.08f, top, back + 0.06f), new Vector3(half + 0.08f, top, back + 0.06f), new Vector3(0f, -0.5f, 1f)),
+                Beam(new Vector3(-half, top, back), new Vector3(-half, top, roofFront), new Vector3(1f, -1f, 0f)),
+                Beam(new Vector3(half, top, back), new Vector3(half, top, roofFront), new Vector3(-1f, -1f, 0f)),
+            };
+            if (roofParts.Any(p => p == null))
+            {
+                foreach (var part in roofParts) if (part != null) Object.DestroyImmediate(part.gameObject);
+                Box("Roof", root, new Vector3(0f, top + 0.04f, -0.15f), new Vector3(2.1f, 0.05f, 2.1f), frame);
+            }
             if (firstPost == null || secondPost == null || topBeam == null || sillBeam == null)
             {
                 foreach (var part in new[] { firstPost, secondPost, topBeam, sillBeam }) if (part != null) Object.DestroyImmediate(part.gameObject);
@@ -381,7 +402,7 @@ namespace Anseong.EditorTools
                 Bar("Front sill", root, new Vector3(-half, sill, front), new Vector3(half, sill, front), 0.06f, frame);
                 foreach (float x in new[] { -half, half }) Bar("Pillar", root, new Vector3(x, sill, front), new Vector3(x, top, front - 0.2f), 0.07f, frame);
             }
-            // 유리: 기둥 사이 앞면 한 장과 창턱 아래에서 바닥판까지 한 장. 면은 거의 비치고 하늘과 빛만 옅게 비친다.
+            // 유리: 기둥 사이 앞면 한 장. 면은 거의 비치고 하늘과 빛만 옅게 비친다.
             var glassMaterial = CockpitGlass();
             void Glass(string name, Vector3 from, Vector3 to)
             {
@@ -390,7 +411,11 @@ namespace Anseong.EditorTools
                 pane.localRotation = Quaternion.LookRotation(Vector3.Cross(Vector3.right, up).normalized, up.normalized);
             }
             Glass("Front glass", new Vector3(0f, sill, front), new Vector3(0f, top, front - 0.2f));
-            Glass("Lower front glass", new Vector3(0f, 0f, floorFront), new Vector3(0f, sill, front));
+            // 옆 유리: 옆판 바깥에 바닥부터 지붕까지, 뒷벽부터 기둥 앞까지 한 장씩(시안 C처럼 유리가 옆을 두른다). 지붕 유리는 보 위에 한 장.
+            foreach (float x in new[] { -half, half })
+                Box("Side glass", root, new Vector3(x + Mathf.Sign(x) * 0.02f, top * 0.5f, (back + front - 0.15f) * 0.5f), new Vector3(0.006f, top, front - 0.15f - back), glassMaterial);
+            if (!roofParts.Any(p => p == null))
+                Box("Roof glass", root, new Vector3(0f, top + 0.05f, (back + roofFront) * 0.5f), new Vector3(2f * half, 0.006f, roofFront - back), glassMaterial);
 
             hudMount = new GameObject("HUD mount").transform;
             hudMount.SetParent(root, false);
@@ -460,6 +485,14 @@ namespace Anseong.EditorTools
             var whiteSide = whiteCount > 0 ? Vector3.ProjectOnPlane(Vector3.ProjectOnPlane(whiteSum / whiteCount - sum / count, along), lightSide) : Vector3.zero;
             whiteFacing = whiteTo != Vector3.zero && Vector3.Dot(rotation * whiteSide, whiteTo) > 0f;
 
+            UseCockpitMaterial(model, name);
+            Debug.Log($"{LogPrefix} COCKPIT_PART {name} @{parent.name}: 긴 축 {"XYZ"[longAxis]}, 빛줄 쪽 {lightSide}, 흰 면 {whiteSide.normalized} (맞음 {whiteFacing}), 배율 {scale:0.000}, 빛 {litCount} 흰 {whiteCount} / {count}");
+            return model.transform;
+        }
+
+        /// <summary>조종석 부품 모델에 재질(Art/Cockpit/name_* 질감)을 입히고 충돌체를 뗀다.</summary>
+        static void UseCockpitMaterial(GameObject model, string name)
+        {
             var material = ModelMaterial(CockpitFolder, name);
             // Meshy가 준 쇠 값(평균 0.3~0.5)대로 두면 흐린 하늘 아래 조종석 안쪽 면이 시안보다 훨씬 어둡게 보인다(2026-12-09 첫 사진).
             // 흰 장갑이 희게 보이도록 쇠 질감을 빼고 쇠 느낌을 낮게 고정한다.
@@ -467,10 +500,76 @@ namespace Anseong.EditorTools
             material.DisableKeyword("_METALLICGLOSSMAP");
             material.SetFloat("_Metallic", 0.15f);
             material.SetFloat("_Glossiness", 0.4f);
+            // 빛줄: 다른 모델처럼 2.5배로 두면 눈앞 1m에서 하얗게 타 버린다. 청록으로 보이게 낮춘다.
+            material.SetColor("_EmissionColor", Color.white * 1.1f);
             EditorUtility.SetDirty(material);
             foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
-            Debug.Log($"{LogPrefix} COCKPIT_PART {name} @{parent.name}: 긴 축 {"XYZ"[longAxis]}, 빛줄 쪽 {lightSide}, 흰 면 {whiteSide.normalized} (맞음 {whiteFacing}), 배율 {scale:0.000}, 빛 {litCount} 흰 {whiteCount} / {count}");
+        }
+
+        /// <summary>
+        /// 판 모양 부품(Art/Cockpit/name.fbx: 벽판, 옆판, 바닥판)을 놓는다. 가장 얇은 축이 두께이고, 빛 질감이 칠해진 쪽이 앞면이다.
+        /// 앞면이 faceTo를, 판의 위쪽이 upTo를 보게 돌리고, 앞면의 가운데를 faceCenter에 둔다(판은 그 뒤로 붙는다).
+        /// 가로·세로는 size에 맞춰 따로 늘이고, 두께는 둘 중 작은 배율을 쓴다.
+        /// 판의 위쪽: lightsUp이면 앞면 안에서 빛이 몰린 쪽(옆판은 빛줄이 있는 윗변, 바닥판은 등이 있는 변), 아니면 모델의 위(+Y).
+        /// 모델이나 빛 질감이 없으면 null.
+        /// </summary>
+        static Transform CockpitPanel(string name, Transform parent, Vector3 faceCenter, Vector3 faceTo, Vector3 upTo, Vector2 size, bool lightsUp)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(CockpitFolder + name + ".fbx");
+            string glowPath = CockpitFolder + name + "_emission.png";
+            if (asset == null || !File.Exists(glowPath)) return null;
+            var glow = new Texture2D(2, 2);
+            glow.LoadImage(File.ReadAllBytes(glowPath));
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            model.name = name;
+            model.transform.SetParent(parent, false);
+            Vector3 litSum = Vector3.zero, min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            int litCount = 0;
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = filter.sharedMesh;
+                if (mesh == null) continue;
+                var toRoot = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                var vertices = mesh.vertices;
+                var uv = mesh.uv;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    var p = toRoot.MultiplyPoint3x4(vertices[i]);
+                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                    if (i < uv.Length && glow.GetPixelBilinear(uv[i].x, uv[i].y).maxColorComponent > 0.3f) { litSum += p; litCount++; }
+                }
+            }
+            Object.DestroyImmediate(glow);
+            if (litCount == 0 || min.x > max.x) { Object.DestroyImmediate(model); return null; }
+            var extent = max - min;
+            var middle = (min + max) * 0.5f;
+            int n = extent.x <= extent.y && extent.x <= extent.z ? 0 : extent.y <= extent.z ? 1 : 2;
+            var lit = litSum / litCount - middle;
+            float frontSign = lit[n] >= 0f ? 1f : -1f;
+            var normal = Vector3.zero;
+            normal[n] = frontSign;
+            // 위쪽은 앞면 안의 두 축 가운데 하나(부호 포함)로 고른다. 가로·세로를 축마다 따로 늘이려면 축에 맞아야 한다.
+            var wantUp = lightsUp ? lit : Vector3.up;
+            wantUp[n] = 0f;
+            int u = -1;
+            for (int axis = 0; axis < 3; axis++)
+                if (axis != n && (u < 0 || Mathf.Abs(wantUp[axis]) > Mathf.Abs(wantUp[u]))) u = axis;
+            var up = Vector3.zero;
+            up[u] = wantUp[u] < 0f ? -1f : 1f;
+            int w = 3 - n - u;
+            var rotation = Quaternion.LookRotation(faceTo.normalized, upTo.normalized) * Quaternion.Inverse(Quaternion.LookRotation(normal, up));
+            var scale = Vector3.zero;
+            scale[w] = size.x / extent[w];
+            scale[u] = size.y / extent[u];
+            scale[n] = Mathf.Min(scale[w], scale[u]);
+            var frontMiddle = middle;
+            frontMiddle[n] = frontSign > 0f ? max[n] : min[n];
+            model.transform.localRotation = rotation;
+            model.transform.localScale = scale;
+            model.transform.localPosition = faceCenter - rotation * Vector3.Scale(frontMiddle, scale);
+            UseCockpitMaterial(model, name);
+            Debug.Log($"{LogPrefix} COCKPIT_PANEL {name}: 두께 축 {"XYZ"[n]}{(frontSign > 0f ? "+" : "-")}, 위 축 {"XYZ"[u]}{(up[u] > 0f ? "+" : "-")}, 두께 {extent[n] * scale[n]:0.000} m, 빛 {litCount}");
             return model.transform;
         }
 

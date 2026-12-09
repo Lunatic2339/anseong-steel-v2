@@ -9,7 +9,7 @@ namespace Anseong.EditorTools
     public static partial class SkirmishSandboxMenu
     {
         /// <summary>
-        /// 조종석 확인용 사진: 보스전 1막을 만들어(장면 파일은 저장하지 않는다) 보스가 처음 설 때 P1 눈에서 넷(앞, 왼쪽, 오른쪽, 아래)을 찍어
+        /// 조종석 확인용 사진: 보스전 1막을 만들어(장면 파일은 저장하지 않는다) 보스가 처음 설 때 P1 눈에서 일곱(앞, 왼쪽, 오른쪽, 아래, 뒤, 위, 왼쪽 아래)을 찍어
         /// Logs/CockpitCapture에 둔다. 앞은 보스전 사진 메뉴의 "1-stance-p1"과 같은 방향이다. 환경 변수 COCKPIT_MAP=0이면 맵 없이 찍는다.
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureCockpit
         /// </summary>
@@ -53,6 +53,28 @@ namespace Anseong.EditorTools
                 // 조종사 자신의 화면처럼 찍는다(든 방패가 비친다).
                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
                 var center = SkirmishSession.GruntCenter(session.State, settings);
+                // 조종석 안으로 들어온 자기 로봇 부품을 적는다(조종사 화면에 그려지는 것만). 조종석 상자(뒷벽 앞, 앞 유리 뒤) 안에 든 꼭짓점 수.
+                var cockpitRoot = LastCockpit;
+                if (cockpitRoot != null)
+                    foreach (var skin in skins)
+                    {
+                        if (skin == null || !skin.enabled || skin.sharedMesh == null || skin.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) continue;
+                        var baked = new Mesh();
+                        skin.BakeMesh(baked, true);
+                        int inside = 0;
+                        Vector3 low = Vector3.positiveInfinity, high = Vector3.negativeInfinity;
+                        foreach (var v in baked.vertices)
+                        {
+                            var p = cockpitRoot.InverseTransformPoint(skin.transform.TransformPoint(v));
+                            if (Mathf.Abs(p.x) < 1.0f && p.y > 0.05f && p.y < 2.35f && p.z > -0.48f && p.z < 1.1f)
+                            {
+                                inside++;
+                                low = Vector3.Min(low, p); high = Vector3.Max(high, p);
+                            }
+                        }
+                        Object.DestroyImmediate(baked);
+                        if (inside > 0) Debug.Log($"{LogPrefix} COCKPIT_INTRUDE {skin.name}: {inside}, 조종석 기준 {low} ~ {high}");
+                    }
                 void Shot(string name, Vector3 lookAt)
                 {
                     camera.fieldOfView = 90f;
@@ -69,7 +91,10 @@ namespace Anseong.EditorTools
                         var copy = new GameObject("Frozen");
                         copy.transform.SetParent(skin.transform, false);
                         copy.AddComponent<MeshFilter>().sharedMesh = mesh;
-                        copy.AddComponent<MeshRenderer>().sharedMaterials = skin.sharedMaterials;
+                        var copyRenderer = copy.AddComponent<MeshRenderer>();
+                        copyRenderer.sharedMaterials = skin.sharedMaterials;
+                        // 조종사 화면에서 그림자만 남긴 자기 로봇 머리를 그대로 안 그리게 한다(게임과 같게).
+                        copyRenderer.shadowCastingMode = skin.shadowCastingMode;
                         skin.enabled = false;
                         frozen.Add(copy);
                     }
@@ -89,6 +114,9 @@ namespace Anseong.EditorTools
                 Shot("2-left", eye + facing * new Vector3(-1f, -0.1f, 0.6f));
                 Shot("3-right", eye + facing * new Vector3(1f, -0.1f, 0.6f));
                 Shot("4-down", eye + facing * new Vector3(0f, -1f, 0.8f));
+                Shot("5-back", eye + facing * new Vector3(0.15f, -0.25f, -1f));
+                Shot("6-up", eye + facing * new Vector3(0f, 1f, 0.35f));
+                Shot("7-down-side", eye + facing * new Vector3(-0.8f, -1f, -0.2f));
 
                 RenderTexture.active = null;
                 camera.targetTexture = null;

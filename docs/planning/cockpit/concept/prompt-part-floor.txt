@@ -1,0 +1,5 @@
+The reference image shows our chosen mech cockpit, seen from the pilot's eyes: one big curved glass window framed by two slim armored posts at the far left and right edges and a thin roof arch at the top. Match that frame's design language exactly: silver-white armor plates over a dark charcoal steel core, clean panel lines, a few bolts, lightly worn edges, and one thin cyan light strip. Heavy and solid but clean, not busy.
+
+Design the floor plate that the standing pilot of this cockpit stands on: a flat rectangular plate, about as long as it is wide and about one thirtieth as thick, lying flat. Dark charcoal steel diamond-plate tread in the middle, a silver-white armored border frame with a few bolts, and two short cyan guide light strips set into the top of the border along one edge. Seen at an angle from above. Calm and clean, not busy.
+
+Show ONLY this one part as a standalone 3D game asset: no glass, no cockpit, no robot, no scenery, no other parts. Three-quarter view, the whole part inside the frame with margin, centered on a plain pure white background, no shadow, no text. Hard-surface 3D game asset concept render, soft studio lighting.
