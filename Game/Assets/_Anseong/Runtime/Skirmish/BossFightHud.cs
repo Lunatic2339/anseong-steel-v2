@@ -17,6 +17,7 @@ namespace Anseong.Skirmish
     {
         [SerializeField, Tooltip("XR Origin 루트(헤드셋일 때 여기에 붙여 자리에 고정한다).")] Transform rig;
         [SerializeField, Tooltip("머리(모니터 확인일 때는 머리에 붙인다).")] Transform head;
+        [SerializeField, Tooltip("P1 조종석(원점 = 조종사 발밑). 헤드셋의 P1이면 화면 판을 여기에 붙인다: 로봇이 보스 쪽으로 몸을 돌리면 조종석과 같이 돈다. 비면 XR Origin에 붙인다.")] Transform cockpit;
         [SerializeField, Tooltip("한글이 나오는 OS 글꼴(앞에서부터 있는 것).")] string[] osFontNames = { "Malgun Gothic", "맑은 고딕", "Arial" };
         [SerializeField, Min(0.5f), Tooltip("헤드셋: 눈앞 이 거리에 띄운다(m).")] float distance = 2.5f;
         [SerializeField, Range(0.2f, 1f), Tooltip("전체 비침(1 = 불투명).")] float opacity = 0.85f;
@@ -32,6 +33,7 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0f), Tooltip("맞은 부위가 번쩍이는 시간(초).")] float flashSeconds = 0.3f;
         [SerializeField, Min(0f), Tooltip("잃은 방패와 검이 붉게 남아 있다가 꺼지는 시간(초).")] float gearOffSeconds = 1.5f;
         [SerializeField, Min(0f), Tooltip("맞았을 때 화면 표시가 흔들리는 폭(캔버스 칸). 시야는 흔들지 않는다.")] float shake = 10f;
+        [SerializeField, Range(15f, 60f), Tooltip("헤드셋: 시선에서 이 각도(°) 안에 있으면 보이는 것으로 친다. 밖이면 보스 쪽 화살표를 띄운다.")] float seenAngle = 40f;
         [SerializeField] Color redColor = new Color(0.86f, 0.12f, 0.08f);
         [SerializeField] Color yellowColor = new Color(1f, 0.8f, 0.15f);
         [SerializeField] Color greenColor = new Color(0.3f, 0.95f, 0.45f);
@@ -54,6 +56,7 @@ namespace Anseong.Skirmish
         GameObject bossGroup, statusPanel;
         Text message, subtitle, actLabel;
         Image subtitleBack, bossFlash;
+        readonly Image[] actMarks = new Image[3];
         float actFlash;
         Sprite white, ringSprite, thinRing;
         float ghost = 1f, ghostWait, maxHp, lastFraction = 1f, bright, openMax, lastHull = -1f, shakeLeft, subtitleLeft;
@@ -65,6 +68,9 @@ namespace Anseong.Skirmish
         public Vector3 Aim { get; set; }
 
         public void Bind(Transform rigRoot, Transform headTransform) { rig = rigRoot; head = headTransform; }
+
+        /// <summary>장면을 만드는 메뉴가 P1 조종석을 넘긴다(헤드셋에서 화면 판을 조종석에 붙인다).</summary>
+        public void BindCockpit(Transform cockpitRoot) => cockpit = cockpitRoot;
 
         /// <summary>사령관 대사 한 줄을 두 사람 모두에게 띄운다.</summary>
         public void Say(string line, float seconds = 3f) { pendingLine = line; subtitleLeft = seconds; }
@@ -300,14 +306,18 @@ namespace Anseong.Skirmish
             curtain = Box("Curtain", root, Vector2.zero, new Vector2(60000f, 60000f), Color.black);
             curtain.enabled = false;
 
-            // 보스 체력: 길고 얇은 붉은 줄, 800과 400 자리에 가는 눈금, 줄 위 왼쪽에 작은 글씨. 밑에 때릴 틈의 초록 줄.
+            // 보스 체력: 길고 얇은 붉은 줄, 막이 넘어가는 체력 자리에 가는 눈금(막이 둘이면 40% 하나), 줄 위 왼쪽에 작은 글씨. 밑에 때릴 틈의 초록 줄.
+            // 눈금 자리는 장면 수치(막의 체력)에서 온다. Show에서 놓는다.
             var bossRect = Group("Boss", root, Vector2.zero);
             bossGroup = bossRect.gameObject;
             bossAlpha = bossGroup.AddComponent<CanvasGroup>();
             var bossLeft = new Vector2(-BossWidth * 0.5f, 0f);
             bossFill = Bar("Boss hp", bossRect, bossLeft, new Vector2(BossWidth, 12f), redColor, out bossGhost, true);
-            foreach (float mark in new[] { 1f / 3f, 2f / 3f })
-                Box("Act mark", bossRect, bossLeft + new Vector2(BossWidth * mark, 0f), new Vector2(3f, 24f), whiteColor);
+            for (int i = 0; i < actMarks.Length; i++)
+            {
+                actMarks[i] = Box("Act mark", bossRect, bossLeft, new Vector2(3f, 24f), whiteColor);
+                actMarks[i].enabled = false;
+            }
             // 막이 바뀌는 순간 줄 전체가 희게 번쩍인다.
             bossFlash = Box("Boss flash", bossRect, Vector2.zero, new Vector2(BossWidth + 8f, 20f), Color.white);
             bossFlash.enabled = false;
@@ -768,7 +778,16 @@ namespace Anseong.Skirmish
                 float pulse = actFlashSeconds > 0f ? actFlash / actFlashSeconds : 0f;
                 bossFlash.enabled = pulse > 0f;
                 bossFlash.color = new Color(1f, 1f, 1f, pulse * pulse);
-                actLabel.text = st.act <= 0 ? "Ⅰ" : st.act == 1 ? "Ⅱ" : "Ⅲ";
+                // 막이 넘어가는 체력 자리의 눈금. 막의 체력은 혼자 할 때도 같은 비율로 낮아지므로 비율만 쓴다(SkirmishSession.ActHp).
+                var wave = s.grunts != null && st.gruntIndex < s.grunts.Length ? s.grunts[st.gruntIndex] : null;
+                int marks = wave != null && wave.acts != null && wave.spec != null && wave.spec.hp > 0f ? Mathf.Min(wave.acts.Length, actMarks.Length) : 0;
+                for (int i = 0; i < actMarks.Length; i++)
+                {
+                    actMarks[i].enabled = i < marks;
+                    if (i < marks)
+                        actMarks[i].rectTransform.anchoredPosition = new Vector2(-BossWidth * 0.5f + BossWidth * Mathf.Clamp01(wave.acts[i].belowHp / wave.spec.hp), 0f);
+                }
+                actLabel.text = st.act <= 0 ? "Ⅰ" : st.act == 1 ? "Ⅱ" : st.act == 2 ? "Ⅲ" : "Ⅳ";
                 actLabel.rectTransform.localScale = Vector3.one * (1f + 2f * pulse * pulse);
                 actLabel.color = Color.Lerp(whiteColor, yellowColor, pulse);
                 // P2의 헬기에서는 아래 가운데가 계기판에 가려서 위 가운데에 둔다.
@@ -790,7 +809,7 @@ namespace Anseong.Skirmish
                 : Vector2.zero;
 
             // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 가장자리에 붉은 호.
-            // 2막부터는 P2가 불러 줘야 한다(속임 베기). 1막에서만 보여 준다.
+            // 1막에서만 보여 준다: 1막은 가르치는 막, 2막은 시험하는 막이다(기획 문서 7절). 2막에서는 보스의 몸짓을 보고 막는다.
             bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             // 쪽은 규칙(GruntDuel.IncomingSide)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽).
             bool cut = st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing;
@@ -892,7 +911,12 @@ namespace Anseong.Skirmish
                         if (d < best) { best = d; target = shell.position; has = true; }
                     }
                 }
-                bool Seen(Vector3 at) => OnCanvas(at - head.position, out var where) && Mathf.Abs(where.x) < 520f && Mathf.Abs(where.y) < 280f;
+                // 보이는가: 모니터는 판이 머리를 따라오니 판의 가운데 칸 안이면 보인다.
+                // 헤드셋은 판이 조종석에 고정돼 있어서 판으로 재면 안 된다(가까운 보스는 눈높이보다 아래라 판 밖으로 나가 늘 화살표가 떴다).
+                // 시선에서 seenAngle 안이면 보인다.
+                bool Seen(Vector3 at) => vr
+                    ? Vector3.Angle(head.forward, at - head.position) < seenAngle
+                    : OnCanvas(at - head.position, out var where) && Mathf.Abs(where.x) < 520f && Mathf.Abs(where.y) < 280f;
                 if (has)
                 {
                     // 화면 판 위에서 가운데 쪽에 있으면 보이는 것이다.
@@ -939,7 +963,11 @@ namespace Anseong.Skirmish
             if (dark >= 1f) { Active(statusPanel, false); Active(reticle.gameObject, false); }
         }
 
-        /// <summary>모니터에서는 머리에, 헤드셋에서는 자리에(머리를 따라오지 않게) 붙인다. 자리가 바뀌면 다시 놓는다.</summary>
+        /// <summary>
+        /// 모니터에서는 머리에, 헤드셋에서는 자리에(머리를 따라오지 않게) 붙인다. 자리가 바뀌면 다시 놓는다.
+        /// 헤드셋의 P1은 조종석에 붙인다: 조종석 정면으로 distance 앞, 눈높이. 로봇이 몸을 돌리면 조종석과 함께 돌아서
+        /// 화면 판이 늘 앞 유리 너머 같은 자리에 있다(XR Origin에 붙이면 처음 정면에 남아 조종석과 어긋난다).
+        /// </summary>
         void Place(SkirmishSeat seat, bool vr, SkirmishSettings s)
         {
             if (placed && placedSeat == seat && placedVr == vr && canvas.parent != null) return;
@@ -950,6 +978,16 @@ namespace Anseong.Skirmish
                 canvas.localPosition = new Vector3(0f, 0f, 1f);
                 canvas.localRotation = Quaternion.identity;
                 canvas.localScale = Vector3.one * 0.001f;
+            }
+            else if (seat == SkirmishSeat.Mech && cockpit != null)
+            {
+                // 눈높이는 지금 머리의 높이(사람마다 다르다). 가로는 조종석 가운데.
+                float eye = cockpit.InverseTransformPoint(head.position).y;
+                canvas.SetParent(cockpit, false);
+                canvas.localPosition = new Vector3(0f, eye, distance);
+                canvas.localRotation = Quaternion.identity;
+                var parentScale = cockpit.lossyScale;
+                canvas.localScale = new Vector3(0.001f * distance / parentScale.x, 0.001f * distance / parentScale.y, 0.001f * distance / parentScale.z);
             }
             else
             {

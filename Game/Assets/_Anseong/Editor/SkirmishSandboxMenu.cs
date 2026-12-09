@@ -820,6 +820,7 @@ namespace Anseong.EditorTools
             {
                 var bossHud = viewRoot.AddComponent<BossFightHud>();
                 bossHud.Bind(rig.transform, camera.transform);
+                bossHud.BindCockpit(cockpit);
                 hud.BindBossHud(bossHud);
             }
 

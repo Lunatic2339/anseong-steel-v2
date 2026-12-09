@@ -18,6 +18,7 @@ namespace Anseong.EditorTools
             try
             {
                 bool onMap = System.Environment.GetEnvironmentVariable("COCKPIT_MAP") != "0";
+                bool hudVr = System.Environment.GetEnvironmentVariable("COCKPIT_HUD_VR") == "1";
                 var settings = onMap ? SkirmishSettings.BossAct1OnMap() : SkirmishSettings.BossAct1();
                 Build(settings, onMap, out var view, out var camera);
                 if (onMap) OpenMapForCapture(camera);
@@ -80,7 +81,8 @@ namespace Anseong.EditorTools
                     camera.fieldOfView = 90f;
                     camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(lookAt - eye));
                     // 보스전 화면 표시는 카메라가 보는 쪽을 기준으로 놓이므로 돌린 뒤에 부른다.
-                    if (bossHud != null) { bossHud.Aim = center - settings.gunnerPost; bossHud.Show(session.State, settings, SkirmishSeat.Mech, false, false, "", 0.02f); }
+                    // 환경 변수 COCKPIT_HUD_VR=1: 화면 표시를 헤드셋처럼 놓는다(조종석에 붙은 판, 눈앞 2.5m). 아니면 모니터처럼 머리 앞 1m.
+                    if (bossHud != null) { bossHud.Aim = center - settings.gunnerPost; bossHud.Show(session.State, settings, SkirmishSeat.Mech, hudVr, false, "", 0.02f); }
                     // 창 없는 Unity에서는 스킨이 다시 계산되지 않는다. 찍는 동안만 지금 자세를 굳은 메시로 바꿔 그린다.
                     var frozen = new List<GameObject>();
                     foreach (var skin in skins)
