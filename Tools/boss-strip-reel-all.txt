@@ -1,0 +1,27 @@
+# 보스 동작 전체 영상의 차례 (Tools/boss-strip-reel.py). 찍기 이름<TAB>제목<TAB>설명
+# 찍는 법: BOSS_P1_ONLY=1 BOSS_BLEND=1 BOSS_STRIP_EVERY=2 로 세 번 (아래 묶음마다 BOSS_STRIP).
+#   1) intro,doc1o,doc2o,doc3o,doc4o,doc5o,doc6o
+#   2) doc7o,doc8o,doc9o,doc10o,doc11o,doc12o,doc13o
+#   3) BOSS_GUARD=parry: slam,swing,lowcut,backhand,break,burst,act2,finale
+intro	등장	보스가 걸어 들어와 로봇 앞에 서고 첫 공격을 든다
+doc1o	패턴 1 좌우 베기	내려치기 – 가로 베기 (팀원 ST_1)
+doc2o	패턴 2 밀어내고 베기	발차기 … 내려치기 (팀원 ST_2)
+doc3o	패턴 3 엇박 베기	내려치기(들고 오래 끎) … 가로 베기 – 내려치기 (팀원 ST_3)
+doc4o	패턴 4 방패 깨기	가로 베기(팀원 AN_swing) – 낮은 자세 베기 … 모아 베기
+doc5o	패턴 5 쓸어 마무리	가로 베기(팀원 AN_swing) – 반대쪽 가로 베기 … 회전 베기
+doc6o	패턴 6 난무	내려치기(팀원 AN_slam) – 가로 베기 – 내려치기 … 가로 베기 … 모아 베기
+doc7o	패턴 7 포격	3연사 … 3연사 … 모아 쏘기
+doc8o	패턴 8 구조물 던지기	던지기 … 던지기 … 모아 돌진
+doc9o	패턴 9 땅 울림	발 구르기 … 발 구르기(빠름) – 뛰어 내려찍기
+doc10o	패턴 10 모아 돌진	모으기 → 돌진 찌르기 – 돌아서며 가로 베기
+doc11o	패턴 11 쏘고 들어오기	두 발 쏘고 미끄러져 들어와 베고 내려친다
+doc12o	패턴 12 베고 빠지며 쏘기	두 번 베고 물러나 두 발, 모아 쏘기
+doc13o	패턴 13 포로 몰아넣고 돌진	세 발을 걸어서 피하게 하고 모아 돌진
+slam	쳐내짐: 내려치기	내려치기(팀원 AN_slam)를 쳐냈을 때 보스가 튕겨 나간다
+swing	쳐내짐: 가로 베기	가로 베기(팀원 AN_swing)를 쳐냈을 때
+lowcut	쳐내짐: 낮은 자세 베기	낮은 자세 베기를 쳐냈을 때
+backhand	쳐내짐: 반대쪽 가로 베기	반대쪽 가로 베기를 쳐냈을 때
+break	자세 무너짐과 피격	무릎 꿇기 → 꿇은 채 맞기 → 일어서기 (팀원 AN_break, AN_break_rise)
+burst	포 과부하	달아오른 포가 모아 쏘기에서 터져 휘청인다
+act2	막 전환	물러나기 → 포효 → 달려오기 → 내리찍기 → 힘겨루기 → 검이 부러짐
+finale	마무리와 쓰러짐	받아내고 치고, 보스가 쓰러진다

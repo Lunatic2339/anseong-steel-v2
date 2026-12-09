@@ -851,6 +851,7 @@ namespace Anseong.EditorTools
                 }
                 void Look(Vector3 eye, Vector3 lookAt) => camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(lookAt - eye));
                 bool p1Only = System.Environment.GetEnvironmentVariable("BOSS_P1_ONLY") == "1";
+                bool gripView = System.Environment.GetEnvironmentVariable("BOSS_GRIP_VIEW") == "1";
                 bool gapLog = System.Environment.GetEnvironmentVariable("BOSS_GAPLOG") == "1";
                 // 환경 변수 BOSS_SHAPES=0: 닿음을 예전처럼 상자끼리 판정한다(모델 겉모양 판정과 견줄 때).
                 HitQuery.Shapes = System.Environment.GetEnvironmentVariable("BOSS_SHAPES") != "0";
@@ -863,6 +864,23 @@ namespace Anseong.EditorTools
                 {
                     // 환경 변수 BOSS_P1_ONLY=1: 연속 사진은 조종석(P1 눈) 것만 찍는다(2026-12-09 선우: 사람 시야에서만, 밖에서 보이는 것은 크게 상관없다).
                     if (p1Only && name.StartsWith("strips/") && name.Contains("-side-")) return;
+                    // 환경 변수 BOSS_GRIP_VIEW=1: 연속 사진의 옆 사진을 보스의 앞 오른쪽, 손 높이에서 가까이 찍는다(대검을 두 손으로 쥐었는지 볼 때, 2026-12-09).
+                    if (gripView && name.StartsWith("strips/") && name.Contains("-side-"))
+                    {
+                        var boss = session.State.gruntPosition;
+                        var ahead = SkirmishMath.Flat(session.State.mech - boss);
+                        if (ahead == Vector3.zero) ahead = Vector3.forward;
+                        ahead.Normalize();
+                        var right = Vector3.Cross(Vector3.up, ahead);
+                        lookAt = boss + Vector3.up * 20f + ahead * 5f;
+                        // 보스의 오른손(대검을 쥔 손)에 맞춰 앞에서 조금 오른쪽으로 비껴 가까이.
+                        var gripAnimator = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include)?.GetComponentInChildren<Animator>();
+                        var gripHand = gripAnimator != null && gripAnimator.isHuman ? gripAnimator.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                        if (gripHand != null) lookAt = gripHand.position;
+                        eye = lookAt + ahead * 16f + right * 7f + Vector3.up * 3f;
+                        fov = 50f;
+                        Look(eye, lookAt);
+                    }
                     // 창 없는 Unity에서는 뼈를 돌려도 스킨이 다시 계산되지 않는다. 찍는 동안만 지금 자세를 굳은 메시로 바꿔 그린다.
                     var frozen = new List<GameObject>();
                     foreach (var skin in skins)
@@ -1060,6 +1078,9 @@ namespace Anseong.EditorTools
                     // 공격을 정해 준 확인용 판은 줄(기획 문서 7절)을 쓰지 않는다.
                     if (attacks != null && attacks.Length > 0) custom.grunts[0].spec.lines = null;
                     custom.droneEvery = 0f;
+                    // 줄 파일의 박자는 이 장면을 만들 때 채운 것을 옮겨 쓴다(BossMotionChains.FillTimes. 게임은 장면에 저장된 설정을 쓴다).
+                    for (int g = 0; g < custom.grunts.Length && g < settings.grunts.Length; g++)
+                        if (custom.grunts[g].spec != null && settings.grunts[g].spec != null) custom.grunts[g].spec.chainTimes = settings.grunts[g].spec.chainTimes;
                     session = new SkirmishSession(custom);
                     // 화면 표시가 새 판으로 알아보게 판 번호를 다르게 한다.
                     for (int i = 0; i <= round; i++) session.Reset();
@@ -1111,6 +1132,8 @@ namespace Anseong.EditorTools
                     var bossMotion = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
                     // 환경 변수 BOSS_FEET_FREE=1: 발 고정을 끄고 찍는다(견주어 볼 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1") bossMotion.feet.enabled = false;
+                    // 환경 변수 BOSS_ONE_HAND=1: 왼손을 대검 자루에 붙이지 않고 찍는다(두 손 쥐기와 견주어 볼 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_ONE_HAND") == "1") bossMotion.twoHanded = false;
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
                     var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>(true) : new Transform[0];
                     var before = new Quaternion[bones.Length];
@@ -1432,7 +1455,7 @@ namespace Anseong.EditorTools
                                 if (angle > worst) { worst = angle; which = bones[i].name; }
                                 before[i] = bones[i].localRotation;
                             }
-                            if (worst > 20f) jumps.Add($"break	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            if (worst > 20f) jumps.Add($"break	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}	동작 {(bossMotion != null ? bossMotion.Shown : "")}");
                             if (session.State.gruntStep != GruntStep.Stagger) after++;
                         }
                         attack = false;

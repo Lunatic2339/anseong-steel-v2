@@ -163,6 +163,22 @@ namespace Anseong.Skirmish
         public byte kind;
     }
 
+    /// <summary>
+    /// 줄 파일(팀원이 줄을 한 동작으로 이은 ST_n) 속 일격 하나의 박자(초, 줄 파일의 원래 빠르기). 장면을 만들 때 줄 파일과 프레임 표에서 채운다(BossMotionChains.FillTimes).
+    /// `–`(바로 이어짐)과 `…`(든 채 한 박자)의 차이, 들고 오래 끄는 것은 줄 파일 속에 이미 들어 있다. 규칙이 일격마다 정한 시간을 덧씌우면 그 차이가 사라진다.
+    /// </summary>
+    [System.Serializable]
+    public struct ChainBeatTime
+    {
+        public BossLine line;
+        [Tooltip("몇째 일격(1부터).")] public int beat;
+        public GruntAttack attack;
+        [Min(0f), Tooltip("앞 일격의 토막 끝(첫 일격은 이 일격의 토막 시작)에서 다 든 순간까지.")] public float rise;
+        [Min(0f), Tooltip("다 든 뒤 든 채 버티는 구간.")] public float hold;
+        [Min(0f), Tooltip("버팀이 끝난 뒤 닿는 순간까지.")] public float strike;
+        [Min(0f), Tooltip("닿는 순간부터 이 일격의 토막 끝까지(다음 일격을 드는 움직임이 시작하는 곳. 마지막 일격은 서 있기).")] public float recover;
+    }
+
     public enum PunchResult : byte
     {
         /// <summary>아직 다가오는 중이거나 이미 쓰러져서 닿지 않음.</summary>
@@ -436,6 +452,9 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("줄 안의 한 박자 쉼(초, 템포를 곱하기 전). 문서의 `…`.")] public float beatRest = 0.6f;
         [Min(1f), Tooltip("엇박 베기의 첫 일격: 든 채 버티는 시간이 이 배다.")] public float dragHold = 2.2f;
         [Range(0.1f, 1f), Tooltip("바로 나오는 일격(엇박 베기의 둘째, 빠른 충격파): 든 채 버티는 시간이 이 배다.")] public float quickHold = 0.4f;
+        [Tooltip("줄 파일의 박자(장면을 만들 때 채운다). 있으면 그 줄의 일격은 위의 쉼·버팀 배율과 들기·버티기·치기·거두기 시간 대신 이것을 쓰고, 일격 사이에 따로 서 있지 않는다.")]
+        public ChainBeatTime[] chainTimes = new ChainBeatTime[0];
+        [Range(0.3f, 1.5f), Tooltip("줄 파일을 트는 빠르기(1 = 팀원이 만든 빠르기). 박자의 시간을 이것으로 나눈다.")] public float chainSpeed = 1f;
         [Min(0f), Tooltip("자세로 알리는 줄(하단, 상단, 몸을 틂)을 시작하기 전에 그 자세로 서 있는 시간(초, 템포를 곱하기 전). 상단은 이 두 배.")] public float stanceSeconds = 0.8f;
         [Min(0f), Tooltip("땅 울림 줄에서 물러나 서는 거리(m).")] public float quakeDistance = 40f;
         [Min(1f), Tooltip("빠른 충격파가 퍼지는 빠르기의 배수.")] public float quakeQuick = 1.5f;
@@ -1750,6 +1769,8 @@ namespace Anseong.Skirmish
                     bool pause = planned.Peek() == GruntAttack.ChargedShot || shotsInRow % Mathf.Max(1, Spec.burst) == 0;
                     return (pause ? Spec.burstPause : Spec.shotGap) * Tempo;
                 }
+                // 이 일격과 다음 일격이 다 줄 파일 속이면 따로 서 있지 않는다(쉼과 `–`·`…`의 차이는 줄 파일 속에 있다).
+                if (chainRecover >= 0f && ChainTime(Line, chainIndex + 1, planned.Peek(), out _)) return 0f;
                 return (Spec.comboGap + planned.PeekBeat().rest) * Tempo;
             }
             var pool = attackList != null && attackList.Length > 0 ? attackList
@@ -1967,8 +1988,37 @@ namespace Anseong.Skirmish
             phaseScale = Mathf.Max(0.1f, TelegraphScale) * Tempo * (first ? Mathf.Max(1f, Spec.firstTimeScale) : 1f)
                          * (nextShot ? Spec.shotTempo : follow && !IsShot(Attack) ? Spec.comboTempo : 1f);
             attacksSeen |= bit;
-            Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
+            // 줄 파일의 일격: 줄 파일 속 박자대로 들고, 버티고, 친다. 예고를 늘려야 하면(처음 나오는 줄, 로봇이 많이 상함) 다 든 자세로 그만큼 더 버틴다.
+            if (ChainTime(Line, chainIndex, Attack, out var beatTime))
+            {
+                float speed = Mathf.Max(0.1f, Spec.chainSpeed);
+                float rise = Mathf.Max(0.05f, beatTime.rise / speed), hold = beatTime.hold / speed;
+                float longer = Mathf.Max(0.1f, TelegraphScale) * (first ? Mathf.Max(1f, Spec.firstTimeScale) : 1f);
+                holdFor = hold + (rise + hold) * Mathf.Max(0f, longer - 1f);
+                strikeFor = Mathf.Max(0.05f, beatTime.strike / speed);
+                chainRecover = Mathf.Max(0.05f, beatTime.recover / speed) * Tempo;
+                phaseScale = Tempo;
+                Enter(GruntStep.Rise, rise * Tempo);
+            }
+            else
+            {
+                chainRecover = -1f;
+                Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
+            }
             Emit(GruntEventKind.TelegraphStarted);
+        }
+
+        /// <summary>줄 파일의 일격이 거두는 시간(템포를 곱한 초). 줄 파일의 일격이 아니면 -1.</summary>
+        float chainRecover = -1f;
+
+        /// <summary>지금 줄의 beat째(1부터) 일격이 줄 파일에 있고 공격이 표와 같으면 그 박자(<see cref="GruntSpec.chainTimes"/>).</summary>
+        bool ChainTime(BossLine line, int beat, GruntAttack attack, out ChainBeatTime time)
+        {
+            time = default;
+            if (!Spec.brain || line == BossLine.None || Spec.chainTimes == null) return false;
+            foreach (var t in Spec.chainTimes)
+                if (t.line == line && t.beat == beat && t.attack == attack) { time = t; return true; }
+            return false;
         }
 
         /// <summary>내려치는 동안 몸이 실제로 가는 공격.</summary>
@@ -2008,7 +2058,8 @@ namespace Anseong.Skirmish
             // 닿아서 일찍 판정이 났으면 그 자리에 선다(로봇에 부딪힌 자리를 지나 내려앉지 않는다).
             if (leapTotal > 0f && !Breaker && Travels(Attack)) { if (!touchJudging) Position = leapTo; leapTotal = 0f; }
             bool chained = Spec.comboFlow && planned.Count > 0;
-            float recover = (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
+            // 줄 파일의 일격은 줄 파일 속 거두는 움직임만큼 거둔다(그 끝이 곧 다음 일격을 드는 움직임의 시작이다).
+            float recover = chainRecover >= 0f ? chainRecover : (chained ? Spec.comboRecover : s.recoverSeconds) * Tempo;
             if (Breaker)
             {
                 // 두 손 내리찍기가 닿았다: 막든 안 막든 피해는 없고, 대검을 방패에 눌러 힘겨루기를 한다. 끝에 검이 부러진다(TickBreaker).
@@ -2120,7 +2171,7 @@ namespace Anseong.Skirmish
                 }
                 case GruntAttack.Kick:
                     // 어느 쪽으로든 막으면 된다. 막아도 틈은 나지 않는다(다음 일격이 바로 온다).
-                    Enter(GruntStep.Recover, (chained ? Spec.comboRecover : s.recoverSeconds * 0.6f) * Tempo);
+                    Enter(GruntStep.Recover, chainRecover >= 0f ? chainRecover : (chained ? Spec.comboRecover : s.recoverSeconds * 0.6f) * Tempo);
                     if (guarding) Emit(GruntEventKind.Blocked); else Emit(GruntEventKind.RobotHit, Spec.kickDamage * Spec.damageScale);
                     return;
                 case GruntAttack.Sweep:

@@ -61,6 +61,41 @@ namespace Anseong.EditorTools
         }
 
         /// <summary>
+        /// 줄 파일의 박자를 보스 규칙에 넣는다(<see cref="GruntSpec.chainTimes"/>). 장면을 만들 때, 보스를 만든 뒤 설정을 넘기기 전에 부른다.
+        /// 일격마다 앞 일격의 토막 끝(첫 일격은 토막 시작) → 다 든 순간 → 버팀 끝 → 닿는 순간 → 토막 끝을 초로 잰다. 줄 파일 속 쉼(`…`)과 들고 오래 끄는 것은 드는 시간에 들어 있다.
+        /// </summary>
+        public static void FillTimes(SkirmishSettings settings, BossMotion motion)
+        {
+            if (settings == null || settings.grunts == null) return;
+            var times = new List<ChainBeatTime>();
+            if (motion != null && motion.chains != null)
+                foreach (var ch in motion.chains)
+                {
+                    if (ch == null || ch.clip == null || ch.beats == null) continue;
+                    float length = ch.clip.length;
+                    for (int b = 0; b < ch.beats.Length; b++)
+                    {
+                        var beat = ch.beats[b];
+                        if (beat == null) break;
+                        float from = b == 0 ? beat.start : Mathf.Min(ch.beats[b - 1] != null ? ch.beats[b - 1].end : beat.start, beat.ready);
+                        float held = Mathf.Max(beat.ready, beat.holdUntil);
+                        times.Add(new ChainBeatTime
+                        {
+                            line = ch.line, beat = b + 1, attack = beat.attack,
+                            rise = Mathf.Max(0f, beat.ready - from) * length,
+                            hold = Mathf.Max(0f, held - beat.ready) * length,
+                            strike = Mathf.Max(0f, beat.hit - held) * length,
+                            recover = Mathf.Max(0f, Mathf.Max(beat.hit, beat.end) - beat.hit) * length,
+                        });
+                    }
+                }
+            foreach (var wave in settings.grunts)
+                if (wave != null && wave.spec != null) wave.spec.chainTimes = times.ToArray();
+            foreach (var t in times)
+                Debug.Log($"BOSS_MOTION 줄 박자 줄 {(int)t.line} {t.beat}째 {t.attack}: 들기 {t.rise:0.00}초, 버팀 {t.hold:0.00}, 치기 {t.strike:0.00}, 거두기 {t.recover:0.00}");
+        }
+
+        /// <summary>
         /// 버티는 구간: 표에는 "다 든 순간"만 있다. 다 든 뒤 대검 끝이 다시 빨라지기 전까지 0.2초 넘게 멈춰 있으면(`…`의 멈춤, 모아 베기) 그 구간을 든 채 버티는 것으로 튼다.
         /// 보스 모델의 사본에 동작을 입혀 대검 끝을 잰다(BossMotionBlade와 같은 방법).
         /// </summary>

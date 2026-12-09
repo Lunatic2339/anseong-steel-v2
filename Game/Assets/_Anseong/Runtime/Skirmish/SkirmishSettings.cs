@@ -488,9 +488,9 @@ namespace Anseong.Skirmish
                             // 맞고 나서 2.5초 안에 또 맞은 것은 절반만 들어온다(2026-12-04 측정: 없으면 솜씨 30%인 자동 조작이 보스를 한 번도 못 깎고 쓰러졌다).
                             comboMercy = 2.5f,
                             openOnlyWhenStaggered = true, firstTimeScale = 1.5f, strongShotTarget = true, specialsOnce = false,
-                            // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 2.5초 틈이 열린다.
+                            // 틈 밖에서도 칠 수 있다: 보스가 대검으로 막아 내고(피해 15%), 막아 낸 피해가 240 쌓이면 자세가 무너져 5초 틈이 열린다(2026-12-09: 팀원의 무너짐 1.8초 + 꿇은 채 1초 + 일어서기 2초).
                             // 검 한 번이 40이라 여섯 번, P2의 포가 같이 쏘면 더 빨리. 공격을 마치고 서 있을 때만 무너지므로 보스의 공격은 그대로 막아야 한다.
-                            postureBreak = 240f, postureChip = 0.15f, postureCannon = 3f, postureStagger = 2.5f, postureRest = 5f,
+                            postureBreak = 240f, postureChip = 0.15f, postureCannon = 3f, postureStagger = 5f, postureRest = 5f,
                             // 돌진은 걸어서 피한다: 예고 동안 옆으로 4 넘게 걸어 나가면 빗나간다.
                             dodgeByWalking = true, dodgeDistance = 4f,
                             // 발놀림: 공격하는 동안에는 발을 붙이고, 공격 사이에 걸어서(초속 9) 자리를 잡는다. 공격을 마칠 때마다 로봇 둘레를 10씩(반걸음쯤, 한 발을 옮겨 디딘다) 번갈아 돈다.

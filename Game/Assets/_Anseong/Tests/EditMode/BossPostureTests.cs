@@ -60,7 +60,8 @@ namespace Anseong.Tests
             g.Tick(Dt, Robot, false, PilotSide.Left);
             Assert.AreEqual(GruntStep.Stagger, g.Step);
             Assert.IsTrue(g.Events.Any(e => e.Kind == GruntEventKind.GuardBroken));
-            Assert.AreEqual(2.5f, g.Timer, 0.05f);
+            // 2026-12-09: 팀원의 무너짐(1.8초)과 일어서기(2초)를 다 틀고 1초 버티도록 5초.
+            Assert.AreEqual(5f, g.Timer, 0.05f);
             Assert.AreEqual(0f, g.PostureFraction);
             float before = g.Hp;
             Assert.AreEqual(PunchResult.Hit, g.Punch(40f), "무너진 틈에는 온전히 들어간다");

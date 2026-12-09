@@ -1435,7 +1435,9 @@ namespace Anseong.Skirmish
                     // 0.4초에 들어 올리고 굳어 있으면 26m짜리 쇳덩이가 깃털처럼 보인다(2026-12-02 기록: 드는 동안 관절이 초당 2000도로 돌았다).
                     if (lastStep != GruntStep.Rise)
                     {
-                        raiseSeconds = Mathf.Max(s.grunt.riseSeconds, (st.gruntImpactIn - s.grunt.strikeSeconds) * raiseShare);
+                        // 줄 파일의 일격: 규칙의 드는 단계가 줄 파일 속 드는 움직임의 길이다(GruntSpec.chainTimes). 그 시간에 다 들어 원래 빠르기로 튼다.
+                        raiseSeconds = chainAt >= 0 ? Mathf.Max(s.grunt.riseSeconds, st.gruntTimer + dt)
+                            : Mathf.Max(s.grunt.riseSeconds, (st.gruntImpactIn - s.grunt.strikeSeconds) * raiseShare);
                         // 줄 파일에서 이어 드는데 지금 자리가 앞 일격의 닿는 지점보다 앞이면(닿아서 되돌아갔으면) 이 일격의 토막 시작으로 섞여 건너간다.
                         if (chainAt >= 0 && current == SlotOf(move.clip))
                         {
@@ -1485,7 +1487,8 @@ namespace Anseong.Skirmish
                     float from = SlotOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
                     // 줄 파일의 일격이면 그 뒤 서 있는 단계에서 다음 일격으로 이어 튼다.
                     if (chainAt >= 0) { flowChain = chainAt; flowBeat = chainBeat; } else flowChain = -1;
-                    float at = Mathf.Lerp(from, move.hit, k * k);
+                    // 낱 동작은 점점 빨라지게(k²), 줄 파일은 그 속에 빨라지는 움직임이 이미 있으므로 고르게 튼다.
+                    float at = Mathf.Lerp(from, move.hit, chainAt >= 0 ? k : k * k);
                     // 막 전환의 두 손 내리찍기: 로봇의 검에 걸리면 그 자리에서, 아니면 bindAt에서 멈춘다(그 뒤 힘겨루기).
                     if (bindWatch)
                     {
@@ -1516,7 +1519,9 @@ namespace Anseong.Skirmish
                     // 칼이 다 내려오기 전에 로봇에 닿아 판정이 났으면(닿음 판정) 내려오던 자리에서 이어 간다. 치는 자세로 건너뛰지 않는다.
                     float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
                     float rest = move.clip.length * (until - start);
-                    float quick = s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
+                    // 줄 파일의 일격: 규칙의 거두는 단계가 줄 파일 속 거두는 움직임의 길이라, 그 시간에 딱 맞춰 튼다(끝이 곧 다음 일격을 드는 움직임의 시작).
+                    float quick = chainAt >= 0 ? rest / Mathf.Max(0.05f, recoverTotal)
+                        : s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
                     Set(move.clip, Mathf.Min(move.clip.length * start + recoverTime * quick, move.clip.length * until), false);
                     break;
                 case GruntStep.Stagger:
@@ -1636,6 +1641,7 @@ namespace Anseong.Skirmish
                 HoldNeck();
                 AimCannon(dt);
                 PlaceSword();
+                GripLeft(dt);
                 TraceHits();
             }
         }
@@ -1732,16 +1738,17 @@ namespace Anseong.Skirmish
                 riseClip = i; riseTarget = target; riseTime = 0f;
                 riseFrom = current == i ? times[i] : length * move.start;
                 riseGoing = flowing && current == i;
+                riseLinear = flowing;
             }
             riseTime += dt;
             // 천천히 시작해서 천천히 선다(무거운 몸). 일정한 빠르기로 가다가 뚝 서면 그 순간이 튄다.
-            // 줄 파일에서 일격 사이에 이미 움직이며 넘어왔으면, 멈췄다가 다시 가지 않게 그대로 이어 가다가 천천히 선다.
+            // 줄 파일은 그 속에 천천히 들고 천천히 서는 움직임이 이미 있으므로 고르게 튼다(규칙의 드는 시간이 줄 파일 속 드는 움직임의 길이라 원래 빠르기가 된다).
             float p = Mathf.Clamp01(riseTime / Mathf.Max(0.05f, seconds));
-            p = riseGoing ? 1f - (1f - p) * (1f - p) * (1f - p) : p * p * p * (p * (p * 6f - 15f) + 10f);
+            p = riseLinear ? p : riseGoing ? 1f - (1f - p) * (1f - p) * (1f - p) : p * p * p * (p * (p * 6f - 15f) + 10f);
             Set(move.clip, Mathf.Lerp(riseFrom, length * target, p), false);
         }
         float riseTarget = -1f;
-        bool riseGoing;
+        bool riseGoing, riseLinear;
 
         void LateUpdate()
         {
@@ -1750,8 +1757,76 @@ namespace Anseong.Skirmish
             HoldNeck();
             AimCannon(Time.deltaTime);
             PlaceSword();
+            GripLeft(Time.deltaTime);
             TraceHits();
             Trace();
+        }
+
+        [Header("두 손 쥐기 (검도처럼: 오른손은 날밑 쪽, 왼손은 자루 끝 쪽, 2026-12-09 선우)")]
+        [Tooltip("왼손을 대검 자루에 붙인다. 동작 파일(사람 뼈대)에서는 두 손이 자루를 쥐고 있지만(왼손이 오른손보다 날 반대쪽으로 2.9m), 팔 길이와 손 크기가 다른 로봇에 옮기면 왼손이 자루에서 떨어져 한 손으로 쥔 것처럼 보인다.")]
+        public bool twoHanded = true;
+        [Min(0f), Tooltip("오른손에서 자루 끝 쪽으로 왼손까지의 거리(m). 동작 파일에서 잰 두 손 사이(날 방향으로 2.9m, 키 35m 기준).")]
+        public float gripGap = 2.9f;
+        [Min(0.01f), Tooltip("왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포를 떨쳐 내기)을 할 때 자루에서 손을 떼고 다시 쥐는 데 걸리는 시간(초).")]
+        public float gripBlend = 0.3f;
+        float gripWeight;
+        Transform gripUpper, gripLower, gripHand;
+        bool gripLooked;
+
+        /// <summary>왼팔이 대검이 아닌 다른 일을 하는 동작인가(그동안은 왼손을 자루에 붙이지 않는다).</summary>
+        bool LeftArmBusy()
+        {
+            if (aimWant > 0f || aimWeight > 0.001f) return true;
+            var shown = ShownClip;
+            if (shown == null) return false;
+            return shown == cannon.clip || shown == hurl.clip || shown == shed || shown == burstHit || shown == roar;
+        }
+
+        /// <summary>
+        /// 왼손을 대검 자루(오른손에서 자루 끝 쪽으로 gripGap)에 붙인다. 위팔과 아래팔만 돌려 손목 자리를 맞추고(팔꿈치는 동작이 굽힌 쪽으로), 손의 방향은 동작 그대로 둔다.
+        /// 자세를 지어내지 않고 손의 자리만 정한다(발 고정과 같다).
+        /// </summary>
+        void GripLeft(float dt)
+        {
+            if (!Ready || !DrivesArms || hand == null || animator == null || !animator.isHuman) { gripWeight = 0f; return; }
+            if (!gripLooked)
+            {
+                gripLooked = true;
+                gripUpper = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                gripLower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                gripHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            }
+            if (gripUpper == null || gripLower == null || gripHand == null) return;
+            bool holds = twoHanded && sword != null && sword.gameObject.activeInHierarchy && !LeftArmBusy();
+            gripWeight = Mathf.MoveTowards(gripWeight, holds ? 1f : 0f, dt / gripBlend);
+            if (gripWeight <= 0.001f) return;
+            var along = hand.TransformDirection(bladeAxis).normalized;
+            var target = Vector3.Lerp(gripHand.position, hand.position - along * gripGap, gripWeight);
+            var handRotation = gripHand.rotation;
+            TwoBone(gripUpper, gripLower, gripHand, target);
+            gripHand.rotation = handRotation;
+        }
+
+        /// <summary>a(위팔) → b(아래팔) → c(손목)의 두 마디를 돌려 c를 target에 놓는다. 팔꿈치는 지금 굽은 쪽으로 굽힌다. 닿지 않으면 그쪽으로 곧게 편다.</summary>
+        static void TwoBone(Transform a, Transform b, Transform c, Vector3 target)
+        {
+            Vector3 pa = a.position, pb = b.position, pc = c.position;
+            float ab = (pb - pa).magnitude, bc = (pc - pb).magnitude;
+            if (ab < 1e-4f || bc < 1e-4f) return;
+            var toTarget = target - pa;
+            float reach = Mathf.Clamp(toTarget.magnitude, Mathf.Abs(ab - bc) + 1e-3f, ab + bc - 1e-3f);
+            var dir = toTarget.sqrMagnitude > 1e-8f ? toTarget.normalized : (pc - pa).normalized;
+            // 지금 팔꿈치가 굽은 쪽(어깨→손목 선에서 팔꿈치 쪽). 팔이 곧게 펴져 있으면 아래팔의 굽는 축으로 정한다.
+            var bend = (pb - pa) - Vector3.Project(pb - pa, pc - pa);
+            bend -= Vector3.Project(bend, dir);
+            if (bend.sqrMagnitude < 1e-6f) bend = Vector3.Cross(dir, b.right).sqrMagnitude > 1e-6f ? Vector3.Cross(dir, b.right) : Vector3.Cross(dir, Vector3.up);
+            bend.Normalize();
+            float cosA = Mathf.Clamp((ab * ab + reach * reach - bc * bc) / (2f * ab * reach), -1f, 1f);
+            float sinA = Mathf.Sqrt(1f - cosA * cosA);
+            var elbow = pa + (dir * cosA + bend * sinA) * ab;
+            a.rotation = Quaternion.FromToRotation(pb - pa, elbow - pa) * a.rotation;
+            pb = b.position; pc = c.position;
+            b.rotation = Quaternion.FromToRotation(pc - pb, pa + dir * reach - pb) * b.rotation;
         }
 
         // ── 움직임 기록(개발 빌드·에디터 전용) ──

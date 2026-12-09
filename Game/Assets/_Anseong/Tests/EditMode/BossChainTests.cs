@@ -307,5 +307,47 @@ namespace Anseong.Tests
                 foreach (var c in clips) Object.DestroyImmediate(c);
             }
         }
+
+        [Test]
+        public void 줄_파일의_박자가_있으면_그대로_들고_치고_거두며_일격_사이에_서_있지_않는다()
+        {
+            var spec = SkirmishSettings.BossAct1().grunts[0].spec;
+            spec.firstTimeScale = 1f; spec.recoil = 0f; spec.evade = 0f;
+            spec.chainTimes = new[]
+            {
+                new ChainBeatTime { line = BossLine.LeftRight, beat = 1, attack = GruntAttack.Slam, rise = 1.2f, hold = 0f, strike = 0.3f, recover = 0.5f },
+                new ChainBeatTime { line = BossLine.LeftRight, beat = 2, attack = GruntAttack.Swing, rise = 0.9f, hold = 0.2f, strike = 0.3f, recover = 1f },
+            };
+            var robot = new Vector3(0f, 0f, 65f);
+            var g = new GruntDuel(robot + Vector3.forward * 22f, spec, null, true);
+            g.Tick(Dt, robot, false, PilotSide.Left);
+            g.ForceLine(BossLine.LeftRight);
+            // 일격마다 단계가 몇 초였는지 모은다(로봇은 제자리에서 맞는 쪽으로 막는다).
+            var spans = new List<(int beat, GruntStep step, float seconds)>();
+            var last = g.Step; int lastBeat = g.BeatIndex; float since = 0f;
+            for (float t = 0f; t < 20f; t += Dt)
+            {
+                g.Tick(Dt, robot, true, g.Side);
+                since += Dt;
+                if (g.Step == last && g.BeatIndex == lastBeat) continue;
+                spans.Add((lastBeat, last, since));
+                // 둘째 일격을 다 치면(막혀 거두든 튕겨나든) 그 줄은 끝이다.
+                bool done = lastBeat == 2 && last == GruntStep.Strike;
+                since = 0f; last = g.Step; lastBeat = g.BeatIndex;
+                if (done) break;
+            }
+            float Span(int beat, GruntStep step) => spans.Where(x => x.beat == beat && x.step == step).Sum(x => x.seconds);
+            string seen = string.Join(", ", spans.Select(x => $"{x.beat}째 {x.step} {x.seconds:0.00}"));
+            // 줄 파일의 박자에도 보스의 빠르기(Tempo, 크면 느리다)는 곱한다. 화면은 규칙의 단계 시간에 맞춰 줄 파일을 트므로 그만큼 느리게 튼다.
+            float k = g.Tempo;
+            Assert.AreEqual(1.2f * k, Span(1, GruntStep.Rise), 0.05f, "1째 들기: " + seen);
+            Assert.AreEqual(0f, Span(1, GruntStep.Hold), 0.03f, "1째 버팀 없음: " + seen);
+            Assert.AreEqual(0.3f * k, Span(1, GruntStep.Strike), 0.05f, "1째 치기: " + seen);
+            Assert.AreEqual(0.5f * k, Span(1, GruntStep.Recover), 0.05f, "1째 거두기: " + seen);
+            Assert.Less(Span(1, GruntStep.Idle), 0.03f, "일격 사이에 서 있지 않는다(`–`): " + seen);
+            Assert.AreEqual(0.9f * k, Span(2, GruntStep.Rise), 0.05f, "2째 들기: " + seen);
+            Assert.AreEqual(0.2f * k, Span(2, GruntStep.Hold), 0.05f, "2째 버팀: " + seen);
+            Assert.AreEqual(0.3f * k, Span(2, GruntStep.Strike), 0.05f, "2째 치기: " + seen);
+        }
     }
 }
