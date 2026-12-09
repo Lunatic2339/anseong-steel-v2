@@ -665,6 +665,8 @@ namespace Anseong.EditorTools
             // 자폭 떼 부르기: 대검은 뒤로 빼고 빈손을 앞으로 내뻗어 부른다(spell_cast_1). 내리치는 동작은 큰 내려베기가 쓴다.
             motion.callSwarm = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.06f };
             EditorUtility.SetDirty(motion);
+            // 게임이 실제로 쓰는 동작의 목록(docs/동작-쓰는-목록.md)을 꽂힌 그대로 다시 쓴다.
+            BossMotionList.Write(motion);
             Debug.Log($"{LogPrefix} BOSS_MOTION 온몸 동작 연결 (앞으로 걷기 = {(aForward ? "GS_walk_1" : "GS_walk_2")}, 쓰러짐 = {motion.death.name}, 속도 {d1?.averageSpeed.z:0.00} / {d2?.averageSpeed.z:0.00})");
         }
 
