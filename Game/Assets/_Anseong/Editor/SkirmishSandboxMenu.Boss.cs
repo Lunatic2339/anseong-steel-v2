@@ -549,6 +549,8 @@ namespace Anseong.EditorTools
             AddParry("MS_parried_up", new Vector2(8f, 20f), 0.12f, 0.20f, 0.225f, 0.225f);
             AddParry("MS_parried_down", new Vector2(-10f, -22f), 0.33f, 0.45f, 0.62f, 0.90f);
             motion.parries = parries.ToArray();
+            // 줄 파일(2026-12-09): 팀원이 줄 1~6을 한 동작으로 이어 만든 ST_1~6과 그 프레임 표(Motions/프레임-표.csv). 있으면 일격마다 그 토막을 튼다(BossMotionChains).
+            motion.chains = BossMotionChains.Load(Clip);
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
@@ -1238,6 +1240,9 @@ namespace Anseong.EditorTools
                                 before[i] = bones[i].localRotation;
                             }
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            // 단계가 바뀔 때 보스가 트는 동작과 그 자리(줄 파일이면 일격 사이에도 같은 동작이 이어진다).
+                            if (stepBefore != session.State.gruntStep && bossMotion != null)
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
                             FeetTick();
                             // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;

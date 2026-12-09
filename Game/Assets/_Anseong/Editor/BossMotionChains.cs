@@ -1,0 +1,59 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Anseong.Skirmish;
+using UnityEngine;
+
+namespace Anseong.EditorTools
+{
+    /// <summary>
+    /// 줄 파일(팀원이 기획 문서 7절의 줄 1~6을 한 동작으로 이어 만든 ST_1~6.fbx)과 그 프레임 표(프레임-표.csv)를 동작 폴더에서 읽어 보스에 꽂는다.
+    /// 받은 날 할 일: ST_*.fbx와 채운 프레임-표.csv를 Art/BossMecha/Motions에 넣고 장면을 다시 만든다. 표에 줄이 없는 일격, 파일이 없는 줄은 낱 동작을 쓴다.
+    /// </summary>
+    public static class BossMotionChains
+    {
+        public const string Table = BossMotionImport.Folder + "프레임-표.csv";
+
+        /// <summary>
+        /// 시험용(환경 변수 BOSS_CHAIN_TEST=1): 줄 파일이 오기 전에 이어 트는 것을 보려고, 받아 둔 3연속 베기(GS_slash_2, 106프레임)를 3번 줄(엇박 베기:
+        /// 내려치기, 가로 베기, 내려치기)의 줄 파일로 쓴다. 지점은 BossMotionBlade로 잰 값(Logs/slash2-blade.txt): 칼끝이 머리 뒤 위에서 가장 느려지는 곳(다 듦)과
+        /// 앞으로 가장 빠르게 지나가는 곳(닿음). 사람의 검술이라 발을 옮기고 가로 베기는 보스의 왼쪽에서 온다(문서와 반대). 게임에는 쓰지 않는다.
+        /// </summary>
+        const string StandIn = "파일,몇째 일격,다 든 순간,닿는 순간\nST_3,1,19,26\nST_3,2,45,53\nST_3,3,69,80\n";
+
+        /// <summary>줄 파일들. clip은 동작 폴더에서 이름(확장자 없이)으로 동작을 찾는다.</summary>
+        public static BossMotion.Chain[] Load(System.Func<string, AnimationClip> clip)
+        {
+            var rows = File.Exists(Table) ? BossChainTable.Read(File.ReadAllText(Table)) : new List<BossChainTable.Row>();
+            bool test = System.Environment.GetEnvironmentVariable("BOSS_CHAIN_TEST") == "1";
+            if (test)
+            {
+                rows.RemoveAll(r => BossChainTable.LineOf(r.file) == BossLine.Offbeat);
+                rows.AddRange(BossChainTable.Read(StandIn));
+            }
+            var chains = new List<BossMotion.Chain>();
+            foreach (var group in rows.GroupBy(r => BossChainTable.LineOf(r.file)).OrderBy(g => (int)g.Key))
+            {
+                var line = group.Key;
+                string name = "ST_" + (int)line;
+                var c = test && line == BossLine.Offbeat ? clip("GS_slash_2") : clip(name);
+                if (c == null) { Debug.LogWarning($"BOSS_MOTION 줄 파일 {name}: 프레임 표에는 있는데 동작 폴더에 파일이 없다. 줄 {(int)line}은 낱 동작으로 튼다."); continue; }
+                var chain = BossChainTable.Build(line, c, c.length * c.frameRate, group.ToList());
+                int usable = chain.beats.TakeWhile(b => b != null).Count();
+                string beats = string.Join(", ", chain.beats.Where(b => b != null).Select(b => $"{b.attack} {b.start:0.00}/{b.ready:0.00}/{b.hit:0.00}/{b.end:0.00}"));
+                Debug.Log($"BOSS_MOTION 줄 파일 {c.name}: 줄 {(int)line}, 일격 {usable}/{chain.beats.Length} (시작/다 듦/닿음/끝) {beats}");
+                if (usable < chain.beats.Length) Debug.LogWarning($"BOSS_MOTION 줄 파일 {c.name}: {usable + 1}째 일격의 닿는 순간이 표에 없다. 그 일격부터는 낱 동작으로 튼다.");
+                chains.Add(chain);
+            }
+            // 폴더에 줄 파일이 있는데 표에 없으면 알린다.
+            if (Directory.Exists(BossMotionImport.Folder))
+                foreach (var file in Directory.GetFiles(BossMotionImport.Folder, "ST_*.fbx"))
+                {
+                    var line = BossChainTable.LineOf(Path.GetFileName(file));
+                    if (line != BossLine.None && !chains.Any(ch => ch.line == line))
+                        Debug.LogWarning($"BOSS_MOTION 줄 파일 {Path.GetFileName(file)}: 프레임 표({Table})에 이 파일의 줄이 없어 쓰지 않는다.");
+                }
+            return chains.ToArray();
+        }
+    }
+}

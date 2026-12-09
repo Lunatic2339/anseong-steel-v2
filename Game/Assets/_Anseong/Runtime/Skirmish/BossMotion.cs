@@ -644,6 +644,70 @@ namespace Anseong.Skirmish
         [SerializeField, Range(0.02f, 0.4f), Tooltip("튕겨나는 동작이 있을 때, 닿은 자리에서 칼이 온 길로 튕기는 시간(초). 큰 튕김은 그 동작이 한다.")] float parryLead = 0.08f;
         [SerializeField, Min(0.01f), Tooltip("튕긴 뒤 튕겨나는 동작으로 넘어가는 시간(초).")] float parryBlend = 0.2f;
 
+        /// <summary>줄 파일 속 일격 하나의 토막(동작 길이에 대한 비율). 프레임 표의 "다 든 순간"과 "닿는 순간"에서 온다.</summary>
+        [System.Serializable]
+        public class ChainBeat
+        {
+            [Tooltip("이 일격에 게임이 내는 공격. 줄이 갈려(2막) 다른 공격이 오면 이 일격은 낱 동작으로 튼다.")] public GruntAttack attack;
+            [Range(0f, 1f), Tooltip("이 일격의 토막이 시작하는 자리(앞 일격을 거두는 움직임이 이 일격을 드는 움직임으로 넘어가는 곳).")] public float start;
+            [Range(0f, 1f), Tooltip("다 든 순간.")] public float ready = 0.3f;
+            [Range(0f, 1f), Tooltip("닿는 순간.")] public float hit = 0.5f;
+            [Range(0f, 1f), Tooltip("토막이 끝나는 자리. 다음 일격의 start와 같다. 마지막 일격은 줄 파일의 끝(서 있기).")] public float end = 1f;
+            [Range(0f, 1f), Tooltip("든 채 버티는 구간의 끝(줄 파일 속 '…'의 멈춤, 모아 베기의 버팀). ready 이하면 버티는 동안 한 자세로 멈춰 있다.")] public float holdUntil;
+            [Range(0.05f, 1f)] public float holdSpeed = 0.4f;
+        }
+
+        /// <summary>줄 파일 하나(팀원이 낱 동작을 이어 만든 ST_n). 일격 사이에 서 있기로 돌아가지 않는다.</summary>
+        [System.Serializable]
+        public class Chain
+        {
+            public BossLine line;
+            public AnimationClip clip;
+            public ChainBeat[] beats = new ChainBeat[0];
+        }
+
+        [Header("줄 파일 (기획 문서 7절의 줄 1~6을 한 동작으로 이은 것. 일격마다 그 토막을 짚어 튼다)")]
+        [Tooltip("줄마다 하나. 비어 있거나 지금 일격이 표와 다르면 낱 동작(slam, swing …)을 쓴다.")]
+        public Chain[] chains = new Chain[0];
+        [SerializeField, Range(0.1f, 1.5f), Tooltip("일격 사이(서 있는 단계)에 줄 파일을 이어 트는 빠르기(1 = 원래 빠르기). 거두는 움직임이 그대로 다음 일격을 드는 움직임이 된다.")]
+        float chainFlow = 0.7f;
+        // 줄 파일마다 같은 동작을 한 칸 더 건다. 닿아서 온 길로 되돌아간 뒤 다음 일격으로 가려면 방금 친 일격을 다시 지나가야 한다: 그때는 다른 칸으로 넘기며 섞는다.
+        int[] chainAlt;
+        Move[][] chainMoves;
+        AnimationClip flippedClip;
+        int flippedSlot = -1;
+        // 일격 사이에 이어 틀 줄과 방금 친 일격(0부터). 없으면 -1.
+        int flowChain = -1, flowBeat = -1;
+
+        /// <summary>그 줄의 b째 일격(1부터)이 attack이면 줄 파일과 그 일격의 번호(0부터)를 돌려준다. 줄이 아니거나, 줄 파일이 없거나, 갈린 일격이면 false.</summary>
+        public static bool PickChainBeat(Chain[] chains, BossLine line, int beat, GruntAttack attack, out int chain, out int index)
+        {
+            chain = -1; index = -1;
+            if (chains == null || line == BossLine.None || beat < 1) return false;
+            for (int c = 0; c < chains.Length; c++)
+            {
+                var ch = chains[c];
+                if (ch == null || ch.clip == null || ch.line != line || ch.beats == null || beat > ch.beats.Length) continue;
+                var b = ch.beats[beat - 1];
+                if (b == null || b.attack != attack) continue;
+                chain = c; index = beat - 1;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 일격 사이에 줄 파일을 어디서부터 이어 틀지(비율): 지금 자리가 방금 친 일격의 닿는 지점보다 앞이면(닿아서 온 길로 되돌아갔으면) 다음 토막의 시작으로 건너가야 한다(-1이 아닌 값).
+        /// 다음 일격을 다 든 자리를 지났어도 그렇다. 이어 틀 수 있으면 -1.
+        /// </summary>
+        public static float ChainRejoin(ChainBeat passed, ChainBeat next, float now)
+        {
+            const float slack = 0.004f;
+            if (passed != null && now < passed.hit - slack) return Mathf.Max(next.start, passed.hit);
+            if (now > next.ready + slack) return next.start;
+            return -1f;
+        }
+
         [Header("틈에 맞기 (튕겨나 있거나 무릎 꿇은 동안 검·주먹이 들어갈 때)")]
         [Tooltip("서서 맞는 동작. 맞을 때마다 차례로 쓴다.")] public AnimationClip[] hitStand = new AnimationClip[0];
         [Tooltip("무릎 꿇은 채 맞는 동작.")] public AnimationClip hitKneel;
@@ -783,6 +847,12 @@ namespace Anseong.Skirmish
         public AnimationClip ParryClip => parry != null ? parry.clip : null;
         /// <summary>마지막 일격에서 닿을 때까지 대검 끝이 움직인 쪽(보스 기준, 확인용).</summary>
         public Vector3 StrikeSweep => strikeSweep;
+        /// <summary>지금 트는 동작, 칸, 자리(동작 길이에 대한 비율). 확인용.</summary>
+        public string Shown => current >= 0 && current < clips.Count && clips[current] != null ? $"{clips[current].name}#{current}@{times[current] / Mathf.Max(0.01f, clips[current].length):0.000}" : "";
+        /// <summary>지금 트는 동작(확인용).</summary>
+        public AnimationClip ShownClip => current >= 0 && current < clips.Count ? clips[current] : null;
+        /// <summary>지금 트는 자리(동작 길이에 대한 비율, 확인용).</summary>
+        public float ShownAt => current >= 0 && current < clips.Count && clips[current] != null ? times[current] / Mathf.Max(0.01f, clips[current].length) : -1f;
 
         /// <summary>
         /// 들어오던 대검의 반대쪽으로 튕겨 나가는 동작을 고른다. 대검 끝이 움직이던 쪽에서 앞뒤(로봇 쪽으로 들어가는 것)는 빼고 좌우·위아래만 본다.
@@ -991,6 +1061,7 @@ namespace Anseong.Skirmish
                 lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed };
             if (hitStand != null) all.AddRange(hitStand);
             if (parries != null) foreach (var p in parries) if (p != null) all.Add(p.clip);
+            if (chains != null) foreach (var c in chains) if (c != null) all.Add(c.clip);
             foreach (var clip in all)
                 if (clip != null && !clips.Contains(clip)) clips.Add(clip);
             cannonMain = cannon.Has ? clips.IndexOf(cannon.clip) : -1;
@@ -999,6 +1070,27 @@ namespace Anseong.Skirmish
             var breakMove = bigSlam.Has ? bigSlam : slam;
             breakSlot = -1;
             if (breakMove.Has) { breakSlot = clips.Count; clips.Add(breakMove.clip); }
+            // 줄 파일: 일격마다의 토막을 Move로 만들어 두고(규칙의 단계에 맞춰 트는 것은 낱 동작과 같다), 같은 동작을 한 칸 더 건다.
+            int chainCount = chains != null ? chains.Length : 0;
+            chainAlt = new int[chainCount];
+            chainMoves = new Move[chainCount][];
+            flippedClip = null; flippedSlot = -1; flowChain = -1; flowBeat = -1;
+            for (int c = 0; c < chainCount; c++)
+            {
+                var ch = chains[c];
+                chainAlt[c] = -1;
+                chainMoves[c] = new Move[ch != null && ch.beats != null ? ch.beats.Length : 0];
+                if (ch == null || ch.clip == null) continue;
+                int same = Array.FindIndex(chains, 0, c, o => o != null && o.clip == ch.clip);
+                if (same >= 0) chainAlt[c] = chainAlt[same];
+                else { chainAlt[c] = clips.Count; clips.Add(ch.clip); }
+                for (int b = 0; b < chainMoves[c].Length; b++)
+                {
+                    var beat = ch.beats[b];
+                    if (beat == null) continue;
+                    chainMoves[c][b] = new Move { clip = ch.clip, start = beat.start, ready = beat.ready, hit = beat.hit, end = beat.end, holdUntil = beat.holdUntil, holdSpeed = beat.holdSpeed };
+                }
+            }
             graph = PlayableGraph.Create("Boss motion");
             graph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
             mixer = AnimationMixerPlayable.Create(graph, clips.Count);
@@ -1023,9 +1115,52 @@ namespace Anseong.Skirmish
 
         void Set(AnimationClip clip, float seconds, bool loop)
         {
-            int i = clip != null ? clips.IndexOf(clip) : -1;
+            int i = SlotOf(clip);
             if (i < 0) i = clips.IndexOf(idle);
             SetAt(i, seconds, loop);
+        }
+
+        /// <summary>그 동작을 지금 트는 칸. 줄 파일은 다른 칸으로 넘어가 있을 수 있다.</summary>
+        int SlotOf(AnimationClip clip)
+        {
+            if (clip == null) return -1;
+            if (flippedClip != null && clip == flippedClip) return flippedSlot;
+            return clips.IndexOf(clip);
+        }
+
+        /// <summary>줄 파일을 다른 칸으로 넘겨 at(비율)에서 시작한다. 지금 자세에서 그 자리로 섞여 넘어간다.</summary>
+        void Rejoin(int chain, float at)
+        {
+            var clip = chains[chain].clip;
+            int now = SlotOf(clip), main = clips.IndexOf(clip), alt = chainAlt[chain];
+            if (alt < 0) return;
+            int other = now == alt ? main : alt;
+            flippedClip = other == alt ? clip : null;
+            flippedSlot = other == alt ? alt : -1;
+            SetAt(other, clip.length * at, false);
+            blendOverride = blendAfterBounce;
+        }
+
+        /// <summary>
+        /// 일격 사이(서 있는 단계): 방금 친 일격이 줄 파일에서 왔고 다음 일격이 그 줄에 있으면, 서 있기로 돌아가지 않고 줄 파일을 다음 일격을 다 든 자리 쪽으로 이어 튼다.
+        /// 다음 일격이 갈려 다른 공격이 오면 그 일격의 드는 단계에서 낱 동작으로 섞여 넘어간다.
+        /// </summary>
+        bool FlowChain(SkirmishState st, float dt)
+        {
+            if (flowChain < 0 || chainMoves == null || flowChain >= chains.Length) { flowChain = -1; return false; }
+            var ch = chains[flowChain];
+            if (ch == null || ch.clip == null || st.gruntLine != ch.line || st.gruntBeat != flowBeat + 1 || flowBeat + 1 >= ch.beats.Length) { flowChain = -1; return false; }
+            // 자리를 잡으려고 걷고 있으면 걷는다(다음 일격의 드는 단계에서 줄 파일로 섞여 돌아온다).
+            var local = Quaternion.Inverse(transform.rotation) * velocity;
+            if (new Vector2(local.x, local.z).magnitude >= moveThreshold) { flowChain = -1; return false; }
+            int i = SlotOf(ch.clip);
+            if (current != i) { flowChain = -1; return false; }
+            float length = Mathf.Max(0.01f, ch.clip.length);
+            var next = ch.beats[flowBeat + 1];
+            float rejoin = ChainRejoin(ch.beats[flowBeat], next, times[i] / length);
+            if (rejoin >= 0f) { Rejoin(flowChain, rejoin); i = SlotOf(ch.clip); }
+            SetAt(i, Mathf.MoveTowards(times[i], length * next.ready, dt * chainFlow), false);
+            return true;
         }
 
         void SetAt(int i, float seconds, bool loop)
@@ -1095,6 +1230,14 @@ namespace Anseong.Skirmish
             if (!rising) riseClip = -1;
 
             var move = For(st.gruntAttack, step, st.gruntSide, st.gruntImpactIn, s.singlePlayer);
+            // 줄 파일: 지금 일격이 그 줄의 표와 같으면 줄 파일의 토막을 튼다(규칙의 단계에 맞춰 트는 것은 낱 동작과 같다).
+            int chainAt = -1, chainBeat = -1;
+            bool striking = step == GruntStep.Rise || step == GruntStep.Hold || step == GruntStep.Strike || step == GruntStep.Recover;
+            if (striking && !dead && !finale && breaker == BreakerStage.None && chainMoves != null
+                && PickChainBeat(chains, st.gruntLine, st.gruntBeat, st.gruntAttack, out chainAt, out chainBeat) && chainMoves[chainAt][chainBeat] != null)
+                move = chainMoves[chainAt][chainBeat];
+            else chainAt = -1;
+            if ((!striking && step != GruntStep.Idle) || dead || finale || breaker != BreakerStage.None) flowChain = -1;
             // 왼팔 포: 드는 동안, 쏜 뒤, 다음 발 사이까지 한 동작으로 이어 간다(공격 하나하나의 단계로 끊으면 발마다 팔이 내려갔다 올라온다).
             if (!cannonLooked)
             {
@@ -1251,16 +1394,25 @@ namespace Anseong.Skirmish
                     // 대검을 드는 데 걸리는 시간: 규칙의 "드는 단계"(0.4초쯤)가 아니라 예고 전체의 대부분을 쓴다.
                     // 0.4초에 들어 올리고 굳어 있으면 26m짜리 쇳덩이가 깃털처럼 보인다(2026-12-02 기록: 드는 동안 관절이 초당 2000도로 돌았다).
                     if (lastStep != GruntStep.Rise)
+                    {
                         raiseSeconds = Mathf.Max(s.grunt.riseSeconds, (st.gruntImpactIn - s.grunt.strikeSeconds) * raiseShare);
-                    Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds));
+                        // 줄 파일에서 이어 드는데 지금 자리가 앞 일격의 닿는 지점보다 앞이면(닿아서 되돌아갔으면) 이 일격의 토막 시작으로 섞여 건너간다.
+                        if (chainAt >= 0 && current == SlotOf(move.clip))
+                        {
+                            var ch = chains[chainAt];
+                            float rejoin = ChainRejoin(chainBeat > 0 ? ch.beats[chainBeat - 1] : null, ch.beats[chainBeat], times[current] / Mathf.Max(0.01f, move.clip.length));
+                            if (rejoin >= 0f) Rejoin(chainAt, rejoin);
+                        }
+                    }
+                    Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
                     heldAt = move.ready;
                     break;
                 case GruntStep.Hold:
                     if (move == null || !move.Has) { Arms(); break; }
                     // 아직 다 들지 못했으면 이어서 든다.
-                    if (riseClip == clips.IndexOf(move.clip) && riseTime < raiseSeconds)
+                    if (riseClip == SlotOf(move.clip) && riseTime < raiseSeconds)
                     {
-                        Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds));
+                        Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
                         heldAt = move.ready;
                         holdTime = 0f;
                         break;
@@ -1284,7 +1436,9 @@ namespace Anseong.Skirmish
                     if (Application.isPlaying) strikeTime = Mathf.Lerp(strikeTime, byRule, 0.08f); else strikeTime = byRule;
                     float k = Mathf.Clamp01(strikeTime / strikeTotal);
                     // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서).
-                    float from = clips.IndexOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
+                    float from = SlotOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
+                    // 줄 파일의 일격이면 그 뒤 서 있는 단계에서 다음 일격으로 이어 튼다.
+                    if (chainAt >= 0) { flowChain = chainAt; flowBeat = chainBeat; } else flowChain = -1;
                     float at = Mathf.Lerp(from, move.hit, k * k);
                     // 막 전환의 두 손 내리찍기: 로봇의 검에 걸리면 그 자리에서, 아니면 bindAt에서 멈춘다(그 뒤 힘겨루기).
                     if (bindWatch)
@@ -1373,6 +1527,7 @@ namespace Anseong.Skirmish
                         blockTime = lastBlock <= 0f ? 0f : blockTime + dt;
                         Set(block, blockTime, false);
                     }
+                    else if (step == GruntStep.Idle && FlowChain(st, dt)) { }
                     else if (!Feet(dt)) Set(idle, loopTime, true);
                     break;
             }
@@ -1521,23 +1676,26 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>그 동작의 지금 지점에서 target(비율)까지 seconds에 걸쳐 간다. 다른 동작에서 넘어왔으면 처음부터 간다.</summary>
-        void Toward(Move move, float target, float dt, float seconds)
+        void Toward(Move move, float target, float dt, float seconds, bool flowing = false)
         {
-            int i = clips.IndexOf(move.clip);
+            int i = SlotOf(move.clip);
             float length = move.clip.length;
             // 새로 드는 것이면(동작이 바뀌었거나 목표가 바뀌었으면) 지금 자리에서 다시 잰다.
             if (riseClip != i || !Mathf.Approximately(riseTarget, target))
             {
                 riseClip = i; riseTarget = target; riseTime = 0f;
                 riseFrom = current == i ? times[i] : length * move.start;
+                riseGoing = flowing && current == i;
             }
             riseTime += dt;
             // 천천히 시작해서 천천히 선다(무거운 몸). 일정한 빠르기로 가다가 뚝 서면 그 순간이 튄다.
+            // 줄 파일에서 일격 사이에 이미 움직이며 넘어왔으면, 멈췄다가 다시 가지 않게 그대로 이어 가다가 천천히 선다.
             float p = Mathf.Clamp01(riseTime / Mathf.Max(0.05f, seconds));
-            p = p * p * p * (p * (p * 6f - 15f) + 10f);
+            p = riseGoing ? 1f - (1f - p) * (1f - p) * (1f - p) : p * p * p * (p * (p * 6f - 15f) + 10f);
             Set(move.clip, Mathf.Lerp(riseFrom, length * target, p), false);
         }
         float riseTarget = -1f;
+        bool riseGoing;
 
         void LateUpdate()
         {
