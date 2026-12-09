@@ -579,6 +579,16 @@ namespace Anseong.EditorTools
             motion.kneel = Clip("GS_crouching_4");
             motion.kneelHold = Clip("GS_crouching_5");
             motion.kneelRise = Clip("GS_crouching_6");
+            // 팀원 A가 낸 것(2026-12-09)이 있으면: 서 있기에서 대검을 짚고 무릎 꿇기까지 한 동작(AN_break, 1.83초)과 꿇은 자세에서 무겁게 일어서기(AN_break_rise, 2.03초).
+            // 둘 다 무거운 빠르기로 만들어져 원래 빠르기로 튼다. 꿇은 채 버티는 동안은 AN_break의 끝 자세(= AN_break_rise의 첫 자세)에 머문다(다른 동작으로 섞였다 돌아오지 않게).
+            // 무너짐 틈(GruntSpec.postureStagger)은 둘을 다 틀고 1초쯤 버티도록 5초다.
+            if (Clip("AN_break") != null && Clip("AN_break_rise") != null)
+            {
+                motion.kneel = Clip("AN_break");
+                motion.kneelHold = null;
+                motion.kneelRise = Clip("AN_break_rise");
+                motion.kneelSpeed = 1f; motion.kneelRiseSpeed = 1f;
+            }
             motion.hitKneel = Clip("GS_impact_4");
             // 튕겨나 있는 동안 맞을 때: 배를 맞은 듯 굽혔다 펴기(GS_impact_2), 가슴을 맞은 듯 팔이 벌어지기(GS_impact_3)를 번갈아.
             motion.hitStand = new[] { Clip("GS_impact_2"), Clip("GS_impact_3") }.Where(c => c != null).ToArray();
@@ -839,6 +849,7 @@ namespace Anseong.EditorTools
                 }
                 void Look(Vector3 eye, Vector3 lookAt) => camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(lookAt - eye));
                 bool p1Only = System.Environment.GetEnvironmentVariable("BOSS_P1_ONLY") == "1";
+                bool gapLog = System.Environment.GetEnvironmentVariable("BOSS_GAPLOG") == "1";
                 // 환경 변수 BOSS_SHAPES=0: 닿음을 예전처럼 상자끼리 판정한다(모델 겉모양 판정과 견줄 때).
                 HitQuery.Shapes = System.Environment.GetEnvironmentVariable("BOSS_SHAPES") != "0";
                 void Until(System.Func<SkirmishState, bool> reached, string what)
@@ -1144,7 +1155,7 @@ namespace Anseong.EditorTools
                         surveyMode = guardMode == "guard" ? "막기" : guardMode == "parry" ? "쳐내기" : guardMode == "open" ? "맞기" : null;
                         Until(st => st.gruntAttack == attacks[0] && st.gruntStep == GruntStep.Rise, name + " 예고 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
-                        int frame = 0; bool left = false, parryLogged = false;
+                        int frame = 0, gapAfter = 0; bool left = false, parryLogged = false;
                         for (int tick = 0; tick < 800; tick++)
                         {
                             if (tick % (every > 0 ? every : 5) == 0)
@@ -1174,6 +1185,59 @@ namespace Anseong.EditorTools
                                 before[i] = bones[i].localRotation;
                             }
                             if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                            // 환경 변수 BOSS_GAPLOG=1: 내려치는 동안 틱마다 보스의 대검과 로봇의 방패·몸 사이 실제 거리(겉면끼리, m)와 판정 상자가 잰 닿음.
+                            if (gapLog && bossMotion != null && bossMotion.SwordRenderer != null && mechArms != null
+                                && (stepBefore == GruntStep.Strike || session.State.gruntStep == GruntStep.Strike || session.State.gruntStep == GruntStep.Stagger && gapAfter++ < 8))
+                            {
+                                var robotAll = mechArms.GetComponentsInChildren<Renderer>(false);
+                                var shields = robotAll.Where(r => r.name.Contains("Shield")).ToArray();
+                                var bodyOnly = robotAll.Where(r => !r.name.Contains("Shield")).ToArray();
+                                var swordTris = MeshGap.Triangles(new[] { bossMotion.SwordRenderer }, bossMotion.SwordRenderer.bounds.center, 40f);
+                                var near = bossMotion.SwordRenderer.bounds.center;
+                                float toShield = MeshGap.Distance(swordTris, MeshGap.Triangles(shields, near, 40f));
+                                float toBody = MeshGap.Distance(swordTris, MeshGap.Triangles(bodyOnly, near, 40f));
+                                string hit = bossMotion.BladeHit ? $"{bossMotion.BladeHitContact.part.name} 틱 사이 {bossMotion.BladeHitContact.at:0.00}" : "-";
+                                // 가장 가까운 로봇 렌더러, 그리고 지금 자세에서 보스 대검의 겉모양과 겹친 로봇의 겉모양(물리 엔진이 본 것).
+                                string nearest = "";
+                                if (toBody >= 0f && toBody < 0.5f)
+                                {
+                                    float best = float.MaxValue;
+                                    foreach (var r in bodyOnly)
+                                    {
+                                        var rt = MeshGap.Triangles(new[] { r }, near, 40f);
+                                        float d = MeshGap.Distance(swordTris, rt);
+                                        if (d >= 0f && d < best)
+                                        {
+                                            best = d;
+                                            float lo = float.MaxValue, hi = float.MinValue;
+                                            foreach (var v in rt) { lo = Mathf.Min(lo, v.y); hi = Mathf.Max(hi, v.y); }
+                                            var sk = r as SkinnedMeshRenderer;
+                                            string bone = sk != null && sk.bones != null && sk.bones.Length > 0 && sk.bones[0] != null ? sk.bones[0].name + (sk.bones.Length > 1 ? $"+{sk.bones.Length - 1}" : "") : r.transform.parent != null ? "부모 " + r.transform.parent.name : "";
+                                            nearest = $"{r.name}({d:0.00}, {r.GetType().Name}, 뼈 {bone}, 높이 {lo - session.State.mech.y:0}~{hi - session.State.mech.y:0}m)";
+                                        }
+                                    }
+                                }
+                                var overl = new List<string>();
+                                if (bossMotion.BossHits != null && bossMotion.RobotHits != null)
+                                    foreach (var bp in bossMotion.BossHits.Parts)
+                                    {
+                                        if (bp.kind != HitBody.Kind.Blade) continue;
+                                        foreach (var bh in bp.hulls)
+                                            foreach (var rp in bossMotion.RobotHits.Parts)
+                                                foreach (var rh in rp.hulls)
+                                                    if (bh != null && rh != null && bh.enabled && rh.enabled && Physics.ComputePenetration(bh, bh.transform.position, bh.transform.rotation, rh, rh.transform.position, rh.transform.rotation, out _, out float dd))
+                                                        overl.Add($"{bp.name}×{rp.name}({dd:0.00})");
+                                    }
+                                // 보스의 손, 칼끝, 엉덩이(로봇 발 자리 기준, m)와 보스 자리. 한 틱에 칼이 튀면 무엇이 움직였는지 본다.
+                                var swordT = bossMotion.SwordRenderer.transform;
+                                var tipNow = bossMotion.SwordRenderer.bounds.center;
+                                var bossAnim = bossMotion.GetComponentInChildren<Animator>();
+                                var handBone = bossAnim != null && bossAnim.isHuman ? bossAnim.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                                var hipBone = bossAnim != null && bossAnim.isHuman ? bossAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                                var o = session.State.mech;
+                                string pose = $"손 {(handBone != null ? (handBone.position - o).ToString("F1") : "-")} 칼 가운데 {(tipNow - o).ToString("F1")} 칼 방향 {swordT.forward.ToString("F2")} 엉덩이 {(hipBone != null ? (hipBone.position - o).ToString("F1") : "-")} 보스 {(session.State.gruntPosition - o).ToString("F1")}";
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	방패까지 {(toShield < 0f ? "-" : toShield.ToString("0.00"))}	몸·검까지 {(toBody < 0f ? "-" : toBody.ToString("0.00"))} {nearest}	판정 {hit}	겉모양 겹침 {string.Join(",", overl)}	동작 {bossMotion.Shown}	{pose}");
+                            }
                             FeetTick();
                             // 쳐내졌으면 어느 튕겨나는 동작을 골랐는지와 닿을 때 대검 끝이 움직이던 쪽(보스 기준 x 오른쪽, y 위, z 앞).
                             if (!parryLogged && bossMotion != null && bossMotion.ParryClip != null)
@@ -1298,6 +1362,38 @@ namespace Anseong.EditorTools
                         LineStrip(which, open, 0f, null);
                         forceLine = null;
                         return true;
+                    }
+                    // 등장(BOSS_STRIP=intro, 2026-12-09): 준비 장면부터 시작해 보스가 걸어 들어와 로봇 앞에 서고 첫 예고를 시작할 때까지 조종석에서 찍는다.
+                    // 다른 찍기와 따로 새 판을 연다(줄 파일의 박자는 이 장면을 만들 때 채운 것을 옮겨 쓴다). 찍고 나면 원래 판으로 돌아간다.
+                    void IntroStrip()
+                    {
+                        var keep = session;
+                        var intro = onMap ? SkirmishSettings.BossAct1OnMap() : SkirmishSettings.BossAct1();
+                        intro.intro = true;
+                        for (int g = 0; g < intro.grunts.Length && g < settings.grunts.Length; g++)
+                            if (intro.grunts[g].spec != null && settings.grunts[g].spec != null) intro.grunts[g].spec.chainTimes = settings.grunts[g].spec.chainTimes;
+                        session = new SkirmishSession(intro);
+                        for (int i = 0; i < 20; i++) session.Reset();
+                        session.SetReady(true, true);
+                        attack = false;
+                        Until(st => st.stage == SceneStage.Entrance, "등장 시작");
+                        int frame = 0;
+                        for (int tick = 0; tick < 3000; tick++)
+                        {
+                            if (tick % (every > 0 ? every : 5) == 0)
+                            {
+                                Look(MechEye(), Center() + Vector3.up * 6f);
+                                Hud(SkirmishSeat.Mech, true);
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                                Shot($"strips/intro-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
+                                frame++;
+                            }
+                            Tick();
+                            if (session.State.stage == SceneStage.Fight && session.State.gruntIndex >= 0 && session.State.gruntStep == GruntStep.Rise) break;
+                        }
+                        jumps.Add($"intro	frames={frame}");
+                        session = keep;
                     }
                     // 자세 무너짐(BOSS_STRIP=break): 서 있는 보스의 자세 피해를 다 채워 무너뜨리고, 무릎 꿇기 → 꿇은 채 맞기(로봇이 친다) → 일어서기를 찍는다.
                     void BreakStrip()
@@ -1656,6 +1752,7 @@ namespace Anseong.EditorTools
                             BossMotion.ForceParry = picked.Length > 1 ? picked[1] : null;
                             if (which == "cannon") CannonStrip();
                             else if (which == "break") BreakStrip();
+                            else if (which == "intro") IntroStrip();
                             else if (which == "finale") FinaleStrip();
                             else if (which == "act2") Act2Strip();
                             else if (which == "burst") BurstStrip();

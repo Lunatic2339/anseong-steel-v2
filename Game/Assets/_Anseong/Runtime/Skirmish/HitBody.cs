@@ -169,7 +169,15 @@ namespace Anseong.Skirmish
                 if (!points.TryGetValue(key, out var list)) points[key] = list = new List<Vector3>();
                 list.Add(local);
             }
-            int unreadable = 0;
+            // 겉모양은 큰 뼈가 아니라 꼭짓점을 실제로 움직이는 뼈마다 그 뼈 좌표로 모은다. 큰 뼈로 모으면 손가락처럼 큰 뼈 안에서 움직이는 것이
+            // 판정을 만들 때의 자세로 굳는다(12-09: 로봇이 방패를 쥐며 손가락을 접자 손의 겉모양이 손 모델과 0.2m쯤 어긋났다).
+            var shapes = new Dictionary<Transform, KeyValuePair<Transform, List<Vector3>>>();
+            void AddShape(Transform space, Transform key, Vector3 local)
+            {
+                if (!shapes.TryGetValue(space, out var entry)) shapes[space] = entry = new KeyValuePair<Transform, List<Vector3>>(key, new List<Vector3>());
+                entry.Value.Add(local);
+            }
+            int unreadable = 0, loose = 0;
             foreach (var r in GetComponentsInChildren<Renderer>(false))
             {
                 if (!r.enabled || r.name.StartsWith("[hit]") || Under(r.transform, skip)) continue;
@@ -187,7 +195,7 @@ namespace Anseong.Skirmish
                         var key = KeyOf(skin.rootBone != null ? skin.rootBone : skin.transform);
                         if (key == null) continue;
                         var m = key.worldToLocalMatrix * skin.transform.localToWorldMatrix;
-                        foreach (var v in verts) Add(key, m.MultiplyPoint3x4(v));
+                        foreach (var v in verts) { Add(key, m.MultiplyPoint3x4(v)); AddShape(skin.transform, key, v); }
                         continue;
                     }
                     // 뼈마다: 바인드 자세의 뼈 좌표 → 지금 그 뼈 → 큰 뼈 좌표.
@@ -196,7 +204,9 @@ namespace Anseong.Skirmish
                     for (int b = 0; b < bones.Length; b++)
                     {
                         if (bones[b] == null || b >= binds.Length) continue;
-                        keyOf[b] = Under(bones[b], skip) ? null : KeyOf(bones[b]);
+                        // 큰 뼈 아래에 있지 않은 뼈(머리 뒤 고리 같은 장식이 따로 단 뼈)는 그 뼈를 큰 뼈로 삼는다. 예전에는 버려서 그 부분에 판정이 없었다(12-09).
+                        keyOf[b] = Under(bones[b], skip) ? null : KeyOf(bones[b]) ?? bones[b];
+                        if (keyOf[b] == bones[b] && !keys.Contains(bones[b])) loose++;
                         if (keyOf[b] != null) toKey[b] = keyOf[b].worldToLocalMatrix * bones[b].localToWorldMatrix * binds[b];
                     }
                     for (int i = 0; i < verts.Length; i++)
@@ -204,6 +214,7 @@ namespace Anseong.Skirmish
                         int b = weights[i].boneIndex0;
                         if (b < 0 || b >= bones.Length || keyOf[b] == null) continue;
                         Add(keyOf[b], toKey[b].MultiplyPoint3x4(verts[i]));
+                        AddShape(bones[b], keyOf[b], binds[b].MultiplyPoint3x4(verts[i]));
                     }
                 }
                 else if (r is MeshRenderer)
@@ -215,18 +226,22 @@ namespace Anseong.Skirmish
                     var key = KeyOf(r.transform);
                     if (key == null) continue;
                     var m = key.worldToLocalMatrix * r.transform.localToWorldMatrix;
-                    foreach (var v in mesh.vertices) Add(key, m.MultiplyPoint3x4(v));
+                    foreach (var v in mesh.vertices) { Add(key, m.MultiplyPoint3x4(v)); AddShape(r.transform, key, v); }
                 }
             }
             if (unreadable > 0) Debug.LogWarning($"[HitBody] {name}: 꼭짓점을 읽을 수 없는 메시 {unreadable}개를 건너뛰었습니다(모델 가져오기의 Read/Write).");
+            if (loose > 0) Debug.Log($"[HitBody] {name}: 큰 뼈 아래에 있지 않은 뼈 {loose}개는 그 뼈로 따로 판정을 만든다.");
 
             int made = 0;
+            var partOf = new Dictionary<Transform, Part>();
             foreach (var pair in points)
             {
                 if (pair.Value.Count < 30 || !Fit(pair.Value, out var center, out var rotation, out var size)) continue;
-                AddBox(pair.Key, pair.Key.name, Kind.Body, center, rotation, size, pair.Key, pair.Value);
+                partOf[pair.Key] = AddBox(pair.Key, pair.Key.name, Kind.Body, center, rotation, size, pair.Key);
                 made++;
             }
+            foreach (var pair in shapes)
+                if (partOf.TryGetValue(pair.Value.Key, out var part)) AddHull(part, pair.Key, pair.Value.Value);
             return made;
         }
 
@@ -339,13 +354,46 @@ namespace Anseong.Skirmish
         /// <summary>지금까지 겉모양을 만드는 데 든 시간(ms, 확인용). 게임이 시작될 때 한 번 만든다.</summary>
         public static double HullMs;
 
+        /// <summary>조각으로 나누는 깊이(2의 이만큼 제곱 조각까지)와, 이보다 점이 많은 조각만 나눈다.</summary>
+        const int SplitDepth = 4, SplitAbove = 300;
+
+        /// <summary>
+        /// 겉모양: points(space 좌표)를 조각으로 나눠 조각마다 볼록 껍질 하나. 점이 많은 조각은 가장 긴 쪽의 가운데에서 둘로 나눈다(경계 근처의 점은 양쪽에 넣어 틈이 없게).
+        /// 유니티의 볼록 껍질은 꼭짓점 255개까지라, 큰 부분을 한 껍질로 감싸면 줄여 만들면서 모델보다 작아졌다(12-09: 대검이 로봇 몸을 지나가는데 겉모양은 안 닿았다).
+        /// 조각으로 나누면 오목한 곳(팔과 몸 사이, 손가락 사이)도 덜 메운다.
+        /// </summary>
         void AddHull(Part part, Transform space, IList<Vector3> points)
         {
             if (space == null || points == null || points.Count < 4) return;
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            int step = Mathf.Max(1, points.Count / 60000);
-            var v = new List<Vector3>(points.Count / step + 1);
-            for (int i = 0; i < points.Count; i += step) v.Add(points[i]);
+            var stack = new Stack<KeyValuePair<List<Vector3>, int>>();
+            stack.Push(new KeyValuePair<List<Vector3>, int>(new List<Vector3>(points), 0));
+            while (stack.Count > 0)
+            {
+                var top = stack.Pop();
+                var pts = top.Key;
+                if (top.Value < SplitDepth && pts.Count > SplitAbove)
+                {
+                    var b = new Bounds(pts[0], Vector3.zero);
+                    foreach (var q in pts) b.Encapsulate(q);
+                    int axis = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
+                    float mid = b.center[axis], overlap = b.size[axis] * 0.03f;
+                    var lo = new List<Vector3>(); var hi = new List<Vector3>();
+                    foreach (var q in pts) { if (q[axis] <= mid + overlap) lo.Add(q); if (q[axis] >= mid - overlap) hi.Add(q); }
+                    if (lo.Count >= 4 && hi.Count >= 4 && lo.Count < pts.Count && hi.Count < pts.Count)
+                    {
+                        stack.Push(new KeyValuePair<List<Vector3>, int>(lo, top.Value + 1));
+                        stack.Push(new KeyValuePair<List<Vector3>, int>(hi, top.Value + 1));
+                        continue;
+                    }
+                }
+                AddOneHull(part, space, pts);
+            }
+            HullMs += watch.Elapsed.TotalMilliseconds;
+        }
+
+        void AddOneHull(Part part, Transform space, List<Vector3> v)
+        {
             var mesh = new Mesh { name = "[hit] hull " + part.name };
             if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(v);
@@ -363,7 +411,6 @@ namespace Anseong.Skirmish
             collider.enabled = part.box.enabled;
             part.hulls.Add(collider);
             byCollider[collider] = part;
-            HullMs += watch.Elapsed.TotalMilliseconds;
         }
 
         Part AddBox(Transform bone, string label, Kind kind, Vector3 center, Quaternion rotation, Vector3 size, Transform anchor, IList<Vector3> points = null)
@@ -500,7 +547,7 @@ namespace Anseong.Skirmish
         public static bool Shapes = true;
         /// <summary>상자로 걸러 낼 때 움직이는 쪽 상자에 더하는 여유(m). 겉모양이 상자의 삐죽 나온 점을 버린 곳 밖으로 조금 나올 수 있다.</summary>
         const float Margin = 0.3f;
-        static readonly Collider[] buffer = new Collider[64];
+        static readonly Collider[] buffer = new Collider[512];
         static readonly HashSet<HitBody.Part> already = new HashSet<HitBody.Part>();
         static readonly List<HitBody.Part> candidates = new List<HitBody.Part>();
         static Vector3[] hullPos = new Vector3[4];
@@ -612,9 +659,14 @@ namespace Anseong.Skirmish
                     if (m == null || !m.enabled || m.sharedMesh == null) continue;
                     var mp = aPos + aRot * hullPos[k];
                     var mr = aRot * hullRot[k];
+                    // 이 조각의 둘레 구(조각끼리 다 맞대 보면 느리다: 범위가 먼 것은 건너뛴다).
+                    var mb = m.sharedMesh.bounds; var ms = m.transform.lossyScale;
+                    var sphere = mp + mr * Vector3.Scale(ms, mb.center);
+                    float radius = Vector3.Scale(ms, mb.extents).magnitude;
                     foreach (var h in part.hulls)
                     {
                         if (h == null || !h.enabled || h.sharedMesh == null) continue;
+                        if (h.bounds.SqrDistance(sphere) > radius * radius) continue;
                         if (!Physics.ComputePenetration(m, mp, mr, h, h.transform.position, h.transform.rotation, out _, out float d)) continue;
                         if (!any || d > depth) { depth = d; mover = m; other = h; moverPos = mp; moverRot = mr; }
                         any = true;
