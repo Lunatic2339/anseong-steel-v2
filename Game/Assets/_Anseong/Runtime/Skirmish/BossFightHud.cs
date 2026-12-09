@@ -5,19 +5,26 @@ using UnityEngine.UI;
 namespace Anseong.Skirmish
 {
     /// <summary>
-    /// 보스전 화면 표시(기획안 2026-11-27 "화면 표시"). 숫자는 쓰지 않는다.
-    /// 줄과 칸은 구석이 아니라 시야 가운데에서 15~20도 안쪽에 둔다. 색은 넷: 붉은색 = 막아라·위험, 노란색 = 피해라,
-    /// 초록색 = 기회(때릴 틈, 약점), 흰색 = 상태.
-    /// 두 사람 모두: 보스 체력 줄(P1 아래 가운데, P2 위 가운데), 그 밑의 줄어드는 초록 줄(때릴 틈), 자막 한 줄.
-    /// P1: 막을 쪽의 붉은 호(시야 왼쪽·오른쪽 가장자리), 조종석 왼쪽 아래의 로봇 상태판(선 색이 내구도).
-    /// P2: 전부 조준점에. 둘레 고리 = 과열, 옆 칸 셋 = 강한 탄, 바깥 고리 = 스캔, 약점에는 마름모와 줄어드는 고리.
-    /// 화면은 시작할 때 코드로 만든다. 헤드셋에서는 머리가 아니라 자리에 고정한다(눈앞 distance).
+    /// 보스전 화면 표시. 숫자는 쓰지 않는다. 색은 넷: 붉은색 = 막아라·위험, 노란색 = 피해라, 초록색 = 기회(때릴 틈), 흰색 = 상태.
+    /// 2026-12-09 선우가 고른 시안(B 조종석에 붙임 + C 보스에 붙임, docs/planning/hud):
+    /// - 보스 체력 줄과 자세·때릴 틈 줄: 보스 머리 위에 뜬다(세상에 고정, 거리가 달라도 같은 크기, 대검에 가리지 않음).
+    /// - 막을 쪽: 그쪽 조종석 기둥의 빛줄이 붉게 맥동한다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
+    /// - 뒤로 빠지기 준비: 앞 낮은 벽 안쪽 면의 등 셋.
+    /// - 로봇 상태판(왼쪽 아래)과 자막(아래 가운데), 큰 지시와 결과: 앞 유리 바로 안쪽의 판(헤드셋에서 조종석에 붙음).
+    /// P2(2인 기획 때)의 조준점·약점·헬기 경고도 아직 남아 있다(1인 게임에서는 안 나온다).
+    /// 화면은 시작할 때 코드로 만든다. 얼굴에 붙어 따라오는 것은 없다(헤드셋).
     /// </summary>
     public class BossFightHud : MonoBehaviour
     {
         [SerializeField, Tooltip("XR Origin 루트(헤드셋일 때 여기에 붙여 자리에 고정한다).")] Transform rig;
         [SerializeField, Tooltip("머리(모니터 확인일 때는 머리에 붙인다).")] Transform head;
         [SerializeField, Tooltip("P1 조종석(원점 = 조종사 발밑). 헤드셋의 P1이면 화면 판을 여기에 붙인다: 로봇이 보스 쪽으로 몸을 돌리면 조종석과 같이 돈다. 비면 XR Origin에 붙인다.")] Transform cockpit;
+        [SerializeField, Tooltip("조종석 왼쪽 기둥. 왼쪽에서 오면 빛줄이 붉게 맥동한다.")] Renderer[] leftPost = new Renderer[0];
+        [SerializeField, Tooltip("조종석 오른쪽 기둥.")] Renderer[] rightPost = new Renderer[0];
+        [SerializeField, Tooltip("뒤로 빠지기 준비등 자리(조종석 앞 낮은 벽의 안쪽 면). 비면 등을 그리지 않는다.")] Transform dashMount;
+        [SerializeField, Min(0.3f), Tooltip("헤드셋: 조종석에 붙일 때 눈앞 이 거리(m). 앞 유리(눈높이에서 약 1m) 바로 안쪽이라 표시가 유리에 비친 것처럼 보인다.")] float cockpitDistance = 0.95f;
+        [SerializeField, Min(0.0001f), Tooltip("보스 머리 위 표시의 크기(거리 1m마다 캔버스 1칸의 m). 거리가 달라도 같은 각도로 보인다. 0.0006이면 체력 줄이 가로 약 20도.")] float bossTagSize = 0.0006f;
+        [SerializeField, Tooltip("보스 머리 위 표시를 보스 키보다 이만큼(m) 위에 띄운다.")] float bossTagRaise = 3f;
         [SerializeField, Tooltip("한글이 나오는 OS 글꼴(앞에서부터 있는 것).")] string[] osFontNames = { "Malgun Gothic", "맑은 고딕", "Arial" };
         [SerializeField, Min(0.5f), Tooltip("헤드셋: 눈앞 이 거리에 띄운다(m).")] float distance = 2.5f;
         [SerializeField, Range(0.2f, 1f), Tooltip("전체 비침(1 = 불투명).")] float opacity = 0.85f;
@@ -27,7 +34,7 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0f), Tooltip("깎인 만큼이 밝게 남아 있는 시간(초).")] float ghostHold = 0.5f;
         [SerializeField, Min(0.1f), Tooltip("남아 있던 부분이 줄어드는 빠르기(1초에 줄 전체의 몇 배).")] float ghostSpeed = 1.2f;
         [SerializeField, Tooltip("보스 체력 줄의 높이(캔버스 칸, 1칸은 약 0.057도). P1은 아래로, P2는 위로 이만큼.")] float bossBarOffset = 300f;
-        [SerializeField, Tooltip("P1 자막의 높이(캔버스 칸, 아래가 음수). P2는 보스 체력 줄 위.")] float subtitleY = -215f;
+        [SerializeField, Tooltip("P1 자막의 높이(캔버스 칸, 아래가 음수, 300칸이 약 17도). P2는 보스 체력 줄 위.")] float subtitleY = -300f;
         [SerializeField, Tooltip("로봇 내구도가 이 비율 아래면 상태판이 노란색.")] float warnBelow = 0.6f;
         [SerializeField, Tooltip("로봇 내구도가 이 비율 아래면 상태판이 붉게 깜빡인다.")] float dangerBelow = 0.3f;
         [SerializeField, Min(0f), Tooltip("맞은 부위가 번쩍이는 시간(초).")] float flashSeconds = 0.3f;
@@ -48,7 +55,7 @@ namespace Anseong.Skirmish
 
         RectTransform canvas, root, reticle, weak;
         CanvasGroup group, bossAlpha;
-        Image bossFill, bossGhost, openFill, postureFill, heatRing, scanRing, shakeRing, weakRing, arcLeft, arcRight;
+        Image bossFill, bossGhost, openFill, postureFill, heatRing, scanRing, shakeRing, weakRing;
         Image[] shots;
         readonly List<Image>[] partLines = new List<Image>[5];
         readonly Image[] partFlash = new Image[5];
@@ -58,7 +65,7 @@ namespace Anseong.Skirmish
         Image subtitleBack, bossFlash;
         readonly Image[] actMarks = new Image[3];
         float actFlash;
-        Sprite white, ringSprite, thinRing;
+        Sprite white, ringSprite;
         float ghost = 1f, ghostWait, maxHp, lastFraction = 1f, bright, openMax, lastHull = -1f, shakeLeft, subtitleLeft;
         int epoch = -1;
         SkirmishSeat placedSeat;
@@ -69,15 +76,45 @@ namespace Anseong.Skirmish
 
         public void Bind(Transform rigRoot, Transform headTransform) { rig = rigRoot; head = headTransform; }
 
-        /// <summary>장면을 만드는 메뉴가 P1 조종석을 넘긴다(헤드셋에서 화면 판을 조종석에 붙인다).</summary>
-        public void BindCockpit(Transform cockpitRoot) => cockpit = cockpitRoot;
+        /// <summary>장면을 만드는 메뉴가 P1 조종석과 그 부품을 넘긴다(화면 판, 기둥 빛줄, 빠지기 준비등).</summary>
+        public void BindCockpit(Transform cockpitRoot, Renderer[] left, Renderer[] right, Transform dashLampMount)
+        {
+            cockpit = cockpitRoot; leftPost = left ?? new Renderer[0]; rightPost = right ?? new Renderer[0]; dashMount = dashLampMount;
+        }
+
+        RectTransform bossTag;
+        CanvasGroup tagGroup;
+        Material leftGlow, rightGlow;
+        Color glowBase;
+        Image[] dashLamps;
+        float dashFlash;
+        bool dashWasReady = true;
+        static readonly Color LampCyan = new Color(0.35f, 0.9f, 1f);
+
+        /// <summary>
+        /// 기둥의 경고 빛. 처음 바꿀 때 그 기둥만의 재질을 만들어 끼운다. color가 있으면 흰 장갑판이 그 색으로 빛나고(바탕색 질감을 빛 질감으로 쓴다),
+        /// 없으면 평소의 청록 빛줄로 돌린다. 빛줄만 바꾸면 안 보였다: 기둥의 빛줄은 바깥 옆면에 있다(조종사는 흰 장갑 면을 본다).
+        /// </summary>
+        void PostGlow(ref Material glow, Renderer[] post, Color? color)
+        {
+            if (glow == null)
+            {
+                if (color == null || post == null || post.Length == 0 || post[0] == null) return;
+                glow = new Material(post[0].sharedMaterial) { name = post[0].sharedMaterial.name + " (막을 쪽)" };
+                glowBase = glow.GetColor("_EmissionColor");
+                glowMap = glow.GetTexture("_EmissionMap");
+                foreach (var r in post) if (r != null) r.sharedMaterial = glow;
+            }
+            glow.SetTexture("_EmissionMap", color.HasValue ? glow.mainTexture : glowMap);
+            glow.SetColor("_EmissionColor", color ?? glowBase);
+        }
+        Texture glowMap;
 
         /// <summary>사령관 대사 한 줄을 두 사람 모두에게 띄운다.</summary>
         public void Say(string line, float seconds = 3f) { pendingLine = line; subtitleLeft = seconds; }
         string pendingLine = "";
         bool saidGuard, saidOpen, saidDrone, saidBroken;
         int saidAttacks;    // 처음 나올 때 대사를 한 특별한 공격(비트)
-        Image thrustLeft, thrustRight;
         GameObject stepArrows, heliWarn;
         int saidAct;
         readonly List<Image> shieldLines = new List<Image>(), swordLines = new List<Image>();
@@ -298,7 +335,6 @@ namespace Anseong.Skirmish
             texture.Apply();
             white = Sprite.Create(texture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 100f);
             ringSprite = MakeRing(256, 0.84f, 0.98f);
-            thinRing = MakeRing(1024, 0.962f, 0.992f);
             var font = Font.CreateDynamicFontFromOSFont(osFontNames, 28);
             // 맞았을 때는 이 묶음만 흔든다.
             root = Group("Root", canvas, Vector2.zero);
@@ -308,42 +344,41 @@ namespace Anseong.Skirmish
 
             // 보스 체력: 길고 얇은 붉은 줄, 막이 넘어가는 체력 자리에 가는 눈금(막이 둘이면 40% 하나), 줄 위 왼쪽에 작은 글씨. 밑에 때릴 틈의 초록 줄.
             // 눈금 자리는 장면 수치(막의 체력)에서 온다. Show에서 놓는다.
-            var bossRect = Group("Boss", root, Vector2.zero);
+            // 이 묶음은 보스 머리 위에 뜨는 따로 된 판에 있다(Show가 보스 위에 놓고 눈 쪽으로 돌린다).
+            var tagObject = new GameObject("Boss tag (보스 머리 위)");
+            tagObject.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            bossTag = (RectTransform)tagObject.transform;
+            bossTag.sizeDelta = new Vector2(BossWidth + 200f, 160f);
+            tagGroup = tagObject.AddComponent<CanvasGroup>();
+            tagGroup.interactable = tagGroup.blocksRaycasts = false;
+            var bossRect = Group("Boss", bossTag, Vector2.zero);
             bossGroup = bossRect.gameObject;
             bossAlpha = bossGroup.AddComponent<CanvasGroup>();
             var bossLeft = new Vector2(-BossWidth * 0.5f, 0f);
-            bossFill = Bar("Boss hp", bossRect, bossLeft, new Vector2(BossWidth, 12f), redColor, out bossGhost, true);
+            // 보스 머리 위에서 멀리 보이므로 줄과 글씨를 굵게 한다(bossTagSize 0.0006이면 줄 높이·글씨 약 1.2도).
+            bossFill = Bar("Boss hp", bossRect, bossLeft, new Vector2(BossWidth, 34f), redColor, out bossGhost, true);
             for (int i = 0; i < actMarks.Length; i++)
             {
-                actMarks[i] = Box("Act mark", bossRect, bossLeft, new Vector2(3f, 24f), whiteColor);
+                actMarks[i] = Box("Act mark", bossRect, bossLeft, new Vector2(6f, 54f), whiteColor);
                 actMarks[i].enabled = false;
             }
             // 막이 바뀌는 순간 줄 전체가 희게 번쩍인다.
-            bossFlash = Box("Boss flash", bossRect, Vector2.zero, new Vector2(BossWidth + 8f, 20f), Color.white);
+            bossFlash = Box("Boss flash", bossRect, Vector2.zero, new Vector2(BossWidth + 12f, 46f), Color.white);
             bossFlash.enabled = false;
-            var label = Label("Boss name", bossRect, bossLeft + new Vector2(120f, 26f), new Vector2(240f, 30f), font, 22, TextAnchor.MiddleLeft);
+            var label = Label("Boss name", bossRect, bossLeft + new Vector2(150f, 52f), new Vector2(300f, 48f), font, 36, TextAnchor.MiddleLeft);
             label.text = "적 기체";
-            // 지금 몇째 막인지(Ⅰ Ⅱ Ⅲ). 줄의 오른쪽 끝 위. 막이 바뀌면 커졌다가 돌아온다.
-            actLabel = Label("Boss act", bossRect, new Vector2(BossWidth * 0.5f - 16f, 28f), new Vector2(80f, 40f), font, 26, TextAnchor.MiddleCenter);
+            // 지금 몇째 막인지(Ⅰ Ⅱ). 줄의 오른쪽 끝 위. 막이 바뀌면 커졌다가 돌아온다.
+            actLabel = Label("Boss act", bossRect, new Vector2(BossWidth * 0.5f - 20f, 54f), new Vector2(90f, 54f), font, 40, TextAnchor.MiddleCenter);
             actLabel.text = "Ⅰ";
-            openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), greenColor, out _, false, false);
+            openFill = Bar("Open", bossRect, bossLeft + new Vector2(0f, -32f), new Vector2(BossWidth, 12f), greenColor, out _, false, false);
             // 보스의 자세가 얼마나 흔들렸는지(틈 밖에서 몰아칠 때 차오른다). 다 차면 자세가 무너져 초록 줄(틈)로 바뀐다.
-            postureFill = Bar("Posture", bossRect, bossLeft + new Vector2(0f, -14f), new Vector2(BossWidth, 5f), whiteColor, out _, false, false);
+            postureFill = Bar("Posture", bossRect, bossLeft + new Vector2(0f, -32f), new Vector2(BossWidth, 12f), whiteColor, out _, false, false);
+            // 보스의 대검이나 팔이 머리 위로 올라와도 가리지 않게 맨 앞에 그린다.
+            var onTop = new Material(Canvas.GetDefaultCanvasMaterial()) { name = "Boss tag on top" };
+            onTop.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            foreach (var graphic in bossTag.GetComponentsInChildren<Graphic>(true)) graphic.material = onTop;
 
-            // P1: 막을 쪽의 붉은 호. 큰 고리의 왼쪽·오른쪽 토막만 그린다.
-            arcLeft = Ring("Guard left", root, 1240f, thinRing, redColor);
-            arcRight = Ring("Guard right", root, 1240f, thinRing, redColor);
-            arcLeft.fillAmount = arcRight.fillAmount = 0.11f;
-            // 채움은 위에서 시계 방향으로 40도쯤. 그 토막의 가운데가 왼쪽·오른쪽에 오게 돌린다.
-            arcLeft.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 110f);
-            arcRight.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -70f);
-
-            // P1: 찌르며 돌진. 막을 수 없으니 붉은색이 아니라 노란 호와 옆으로 비키라는 화살표.
-            thrustLeft = Ring("Thrust left", root, 1240f, thinRing, yellowColor);
-            thrustRight = Ring("Thrust right", root, 1240f, thinRing, yellowColor);
-            thrustLeft.fillAmount = thrustRight.fillAmount = 0.11f;
-            thrustLeft.rectTransform.localRotation = arcLeft.rectTransform.localRotation;
-            thrustRight.rectTransform.localRotation = arcRight.rectTransform.localRotation;
+            // P1: 막을 쪽은 조종석 기둥의 빛줄로 알린다(Show). 찌르며 돌진은 막을 수 없으니 양쪽 기둥이 노랗고, 옆으로 비키라는 화살표.
             var arrows = Group("Step arrows", root, Vector2.zero);
             stepArrows = arrows.gameObject;
             foreach (int sign in new[] { -1, 1 })
@@ -370,7 +405,8 @@ namespace Anseong.Skirmish
             down.color = redColor;
 
             // P1: 조종석 왼쪽 아래의 로봇 상태판. 뒤에서 본 선 그림이라 왼팔(방패)이 왼쪽이다.
-            var panel = Group("Robot status", root, new Vector2(-520f, -335f));
+            // 앞 유리의 왼쪽 아래 구석(약 32도 왼쪽, 22도 아래).
+            var panel = Group("Robot status", root, new Vector2(-600f, -390f));
             statusPanel = panel.gameObject;
             Box("Panel back", panel, Vector2.zero, new Vector2(170f, 200f), backColor);
             var border = new List<Image>();
@@ -488,6 +524,25 @@ namespace Anseong.Skirmish
             creditText.text = credit;
             creditText.color = new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.7f);
             result.SetActive(false);
+
+            // 뒤로 빠지기 준비등: 조종석 앞 낮은 벽의 안쪽 면에 등 셋(1칸 = 1mm). 다 차면 청록, 다시 차는 동안은 하나씩 희게.
+            if (dashMount != null)
+            {
+                var lampObject = new GameObject("Dash lamps");
+                lampObject.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                var dashRect = (RectTransform)lampObject.transform;
+                dashRect.SetParent(dashMount, false);
+                // 등 하나 15cm × 4cm. 눈에서 약 1.7m라 하나가 약 5도다.
+                dashRect.sizeDelta = new Vector2(560f, 100f);
+                dashRect.localScale = Vector3.one * 0.001f;
+                dashLamps = new Image[3];
+                for (int i = 0; i < dashLamps.Length; i++)
+                {
+                    var at = new Vector2((i - 1) * 175f, 0f);
+                    Box("Dash lamp back " + i, dashRect, at, new Vector2(164f, 52f), new Color(0f, 0f, 0f, 0.75f));
+                    dashLamps[i] = Box("Dash lamp " + i, dashRect, at, new Vector2(150f, 38f), LampCyan);
+                }
+            }
         }
 
         /// <summary>싸움이 끝나면 정적 뒤에 결과를 띄운다(기획안 "결과 화면"). 두 사람의 기록을 둘 다 보여 주고 자기 쪽을 밝게 한다.</summary>
@@ -733,7 +788,13 @@ namespace Anseong.Skirmish
             finaleNear = !single || st.finale == FinaleStep.None || SkirmishSession.FinaleNear(st, s);
             titleNote = st.phase == SkirmishPhase.Waiting ? note ?? "" : "";
             Active(canvas.gameObject, !hide);
-            if (hide) return;
+            if (hide)
+            {
+                Active(bossTag.gameObject, false);
+                PostGlow(ref leftGlow, leftPost, null);
+                PostGlow(ref rightGlow, rightPost, null);
+                return;
+            }
             Place(seat, vr, s);
             group.alpha = opacity;
             bool mech = seat == SkirmishSeat.Mech;
@@ -790,8 +851,6 @@ namespace Anseong.Skirmish
                 actLabel.text = st.act <= 0 ? "Ⅰ" : st.act == 1 ? "Ⅱ" : st.act == 2 ? "Ⅲ" : "Ⅳ";
                 actLabel.rectTransform.localScale = Vector3.one * (1f + 2f * pulse * pulse);
                 actLabel.color = Color.Lerp(whiteColor, yellowColor, pulse);
-                // P2의 헬기에서는 아래 가운데가 계기판에 가려서 위 가운데에 둔다.
-                ((RectTransform)bossGroup.transform).anchoredPosition = new Vector2(0f, mech ? -bossBarOffset : bossBarOffset);
             }
 
             // 맞았으면: 맞은 부위를 번쩍이고 화면 표시만 흔든다.
@@ -808,20 +867,43 @@ namespace Anseong.Skirmish
                 ? new Vector2(Mathf.Sin(now * 71f), Mathf.Sin(now * 53f)) * (shake * shakeLeft / 0.25f)
                 : Vector2.zero;
 
-            // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 가장자리에 붉은 호.
+            // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 조종석 기둥의 빛줄이 붉게 맥동한다.
             // 1막에서만 보여 준다: 1막은 가르치는 막, 2막은 시험하는 막이다(기획 문서 7절). 2막에서는 보스의 몸짓을 보고 막는다.
             bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             // 쪽은 규칙(GruntDuel.IncomingSide)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽).
             bool cut = st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing;
-            arcLeft.enabled = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Left;
-            arcRight.enabled = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Right;
+            bool guardLeft = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Left;
+            bool guardRight = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Right;
 
-            // 특별한 공격의 표시: P1의 돌진(노란 호와 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
+            // 특별한 공격의 표시: P1의 돌진(양쪽 기둥이 노랗게 + 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
             bool winding = boss && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             bool thrust = mech && winding && st.gruntAttack == GruntAttack.Thrust;
-            thrustLeft.enabled = thrustRight.enabled = thrust;
             Active(stepArrows, thrust);
             Active(heliWarn, !mech && winding && st.gruntAttack == GruntAttack.AimHeli);
+            float beat = 0.5f + 0.5f * Mathf.Sin(now * 10f);
+            Color? red = new Color(1f, 0.1f, 0.05f) * Mathf.Lerp(0.45f, 1.1f, beat);
+            Color? yellow = new Color(1f, 0.7f, 0.08f) * Mathf.Lerp(0.35f, 0.9f, beat);
+            PostGlow(ref leftGlow, leftPost, thrust ? yellow : guardLeft ? red : null);
+            PostGlow(ref rightGlow, rightPost, thrust ? yellow : guardRight ? red : null);
+
+            // P1: 뒤로 빠지기 준비등. 다 차면 청록(차는 순간 희게 번쩍), 다시 차는 동안은 찬 만큼 하나씩 희게.
+            if (dashLamps != null)
+            {
+                bool lampsOn = mech && s.dashDistance > 0f && st.phase == SkirmishPhase.Fighting;
+                Active(dashLamps[0].transform.parent.gameObject, lampsOn);
+                if (lampsOn)
+                {
+                    float ready = s.dashCooldown > 0f ? Mathf.Clamp01(1f - st.dashCool / s.dashCooldown) : 1f;
+                    bool isReady = ready >= 0.999f;
+                    if (isReady && !dashWasReady) dashFlash = 0.35f;
+                    dashWasReady = isReady;
+                    dashFlash -= dt;
+                    for (int i = 0; i < dashLamps.Length; i++)
+                        dashLamps[i].color = isReady ? Color.Lerp(LampCyan, Color.white, Mathf.Clamp01(dashFlash / 0.35f))
+                            : ready >= (i + 1f) / dashLamps.Length ? new Color(whiteColor.r, whiteColor.g, whiteColor.b, 0.6f)
+                            : new Color(1f, 1f, 1f, 0.08f);
+                }
+            }
 
             Prompt(st, mech);
             Result(st, mech, dt);
@@ -961,12 +1043,26 @@ namespace Anseong.Skirmish
             message.text = st.phase == SkirmishPhase.Waiting && single ? "" : note ?? "";
             // 어두운 동안에는 영상 자리와 자막만 남긴다.
             if (dark >= 1f) { Active(statusPanel, false); Active(reticle.gameObject, false); }
+
+            // 보스 머리 위 표시: 보스 키보다 bossTagRaise 위에서 눈 쪽을 본다. 거리에 맞춰 키워서 늘 같은 각도로 보인다.
+            // 등장 영상의 어둠 동안은 숨긴다.
+            bool tagOn = boss && head != null && dark < 1f;
+            Active(bossTag.gameObject, tagOn);
+            if (tagOn)
+            {
+                var top = st.gruntPosition + Vector3.up * (s.gruntHeight + bossTagRaise);
+                var toward = top - head.position;
+                if (toward.sqrMagnitude < 1f) toward = Vector3.forward;
+                bossTag.SetPositionAndRotation(top, Quaternion.LookRotation(toward, Vector3.up));
+                bossTag.localScale = Vector3.one * (bossTagSize * toward.magnitude);
+                tagGroup.alpha = Mathf.Lerp(opacity, 0f, dark);
+            }
         }
 
         /// <summary>
         /// 모니터에서는 머리에, 헤드셋에서는 자리에(머리를 따라오지 않게) 붙인다. 자리가 바뀌면 다시 놓는다.
-        /// 헤드셋의 P1은 조종석에 붙인다: 조종석 정면으로 distance 앞, 눈높이. 로봇이 몸을 돌리면 조종석과 함께 돌아서
-        /// 화면 판이 늘 앞 유리 너머 같은 자리에 있다(XR Origin에 붙이면 처음 정면에 남아 조종석과 어긋난다).
+        /// 헤드셋의 P1은 조종석에 붙인다: 조종석 정면으로 cockpitDistance 앞(앞 유리 바로 안쪽), 눈높이. 로봇이 몸을 돌리면 조종석과 함께 돌아서
+        /// 화면 판이 늘 앞 유리의 같은 자리에 있다(XR Origin에 붙이면 처음 정면에 남아 조종석과 어긋난다).
         /// </summary>
         void Place(SkirmishSeat seat, bool vr, SkirmishSettings s)
         {
@@ -984,10 +1080,10 @@ namespace Anseong.Skirmish
                 // 눈높이는 지금 머리의 높이(사람마다 다르다). 가로는 조종석 가운데.
                 float eye = cockpit.InverseTransformPoint(head.position).y;
                 canvas.SetParent(cockpit, false);
-                canvas.localPosition = new Vector3(0f, eye, distance);
+                canvas.localPosition = new Vector3(0f, eye, cockpitDistance);
                 canvas.localRotation = Quaternion.identity;
                 var parentScale = cockpit.lossyScale;
-                canvas.localScale = new Vector3(0.001f * distance / parentScale.x, 0.001f * distance / parentScale.y, 0.001f * distance / parentScale.z);
+                canvas.localScale = new Vector3(0.001f * cockpitDistance / parentScale.x, 0.001f * cockpitDistance / parentScale.y, 0.001f * cockpitDistance / parentScale.z);
             }
             else
             {

@@ -38,7 +38,7 @@ namespace Anseong.EditorTools
 
                 // 보스가 처음 설 때까지 자동 조작으로 막기만 하며 돌린다.
                 var aim = Vector3.forward;
-                for (int i = 0; i < 6000 && session.State.gruntStep != GruntStep.Idle; i++)
+                void Tick()
                 {
                     var mech = SkirmishBots.Mech(session.State, settings);
                     mech.punchDamage = 0f;
@@ -48,6 +48,7 @@ namespace Anseong.EditorTools
                     session.Tick(0.02f);
                     view.Show(session, aim, 0f);
                 }
+                for (int i = 0; i < 6000 && session.State.gruntStep != GruntStep.Idle; i++) Tick();
 
                 var eye = session.State.mech + facing * LastMechEye;
                 localInput.PlaceCockpit(eye, true);
@@ -119,6 +120,25 @@ namespace Anseong.EditorTools
                 Shot("5-back", eye + facing * new Vector3(0.15f, -0.25f, -1f));
                 Shot("6-up", eye + facing * new Vector3(0f, 1f, 0.35f));
                 Shot("7-down-side", eye + facing * new Vector3(-0.8f, -1f, -0.2f));
+
+                // 예고 순간: 1막의 좌우 베기에서 보스가 칼을 들고 멈춘 때. 막을 쪽 기둥이 붉게 빛나는지 본다.
+                // 뒤로 빠지기 준비등은 다시 차는 중(반)으로 놓고 찍는다.
+                bool Winding(SkirmishState now) => now.act == 0 && now.gruntStep == GruntStep.Hold && (now.gruntAttack == GruntAttack.Slam || now.gruntAttack == GruntAttack.Swing);
+                for (int i = 0; i < 6000 && !Winding(session.State); i++) Tick();
+                if (Winding(session.State))
+                {
+                    eye = session.State.mech + facing * LastMechEye;
+                    localInput.PlaceCockpit(eye, true);
+                    if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                    center = SkirmishSession.GruntCenter(session.State, settings);
+                    session.State.dashCool = settings.dashCooldown * 0.5f;
+                    // 자막 자리도 보려고 이 공격에 붙은 기존 대사(BossFightHud.Lines의 첫 막기 대사)를 띄운다.
+                    if (bossHud != null) bossHud.Say("기체, 막아라. 칼이 올라가는 쪽이다. 왼쪽, 오른쪽.");
+                    Shot("8-telegraph", center + Vector3.up * 6f);
+                    Shot("9-telegraph-down", eye + facing * new Vector3(0f, -1f, 0.8f));
+                    Debug.Log($"{LogPrefix} COCKPIT_TELEGRAPH {session.State.gruntAttack} 쪽 {GruntDuel.IncomingSide(session.State.gruntAttack)}");
+                }
+                else Debug.LogWarning($"{LogPrefix} COCKPIT_TELEGRAPH 좌우 베기 예고에 닿지 못함");
 
                 RenderTexture.active = null;
                 camera.targetTexture = null;

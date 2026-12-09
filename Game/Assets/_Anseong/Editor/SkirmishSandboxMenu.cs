@@ -369,6 +369,11 @@ namespace Anseong.EditorTools
             mirror.SetParent(root, false);
             mirror.localScale = new Vector3(-1f, 1f, 1f);
             var secondPost = firstPost != null ? Post(mirror, baseX, out _) : null;
+            // 거울에 비친 쪽은 반대편이다. 보스전 화면 표시가 왼쪽·오른쪽 기둥의 빛줄 색을 바꾼다.
+            var leftPost = baseX < 0f ? firstPost : secondPost;
+            var rightPost = baseX < 0f ? secondPost : firstPost;
+            LastLeftPost = leftPost != null ? leftPost.GetComponentsInChildren<Renderer>() : new Renderer[0];
+            LastRightPost = rightPost != null ? rightPost.GetComponentsInChildren<Renderer>() : new Renderer[0];
             // 가로 보: 흰 면이 조종사를 보게(위 아치는 아래로 비스듬히, 아래 창턱은 위로 비스듬히). 빛줄은 흰 면에 수직인 면에 있어서
             // 빛줄 쪽을 둘 중 하나로 놓아 보고, 흰 면이 반대를 보면 다른 하나로 놓는다(가로 보는 좌우가 같아서 거울이 필요 없다).
             Transform Beam(Vector3 from, Vector3 to, Vector3 white)
@@ -420,6 +425,13 @@ namespace Anseong.EditorTools
             if (!roofParts.Any(p => p == null))
                 Box("Roof glass", root, new Vector3(0f, top + 0.05f, (back + roofFront) * 0.5f), new Vector3(2f * half, 0.006f, roofFront - back), glassMaterial);
 
+            // 뒤로 빠지기 준비등 자리: 앞 낮은 벽 안쪽 면의 오른쪽 위. 등은 보스전 화면 표시가 그린다.
+            // 눈에서 45도 넘게 아래라 세워 두면 납작하게 눌려 보인다. 눈 쪽으로 40도 젖혀 둔다(앞이 아래로 숙는 쪽).
+            LastDashMount = new GameObject("Dash lamps mount").transform;
+            LastDashMount.SetParent(root, false);
+            LastDashMount.localPosition = new Vector3(0.55f, sill - 0.12f, front - 0.05f);
+            LastDashMount.localRotation = Quaternion.Euler(40f, 0f, 0f);
+
             hudMount = new GameObject("HUD mount").transform;
             hudMount.SetParent(root, false);
             hudMount.localPosition = new Vector3(0f, 0.72f, 0.6f);
@@ -429,6 +441,13 @@ namespace Anseong.EditorTools
         }
 
         const string CockpitFolder = "Assets/_Anseong/Art/Cockpit/";
+        /// <summary>조종석 빛줄의 평소 색(청록).</summary>
+        static readonly Color CockpitGlow = new Color(0.3f, 0.86f, 0.95f) * 1.1f;
+        /// <summary>마지막으로 만든 조종석의 왼쪽·오른쪽 기둥(보스전 화면 표시가 막을 쪽을 기둥 빛줄로 알린다). 모델이 없으면 빈 배열.</summary>
+        public static Renderer[] LastLeftPost { get; private set; } = new Renderer[0];
+        public static Renderer[] LastRightPost { get; private set; } = new Renderer[0];
+        /// <summary>마지막으로 만든 조종석의 뒤로 빠지기 준비등 자리(앞 낮은 벽의 안쪽 면, 오른쪽 위).</summary>
+        public static Transform LastDashMount { get; private set; }
 
         /// <summary>
         /// 창틀 부품 모델 하나(Art/Cockpit/name.fbx)를 a에서 b까지 눕힌다: 긴 축이 a→b, 길이가 두 점 사이에 extra를 더한 만큼이 되게 키운다.
@@ -503,8 +522,9 @@ namespace Anseong.EditorTools
             material.DisableKeyword("_METALLICGLOSSMAP");
             material.SetFloat("_Metallic", 0.15f);
             material.SetFloat("_Glossiness", 0.4f);
-            // 빛줄: 다른 모델처럼 2.5배로 두면 눈앞 1m에서 하얗게 타 버린다. 청록으로 보이게 낮춘다.
-            material.SetColor("_EmissionColor", Color.white * 1.1f);
+            // 빛줄: 빛 질감은 흰 판(빛나는 자리만)이고 색은 여기서 정한다. 보스전 화면 표시가 기둥 빛줄을 붉게(막아라)·노랗게(비켜라) 바꿀 수 있게.
+            // 다른 모델처럼 2.5배로 두면 눈앞 1m에서 하얗게 타 버린다. 청록으로 보이게 낮게 둔다.
+            material.SetColor("_EmissionColor", CockpitGlow);
             EditorUtility.SetDirty(material);
             foreach (var renderer in model.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             foreach (var collider in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(collider);
@@ -740,7 +760,9 @@ namespace Anseong.EditorTools
                 if (isBoss)
                 {
                     view.BindBossPuppet(Boss(gruntRoot, settings.gruntHeight, enemy));
-                    var weak = Shape(PrimitiveType.Sphere, "Boss weak point marker (약점 표시)", null, Vector3.zero, Vector3.one * 1.5f, Unlit("WeakPoint", new Color(0.3f, 0.95f, 0.45f)));
+                    // 줄 파일(ST_n)의 박자를 보스 규칙에 넣는다. 그 줄의 일격은 규칙의 시간 대신 줄 파일 속 박자로 든다.
+                    BossMotionChains.FillTimes(settings, gruntRoot.GetComponentInChildren<BossMotion>(true));
+                    var weak =Shape(PrimitiveType.Sphere, "Boss weak point marker (약점 표시)", null, Vector3.zero, Vector3.one * 1.5f, Unlit("WeakPoint", new Color(0.3f, 0.95f, 0.45f)));
                     weak.gameObject.SetActive(false);
                     view.BindWeakMarker(weak);
                     // 준비 장면에서 P2가 쏴 보는 폐차 셋(임시 상자). 그 장면에서만 보인다.
@@ -820,7 +842,7 @@ namespace Anseong.EditorTools
             {
                 var bossHud = viewRoot.AddComponent<BossFightHud>();
                 bossHud.Bind(rig.transform, camera.transform);
-                bossHud.BindCockpit(cockpit);
+                bossHud.BindCockpit(cockpit, LastLeftPost, LastRightPost, LastDashMount);
                 hud.BindBossHud(bossHud);
             }
 
