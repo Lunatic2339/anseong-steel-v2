@@ -826,6 +826,7 @@ namespace Anseong.EditorTools
                     bossHud.Show(session.State, settings, seat, false, hide, "", 0.02f);
                 }
                 void Look(Vector3 eye, Vector3 lookAt) => camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(lookAt - eye));
+                bool p1Only = System.Environment.GetEnvironmentVariable("BOSS_P1_ONLY") == "1";
                 void Until(System.Func<SkirmishState, bool> reached, string what)
                 {
                     for (int i = 0; i < 6000; i++) { Tick(); if (reached(session.State)) return; }
@@ -833,6 +834,8 @@ namespace Anseong.EditorTools
                 }
                 void Shot(string name, Vector3 eye, Vector3 lookAt, float fov = 70f)
                 {
+                    // 환경 변수 BOSS_P1_ONLY=1: 연속 사진은 조종석(P1 눈) 것만 찍는다(2026-12-09 선우: 사람 시야에서만, 밖에서 보이는 것은 크게 상관없다).
+                    if (p1Only && name.StartsWith("strips/") && name.Contains("-side-")) return;
                     // 창 없는 Unity에서는 뼈를 돌려도 스킨이 다시 계산되지 않는다. 찍는 동안만 지금 자세를 굳은 메시로 바꿔 그린다.
                     var frozen = new List<GameObject>();
                     foreach (var skin in skins)
