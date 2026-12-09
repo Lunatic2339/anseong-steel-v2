@@ -1134,6 +1134,8 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1") bossMotion.feet.enabled = false;
                     // 환경 변수 BOSS_ONE_HAND=1: 왼손을 대검 자루에 붙이지 않고 찍는다(두 손 쥐기와 견주어 볼 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_ONE_HAND") == "1") bossMotion.twoHanded = false;
+                    // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
+                    BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
                     var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>(true) : new Transform[0];
                     var before = new Quaternion[bones.Length];
@@ -1313,6 +1315,9 @@ namespace Anseong.EditorTools
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, name + " 시작");
                         if (forceLine != null) forceLine(); else session.ForceBossLine(range, line);
                         standOpen = open; standGuard = !open;
+                        // 환경 변수 BOSS_GUARD=guard|parry: 막는 패턴(open이 아닌 것)에서 로봇이 자동 조작 대신 정해진 대로 막는다(예고부터 / 닿기 0.25초 전에).
+                        string lineGuard = System.Environment.GetEnvironmentVariable("BOSS_GUARD");
+                        if (!open && (lineGuard == "guard" || lineGuard == "parry")) surveyMode = lineGuard == "guard" ? "막기" : "쳐내기";
                         int patterns = session.BossPatterns;
                         Until(st => st.gruntStep == GruntStep.Rise || st.gruntAiming, name + " 첫 예고");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
@@ -1356,6 +1361,7 @@ namespace Anseong.EditorTools
                             if (tick > 100 && !flying && over) break;
                         }
                         standOpen = standGuard = false;
+                        surveyMode = null;
                         jumps.Add($"{name}	frames={frame}");
                         FeetReport(name);
                     }

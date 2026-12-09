@@ -246,6 +246,9 @@ namespace Anseong.Skirmish
         {
             if (part == null) return TouchKind.None;
             if (part.kind == HitBody.Kind.Body && guardArm.Contains(part) && hitArms != null && hitArms.ShieldUp) return TouchKind.Shield;
+#if UNITY_EDITOR
+            if (ForceGuard && part.kind == HitBody.Kind.Body && hitArms != null && hitArms.ShieldUp) return TouchKind.Shield;
+#endif
             return Touched(part.kind);
         }
         readonly HashSet<HitBody.Part> guardArm = new HashSet<HitBody.Part>();
@@ -442,6 +445,8 @@ namespace Anseong.Skirmish
 #if UNITY_EDITOR
         /// <summary>찍는 도구가 켜면 보스의 대검이 로봇의 무엇에 닿고 떨어지는지 적는다.</summary>
         public static List<string> HitLog;
+        /// <summary>찍는 도구가 켜면 방패를 들고 있을 때 몸에 닿은 것도 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고. 자동 조작의 방패 자세로는 위·오른쪽 공격이 방패에 닿지 않는다).</summary>
+        public static bool ForceGuard;
         /// <summary>찍는 도구가 정하면 쳐내졌을 때 이름에 이것이 든 튕겨나는 동작을 쓴다(방향과 상관없이 그 동작을 보려고).</summary>
         public static string ForceParry;
 #endif

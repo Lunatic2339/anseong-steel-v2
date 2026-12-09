@@ -47,6 +47,8 @@ def run(args):
 
 
 def main():
+    # 창(cp949)에 —(줄표) 같은 글자를 찍다가 멈추지 않게.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) < 3:
         print(__doc__)
         return 2
