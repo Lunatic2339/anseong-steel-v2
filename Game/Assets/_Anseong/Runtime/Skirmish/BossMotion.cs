@@ -237,6 +237,18 @@ namespace Anseong.Skirmish
         /// <summary>앞에서 가져간 뒤로 보스의 대검과 발이 로봇의 무엇에 처음 닿았나. 가져가면 비운다(규칙이 1초에 50번 가져간다).</summary>
         public BossTouch TakeTouch() { var t = touchPending; touchPending = default; return t; }
         static TouchKind Touched(HitBody.Kind kind) => kind == HitBody.Kind.Shield ? TouchKind.Shield : kind == HitBody.Kind.Blade ? TouchKind.Sword : TouchKind.Body;
+
+        /// <summary>
+        /// 닿은 부위를 판정 종류로. 방패를 펴 들고 있으면 방패를 든 팔(아래팔과 손)에 닿은 것도 방패로 막은 것이다(2026-12-09):
+        /// 판정을 모델의 겉모양으로 하자, 비스듬히 들어오는 칼이 방패 판보다 방패를 든 팔에 먼저 닿는 일이 많았다(상자로 잴 때는 방패 상자가 팔을 덮었다).
+        /// </summary>
+        TouchKind TouchedPart(HitBody.Part part)
+        {
+            if (part == null) return TouchKind.None;
+            if (part.kind == HitBody.Kind.Body && guardArm.Contains(part) && hitArms != null && hitArms.ShieldUp) return TouchKind.Shield;
+            return Touched(part.kind);
+        }
+        readonly HashSet<HitBody.Part> guardArm = new HashSet<HitBody.Part>();
         /// <summary>보스의 판정 상자(몸, 포, 대검). 아직 안 만들었으면 null.</summary>
         public HitBody BossHits => bossHits;
         /// <summary>로봇의 판정 상자(몸, 검, 방패).</summary>
@@ -249,12 +261,15 @@ namespace Anseong.Skirmish
         public HitQuery.Contact RobotBladeHitContact { get; private set; }
 
         /// <summary>화면이 로봇(팔 컴포넌트가 붙은 모델 뿌리)을 알려 준다. 처음 한 번 로봇의 판정 상자를 만든다.</summary>
+        bool shieldShaped;
+
         public void SetPlayer(SkirmishMechArms arms)
         {
             if (arms == null) return;
             SetPlayerBlade(arms.Sword, arms.SwordHand);
             if (hitArms == arms) return;
             hitArms = arms;
+            shieldShaped = false;
             robotHits = HitBody.On(arms.gameObject);
             var skip = new List<Transform>();
             var shields = new List<Renderer>();
@@ -269,7 +284,20 @@ namespace Anseong.Skirmish
             int body = robotHits.BuildBody(arms.GetComponentInChildren<Animator>(), skip, null);
             robotBlade = robotHits.AddBlade(arms.Sword, "로봇 검", arms.SwordHand);
             foreach (var r in shields) robotHits.AddBounds(r, "방패 " + r.name, HitBody.Kind.Shield);
-            Debug.Log($"[HitBody] 로봇: 몸 상자 {body}개, 모두 {robotHits.Parts.Count}개");
+            // 방패를 든 팔: 방패(피부 렌더러면 그 뼈)가 달린 쪽의 아래팔과 손. 못 찾으면 왼팔.
+            string side = null;
+            foreach (var r in shields)
+            {
+                var start = r is SkinnedMeshRenderer skin && skin.rootBone != null ? skin.rootBone : r.transform;
+                for (var t = start; t != null && side == null; t = t.parent)
+                    if (t.name.EndsWith("LeftForeArm") || t.name.EndsWith("LeftHand")) side = "Left";
+                    else if (t.name.EndsWith("RightForeArm") || t.name.EndsWith("RightHand")) side = "Right";
+            }
+            side = side ?? "Left";
+            guardArm.Clear();
+            foreach (var p in robotHits.Parts)
+                if (p.kind == HitBody.Kind.Body && p.bone != null && (p.bone.name.EndsWith(side + "ForeArm") || p.bone.name.EndsWith(side + "Hand"))) guardArm.Add(p);
+            Debug.Log($"[HitBody] 로봇: 몸 상자 {body}개, 모두 {robotHits.Parts.Count}개, 겉모양 {robotHits.HullCount}개(지금까지 만드는 데 {HitBody.HullMs:0}ms), 방패 든 팔 {side} {guardArm.Count}개");
         }
 
         void BuildBossHits()
@@ -295,7 +323,7 @@ namespace Anseong.Skirmish
                     if (t != null) foreach (var p in bossHits.Parts) if (p.bone == t && p.kind == HitBody.Kind.Body) legParts.Add(p);
                 }
             legPrevPos = new Vector3[legParts.Count]; legPrevRot = new Quaternion[legParts.Count];
-            Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 대검 {(bossBlade != null ? "있음" : "없음")}, 다리 {legParts.Count}개");
+            Debug.Log($"[HitBody] 보스: 몸 상자 {body}개, 모두 {bossHits.Parts.Count}개, 겉모양 {bossHits.HullCount}개, 대검 {(bossBlade != null ? "있음" : "없음")}, 다리 {legParts.Count}개(겉모양을 만드는 데 모두 {HitBody.HullMs:0}ms)");
         }
 
         /// <summary>
@@ -309,6 +337,13 @@ namespace Anseong.Skirmish
             if (bossBlade == null || robotHits == null || hand == null) return;
             bossHits.Sync(); robotHits.Sync();
             if (hitArms != null) robotHits.SetKind(HitBody.Kind.Shield, hitArms.ShieldUp);
+            // 방패의 겉모양은 처음 다 펴졌을 때 그 모양으로 만든다(블렌드 셰이프로 펴서 처음 모양은 접힌 것이다. 그 전에는 상자로 판정한다).
+            if (!shieldShaped && hitArms != null && hitArms.ShieldUp && hitArms.ShieldReady)
+            {
+                foreach (var p in robotHits.Parts) if (p.kind == HitBody.Kind.Shield && HitBody.NeedsShape(p)) robotHits.BakeShape(p);
+                shieldShaped = true;
+                Debug.Log($"[HitBody] 로봇 방패: 다 펴진 모양으로 겉모양을 만듦(겉모양 모두 {robotHits.HullCount}개, 만드는 데 지금까지 {HitBody.HullMs:0}ms)");
+            }
             // 떨쳐 낸 포는 땅에 굴러도 보스의 몸이 아니다.
             bossHits.SetActive(cannonPart, !cannonLoose);
             Physics.SyncTransforms();
@@ -338,8 +373,8 @@ namespace Anseong.Skirmish
                 legPrevPos[i] = leg.anchor.position; legPrevRot[i] = leg.anchor.rotation;
             }
             legPrevValid = legParts.Count > 0;
-            if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = Touched(BladeHitContact.part.kind); touchPending.bladePart = BladeHitContact.part.name; touchPending.bladePoint = BladeHitContact.point; }
-            if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = Touched(LegHitContact.part.kind); touchPending.legPart = LegHitContact.part.name; touchPending.legPoint = LegHitContact.point; }
+            if (BladeHit && touchPending.blade == TouchKind.None) { touchPending.blade = TouchedPart(BladeHitContact.part); touchPending.bladePart = BladeHitContact.part.name; touchPending.bladePoint = BladeHitContact.point; }
+            if (LegHit && touchPending.leg == TouchKind.None) { touchPending.leg = TouchedPart(LegHitContact.part); touchPending.legPart = LegHitContact.part.name; touchPending.legPoint = LegHitContact.point; }
             // 내려치는 동안 처음 닿은 자리를 동작 시간으로 적어 둔다(앞 프레임과 이번 프레임 사이 어디서 닿았는지까지). 판정이 나면 거기서 튕긴다.
             if (lastStep == GruntStep.Strike && strikeJudged && strikeTouch == TouchKind.None && strikeShown >= 0f)
             {
@@ -347,7 +382,7 @@ namespace Anseong.Skirmish
                 if (kick ? LegHit : BladeHit)
                 {
                     var c = kick ? LegHitContact : BladeHitContact;
-                    strikeTouch = Touched(c.part.kind);
+                    strikeTouch = TouchedPart(c.part);
                     strikeTouchAt = Mathf.Lerp(strikePrevShown, strikeShown, c.at);
                 }
             }
@@ -850,6 +885,8 @@ namespace Anseong.Skirmish
         public AnimationClip ParryClip => parry != null ? parry.clip : null;
         /// <summary>마지막 일격에서 닿을 때까지 대검 끝이 움직인 쪽(보스 기준, 확인용).</summary>
         public Vector3 StrikeSweep => strikeSweep;
+        /// <summary>대검의 렌더러(확인용: 닿을 때 모델끼리 실제로 얼마나 떨어져 있는지 잴 때).</summary>
+        public Renderer SwordRenderer => sword != null ? sword.GetComponentInChildren<Renderer>() : null;
         /// <summary>지금 트는 동작, 칸, 자리(동작 길이에 대한 비율). 확인용.</summary>
         public string Shown => current >= 0 && current < clips.Count && clips[current] != null ? $"{clips[current].name}#{current}@{times[current] / Mathf.Max(0.01f, clips[current].length):0.000}" : "";
         /// <summary>지금 트는 동작(확인용).</summary>

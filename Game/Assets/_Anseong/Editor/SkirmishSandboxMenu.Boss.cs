@@ -827,6 +827,8 @@ namespace Anseong.EditorTools
                 }
                 void Look(Vector3 eye, Vector3 lookAt) => camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(lookAt - eye));
                 bool p1Only = System.Environment.GetEnvironmentVariable("BOSS_P1_ONLY") == "1";
+                // 환경 변수 BOSS_SHAPES=0: 닿음을 예전처럼 상자끼리 판정한다(모델 겉모양 판정과 견줄 때).
+                HitQuery.Shapes = System.Environment.GetEnvironmentVariable("BOSS_SHAPES") != "0";
                 void Until(System.Func<SkirmishState, bool> reached, string what)
                 {
                     for (int i = 0; i < 6000; i++) { Tick(); if (reached(session.State)) return; }
@@ -1518,7 +1520,7 @@ namespace Anseong.EditorTools
                     // 로봇은 제자리에 서서 세 가지로 받는다(surveyMode). 공격마다 두 번씩. strips/contacts.txt
                     void ContactSurvey()
                     {
-                        var rows = new List<string> { $"닿음 판정 {(touchRules ? "켬" : "끔(시간으로 판정)")}", "공격	받기	거리	막기(쪽)/공격쪽	처음 닿음(단계, 남은 시간)	판정	규칙이 본 닿음" };
+                        var rows = new List<string> { $"닿음 판정 {(touchRules ? "켬" : "끔(시간으로 판정)")}", "공격	받기	거리	막기(쪽)/공격쪽	처음 닿음(단계, 남은 시간)	판정	규칙이 본 닿음	대검과 로봇 모델의 실제 거리(닿은 틱/뒤 세 틱, 0 = 겹침)" };
                         // BOSS_HITBOX=1이면 판정 상자를 그리고, 판정이 난 순간마다 옆에서 한 장 찍는다(strips/contacts/공격-받기-번째.png).
                         bool shoot = System.Environment.GetEnvironmentVariable("BOSS_HITBOX") == "1";
                         HitBody.ShowNew = shoot;
@@ -1560,11 +1562,24 @@ namespace Anseong.EditorTools
                                 try { Until(st => st.gruntAttack == a && st.gruntStep == GruntStep.Rise, a + " 예고"); }
                                 catch (System.Exception) { rows.Add($"{a}	{mode}	나오지 않음"); surveyMode = null; continue; }
                                 int verdicts = 0; string first = null; float distance = 0f; string guardText = "";
+                                // 닿았다고 잰 틱과 그 뒤 세 틱에 보스의 대검과 로봇 모델 사이 실제 거리(겉면끼리, m. 0이면 겹침).
+                                int gapLeft = 0, gapRow = -1; var gaps = new List<string>(); Vector3 gapAt = default; string gapText = "";
+                                var robotRenderers = mechArms != null ? mechArms.GetComponentsInChildren<Renderer>(false) : new Renderer[0];
                                 for (int tick = 0; tick < 1500 && verdicts < 2; tick++)
                                 {
                                     var stepBefore = session.State.gruntStep;
                                     Tick();
                                     var st = session.State;
+                                    if (gapLeft > 0 && bossMotion != null && bossMotion.SwordRenderer != null)
+                                    {
+                                        float g = MeshGap.Distance(MeshGap.Triangles(new[] { bossMotion.SwordRenderer }, gapAt, 5f), MeshGap.Triangles(robotRenderers, gapAt, 5f));
+                                        gaps.Add(g < 0f ? "-" : g.ToString("0.00"));
+                                        if (--gapLeft == 0)
+                                        {
+                                            gapText = $"{string.Join("/", gaps)}m";
+                                            if (gapRow >= 0) { rows[gapRow] += "	" + gapText; gapRow = -1; gapText = ""; }
+                                        }
+                                    }
                                     if (stepBefore == GruntStep.Rise && st.gruntStep != GruntStep.Rise || stepBefore != GruntStep.Strike && st.gruntStep == GruntStep.Strike)
                                     {
                                         var gap = st.gruntPosition - st.mech; gap.y = 0f; distance = gap.magnitude;
@@ -1578,6 +1593,13 @@ namespace Anseong.EditorTools
                                         {
                                             var c = kick ? bossMotion.LegHitContact : bossMotion.BladeHitContact;
                                             first = $"{c.part.name}({c.part.kind}) {stepBefore} {st.gruntImpactIn:0.00}s 깊이 {c.depth:0.0}";
+                                            if (!kick && bossMotion.SwordRenderer != null)
+                                            {
+                                                gapAt = c.point; gaps.Clear();
+                                                float g = MeshGap.Distance(MeshGap.Triangles(new[] { bossMotion.SwordRenderer }, gapAt, 5f), MeshGap.Triangles(robotRenderers, gapAt, 5f));
+                                                gaps.Add(g < 0f ? "-" : g.ToString("0.00"));
+                                                gapLeft = 3;
+                                            }
                                         }
                                     }
                                     if (st.gruntStep == GruntStep.Strike) guardText = $"{(st.guarding ? st.guardSide.ToString() : "-")}/{st.gruntSide}";
@@ -1589,7 +1611,9 @@ namespace Anseong.EditorTools
                                         if (verdict == null) continue;
                                         var boss = session.Boss;
                                         string ruled = boss != null && session.ContactRules ? $"{boss.LastTouch} {boss.LastTouchPart}" : "-";
-                                        rows.Add($"{a}	{mode}	{distance:0.0}m	{guardText}	{first ?? "안 닿음"}	{verdict}	{ruled}");
+                                        rows.Add($"{a}	{mode}	{distance:0.0}m	{guardText}	{first ?? "안 닿음"}	{verdict}	{ruled}" + (gapText.Length > 0 ? "	" + gapText : ""));
+                                        if (gapLeft > 0) gapRow = rows.Count - 1;
+                                        gapText = "";
                                         verdicts++; first = null;
                                         if (shoot)
                                         {

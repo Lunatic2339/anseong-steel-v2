@@ -11,6 +11,8 @@ namespace Anseong.Skirmish
     /// <para>검: 칼날(코등이 끝 ~ 칼끝)과 자루(자루 끝 ~ 코등이) 두 상자. 방패: 렌더러 범위 상자.</para>
     /// <para>상자는 유니티 BoxCollider(트리거, 물리로 밀지 않음)다. 나중에 물리로 반응하는 몸을 들일 때 그대로 쓸 수 있게 했다.
     /// 게임이 시작될 때 한 번 재므로 이미 만든 장면에도 붙는다(모델의 Read/Write가 켜져 있어야 한다).</para>
+    /// <para>겉모양(2026-12-09): 상자마다 그 꼭짓점을 감싸는 볼록 껍질(MeshCollider, 볼록)을 하나씩 더 붙인다. 상자는 가장 넓은 곳에 맞춰 칼끝·모서리·관절에서
+    /// 모델보다 크다(선우: "너무 멀리서 닿는다"). 닿았는지는 상자로 먼저 걸러 내고 겉모양끼리 실제로 겹쳤을 때만 닿은 것으로 친다(<see cref="HitQuery"/>).</para>
     /// </summary>
     public class HitBody : MonoBehaviour
     {
@@ -29,6 +31,8 @@ namespace Anseong.Skirmish
             /// <summary>검·방패: 이 렌더러가 안 보이면(부러짐, 숨김) 상자도 끈다. 피부 렌더러면 범위도 따라간다(펴고 접는 방패).</summary>
             internal Renderer source;
             internal bool followBounds;
+            /// <summary>겉모양: 꼭짓점의 볼록 껍질(뼈마다 하나. 접히는 방패는 여럿). 비었으면 상자로 판정한다.</summary>
+            public readonly List<MeshCollider> hulls = new List<MeshCollider>();
         }
 
         const int IgnoreRaycastLayer = 2;
@@ -40,6 +44,8 @@ namespace Anseong.Skirmish
         bool showBoxes;
 
         public IReadOnlyList<Part> Parts => parts;
+        /// <summary>겉모양의 수(확인용).</summary>
+        public int HullCount { get { int n = 0; foreach (var p in parts) n += p.hulls.Count; return n; } }
         public bool TryGet(Collider collider, out Part part) => byCollider.TryGetValue(collider, out part);
 
         public static HitBody On(GameObject root)
@@ -63,8 +69,15 @@ namespace Anseong.Skirmish
         public void SetActive(Part part, bool on)
         {
             if (part == null || part.box == null || part.box.enabled == on) return;
-            part.box.enabled = on;
-            if (part.debug != null) part.debug.gameObject.SetActive(showBoxes && on);
+            Toggle(part, on);
+        }
+
+        /// <summary>상자와 겉모양을 함께 켜고 끈다.</summary>
+        void Toggle(Part p, bool on)
+        {
+            p.box.enabled = on;
+            foreach (var h in p.hulls) if (h != null) h.enabled = on;
+            if (p.debug != null) p.debug.gameObject.SetActive(showBoxes && on);
         }
 
         /// <summary>그 종류(방패 등)의 상자를 모두 켜고 끈다(렌더러가 안 보이면 켜도 꺼 둔다). Sync 뒤에 부른다.</summary>
@@ -74,7 +87,7 @@ namespace Anseong.Skirmish
             {
                 if (p.kind != kind) continue;
                 bool want = on && (p.source == null || (p.source.enabled && p.source.gameObject.activeInHierarchy));
-                if (p.box.enabled != want) { p.box.enabled = want; if (p.debug != null) p.debug.gameObject.SetActive(showBoxes && want); }
+                if (p.box.enabled != want) Toggle(p, want);
             }
         }
 
@@ -85,7 +98,7 @@ namespace Anseong.Skirmish
             {
                 if (p.source == null) continue;
                 bool on = p.source.enabled && p.source.gameObject.activeInHierarchy;
-                if (p.box.enabled != on) { p.box.enabled = on; if (p.debug != null) p.debug.gameObject.SetActive(showBoxes && on); }
+                if (p.box.enabled != on) Toggle(p, on);
                 if (on && p.followBounds && p.source is SkinnedMeshRenderer skin)
                 {
                     var b = skin.localBounds;
@@ -211,7 +224,7 @@ namespace Anseong.Skirmish
             foreach (var pair in points)
             {
                 if (pair.Value.Count < 30 || !Fit(pair.Value, out var center, out var rotation, out var size)) continue;
-                AddBox(pair.Key, pair.Key.name, Kind.Body, center, rotation, size, pair.Key);
+                AddBox(pair.Key, pair.Key.name, Kind.Body, center, rotation, size, pair.Key, pair.Value);
                 made++;
             }
             return made;
@@ -226,11 +239,12 @@ namespace Anseong.Skirmish
             var mesh = filter != null ? filter.sharedMesh : null;
             if (mesh == null) return null;
             if (!mesh.isReadable) { Debug.LogWarning($"[HitBody] {label}: 검 메시를 읽을 수 없어 상자를 못 만듭니다."); return null; }
-            if (!SwordShape.Boxes(mesh.vertices, out var blade, out var hilt)) return null;
+            var bladePoints = new List<Vector3>(); var hiltPoints = new List<Vector3>();
+            if (!SwordShape.Boxes(mesh.vertices, out var blade, out var hilt, bladePoints, hiltPoints)) return null;
             var a = anchor != null ? anchor : sword.transform;
-            var part = AddBox(sword.transform, label + " 날", Kind.Blade, blade.center, Quaternion.identity, blade.size, a);
+            var part = AddBox(sword.transform, label + " 날", Kind.Blade, blade.center, Quaternion.identity, blade.size, a, bladePoints);
             part.source = sword;
-            AddBox(sword.transform, label + " 자루", Kind.Blade, hilt.center, Quaternion.identity, hilt.size, a).source = sword;
+            AddBox(sword.transform, label + " 자루", Kind.Blade, hilt.center, Quaternion.identity, hilt.size, a, hiltPoints).source = sword;
             return part;
         }
 
@@ -249,10 +263,110 @@ namespace Anseong.Skirmish
             var part = AddBox(space, label, kind, b.center, Quaternion.identity, b.size, space);
             part.source = renderer;
             part.followBounds = renderer is SkinnedMeshRenderer;
+            // 겉모양: 피부 렌더러는 꼭짓점을 가장 크게 움직이는 뼈마다 그 뼈 좌표로 모아 껍질 하나씩, 아니면 메시 하나로.
+            // 블렌드 셰이프로 펴고 접는 방패는 처음 모양이 접힌 것이라 여기서 만들지 않는다: 다 펴졌을 때 BakeShape로 만든다(그 전에는 상자로).
+            if (NeedsShape(part)) { }
+            else if (renderer is SkinnedMeshRenderer s2 && s2.sharedMesh != null && s2.sharedMesh.isReadable && s2.bones != null && s2.bones.Length > 0
+                && s2.sharedMesh.boneWeights.Length == s2.sharedMesh.vertexCount)
+            {
+                var mesh = s2.sharedMesh; var verts = mesh.vertices; var weights = mesh.boneWeights; var binds = mesh.bindposes; var bones = s2.bones;
+                var byBone = new Dictionary<int, List<Vector3>>();
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    int bi = weights[i].boneIndex0;
+                    if (bi < 0 || bi >= bones.Length || bones[bi] == null || bi >= binds.Length) continue;
+                    if (!byBone.TryGetValue(bi, out var list)) byBone[bi] = list = new List<Vector3>();
+                    list.Add(binds[bi].MultiplyPoint3x4(verts[i]));
+                }
+                foreach (var pair in byBone) AddHull(part, bones[pair.Key], pair.Value);
+            }
+            else if (!(renderer is SkinnedMeshRenderer))
+            {
+                var filter = renderer.GetComponent<MeshFilter>();
+                if (filter.sharedMesh.isReadable) AddHull(part, renderer.transform, filter.sharedMesh.vertices);
+            }
             return part;
         }
 
-        Part AddBox(Transform bone, string label, Kind kind, Vector3 center, Quaternion rotation, Vector3 size, Transform anchor)
+        /// <summary>
+        /// 겉모양 하나: points(space 좌표)의 볼록 껍질. 트리거라 물리로 밀지 않고, 판정할 때만 잰다.
+        /// 유니티의 볼록 껍질은 면이 255개까지라 아주 잘게 굽은 모양은 조금 뭉툭해지지만 상자보다 훨씬 모델에 붙는다.
+        /// </summary>
+        /// <summary>블렌드 셰이프로 모양이 바뀌는 피부 렌더러(펴고 접는 방패)라서 겉모양을 펴진 뒤에 만들어야 하나.</summary>
+        public static bool NeedsShape(Part part) => part != null && part.source is SkinnedMeshRenderer skin && skin.sharedMesh != null && skin.sharedMesh.blendShapeCount > 0;
+
+        /// <summary>
+        /// 그 부분의 겉모양을 피부 렌더러의 지금 모양(블렌드 셰이프까지)으로 새로 만든다. 꼭짓점을 가장 크게 움직이는 뼈마다 하나씩, 그 뼈를 따라간다.
+        /// 방패가 처음 다 펴졌을 때 한 번 부른다.
+        /// </summary>
+        public void BakeShape(Part part)
+        {
+            if (part == null || !(part.source is SkinnedMeshRenderer skin) || skin.sharedMesh == null || !skin.sharedMesh.isReadable) return;
+            foreach (var h in part.hulls)
+            {
+                if (h == null) continue;
+                byCollider.Remove(h);
+                var old = h.sharedMesh;
+                Kill(h.gameObject);
+                if (old != null) Kill(old);
+            }
+            part.hulls.Clear();
+            var baked = new Mesh();
+            skin.BakeMesh(baked, true);
+            var toWorld = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+            var verts = baked.vertices;
+            var weights = skin.sharedMesh.boneWeights;
+            var bones = skin.bones;
+            bool weighted = bones != null && bones.Length > 0 && weights.Length == verts.Length;
+            var fallback = skin.rootBone != null ? skin.rootBone : skin.transform;
+            var byBone = new Dictionary<Transform, List<Vector3>>();
+            for (int i = 0; i < verts.Length; i++)
+            {
+                var bone = weighted && weights[i].boneIndex0 >= 0 && weights[i].boneIndex0 < bones.Length && bones[weights[i].boneIndex0] != null
+                    ? bones[weights[i].boneIndex0] : fallback;
+                if (!byBone.TryGetValue(bone, out var list)) byBone[bone] = list = new List<Vector3>();
+                list.Add(bone.InverseTransformPoint(toWorld.MultiplyPoint3x4(verts[i])));
+            }
+            foreach (var pair in byBone) AddHull(part, pair.Key, pair.Value);
+            Kill(baked);
+        }
+
+        static void Kill(UnityEngine.Object o)
+        {
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
+        /// <summary>지금까지 겉모양을 만드는 데 든 시간(ms, 확인용). 게임이 시작될 때 한 번 만든다.</summary>
+        public static double HullMs;
+
+        void AddHull(Part part, Transform space, IList<Vector3> points)
+        {
+            if (space == null || points == null || points.Count < 4) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            int step = Mathf.Max(1, points.Count / 60000);
+            var v = new List<Vector3>(points.Count / step + 1);
+            for (int i = 0; i < points.Count; i += step) v.Add(points[i]);
+            var mesh = new Mesh { name = "[hit] hull " + part.name };
+            if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(v);
+            // 볼록 껍질은 점만 쓴다. 메시에 면이 있어야 해서 점을 셋씩 묶어 둔다.
+            var tris = new int[v.Count / 3 * 3];
+            for (int i = 0; i < tris.Length; i++) tris[i] = i;
+            mesh.SetTriangles(tris, 0);
+            var go = new GameObject("[hit] hull " + part.name);
+            go.layer = IgnoreRaycastLayer;
+            go.transform.SetParent(space, false);
+            var collider = go.AddComponent<MeshCollider>();
+            collider.convex = true;
+            collider.isTrigger = true;
+            collider.sharedMesh = mesh;
+            collider.enabled = part.box.enabled;
+            part.hulls.Add(collider);
+            byCollider[collider] = part;
+            HullMs += watch.Elapsed.TotalMilliseconds;
+        }
+
+        Part AddBox(Transform bone, string label, Kind kind, Vector3 center, Quaternion rotation, Vector3 size, Transform anchor, IList<Vector3> points = null)
         {
             var go = new GameObject("[hit] " + label);
             // 광선(헤드셋의 가리키기, 카메라 등)에 걸리지 않게: 로봇의 상자는 조종석 카메라와 두 손을 감싼다. 판정은 층을 가리지 않고 잰다.
@@ -286,6 +400,7 @@ namespace Anseong.Skirmish
             part.debug = r;
             showBoxes |= ShowNew;
             look.SetActive(showBoxes);
+            AddHull(part, bone, points);
             return part;
         }
 
@@ -364,7 +479,10 @@ namespace Anseong.Skirmish
         }
     }
 
-    /// <summary>판정 상자끼리 닿았는지. 한 틱에 수십 도를 도는 날도 건너뛰지 않게 앞 틱과 이번 틱 사이를 쪼개 본다.</summary>
+    /// <summary>
+    /// 판정 상자끼리 닿았는지. 한 틱에 수십 도를 도는 날도 건너뛰지 않게 앞 틱과 이번 틱 사이를 쪼개 본다.
+    /// 겉모양(볼록 껍질)이 양쪽에 있으면 상자로 걸러 낸 것 가운데 겉모양끼리 실제로 겹친 것만 닿은 것이다(2026-12-09).
+    /// </summary>
     public static class HitQuery
     {
         public struct Contact
@@ -378,8 +496,15 @@ namespace Anseong.Skirmish
             public float at;
         }
 
+        /// <summary>겉모양으로 판정한다(끄면 예전처럼 상자끼리. 찍는 도구가 전후를 견줄 때 끈다).</summary>
+        public static bool Shapes = true;
+        /// <summary>상자로 걸러 낼 때 움직이는 쪽 상자에 더하는 여유(m). 겉모양이 상자의 삐죽 나온 점을 버린 곳 밖으로 조금 나올 수 있다.</summary>
+        const float Margin = 0.3f;
         static readonly Collider[] buffer = new Collider[64];
-        static readonly HashSet<Collider> already = new HashSet<Collider>();
+        static readonly HashSet<HitBody.Part> already = new HashSet<HitBody.Part>();
+        static readonly List<HitBody.Part> candidates = new List<HitBody.Part>();
+        static Vector3[] hullPos = new Vector3[4];
+        static Quaternion[] hullRot = new Quaternion[4];
 
         /// <summary>
         /// 검 상자(blade)가 앞 틱에 쥔 자리(fromPos, fromRot)에서 지금 자리로 움직이는 동안 target의 상자들 가운데 처음 닿는 것.
@@ -392,20 +517,31 @@ namespace Anseong.Skirmish
             var tr = blade.box.transform;
             var anchor = blade.anchor != null ? blade.anchor : tr;
             var toPos = anchor.position; var toRot = anchor.rotation;
-            // 쥔 자리 기준 상자의 자리와 방향.
+            // 쥔 자리 기준 상자와 겉모양들의 자리와 방향.
             var inv = Quaternion.Inverse(toRot);
             var relPos = inv * (tr.position - toPos);
             var relRot = inv * tr.rotation;
+            int hulls = Shapes ? blade.hulls.Count : 0;
+            if (hullPos.Length < hulls) { hullPos = new Vector3[hulls]; hullRot = new Quaternion[hulls]; }
+            for (int k = 0; k < hulls; k++)
+            {
+                var h = blade.hulls[k];
+                if (h == null) continue;
+                hullPos[k] = inv * (h.transform.position - toPos);
+                hullRot[k] = inv * h.transform.rotation;
+            }
             var scale = tr.lossyScale;
             var half = new Vector3(Mathf.Abs(blade.box.size.x * scale.x), Mathf.Abs(blade.box.size.y * scale.y), Mathf.Abs(blade.box.size.z * scale.z)) * 0.5f;
             float reach = relPos.magnitude + half.magnitude;
             float travel = (toPos - fromPos).magnitude + Quaternion.Angle(fromRot, toRot) * Mathf.Deg2Rad * reach;
             float thin = Mathf.Max(0.3f, Mathf.Min(half.x, Mathf.Min(half.y, half.z)));
             int steps = Mathf.Clamp(Mathf.CeilToInt(travel / thin), 1, 48);
-            // 앞 틱에 이미 겹쳐 있던 상자는 새로 닿은 것이 아니다(서 있을 때부터 칼끼리 겹쳐 있는 것 같은). 새로 들어간 상자만 본다.
+            var wide = hulls > 0 ? half + Vector3.one * Margin : half;
+            // 앞 틱에 이미 닿아 있던 것은 새로 닿은 것이 아니다(서 있을 때부터 칼끼리 겹쳐 있는 것 같은). 새로 닿은 것만 본다.
             already.Clear();
-            int before = Physics.OverlapBoxNonAlloc(fromPos + fromRot * relPos, half, buffer, fromRot * relRot, ~0, QueryTriggerInteraction.Collide);
-            for (int c = 0; c < before; c++) already.Add(buffer[c]);
+            Gather(fromPos + fromRot * relPos, wide, fromRot * relRot, target);
+            foreach (var part in candidates)
+                if (Touching(blade, hulls, fromPos, fromRot, part, out _, out _, out _, out _, out _)) already.Add(part);
             for (int i = 1; i <= steps; i++)
             {
                 float u = (float)i / steps;
@@ -413,27 +549,88 @@ namespace Anseong.Skirmish
                 var aRot = Quaternion.Slerp(fromRot, toRot, u);
                 var pos = aPos + aRot * relPos;
                 var rot = aRot * relRot;
-                int count = Physics.OverlapBoxNonAlloc(pos, half, buffer, rot, ~0, QueryTriggerInteraction.Collide);
-                float best = -1f; int bestRank = -1; HitBody.Part bestPart = null; Collider bestCollider = null;
-                for (int c = 0; c < count; c++)
+                Gather(pos, wide, rot, target);
+                float best = -1f; int bestRank = -1; HitBody.Part bestPart = null;
+                MeshCollider bestMover = null, bestOther = null; Vector3 bestMoverPos = default; Quaternion bestMoverRot = default;
+                foreach (var part in candidates)
                 {
-                    if (already.Contains(buffer[c]) || !target.TryGet(buffer[c], out var part)) continue;
-                    var other = buffer[c].transform;
-                    if (!Physics.ComputePenetration(blade.box, pos, rot, buffer[c], other.position, other.rotation, out _, out float depth)) depth = 0f;
+                    if (already.Contains(part)) continue;
+                    if (!Touching(blade, hulls, aPos, aRot, part, out float depth, out var mover, out var other, out var moverPos, out var moverRot)) continue;
                     // 같은 순간에 방패(또는 검)와 몸에 함께 닿았으면 방패가 먼저다: 몸 앞에 들고 있는 것이 받는다.
                     int rank = part.kind == HitBody.Kind.Body ? 0 : 1;
-                    if (rank > bestRank || rank == bestRank && depth > best) { best = depth; bestRank = rank; bestPart = part; bestCollider = buffer[c]; }
+                    if (rank > bestRank || rank == bestRank && depth > best)
+                    {
+                        best = depth; bestRank = rank; bestPart = part;
+                        bestMover = mover; bestOther = other; bestMoverPos = moverPos; bestMoverRot = moverRot;
+                    }
                 }
                 if (bestPart == null) continue;
-                // 닿은 자리: 상대 상자에서 날 상자 가운데에 가장 가까운 점과, 그 점에서 날 상자에 가장 가까운 점의 가운데.
-                var onOther = bestCollider.ClosestPoint(pos);
-                var local = Quaternion.Inverse(rot) * (onOther - pos);
-                local = new Vector3(Mathf.Clamp(local.x, -half.x, half.x), Mathf.Clamp(local.y, -half.y, half.y), Mathf.Clamp(local.z, -half.z, half.z));
-                var onBlade = pos + rot * local;
-                contact = new Contact { part = bestPart, point = (onOther + onBlade) * 0.5f, depth = Mathf.Max(0f, best), at = u };
+                Vector3 point;
+                if (bestMover != null && bestOther != null)
+                {
+                    // 닿은 자리: 상대의 겉모양에서 이쪽 겉모양 가운데에 가장 가까운 점과, 그 점에서 이쪽 겉모양에 가장 가까운 점의 가운데.
+                    var onOther = Physics.ClosestPoint(bestMoverPos, bestOther, bestOther.transform.position, bestOther.transform.rotation);
+                    var onBlade = Physics.ClosestPoint(onOther, bestMover, bestMoverPos, bestMoverRot);
+                    point = (onOther + onBlade) * 0.5f;
+                }
+                else
+                {
+                    // 상자끼리: 상대 상자에서 날 상자 가운데에 가장 가까운 점과, 그 점에서 날 상자에 가장 가까운 점의 가운데.
+                    var onOther = bestPart.box.ClosestPoint(pos);
+                    var local = Quaternion.Inverse(rot) * (onOther - pos);
+                    local = new Vector3(Mathf.Clamp(local.x, -half.x, half.x), Mathf.Clamp(local.y, -half.y, half.y), Mathf.Clamp(local.z, -half.z, half.z));
+                    point = (onOther + pos + rot * local) * 0.5f;
+                }
+                contact = new Contact { part = bestPart, point = point, depth = Mathf.Max(0f, best), at = u };
                 return true;
             }
             return false;
+        }
+
+        /// <summary>움직이는 상자(여유를 더한 것)에 걸린 target의 부분들(상자나 겉모양이 걸리면).</summary>
+        static void Gather(Vector3 pos, Vector3 half, Quaternion rot, HitBody target)
+        {
+            candidates.Clear();
+            int count = Physics.OverlapBoxNonAlloc(pos, half, buffer, rot, ~0, QueryTriggerInteraction.Collide);
+            for (int c = 0; c < count; c++)
+                if (target.TryGet(buffer[c], out var part) && part.box.enabled && !candidates.Contains(part)) candidates.Add(part);
+        }
+
+        /// <summary>
+        /// 쥔 자리가 (aPos, aRot)일 때 blade가 part에 닿았나. 둘 다 겉모양이 있으면 겉모양끼리 실제로 겹쳤을 때만, 아니면 상자끼리.
+        /// </summary>
+        static bool Touching(HitBody.Part blade, int hulls, Vector3 aPos, Quaternion aRot, HitBody.Part part, out float depth,
+            out MeshCollider mover, out MeshCollider other, out Vector3 moverPos, out Quaternion moverRot)
+        {
+            depth = 0f; mover = null; other = null; moverPos = default; moverRot = default;
+            if (hulls > 0 && part.hulls.Count > 0)
+            {
+                bool any = false;
+                for (int k = 0; k < hulls; k++)
+                {
+                    var m = blade.hulls[k];
+                    if (m == null || !m.enabled || m.sharedMesh == null) continue;
+                    var mp = aPos + aRot * hullPos[k];
+                    var mr = aRot * hullRot[k];
+                    foreach (var h in part.hulls)
+                    {
+                        if (h == null || !h.enabled || h.sharedMesh == null) continue;
+                        if (!Physics.ComputePenetration(m, mp, mr, h, h.transform.position, h.transform.rotation, out _, out float d)) continue;
+                        if (!any || d > depth) { depth = d; mover = m; other = h; moverPos = mp; moverRot = mr; }
+                        any = true;
+                    }
+                }
+                return any;
+            }
+            // 한쪽이라도 겉모양이 없으면 상자끼리. 상자로 걸러 낼 때 여유를 더했으면(이쪽에 겉모양이 있으면) 상자끼리 실제로 겹쳤는지 다시 본다.
+            var tr = blade.box.transform;
+            var anchor = blade.anchor != null ? blade.anchor : tr;
+            var inv = Quaternion.Inverse(anchor.rotation);
+            var pos = aPos + aRot * (inv * (tr.position - anchor.position));
+            var rot = aRot * (inv * tr.rotation);
+            bool overlap = Physics.ComputePenetration(blade.box, pos, rot, part.box, part.box.transform.position, part.box.transform.rotation, out _, out float boxDepth);
+            if (overlap) depth = boxDepth;
+            return overlap || hulls == 0;
         }
     }
 }

@@ -15,7 +15,10 @@ namespace Anseong.Skirmish
         /// 판정 상자용: 칼날(코등이가 끝난 곳 ~ 칼끝)과 자루(자루 끝 ~ 코등이 끝)의 범위(points 좌표의 축 정렬 상자).
         /// 코등이 끝: 코등이(손잡이 쪽 5~45% 안에서 가장 크게 튀어나온 조각)를 지나 굵기가 칼날 굵기의 1.3배 안으로 돌아온 곳.
         /// </summary>
-        public static bool Boxes(Vector3[] points, out Bounds blade, out Bounds hilt)
+        public static bool Boxes(Vector3[] points, out Bounds blade, out Bounds hilt) => Boxes(points, out blade, out hilt, null, null);
+
+        /// <summary>위와 같고, 칼날과 자루에 든 점을 따로 모아 준다(판정의 겉모양을 만들 때).</summary>
+        public static bool Boxes(Vector3[] points, out Bounds blade, out Bounds hilt, List<Vector3> bladePoints, List<Vector3> hiltPoints)
         {
             blade = hilt = default;
             if (points == null || points.Length < 8) return false;
@@ -53,8 +56,8 @@ namespace Anseong.Skirmish
             {
                 float t = (p[longAxis] - min[longAxis]) / size[longAxis];
                 if (!gripAtMin) t = 1f - t;
-                if (t >= cut) { if (!any0) { blade = new Bounds(p, Vector3.zero); any0 = true; } else blade.Encapsulate(p); }
-                else { if (!any1) { hilt = new Bounds(p, Vector3.zero); any1 = true; } else hilt.Encapsulate(p); }
+                if (t >= cut) { if (!any0) { blade = new Bounds(p, Vector3.zero); any0 = true; } else blade.Encapsulate(p); bladePoints?.Add(p); }
+                else { if (!any1) { hilt = new Bounds(p, Vector3.zero); any1 = true; } else hilt.Encapsulate(p); hiltPoints?.Add(p); }
             }
             return any0 && any1;
         }
