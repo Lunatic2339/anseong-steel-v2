@@ -106,6 +106,27 @@ namespace Anseong.Tests
             }
         }
 
+        [Test]
+        public void 다_든_뒤_버티는_구간의_끝을_대검_끝이_다시_움직이는_곳으로_잰다()
+        {
+            // 크게 내리찍기(GS_casting_1): 머리 위로 치켜들고(0.15) 버티다가(0.30까지, 의뢰서의 참고값) 대검을 머리 뒤로 넘겨(0.30~0.40) 땅까지 내리찍는다(0.5).
+            var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Anseong/Art/BossMecha/BossMecha.fbx");
+            var clip = UnityEditor.AssetDatabase.LoadAllAssetsAtPath("Assets/_Anseong/Art/BossMecha/Motions/GS_casting_1.fbx")
+                .OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview"));
+            if (asset == null || clip == null) Assert.Ignore("보스 모델이나 동작 파일이 없다");
+            var model = Object.Instantiate(asset);
+            try
+            {
+                var animator = model.GetComponent<Animator>();
+                var hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                var bones = model.GetComponentsInChildren<Transform>(true);
+                var blade = hand.InverseTransformDirection(bones.First(t => t.name.StartsWith("middle1_base_r")).position - bones.First(t => t.name.StartsWith("pinky1_base_r")).position).normalized;
+                float strike = BossChainTable.StrikeStart(model, hand, blade, 20f, clip, 0.15f, 0.5f);
+                Assert.That(strike, Is.InRange(0.26f, 0.32f), "버티다가 대검을 머리 뒤로 넘기기 시작하는 자리");
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
         static BossMotion.Chain Offbeat(AnimationClip clip) => new BossMotion.Chain
         {
             line = BossLine.Offbeat, clip = clip,

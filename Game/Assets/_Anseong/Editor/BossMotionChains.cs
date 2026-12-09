@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Anseong.Skirmish;
+using UnityEditor;
 using UnityEngine;
 
 namespace Anseong.EditorTools
@@ -38,12 +39,15 @@ namespace Anseong.EditorTools
                 string name = "ST_" + (int)line;
                 var c = test && line == BossLine.Offbeat ? clip("GS_slash_2") : clip(name);
                 if (c == null) { Debug.LogWarning($"BOSS_MOTION 줄 파일 {name}: 프레임 표에는 있는데 동작 폴더에 파일이 없다. 줄 {(int)line}은 낱 동작으로 튼다."); continue; }
-                var chain = BossChainTable.Build(line, c, c.length * c.frameRate, group.ToList());
+                chains.Add(BossChainTable.Build(line, c, c.length * c.frameRate, group.ToList()));
+            }
+            FindHolds(chains);
+            foreach (var chain in chains)
+            {
                 int usable = chain.beats.TakeWhile(b => b != null).Count();
-                string beats = string.Join(", ", chain.beats.Where(b => b != null).Select(b => $"{b.attack} {b.start:0.00}/{b.ready:0.00}/{b.hit:0.00}/{b.end:0.00}"));
-                Debug.Log($"BOSS_MOTION 줄 파일 {c.name}: 줄 {(int)line}, 일격 {usable}/{chain.beats.Length} (시작/다 듦/닿음/끝) {beats}");
-                if (usable < chain.beats.Length) Debug.LogWarning($"BOSS_MOTION 줄 파일 {c.name}: {usable + 1}째 일격의 닿는 순간이 표에 없다. 그 일격부터는 낱 동작으로 튼다.");
-                chains.Add(chain);
+                string beats = string.Join(", ", chain.beats.Where(b => b != null).Select(b => $"{b.attack} {b.start:0.00}/{b.ready:0.00}{(b.holdUntil > b.ready ? $"~{b.holdUntil:0.00}" : "")}/{b.hit:0.00}/{b.end:0.00}"));
+                Debug.Log($"BOSS_MOTION 줄 파일 {chain.clip.name}: 줄 {(int)chain.line}, 일격 {usable}/{chain.beats.Length} (시작/다 듦~버팀/닿음/끝) {beats}");
+                if (usable < chain.beats.Length) Debug.LogWarning($"BOSS_MOTION 줄 파일 {chain.clip.name}: {usable + 1}째 일격의 닿는 순간이 표에 없다. 그 일격부터는 낱 동작으로 튼다.");
             }
             // 폴더에 줄 파일이 있는데 표에 없으면 알린다.
             if (Directory.Exists(BossMotionImport.Folder))
@@ -54,6 +58,37 @@ namespace Anseong.EditorTools
                         Debug.LogWarning($"BOSS_MOTION 줄 파일 {Path.GetFileName(file)}: 프레임 표({Table})에 이 파일의 줄이 없어 쓰지 않는다.");
                 }
             return chains.ToArray();
+        }
+
+        /// <summary>
+        /// 버티는 구간: 표에는 "다 든 순간"만 있다. 다 든 뒤 대검 끝이 다시 빨라지기 전까지 0.2초 넘게 멈춰 있으면(`…`의 멈춤, 모아 베기) 그 구간을 든 채 버티는 것으로 튼다.
+        /// 보스 모델의 사본에 동작을 입혀 대검 끝을 잰다(BossMotionBlade와 같은 방법).
+        /// </summary>
+        static void FindHolds(List<BossMotion.Chain> chains)
+        {
+            if (!chains.Any(ch => ch.beats.Any(b => b != null && b.holdUntil <= b.ready))) return;
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Anseong/Art/BossMecha/BossMecha.fbx");
+            if (asset == null) return;
+            var model = Object.Instantiate(asset);
+            try
+            {
+                var animator = model.GetComponent<Animator>();
+                var hand = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                var bones = model.GetComponentsInChildren<Transform>(true);
+                var middle = bones.FirstOrDefault(t => t.name.StartsWith("middle1_base_r"));
+                var pinky = bones.FirstOrDefault(t => t.name.StartsWith("pinky1_base_r"));
+                if (hand == null || middle == null || pinky == null) return;
+                // 날은 주먹의 엄지 쪽으로 나간다(새끼손가락 뿌리에서 가운뎃손가락 뿌리 쪽).
+                var blade = hand.InverseTransformDirection(middle.position - pinky.position).normalized;
+                foreach (var chain in chains)
+                    foreach (var b in chain.beats)
+                    {
+                        if (b == null || b.holdUntil > b.ready) continue;
+                        float strike = BossChainTable.StrikeStart(model, hand, blade, 20f, chain.clip, b.ready, b.hit);
+                        if ((strike - b.ready) * chain.clip.length >= 0.2f) b.holdUntil = strike;
+                    }
+            }
+            finally { Object.DestroyImmediate(model); }
         }
     }
 }

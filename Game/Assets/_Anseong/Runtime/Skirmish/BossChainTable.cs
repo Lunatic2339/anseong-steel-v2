@@ -120,6 +120,35 @@ namespace Anseong.Skirmish
             return chain;
         }
 
+        /// <summary>
+        /// 다 든 순간(ready)과 닿는 순간(hit) 사이에서 대검 끝이 다시 움직이기 시작하는 자리(비율). 그 앞은 든 채 버티는 구간이다(`…`의 멈춤, 모아 베기).
+        /// 표에는 "다 든 순간"만 적으므로, 버티는 구간이 든 일격은 이것으로 버티는 구간의 끝을 정한다.
+        /// model은 동작을 입혀 볼 보스 모델(자세가 바뀌므로 장면의 보스가 아닌 사본), hand는 그 오른손, blade는 손 기준으로 날이 뻗는 방향, length는 날 길이.
+        /// 다 든 순간부터 앞으로 가며 빠르기가 그 구간에서 가장 빠른 것의 4분의 1을 처음 넘는 곳을 찾는다(치기 전에 대검을 뒤로 넘기는 것은 치는 움직임에 든다).
+        /// </summary>
+        public static float StrikeStart(GameObject model, Transform hand, Vector3 blade, float length, AnimationClip clip, float ready, float hit)
+        {
+            if (model == null || hand == null || clip == null || hit <= ready) return ready;
+            float step = 1f / 60f / Mathf.Max(0.01f, clip.length);
+            var at = new List<float>();
+            var speed = new List<float>();
+            Vector3 last = default;
+            for (float f = ready; f <= hit + 1e-5f; f += step)
+            {
+                clip.SampleAnimation(model, clip.length * Mathf.Min(f, 0.999f));
+                var tip = hand.position + hand.TransformDirection(blade).normalized * length;
+                speed.Add(at.Count > 0 ? (tip - last).magnitude : 0f);
+                at.Add(f); last = tip;
+            }
+            if (at.Count < 3) return ready;
+            float fastest = 0f;
+            for (int i = 1; i < speed.Count; i++) fastest = Mathf.Max(fastest, speed[i]);
+            float moving = fastest * 0.25f;
+            for (int i = 1; i < speed.Count; i++)
+                if (speed[i] >= moving) return at[i - 1];
+            return ready;
+        }
+
         /// <summary>"12", "15~30 (버티는 구간)", "0.45~0.55" 같은 칸에서 앞 숫자와 뒤 숫자를 읽는다. 없으면 -1.</summary>
         static void Span(string cell, out float from, out float to)
         {

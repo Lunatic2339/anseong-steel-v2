@@ -42,6 +42,7 @@ namespace Anseong.Skirmish
             [Range(0f, 1f), Tooltip("예고 동안 ready에서 여기까지 천천히 이어 튼다(동작 파일에 들어 있는 버티는 구간). ready 이하면 예고 내내 한 자세로 멈춰 있다.")] public float holdUntil;
             [Range(0.05f, 1f), Tooltip("버티는 구간을 트는 빠르기(1 = 원래 빠르기).")] public float holdSpeed = 0.4f;
             [Range(0f, 1f), Tooltip("이 공격이 동작의 어디에서 끝나는가. 뒤에 다른 공격이 붙어 있는 동작의 앞 토막만 쓸 때. 거두는 단계가 여기까지만 튼다. 1 = 끝까지.")] public float end = 1f;
+            [Tooltip("버티는 구간(ready → holdUntil)을 버티는 단계의 길이에 맞춰 늘여 튼다: 버티는 단계가 끝날 때 holdUntil에 와 있다(줄 파일). 끄면 holdSpeed로 틀다가 거기서 멈춘다.")] public bool holdFills;
             public bool Has => clip != null;
         }
 
@@ -671,6 +672,8 @@ namespace Anseong.Skirmish
         public Chain[] chains = new Chain[0];
         [SerializeField, Range(0.1f, 1.5f), Tooltip("일격 사이(서 있는 단계)에 줄 파일을 이어 트는 빠르기(1 = 원래 빠르기). 거두는 움직임이 그대로 다음 일격을 드는 움직임이 된다.")]
         float chainFlow = 0.7f;
+        [SerializeField, Min(0.01f), Tooltip("막혀 되돌아간 자세에서 다음 일격의 토막 시작으로 섞여 넘어가는 시간(초). 0.3초면 몸통이 틱마다 20~28°씩 돌았다(시험 줄 파일, 12-09).")]
+        float chainRejoinBlend = 0.45f;
         // 줄 파일마다 같은 동작을 한 칸 더 건다. 닿아서 온 길로 되돌아간 뒤 다음 일격으로 가려면 방금 친 일격을 다시 지나가야 한다: 그때는 다른 칸으로 넘기며 섞는다.
         int[] chainAlt;
         Move[][] chainMoves;
@@ -1088,7 +1091,7 @@ namespace Anseong.Skirmish
                 {
                     var beat = ch.beats[b];
                     if (beat == null) continue;
-                    chainMoves[c][b] = new Move { clip = ch.clip, start = beat.start, ready = beat.ready, hit = beat.hit, end = beat.end, holdUntil = beat.holdUntil, holdSpeed = beat.holdSpeed };
+                    chainMoves[c][b] = new Move { clip = ch.clip, start = beat.start, ready = beat.ready, hit = beat.hit, end = beat.end, holdUntil = beat.holdUntil, holdSpeed = beat.holdSpeed, holdFills = true };
                 }
             }
             graph = PlayableGraph.Create("Boss motion");
@@ -1138,7 +1141,7 @@ namespace Anseong.Skirmish
             flippedClip = other == alt ? clip : null;
             flippedSlot = other == alt ? alt : -1;
             SetAt(other, clip.length * at, false);
-            blendOverride = blendAfterBounce;
+            blendOverride = chainRejoinBlend;
         }
 
         /// <summary>
@@ -1419,7 +1422,13 @@ namespace Anseong.Skirmish
                     }
                     // 예고가 길면 한 자세로 굳어 보인다. 동작 파일에 버티는 구간이 있으면 그 구간을 천천히 이어 튼다.
                     holdTime += dt;
-                    heldAt = move.holdUntil > move.ready
+                    if (move.holdFills && move.holdUntil > move.ready)
+                    {
+                        // 줄 파일: 동작 속 버티는 구간을 버티는 단계에 맞춰 늘인다. 내려치기는 동작 속 치기 시작하는 자리에서 시작한다.
+                        float u = Mathf.Clamp01(holdTime / Mathf.Max(0.05f, holdTime + st.gruntTimer));
+                        heldAt = Mathf.Lerp(move.ready, move.holdUntil, u * u * (3f - 2f * u));
+                    }
+                    else heldAt = move.holdUntil > move.ready
                         ? Mathf.Min(move.ready + holdTime * move.holdSpeed / move.clip.length, move.holdUntil)
                         : move.ready;
                     Set(move.clip, move.clip.length * heldAt, false);
