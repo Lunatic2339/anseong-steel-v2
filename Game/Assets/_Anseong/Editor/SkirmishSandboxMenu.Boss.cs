@@ -1400,8 +1400,10 @@ namespace Anseong.EditorTools
                         session = new SkirmishSession(intro);
                         for (int i = 0; i < 20; i++) session.Reset();
                         session.SetReady(true, true);
-                        attack = false;
+                        // 준비 장면은 폐차를 쏴야 넘어간다(자동 조작이 쏜다).
+                        attack = true;
                         Until(st => st.stage == SceneStage.Entrance, "등장 시작");
+                        attack = false;
                         int frame = 0;
                         for (int tick = 0; tick < 3000; tick++)
                         {
