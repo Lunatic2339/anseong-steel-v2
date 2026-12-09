@@ -334,10 +334,11 @@ namespace Anseong.EditorTools
 
             // 바닥판은 창턱 바로 밑까지 오고, 창턱 아래(바닥에서 sill까지)는 옆판과 같은 낮은 벽으로 막는다.
             // 예전에는 그 자리를 유리로 비워 발아래 앞이 내려다보였는데, 앞의 U자 틀 밑에 바닥이 없어 보여 어색했다(선우 2026-12-09).
-            // 바닥판, 뒷벽, 옆판, 앞 낮은 벽은 창틀과 같은 결의 판 모델이다. 모델이 없으면 상자로 대신한다.
-            // 바닥판의 청록 등은 앞(창 쪽) 변에, 옆판과 앞 낮은 벽의 빛줄은 윗변에 오게 한다.
-            // 옆판은 몸 옆까지만 둔다(sideFront). 앞까지 오면 끝이 앞 아래 양 구석을 막는다(2026-12-09 사진).
-            const float floorFront = front, roofFront = front - 0.2f, wallHeight = top + 0.05f, sideFront = 0.35f;
+            // 바닥판, 뒷벽, 옆 낮은 벽, 앞 낮은 벽은 창틀과 같은 결의 판 모델이다. 모델이 없으면 상자로 대신한다.
+            // 바닥판의 청록 등은 앞(창 쪽) 변에, 낮은 벽들의 빛줄은 윗변에 오게 한다.
+            // 낮은 벽은 앞과 양옆 모두 창턱 높이(sill)로 뒷벽부터 앞까지 이어 바닥을 빙 두른다.
+            // 양옆이 뚫려 있으면 바닥 가장자리 밖이 바로 낭떠러지로 보여 위험해 보였다(선우 2026-12-09).
+            const float floorFront = front, roofFront = front - 0.2f, wallHeight = top + 0.05f;
             float floorMid = (back + floorFront) * 0.5f, floorLength = floorFront - back;
             if (CockpitPanel("CockpitFloor", root, new Vector3(0f, 0f, floorMid), Vector3.up, Vector3.forward, new Vector2(2f * half, floorLength), true) == null)
                 Box("Floor plate", root, new Vector3(0f, -0.03f, floorMid), new Vector3(2f * half, 0.06f, floorLength), frame);
@@ -346,8 +347,8 @@ namespace Anseong.EditorTools
             if (CockpitPanel("CockpitWall", root, new Vector3(0f, wallHeight * 0.5f, back), Vector3.forward, Vector3.up, new Vector2(2f * half + 0.08f, wallHeight), false) == null)
                 Box("Rear wall", root, new Vector3(0f, 1.2f, back), new Vector3(2.1f, 2.4f, 0.06f), frame);
             foreach (float x in new[] { -half, half })
-                if (CockpitPanel("CockpitSide", root, new Vector3(x, 0.45f, (back + sideFront) * 0.5f), new Vector3(-Mathf.Sign(x), 0f, 0f), Vector3.up, new Vector2(sideFront - back, 0.9f), true) == null)
-                    Box("Side panel", root, new Vector3(x, 0.45f, -0.45f), new Vector3(0.04f, 0.9f, 1.5f), frame);
+                if (CockpitPanel("CockpitSide", root, new Vector3(x, sill * 0.5f, (back + front) * 0.5f), new Vector3(-Mathf.Sign(x), 0f, 0f), Vector3.up, new Vector2(front - back, sill), true) == null)
+                    Box("Side low wall", root, new Vector3(x + Mathf.Sign(x) * 0.02f, sill * 0.5f, (back + front) * 0.5f), new Vector3(0.04f, sill, front - back), frame);
 
             // 앞 창틀. 기둥은 휜 바깥쪽(빛줄이 붙은 짙은 뼈대 면)이 옆 바깥을, 흰 장갑 면이 조종사를 보게 놓는다.
             // 그러면 창이 가운데에서 넓어진다(시안 C의 모양). 한쪽을 놓아 보고 흰 면이 조종사를 못 보면 반대쪽을 놓는다:
@@ -411,9 +412,11 @@ namespace Anseong.EditorTools
                 pane.localRotation = Quaternion.LookRotation(Vector3.Cross(Vector3.right, up).normalized, up.normalized);
             }
             Glass("Front glass", new Vector3(0f, sill, front), new Vector3(0f, top, front - 0.2f));
-            // 옆 유리: 옆판 바깥에 바닥부터 지붕까지, 뒷벽부터 기둥 앞까지 한 장씩(시안 C처럼 유리가 옆을 두른다). 지붕 유리는 보 위에 한 장.
+            // 옆 유리: 옆 낮은 벽 위에서 지붕까지, 뒷벽부터 기둥 앞까지 한 장씩(시안 C처럼 유리가 옆을 두른다). 지붕 유리는 보 위에 한 장.
+            // 옆 유리는 앞 유리보다 조금 더 보이게 한다(알파 0.1). 거의 안 보이면 옆이 뚫린 것처럼 보인다. 앞 유리는 보스를 봐야 해서 옅게 둔다.
+            var sideGlass = CockpitGlass("CockpitSideGlass", 0.1f);
             foreach (float x in new[] { -half, half })
-                Box("Side glass", root, new Vector3(x + Mathf.Sign(x) * 0.02f, top * 0.5f, (back + front - 0.15f) * 0.5f), new Vector3(0.006f, top, front - 0.15f - back), glassMaterial);
+                Box("Side glass", root, new Vector3(x + Mathf.Sign(x) * 0.02f, (sill + top) * 0.5f, (back + front - 0.15f) * 0.5f), new Vector3(0.006f, top - sill, front - 0.15f - back), sideGlass);
             if (!roofParts.Any(p => p == null))
                 Box("Roof glass", root, new Vector3(0f, top + 0.05f, (back + roofFront) * 0.5f), new Vector3(2f * half, 0.006f, roofFront - back), glassMaterial);
 
@@ -573,10 +576,10 @@ namespace Anseong.EditorTools
             return model.transform;
         }
 
-        /// <summary>조종석 앞 유리. 면은 거의 비치고(알파 0.05) 매끈해서 하늘과 빛만 옅게 비친다.</summary>
-        static Material CockpitGlass()
+        /// <summary>조종석 유리. 면은 거의 비치고(기본 알파 0.05) 매끈해서 하늘과 빛만 옅게 비친다.</summary>
+        static Material CockpitGlass(string name = "CockpitGlass", float alpha = 0.05f)
         {
-            var material = Lit("CockpitGlass", new Color(0.78f, 0.88f, 0.92f, 0.05f));
+            var material = Lit(name, new Color(0.78f, 0.88f, 0.92f, alpha));
             if (BuiltIn)
             {
                 // Standard의 Transparent: 면의 색은 알파만큼, 반사는 그대로 더한다.
