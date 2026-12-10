@@ -20,6 +20,9 @@ namespace Anseong.EditorTools
     ///   shutter 0~1                                  격납고 셔터(0 닫힘, 1 다 열림)
     ///   shothead 이름 dX dY dZ 화각                    보스 머리를 보고 한 장. 눈 자리는 머리에서 잰 거리
     ///   shot 이름 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각     지금 상태로 한 장(가로 1920×1080)
+    ///   size 가로 세로                                 이 뒤로 찍는 사진의 크기
+    ///   backdrop R G B                               누끼용: 두 로봇(쥔 검과 방패 포함)만 남기고 맵을 끄고, 배경을 단색(0~255)으로.
+    ///                                                이 뒤의 shot은 배경이 투명한 판도 함께 저장한다(저장폴더/투명/)
     /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureStoryboard -shots 글파일 -out 저장폴더
     /// 맵은 저장하지 않는다. 성능 때문에 꺼 둔 물건과 가벼운 모델로 바꾼 건물은 사진을 찍는 동안만 원래대로 돌린다.
     /// </summary>
@@ -157,6 +160,40 @@ namespace Anseong.EditorTools
             Bar("Shutter back", new Vector3(0f, (bottom + height) * 0.5f, z - 0.2f), new Vector3(width, height - bottom, 0.1f));
         }
 
+        /// <summary>
+        /// 배경이 투명한 사진. 검은 배경과 흰 배경으로 한 번씩 찍어, 두 장의 차이로 불투명도를 구한다(차이가 없으면 로봇, 배경색만큼 차이 나면 빈 곳).
+        /// 보스가 초록색이라 초록 배경을 빼면 보스 몸도 빠지므로, 색을 빼지 않고 바로 쓸 수 있는 판을 따로 둔다.
+        /// </summary>
+        static void MatteShot(Camera camera, string path, int width, int height, Vector3 eye, Vector3 lookAt, float fov)
+        {
+            var background = camera.backgroundColor;
+            string onBlack = path + ".black.png", onWhite = path + ".white.png";
+            camera.backgroundColor = Color.black;
+            CinematicShot(camera, onBlack, width, height, eye, lookAt, fov);
+            camera.backgroundColor = Color.white;
+            CinematicShot(camera, onWhite, width, height, eye, lookAt, fov);
+            camera.backgroundColor = background;
+            var black = new Texture2D(2, 2); black.LoadImage(File.ReadAllBytes(onBlack));
+            var white = new Texture2D(2, 2); white.LoadImage(File.ReadAllBytes(onWhite));
+            var k = black.GetPixels32(); var w = white.GetPixels32();
+            var result = new Color32[k.Length];
+            for (int i = 0; i < k.Length; i++)
+            {
+                int spread = ((w[i].r - k[i].r) + (w[i].g - k[i].g) + (w[i].b - k[i].b)) / 3;
+                int alpha = Mathf.Clamp(255 - spread, 0, 255);
+                if (alpha == 0) { result[i] = new Color32(0, 0, 0, 0); continue; }
+                // 검은 배경 위의 색은 불투명도만큼 어두워져 있다. 되돌린다.
+                byte Un(byte c) => (byte)Mathf.Min(255, c * 255 / alpha);
+                result[i] = new Color32(Un(k[i].r), Un(k[i].g), Un(k[i].b), (byte)alpha);
+            }
+            var image = new Texture2D(black.width, black.height, TextureFormat.RGBA32, false);
+            image.SetPixels32(result);
+            image.Apply();
+            File.WriteAllBytes(path, image.EncodeToPNG());
+            Object.DestroyImmediate(black); Object.DestroyImmediate(white); Object.DestroyImmediate(image);
+            File.Delete(onBlack); File.Delete(onWhite);
+        }
+
         public static void CaptureStoryboard()
         {
             try
@@ -196,7 +233,8 @@ namespace Anseong.EditorTools
                 camera.farClipPlane = 9000f;
                 var inv = CultureInfo.InvariantCulture;
                 float F(string s) => float.Parse(s, inv);
-                int taken = 0;
+                int taken = 0, shotW = 1920, shotH = 1080;
+                bool matte = false;
                 var log = new List<string>();
                 foreach (var raw in File.ReadAllLines(shots))
                 {
@@ -257,15 +295,41 @@ namespace Anseong.EditorTools
                         case "shutter":
                             HangarShutter(F(w[1]));
                             break;
+                        case "size":
+                            shotW = int.Parse(w[1], inv); shotH = int.Parse(w[2], inv);
+                            break;
+                        case "backdrop":
+                        {
+                            // 누끼용. 보스와 우리 로봇(쥔 검과 방패 포함)만 남기고 맵의 모델, 땅, 불과 연기를 끈다.
+                            // 배경은 단색으로 칠한다. 안개와 후처리(색 보정, 가장자리 어둡게)는 배경색을 고르지 않게 하므로 끈다.
+                            // 해와 주변광은 맵 것을 그대로 쓴다(로봇이 게임에서와 같은 빛을 받는다).
+                            int off = 0;
+                            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                            {
+                                var t = r.transform;
+                                bool keep = t.IsChildOf(boss) || t.IsChildOf(mech) || t.root.name.StartsWith("Robot sword") || t.root.name.StartsWith("Boss sword");
+                                if (!keep && r.enabled) { r.enabled = false; off++; }
+                            }
+                            foreach (var terrain in Object.FindObjectsByType<Terrain>(FindObjectsInactive.Include, FindObjectsSortMode.None)) terrain.enabled = false;
+                            RenderSettings.fog = false;
+                            camera.clearFlags = CameraClearFlags.SolidColor;
+                            camera.backgroundColor = new Color32((byte)int.Parse(w[1], inv), (byte)int.Parse(w[2], inv), (byte)int.Parse(w[3], inv), 255);
+                            foreach (var c in camera.GetComponents<Behaviour>()) if (c.GetType().Name == "PostProcessLayer") c.enabled = false;
+                            log.Add($"backdrop {w[1]} {w[2]} {w[3]} renderers off {off}");
+                            matte = true;
+                            Directory.CreateDirectory($"{folder}/투명");
+                            break;
+                        }
                         case "shot":
-                            CinematicShot(camera, $"{folder}/{w[1]}.png", 1920, 1080, new Vector3(F(w[2]), F(w[3]), F(w[4])), new Vector3(F(w[5]), F(w[6]), F(w[7])), F(w[8]));
+                            CinematicShot(camera, $"{folder}/{w[1]}.png", shotW, shotH, new Vector3(F(w[2]), F(w[3]), F(w[4])), new Vector3(F(w[5]), F(w[6]), F(w[7])), F(w[8]));
+                            if (matte) MatteShot(camera, $"{folder}/투명/{w[1]}.png", shotW, shotH, new Vector3(F(w[2]), F(w[3]), F(w[4])), new Vector3(F(w[5]), F(w[6]), F(w[7])), F(w[8]));
                             taken++;
                             break;
                         case "shothead":
                         {
                             // 보스의 머리를 보고 찍는다. 눈 자리는 머리에서 잰 거리로 적는다(자세가 바뀌어도 얼굴이 가운데에 온다).
                             var head = boss.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head).position;
-                            CinematicShot(camera, $"{folder}/{w[1]}.png", 1920, 1080, head + new Vector3(F(w[2]), F(w[3]), F(w[4])), head, F(w[5]));
+                            CinematicShot(camera, $"{folder}/{w[1]}.png", shotW, shotH, head + new Vector3(F(w[2]), F(w[3]), F(w[4])), head, F(w[5]));
                             taken++;
                             break;
                         }
