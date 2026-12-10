@@ -1047,7 +1047,43 @@ namespace Anseong.Skirmish
 
         [Header("발 고정 (공격하는 동안 두 발바닥을 디딘 자리에 묶고 몸으로 움직인다)")]
         public BossFootLock feet = new BossFootLock();
+        /// <summary>동작에 넣은 걸음의 구간: 이 동작의 from~to(비율)를 트는 동안 그 발은 발 고정이 동작의 걸음을 따른다.</summary>
+        [Serializable]
+        public class StepWindow
+        {
+            public AnimationClip clip;
+            [Range(0f, 1f)] public float from, to = 1f;
+            [Tooltip("그 발이 걸음을 따르는 방법. 반걸음은 옮긴 만큼(Relative), 차는 발은 동작 자리 그대로(Absolute).")]
+            public BossFootLock.Follow left, right;
+        }
+        [Tooltip("걸음을 넣은 구간(반걸음 내디디는 발차기, 오른발을 물려 받치는 내려치기, 차는 발). 그동안 그 발은 동작이 들면 따르고 내려놓은 자리에 평평하게 다시 묶인다. " +
+                 "구간 밖에서는 예전처럼 디딘 자리에 묶어 둔다(팀원 동작 속 걸음은 게임이 이동을 버려 미끄러지므로 따르지 않는다).")]
+        public List<StepWindow> stepWindows = new List<StepWindow>();
         int feetSteps;
+
+        bool HasSteps(AnimationClip clip)
+        {
+            if (clip == null) return false;
+            foreach (var w in stepWindows) if (w != null && w.clip == clip) return true;
+            return false;
+        }
+
+        void FollowSteps()
+        {
+            var left = BossFootLock.Follow.None; var right = BossFootLock.Follow.None;
+            var clip = ShownClip;
+            if (clip != null)
+            {
+                float u = times[current] / Mathf.Max(0.01f, clip.length);
+                foreach (var w in stepWindows)
+                    if (w != null && w.clip == clip && u >= w.from && u <= w.to)
+                    {
+                        if (w.left != BossFootLock.Follow.None) left = w.left;
+                        if (w.right != BossFootLock.Follow.None) right = w.right;
+                    }
+            }
+            feet.followLeft = left; feet.followRight = right;
+        }
 
         void LockFeet(float dt)
         {
@@ -1196,7 +1232,9 @@ namespace Anseong.Skirmish
                 var player = AnimationClipPlayable.Create(graph, clips[i]);
                 // 시간은 매번 직접 정한다.
                 player.SetSpeed(0);
-                player.SetApplyFootIK(false);
+                // 걸음을 넣은 동작은 발을 동작 파일에 적힌 자리에 둔다(Foot IK). 보스 뼈대는 동작을 만든 뼈대(Mixamo)와 다리 비율이 달라서
+                // 관절 각도만 옮기면 Blender에서 땅에 놓은 발이 게임에서는 1.9m 떠 있고 반걸음이 3.8m 대신 6.3m가 되었다(2026-12-11).
+                player.SetApplyFootIK(HasSteps(clips[i]));
                 graph.Connect(player, 0, mixer, i);
                 players.Add(player);
             }
@@ -1697,7 +1735,11 @@ namespace Anseong.Skirmish
                            // 모아 돌진: 모으는 동안에는 발을 붙이고, 출발한 뒤(날아오는 동안, 멈춰 서는 동안, 헛찔러 미끄러지는 동안)에는 푼다.
                            || st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover || step == GruntStep.Stagger);
             bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || (finale && st.finale == FinaleStep.Blow);
-            feet.Want(!loose, !loose && !(attacking && (st.gruntAttack == GruntAttack.Kick || st.gruntAttack == GruntAttack.Quake)));
+            // 발차기는 차는 발만 푼다. 걸음을 따르는 구간이 있으면 풀지 않는다: 땅에 있는 동안은 묶어 두고 들릴 때만 따른다
+            // (통째로 풀면 서 있기와 동작의 발 너비가 달라 차기 전에 발이 땅을 3.7m 미끄러졌다, 2026-12-11).
+            FollowSteps();
+            bool kickFree = attacking && (st.gruntAttack == GruntAttack.Kick || st.gruntAttack == GruntAttack.Quake) && feet.followRight == BossFootLock.Follow.None;
+            feet.Want(!loose, !loose && !kickFree);
             lastBlock = st.gruntBlock;
             lastStep = step;
             lastBreaker = breaker;

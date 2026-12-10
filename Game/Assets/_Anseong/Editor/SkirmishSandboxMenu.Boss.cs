@@ -631,12 +631,14 @@ namespace Anseong.EditorTools
             // 1인 보스의 공격(2026-12-04). 지점은 BossMotionBlade로 잰 값(Logs/boss-blade.txt)이다.
             // 발차기 = AN_kick(78장, 팀원 A): 무릎을 당겨 들고(24번, 0.299) 오른발을 앞으로 뻗는다(32번, 0.403. 발끝이 앞 16m, 높이 14m).
             // 2026-12-09 닿음 조사(BOSS_STRIP=contacts): 22m 앞 로봇에 여섯 번 다 닿지 않았다(헛침). 팀원 원본 GS_kick_1은 발끝이 앞 26m까지 나갔다.
-            // 2026-12-11 고침(선우와 정함, Blender로 AN_kick과 ST_2 첫째에 같은 값): 차는 순간 골반을 앞으로 4.7m·아래로 2m 밀어 넣고, 차는 다리를 35도 더 들고,
-            // 상체를 8도 덜 젖히고, 대검 든 팔을 들어 올린다. 발목이 앞 22m, 높이 26m(로봇 가슴)까지 간다. 골반 이동이 게임에서 지워지지 않게
-            // 두 파일만 앞뒤 이동을 자세에 넣는다(BossMotionImport.BakeTravel). 디딤발은 발 고정이 붙들어, 게임에서 골반은 2.2m 앞으로 나간다.
+            // 2026-12-11 고침(선우와 정함, Blender로 AN_kick과 ST_2 첫째에 같은 값): 디딤발(왼발)을 앞으로 6.5m 반걸음 내디디고(2~12장) 몸이 4m 따라 나가며,
+            // 차는 다리를 53도 더 들어 로봇 가슴 높이로 차고(Foot IK, BossMotion.HasSteps) 상체를 8도 덜 젖히고 대검 든 팔을 들어 올린다. 다리가 펴지는 구간을 늘여 무릎이 굽은 채 닿고(34장, 무릎 55~69도)
+            // 골반을 밀어 넣으며 펴서 0.2초 동안 밀고 들어간다(40장). 처음 고친 판은 디딤발이 그대로라 다리가 너무 벌어져 끝으로만 닿았다(선우).
+            // 게임 속 발목은 Blender에서 잰 것보다 4m쯤 짧게 나가서, 방패를 든 로봇(방패팔이 앞 18.5~20m, 높이 23m)에는 33~34장에 닿는다(BOSS_FEET_LOG).
+            // 골반 이동이 게임에서 지워지지 않게 두 파일만 앞뒤 이동을 자세에 넣는다(BossMotionImport.BakeTravel). 디딤발 걸음은 아래 Steps 구간에서 발 고정이 따른다.
             // 없으면 재료 GS_kick_1: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
             motion.kick = Clip("AN_kick") != null
-                ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.403f }
+                ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.429f }
                 : new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
             // 회전 베기 = AN_spin(64장, 팀원 B, 2026-12-10): 대검을 든 채 서 있다가(19번까지, 0.286) 한 바퀴 돌아 칼끝이 앞 34m를 높이 23으로
             // 로봇의 왼쪽에서 가로지른다(59번, 0.921). 도는 동안(19~52번, 1.1초)을 회전 베기의 멈춤(sweepHold 1.1초)에 제 빠르기로 틀고(holdSpeed 1),
@@ -677,6 +679,29 @@ namespace Anseong.EditorTools
             motion.armTuck = new BossMotion.ArmPose { clip = Clip("MS_pommel"), from = 0.24f, to = 0.41f, weight = 1f };
             motion.armPull = new BossMotion.ArmPose { clip = Clip("MS_upslash2"), from = 0.30f, to = 0.46f, weight = 0.7f };
             motion.freeLeftArm = motion.freeArm != null;
+            // 걸음을 넣은 구간(2026-12-11 선우: 발을 붙이라는 것은 발바닥이 땅과 수평이라는 뜻이지 못 움직이게가 아니다. Blender로 넣음, docs/tools/동작-도구.md):
+            //  발차기(AN_kick, ST_2 첫째): 디딤발(왼발)을 2~12장에 앞으로 6.5m 반걸음 내디뎌, 무릎이 굽은 채 닿고(34장) 펴며 밀어 넣는다(40장). 56~68장에 제자리로.
+            //  내려치기: 들면서(10~22장) 오른발을 뒤로 3.8m·바깥으로 0.8m 물려 받치고 친다. 거두며 제자리로(AN_slam 54~68, ST_2 142~156).
+            //   패턴 1·3(ST_1, ST_3)은 뒤에 이어지는 가로 베기까지 물린 채 버티다가 줄의 마지막 일격을 거두며 돌아온다(ST_1 92~104, ST_3 186~200).
+            // 이 구간에서만 그 발은 발 고정이 동작의 걸음을 따른다(들리면 풀고, 내려놓은 자리에 평평하게 다시 묶는다). 장 번호는 프레임 표처럼 1부터.
+            // 구간 밖(팀원 가로 베기 속 왼발 걸음 같은 것)은 예전처럼 디딘 자리에 묶는다: 게임이 몸의 이동을 버려 그대로 따르면 미끄러진다.
+            motion.stepWindows = new List<BossMotion.StepWindow>();
+            // 반걸음은 옮긴 만큼(서 있기의 오른발은 동작보다 4m 더 뒤라, 동작 속 자리를 그대로 따르면 물러서는 걸음이 제자리걸음이 된다),
+            // 차는 발은 동작 자리 그대로(닿는 거리가 동작대로 나오게). 둘 다 땅에 있는 동안은 묶여 있고 들릴 때만 따른다.
+            const BossFootLock.Follow No = BossFootLock.Follow.None, Step = BossFootLock.Follow.Relative, Kick = BossFootLock.Follow.Absolute;
+            void Steps(string name, int frames, int from, int to, BossFootLock.Follow left, BossFootLock.Follow right)
+            {
+                var c = Clip(name);
+                if (c != null) motion.stepWindows.Add(new BossMotion.StepWindow { clip = c, from = (from - 1f) / (frames - 1f), to = (to - 1f) / (frames - 1f), left = left, right = right });
+            }
+            Steps("AN_kick", 78, 1, 72, Step, Kick);
+            Steps("ST_2", 168, 1, 72, Step, Kick);
+            Steps("ST_2", 168, 97, 158, No, Step);
+            Steps("AN_slam", 80, 9, 70, No, Step);
+            Steps("ST_1", 117, 9, 24, No, Step);
+            Steps("ST_1", 117, 91, 106, No, Step);
+            Steps("ST_3", 212, 9, 24, No, Step);
+            Steps("ST_3", 212, 185, 202, No, Step);
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
@@ -1201,6 +1226,8 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_SWAY") == "1") bossMotion.armSway = false;
                     // 환경 변수 BOSS_NO_COUNTER=1(2026-12-11): 왼팔을 박자마다 움직이지 않고 대기 자세에만 둔다(견줄 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_COUNTER") == "1") bossMotion.armCounter = false;
+                    // BOSS_NO_STEPS=1(2026-12-11): 동작 속 걸음을 따르지 않고 예전처럼 발을 디딘 자리에 묶어 둔다(견줄 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_STEPS") == "1") bossMotion.stepWindows.Clear();
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
@@ -1470,7 +1497,34 @@ namespace Anseong.EditorTools
                             // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)과 빌린 자세의 무게(내밂, 접음, 당김)를 적는다.
                             if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
-                                          $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");                            // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
+                                          $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");
+                            // 환경 변수 BOSS_FEET_LOG=1(2026-12-11): 0.1초마다 발 고정의 상태(걸음 따르기, 들림, 묶인 자리와 발의 자리, 보스 기준 오른쪽·위·앞 m)를 적는다.
+                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_FEET_LOG") == "1")
+                            {
+                                var root = bossMotion.transform;
+                                string Local(Vector3 p) { var v = Quaternion.Inverse(root.rotation) * (p - root.position); return $"{v.x:0.0},{v.y:0.0},{v.z:0.0}"; }
+                                string Foot(BossFootLock.Foot f, BossFootLock.Follow follow) => f.foot == null ? "-" :
+                                    $"따름 {(int)follow} 묶임 {(f.planted ? 1 : 0)} 무게 {f.weight:0.0} 들림 {(f.lifted ? 1 : 0)} 풂 {f.free:0.0} 자리 {Local(f.at)} 발 {Local(f.foot.position)}";
+                                var hipsBone = bossMotion.GetComponentInChildren<Animator>()?.GetBoneTransform(HumanBodyBones.Hips);
+                                // 오른발(차는 발)에서 가장 가까운 로봇 부위(맞음 판정 상자의 볼록 껍질)와 거리.
+                                string robot = "-";
+                                var kickFoot = bossMotion.feet.right.foot;
+                                if (kickFoot != null && bossMotion.RobotHits != null)
+                                {
+                                    float best = float.MaxValue;
+                                    foreach (var rp in bossMotion.RobotHits.Parts)
+                                        foreach (var rh in rp.hulls)
+                                        {
+                                            if (rh == null || !rh.enabled) continue;
+                                            var cp = rh.ClosestPoint(kickFoot.position);
+                                            float dd = Vector3.Distance(cp, kickFoot.position);
+                                            if (dd < best) { best = dd; robot = $"{rp.name} {dd:0.0}m @{Local(cp)}"; }
+                                        }
+                                }
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	골반 {(hipsBone != null ? Local(hipsBone.position) : "-")}	" +
+                                          $"왼발 {Foot(bossMotion.feet.left, bossMotion.feet.followLeft)}	오른발 {Foot(bossMotion.feet.right, bossMotion.feet.followRight)}	차는 발→로봇 {robot}");
+                            }
+                            // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;
                             bool over = session.BossPatterns != patterns || session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;
                             if (tick > 100 && !flying && over) break;
