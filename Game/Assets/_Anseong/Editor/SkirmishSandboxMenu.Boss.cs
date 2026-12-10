@@ -1351,6 +1351,28 @@ namespace Anseong.EditorTools
                     // 줄 하나를 처음부터 끝까지 0.2초마다 찍는다. open이면 로봇은 막지 않고 서 있는다(조종석에서 방패에 가리지 않게). 아니면 자동 조작이 막는다.
                     // pool은 그 싸움에서 쓸 수 있는 공격, range는 포를 쏠 때 서는 거리(0 = 멀리).
                     System.Action forceLine = null;
+                    // 환경 변수 BOSS_FRONT=1(2026-12-10 선우): 줄 찍기의 옆 사진 대신 보스 정면에서 몸 전체를 찍는다(strips/<이름>-front-NNN).
+                    // 플레이어 시야가 아닌 보스만 보는 사진이라 로봇은 숨긴다(로봇 뒤에서 찍으면 보스 아래쪽이 가린다).
+                    bool frontView = System.Environment.GetEnvironmentVariable("BOSS_FRONT") == "1";
+                    void FrontShot(string shot)
+                    {
+                        var bossAt = session.State.gruntPosition;
+                        var ahead = SkirmishMath.Flat(session.State.mech - bossAt);
+                        if (ahead.sqrMagnitude < 1f) ahead = -(facing * Vector3.forward);
+                        ahead.Normalize();
+                        // 머리 위로 든 대검 끝(땅에서 55m쯤)까지 화면에 들어오게: 보는 높이 24m, 거리 80m, 세로 시야 50도면 -13m ~ 61m가 담긴다.
+                        var look = bossAt + Vector3.up * 24f;
+                        var eye = look + ahead * 80f;
+                        Pilot(false);
+                        Look(eye, look);
+                        Hud(SkirmishSeat.Mech, true);
+                        var hidden = new List<Renderer>();
+                        if (view.Mech != null)
+                            foreach (var r in view.Mech.GetComponentsInChildren<Renderer>())
+                                if (r.enabled) { r.enabled = false; hidden.Add(r); }
+                        Shot(shot, eye, look, 50f);
+                        foreach (var r in hidden) r.enabled = true;
+                    }
                     void LineStrip(string name, bool open, float range, GruntAttack[] pool, params GruntAttack[] line)
                     {
                         Special(pool);
@@ -1370,14 +1392,18 @@ namespace Anseong.EditorTools
                         {
                             if (tick % (every > 0 ? every : 10) == 0)
                             {
-                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
-                                // 멀어질수록 물러나서 둘 다 화면에 담는다.
-                                float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
-                                var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 10f, 0f);
-                                Pilot(false);
-                                Look(eye, mid);
-                                Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/{name}-side-{frame:000}", eye, mid, 55f);
+                                if (frontView) FrontShot($"strips/{name}-front-{frame:000}");
+                                else
+                                {
+                                    var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                    // 멀어질수록 물러나서 둘 다 화면에 담는다.
+                                    float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
+                                    var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 10f, 0f);
+                                    Pilot(false);
+                                    Look(eye, mid);
+                                    Hud(SkirmishSeat.Mech, true);
+                                    Shot($"strips/{name}-side-{frame:000}", eye, mid, 55f);
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }

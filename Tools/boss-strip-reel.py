@@ -3,11 +3,12 @@
 보스 찍기(CaptureBossAct1OnMap -motionStrips)가 남긴 조종석 연속 사진을 장면마다 이름표를 붙여 영상 하나로 묶는다.
 
 쓰는 법:
-  python Tools/boss-strip-reel.py <목록.txt> <나올 영상.mp4> [--since <파일>] [--fps 25]
+  python Tools/boss-strip-reel.py <목록.txt> <나올 영상.mp4> [--since <파일>] [--fps 25] [--view p1|front|side]
 
 목록.txt: 한 줄에 "찍기 이름<TAB>제목<TAB>설명". 빈 줄과 #으로 시작하는 줄은 건너뛴다.
   찍기 이름은 strips/<이름>-p1-000.png 의 <이름>이다(BOSS_STRIP에 준 이름, doc1o 처럼).
 --since: 이 파일보다 나중에 찍힌 사진만 쓴다(예전 찍기의 사진이 섞이지 않게).
+--view: 어느 사진을 묶는가. p1 = 조종석(기본), front = 보스 정면 몸 전체(BOSS_FRONT=1로 찍은 것), side = 옆.
 장면마다 1.2초 제목 화면을 앞에 두고, 사진 위에 작은 이름표를 붙인다. 사진이 없는 장면은 건너뛰고 알린다.
 """
 import os
@@ -20,11 +21,11 @@ FONT = "C\\:/Windows/Fonts/malgunbd.ttf" if os.path.exists("C:/Windows/Fonts/mal
 W, H = 1280, 800
 
 
-def frames_of(name, since):
+def frames_of(name, since, view="p1"):
     out = []
     i = 0
     while True:
-        p = os.path.join(STRIPS, f"{name}-p1-{i:03d}.png")
+        p = os.path.join(STRIPS, f"{name}-{view}-{i:03d}.png")
         if not os.path.exists(p) or (since and os.path.getmtime(p) < since):
             break
         out.append(p)
@@ -55,10 +56,13 @@ def main():
     listing, output = sys.argv[1], sys.argv[2]
     since = None
     fps = 25
+    view = "p1"
     if "--since" in sys.argv:
         since = os.path.getmtime(sys.argv[sys.argv.index("--since") + 1])
     if "--fps" in sys.argv:
         fps = int(sys.argv[sys.argv.index("--fps") + 1])
+    if "--view" in sys.argv:
+        view = sys.argv[sys.argv.index("--view") + 1]
     rows = []
     with open(listing, encoding="utf-8") as fh:
         for line in fh:
@@ -70,7 +74,7 @@ def main():
     work = tempfile.mkdtemp(prefix="reel-")
     segments = []
     for n, (name, title, note) in enumerate(rows):
-        frames = frames_of(name, since)
+        frames = frames_of(name, since, view)
         if not frames:
             print(f"사진 없음, 건너뜀: {name}")
             continue
