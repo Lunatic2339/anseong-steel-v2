@@ -660,8 +660,10 @@ namespace Anseong.EditorTools
                 motion.rushCharge = new BossMotion.Move { clip = Clip("GS_crouching_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             // 헛침(2026-12-10, 기획 9절) = MS_ground_strike의 뒤쪽: 대검이 땅에 박힌 자리(0.35)에서 가장 깊이 주저앉고(0.56),
             // 버티며 당기다가(0.65부터) 뽑아 일어선다(0.95). 회전 베기·뛰어 내려찍기를 헛쳐 열린 틈 동안 튼다(BossMotion.whiffStuck).
-            // 한 손 판의 왼팔(2026-12-10): GS_idle_5의 33~177장은 오른손만 대검을 쥐고 왼팔을 옆으로 늘어뜨린 채 천천히 흔든다. 켜는 것은 BossMotion.freeLeftArm(기본은 끔, 두 손 판).
+            // 한 손(2026-12-10 선우: 기본틀은 한 손으로): 대검은 오른손만 쥐고, 왼팔은 GS_idle_5의 33장 자세(옆에 늘어뜨림)를 빌려 관성으로 흔든다.
+            // 예전 두 손 판은 BOSS_TWO_HAND=1로 찍어 볼 수 있다.
             motion.freeArm = Clip("GS_idle_5");
+            motion.freeLeftArm = motion.freeArm != null;
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
@@ -1180,6 +1182,10 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_ONE_HAND") == "1") bossMotion.twoHanded = false;
                     // 환경 변수 BOSS_FREE_ARM=1(2026-12-10): 한 손 판. 대검은 오른손만 쥐고 왼팔은 빌려 온 동작(BossMotion.freeArm)을 튼다.
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FREE_ARM") == "1") { bossMotion.twoHanded = false; bossMotion.freeLeftArm = true; }
+                    // 환경 변수 BOSS_TWO_HAND=1: 예전 두 손 판(왼팔은 동작 파일 그대로, 가슴 위에서 두 손 쥐기).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_TWO_HAND") == "1") { bossMotion.twoHanded = true; bossMotion.freeLeftArm = false; }
+                    // 환경 변수 BOSS_NO_SWAY=1: 왼팔의 관성을 끄고 찍는다(견줄 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_SWAY") == "1") bossMotion.armSway = false;
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
@@ -1202,6 +1208,8 @@ namespace Anseong.EditorTools
                     int flatTicks = 0, allTicks = 0; float slid = 0f;
                     // 엉덩이가 보스의 자리(규칙이 정한 자리)에서 로봇 쪽으로 가장 멀리 나간 거리. 동작이 몸을 실제로 얼마나 내보내는지 본다.
                     float hipsOut = 0f;
+                    // 한 손 판 왼팔의 관성: 동작의 자리에서 가장 크게 벗어난 각도와 그 평균(도).
+                    float swayMax = 0f, swaySum = 0f;
                     var hipsBone = bossMotion != null && bossMotion.GetComponentInChildren<Animator>(true) is Animator bossAnimator && bossAnimator.isHuman
                         ? bossAnimator.GetBoneTransform(HumanBodyBones.Hips) : null;
                     var lastAnkle = new Vector3[2]; var wasFlat = new bool[2];
@@ -1222,6 +1230,7 @@ namespace Anseong.EditorTools
                         }
                         allTicks++;
                         if (all) flatTicks++;
+                        swayMax = Mathf.Max(swayMax, bossMotion.ArmSwayAngle); swaySum += bossMotion.ArmSwayAngle;
                         if (hipsBone != null)
                         {
                             var ahead = session.State.mech - session.State.gruntPosition; ahead.y = 0f;
@@ -1230,7 +1239,8 @@ namespace Anseong.EditorTools
                     }
                     void FeetReport(string name)
                     {
-                        jumps.Add($"{name}	두 발바닥이 다 붙어 있던 시간 {(allTicks > 0 ? 100f * flatTicks / allTicks : 0f):0}%	붙은 채 움직인 거리 {slid:0.0}m	엉덩이가 앞으로 가장 멀리 나간 거리 {hipsOut:0.0}m	({allTicks * 0.02f:0.0}초)");
+                        jumps.Add($"{name}	두 발바닥이 다 붙어 있던 시간 {(allTicks > 0 ? 100f * flatTicks / allTicks : 0f):0}%	붙은 채 움직인 거리 {slid:0.0}m	엉덩이가 앞으로 가장 멀리 나간 거리 {hipsOut:0.0}m	왼팔 관성 가장 큼 {swayMax:0}° 평균 {(allTicks > 0 ? swaySum / allTicks : 0f):0.0}°	({allTicks * 0.02f:0.0}초)");
+                        swayMax = swaySum = 0f;
                         flatTicks = allTicks = 0; slid = 0f; hipsOut = 0f; wasFlat[0] = wasFlat[1] = false;
                     }
                     void Strip(string name, params GruntAttack[] attacks)
@@ -1442,6 +1452,9 @@ namespace Anseong.EditorTools
                             if (stepBefore != session.State.gruntStep && bossMotion != null)
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
                             FeetTick();
+                            // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)을 적는다.
+                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초");
                             // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;
                             bool over = session.BossPatterns != patterns || session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;

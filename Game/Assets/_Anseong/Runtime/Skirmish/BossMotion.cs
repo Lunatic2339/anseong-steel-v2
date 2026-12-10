@@ -1736,14 +1736,15 @@ namespace Anseong.Skirmish
                 bool free = freeLeftArm && !dead && !finale && breaker == BreakerStage.None && !LeftArmBusy() && (death == null || ShownClip != death);
                 freeArmWeight = Mathf.MoveTowards(freeArmWeight, free ? 1f : 0f, Application.isPlaying || BlendOutsidePlay ? dt / freeArmBlend : 1f);
                 armLayers.SetInputWeight(1, freeArmWeight * freeArmWeight * (3f - 2f * freeArmWeight));
-                float from = freeArm.length * freeArmFrom, to = freeArm.length * Mathf.Max(freeArmFrom + 0.01f, freeArmTo);
-                freeArmPlayer.SetTime(from + Mathf.PingPong(loopTime, to - from));
+                float from = freeArm.length * freeArmFrom, to = freeArm.length * Mathf.Max(freeArmFrom, freeArmTo);
+                freeArmPlayer.SetTime(to - from > 0.01f ? from + Mathf.PingPong(loopTime, to - from) : from);
             }
             if (!Application.isPlaying)
             {
                 graph.Evaluate(0f);
                 LockFeet(dt);
                 UnrollArms(dt);
+                SwayArm(dt);
                 GripHands(dt);
                 MeetBlade(dt);
                 HoldNeck();
@@ -1880,6 +1881,7 @@ namespace Anseong.Skirmish
             LockFeet(Time.deltaTime);
             // 두 손 쥐기는 칼 맞대기보다 먼저 건다: 맞대기가 상체를 틀면 두 팔과 대검이 함께 돌아 쥔 손이 그대로 남는다.
             UnrollArms(Time.deltaTime);
+            SwayArm(Time.deltaTime);
             GripHands(Time.deltaTime);
             MeetBlade(Time.deltaTime);
             HoldNeck();
@@ -1897,9 +1899,22 @@ namespace Anseong.Skirmish
         [Tooltip("켜면 대검은 오른손만 쥐고(두 손 쥐기를 하지 않는다), 왼팔은 동작 파일 대신 freeArm 동작의 왼팔(옆으로 편하게 늘어뜨린 팔)을 튼다. 근접 동작 파일들은 원본이 두 손으로 쥐는 Mixamo 대검 동작이라 그대로 두면 왼손이 자루 근처를 맴돈다. 왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포 떨쳐 내기, 포 과부하, 포효)을 할 때와 막 전환, 마무리, 쓰러질 때는 동작 그대로.")]
         public bool freeLeftArm;
         [Tooltip("왼팔을 빌려 올 동작. 자세를 짓지 않고 있는 동작의 왼팔만 덮어 튼다.")] public AnimationClip freeArm;
-        [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 이 사이를 오간다. GS_idle_5는 33~177장(0.145~0.78)에서 왼손이 자루에서 20m쯤 떨어져 옆에 늘어져 있고, 두 끝의 자세가 거의 같다.")]
-        public float freeArmFrom = 0.145f, freeArmTo = 0.78f;
+        [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 이 사이를 오가고, 둘이 같으면 그 자세에 둔다. GS_idle_5의 33장(0.142)은 왼손이 옆에서 엉덩이보다 3m쯤 앞에 있고 팔꿈치를 20도 굽힌 자세다. 33~177장을 오가던 첫 판은 그 절반(41~65장, 137~169장)에서 왼손이 엉덩이보다 4~6m 뒤로 가서, 대기할 때 팔이 뒤로 빠져 보였다(2026-12-10 선우).")]
+        public float freeArmFrom = 0.142f, freeArmTo = 0.142f;
         [Min(0.01f), Tooltip("왼팔이 원본과 빌린 팔 사이를 오가는 데 걸리는 시간(초).")] public float freeArmBlend = 0.4f;
+        [Tooltip("빌린 왼팔에 관성을 준다(선우: 총 있는 손이 자연스러운 반동으로). 자세를 짓지 않는다: 어깨에 매달린 위팔이 몸통이 돌거나 어깨가 흔들릴 때 조금 늦게 따라가고, 한 번 넘쳤다가 동작의 자리로 돌아온다(용수철과 마찰).")]
+        public bool armSway = true;
+        [Min(0.1f), Tooltip("되돌아오는 세기(1/초²). 클수록 빨리 따라간다. 50이면 한 번 흔들리는 데 0.9초쯤.")] public float armSwayStiffness = 50f;
+        [Min(0f), Tooltip("마찰(1/초). 몸통에 대한 팔의 빠르기에 걸린다(관절의 마찰): 몸통이 일정하게 돌면 팔도 같이 돌고, 돌기 시작하거나 멈출 때만 늦거나 넘친다. 8이면 한 번쯤 넘쳤다가 선다. 마찰을 땅에 대한 빠르기에 걸었던 첫 판은 대검을 들고 휘두르는 내내(팔 방향이 초당 100~270도로 돎) 팔이 한도까지 처져 있었다(2026-12-10 찍기).")] public float armSwayDamping = 8f;
+        [Range(0f, 2f), Tooltip("어깨가 움직일 때(몸이 흔들리거나 대검이 막혀 멈출 때) 팔이 남는 정도. 0이면 몸통이 도는 것에만 늦는다.")] public float armSwayCarry = 0.4f;
+        [Range(0f, 60f), Tooltip("동작의 자리에서 벗어날 수 있는 가장 큰 각도(도). 팔이 몸이나 다리로 들어가지 않게.")] public float armSwayMax = 25f;
+        Vector3 swayDir, swayVel, swayShoulder, swayShoulderVel, swayTarget;
+        bool swayReady;
+        /// <summary>왼팔이 관성으로 동작의 자리에서 벗어난 각도(도, 그 틱). 찍기 도구가 잰다.</summary>
+        public float ArmSwayAngle { get; private set; }
+        /// <summary>그 틱에 팔을 민 것: 어깨 가속에서 온 몫과 용수철이 당긴 몫(1/초², 찍기 도구의 기록용).</summary>
+        public float ArmSwayCarryPush { get; private set; }
+        public float ArmSwayTargetTurn { get; private set; }
         AnimationLayerMixerPlayable armLayers;
         AnimationClipPlayable freeArmPlayer;
         bool hasFreeArm;
@@ -2005,6 +2020,51 @@ namespace Anseong.Skirmish
             var shown = ShownClip;
             if (shown == null) return false;
             return shown == cannon.clip || (chargedCannon.Has && shown == chargedCannon.clip) || shown == hurl.clip || shown == shed || shown == burstHit || shown == roar;
+        }
+
+        /// <summary>
+        /// 한 손 판의 왼팔에 관성을 준다(2026-12-10). 위팔의 방향(어깨 → 팔꿈치)을 용수철로 동작의 방향에 끌어당겨, 몸통이 돌거나 어깨가 흔들리면
+        /// 팔이 조금 늦게 따라가고 한 번 넘쳤다가 돌아온다. 아래팔과 손은 위팔을 따라간다. 빌린 왼팔을 틀 때만, 그 무게만큼.
+        /// </summary>
+        void SwayArm(float dt)
+        {
+            ArmSwayAngle = 0f;
+            if (!armSway || !hasFreeArm || animator == null || !animator.isHuman || freeArmWeight < 0.001f || dt <= 0f) { swayReady = false; return; }
+            var upper = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var lower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            if (upper == null || lower == null) return;
+            var target = lower.position - upper.position;
+            float length = target.magnitude;
+            if (length < 1e-4f) return;
+            target /= length;
+            ArmSwayTargetTurn = swayReady ? Vector3.Angle(swayTarget, target) / dt : 0f;
+            var shoulder = upper.position;
+            if (!swayReady)
+            {
+                swayDir = target; swayVel = Vector3.zero; swayShoulder = shoulder; swayShoulderVel = Vector3.zero; swayTarget = target; swayReady = true;
+                return;
+            }
+            // 어깨의 가속: 매달린 팔은 어깨가 가속하는 쪽의 반대로 남는다. 발 고정이 어깨를 한 틱씩 조금 떨게 하므로 빠르기를 0.15초쯤으로 고르고
+            // 가속도 크기를 자른다(고르지 않고 받았더니 떨림만으로 팔이 늘 한도까지 밀렸다, 2026-12-10).
+            var shoulderVel = Vector3.Lerp(swayShoulderVel, (shoulder - swayShoulder) / dt, Mathf.Clamp01(dt * 7f));
+            var shoulderAcc = Vector3.ClampMagnitude((shoulderVel - swayShoulderVel) / dt, 40f);
+            swayShoulder = shoulder; swayShoulderVel = shoulderVel;
+            var carry = -(shoulderAcc - Vector3.Dot(shoulderAcc, swayDir) * swayDir) / length * armSwayCarry;
+            var targetVel = (target - swayTarget) / dt;
+            var acc = (target - swayDir) * armSwayStiffness - (swayVel - targetVel) * armSwayDamping + carry;
+            ArmSwayCarryPush = carry.magnitude;
+            swayTarget = target;
+            swayVel += acc * dt;
+            swayDir = (swayDir + swayVel * dt).normalized;
+            float off = Vector3.Angle(target, swayDir);
+            if (off > armSwayMax)
+            {
+                swayDir = Vector3.Slerp(target, swayDir, armSwayMax / off);
+                swayVel *= 0.5f;
+            }
+            float w = freeArmWeight * freeArmWeight * (3f - 2f * freeArmWeight);
+            ArmSwayAngle = Vector3.Angle(target, swayDir) * w;
+            upper.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(target, swayDir), w) * upper.rotation;
         }
 
         void GripHands(float dt)
