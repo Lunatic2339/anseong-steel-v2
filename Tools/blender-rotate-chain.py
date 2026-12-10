@@ -18,8 +18,11 @@
 # 여러 번 돌리려면 결과를 다시 넣어 한 번 더 돌리거나, OPS=<목록.json>(위 인자의 묶음을 차례로 담은 JSON 목록)으로 한 번에 준다.
 # PROBE=<처음>-<끝>: 돌리기 전과 뒤의 대검(손 → 끝 20m, 키 35m 기준)을 장마다 재어 보고서에 적는다(보스 기준 x 오른쪽, y 위, z 앞).
 #   날이 서는 쪽은 손목에서 가운뎃손가락 뿌리 쪽(게임이 대검을 놓는 기준). 결과 파일을 '-'로 주면 쓰지 않고 재기만 한다.
+# FOOT=<발 뼈>(+MOVE, LIFT, PIN): 발을 옮겨 디디고 다리 두 마디를 굽혀 맞춘다. RETIME=새장:옛장,...: 구간을 다시 채운다. POLE=<위팔 뼈>: 팔꿈치만 이어 준다.
+#   자세한 것은 각 함수의 설명과 docs/tools/동작-도구.md 4절.
+# 팀원 B의 파일처럼 보스 모델 자체 뼈대(root_x_03, arm_stretch_r_036 …)면 mixamorig: 이름을 그 뼈대의 같은 뼈로 읽는다(BOSS_RIG).
 import bpy, sys, json, math, addon_utils
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, Quaternion
 
 args = sys.argv[sys.argv.index('--') + 1:]
 src, dst = args[:2]
@@ -48,8 +51,33 @@ sc = bpy.context.scene
 sc.frame_start, sc.frame_end = start, end
 report.update(armature=arm.name, action=action.name, frame_range=[start, end], fps=sc.render.fps)
 
+# 팀원 B의 파일(ST_4~6, AN_swing2, AN_spin)은 Mixamo가 아니라 보스 모델 자체 뼈대(root_x_03, arm_stretch_r_036 ...)로 나온다.
+# 그 뼈대면 mixamorig: 이름을 그 뼈대의 같은 뼈로 읽는다(인자에 보스 뼈대 이름을 그대로 써도 된다).
+# 등뼈는 Mixamo가 셋(Spine, Spine1, Spine2), 보스가 다섯이라 Spine → spine_01, Spine1 → spine_03, Spine2 → spine_05로 읽는다.
+BOSS_RIG = {
+    'Hips': 'root_x_03', 'Spine': 'spine_01_x_04', 'Spine1': 'spine_03_x_06', 'Spine2': 'spine_05_x_08', 'Neck': 'neck_x_010', 'Head': 'head_x_011',
+    'RightShoulder': 'shoulder_r_035', 'RightArm': 'arm_stretch_r_036', 'RightForeArm': 'forearm_stretch_r_038', 'RightHand': 'hand_r_041',
+    'RightHandMiddle1': 'middle1_r_043', 'RightHandPinky1': 'pinky1_r_047',
+    'LeftShoulder': 'shoulder_l_012', 'LeftArm': 'arm_stretch_l_013', 'LeftForeArm': 'forearm_stretch_l_016', 'LeftHand': 'hand_l_019',
+    'LeftHandMiddle1': 'middle1_l_021', 'LeftHandPinky1': 'pinky1_l_025',
+    'LeftUpLeg': 'thigh_stretch_l_057', 'LeftLeg': 'leg_stretch_l_058', 'LeftFoot': 'foot_l_059', 'LeftToeBase': 'toes_01_l_060',
+    'RightUpLeg': 'thigh_stretch_r_065', 'RightLeg': 'leg_stretch_r_066', 'RightFoot': 'foot_r_067', 'RightToeBase': 'toes_01_r_068',
+}
+boss_rig = 'mixamorig:Hips' not in arm.pose.bones and 'root_x_03' in arm.pose.bones
+report.update(rig='boss' if boss_rig else 'mixamo')
+
+def P(name):
+    if boss_rig and name.startswith('mixamorig:'): name = BOSS_RIG.get(name[len('mixamorig:'):], name)
+    return arm.pose.bones[name]
+
+def real_parent(pb):
+    """보스 뼈대는 뼈마다 사이에 크기 보정 뼈(_scaleCompensation)가 끼어 있다. 그것을 건너뛴 부모."""
+    pb = pb.parent
+    while pb is not None and pb.name.endswith('_scaleCompensation'): pb = pb.parent
+    return pb
+
 def W(name):
-    return (arm.matrix_world @ arm.pose.bones[name].matrix).translation.copy()
+    return (arm.matrix_world @ P(name).matrix).translation.copy()
 
 # 보스 기준 축(첫 장): 왼어깨 → 오른어깨가 right, 위가 up, forward = up × right.
 up = Vector((0.0, 0.0, 1.0))
@@ -61,7 +89,7 @@ per = 35.0 * 0.93 / max(1e-6, W('mixamorig:Head').z - min(W('mixamorig:LeftFoot'
 report.update(right=list(right), forward=list(forward), metres_per_unit=per)
 rest_tilt = {}
 for name in ('mixamorig:LeftFoot', 'mixamorig:RightFoot'):
-    m = (arm.matrix_world @ arm.pose.bones[name].matrix).to_3x3().normalized()
+    m = (arm.matrix_world @ P(name).matrix).to_3x3().normalized()
     rest_tilt[name] = m.inverted() @ up
 
 def boss(v, point=True):
@@ -98,7 +126,7 @@ def bend(a, b, c):
 
 def tilt(name):
     """발바닥이 첫 장보다 기운 각(도). 첫 장의 발바닥은 땅과 수평이라고 본다."""
-    m = (arm.matrix_world @ arm.pose.bones[name].matrix).to_3x3().normalized()
+    m = (arm.matrix_world @ P(name).matrix).to_3x3().normalized()
     return math.degrees((m @ rest_tilt[name]).angle(up, 0.0))
 
 # 발을 옮길 때 기준: 아무것도 고치기 전(RETIME은 한 뒤), 장마다 발의 자리와 방향(세계).
@@ -107,7 +135,7 @@ def record_feet():
     for f in range(start, end + 1):
         sc.frame_set(f)
         for name in ('mixamorig:LeftFoot', 'mixamorig:RightFoot'):
-            original_feet.setdefault(name, {})[f] = (arm.matrix_world @ arm.pose.bones[name].matrix).copy()
+            original_feet.setdefault(P(name).name, {})[f] = (arm.matrix_world @ P(name).matrix).copy()
 record_feet()
 
 def retime(k, op):
@@ -171,14 +199,14 @@ def foot_ik(k, op):
     """FOOT=<발 뼈>: 발을 원본 자리 + MOVE(m, 보스 기준. FROM~FULL에 들어가고 UNTIL~OUT_BY에 돌아온다)에 놓고, 옮기는 동안 LIFT(m)만큼 든다.
     다리 두 마디(허벅지, 정강이)를 굽혀 맞추고(무릎이 굽는 쪽은 동작 그대로), 발의 방향은 원본 그대로 둔다(땅에 평평하던 발은 평평하게).
     골반을 옮긴 뒤에 쓰면 디딘 발이 따라 미끄러지지 않고 제자리에 남는다. PIN=a,b,c,d면 그 창에서만 맞춘다(차는 발을 차기 전까지만 붙일 때)."""
-    foot = arm.pose.bones[op['FOOT']]; lower = foot.parent; upper = lower.parent
+    foot = P(op['FOOT']); lower = real_parent(foot); upper = real_parent(lower)
     move = [float(v) for v in op.get('MOVE', '0,0,0').split(',')]
     for f in range(start, end + 1):
         n = f - start + 1
         pin = pin_weight(op, n)
         if pin <= 1e-4: continue
         sc.frame_set(f)
-        orig = original_feet[op['FOOT']][f]
+        orig = original_feet[foot.name][f]
         w = weight(op, n) if 'FROM' in op else 0.0
         shift = (right * move[0] + up * move[1] + forward * move[2]) * (w / per) + up * (lift(op, n) / per if 'FROM' in op else 0.0)
         a = (arm.matrix_world @ upper.matrix).translation.copy()
@@ -209,6 +237,34 @@ def foot_ik(k, op):
         for pb in (upper, lower, foot): keyframe(pb, f)
         moved.append([k, n, round(pin, 2), round(((arm.matrix_world @ foot.matrix).translation - before).length * per, 3)])
 
+def pole(k, op):
+    """POLE=<위팔 뼈>, FROM~UNTIL: 손과 대검은 그대로 두고 팔꿈치만 어깨-손목 축 둘레로 돌려, 그 구간의 팔꿈치 자리를 앞뒤의 멀쩡한 장
+    (FROM-1, UNTIL+1) 사이로 고르게 잇는다. 팀원 B의 회전 베기처럼 칼끝은 매끄러운데 팔꿈치가 한 장에 반대쪽으로 뒤집히는 곳(리그의 팔꿈치 방향이 튐)에 쓴다.
+    위팔과 아래팔을 한 덩어리로 축 둘레로 돌리므로 어깨와 손목 자리, 팔꿈치 각은 그대로이고, 손의 방향은 원래대로 되돌린다."""
+    upper = P(op['POLE']); lower = real_parent(P(op.get('HAND', 'mixamorig:RightHand')))
+    hand = P(op.get('HAND', 'mixamorig:RightHand'))
+    f0, f1 = int(op['FROM']), int(op['UNTIL'])
+    def angle_at(n):
+        sc.frame_set(n + start - 1)
+        s = (arm.matrix_world @ upper.matrix).translation; e = (arm.matrix_world @ lower.matrix).translation; w = (arm.matrix_world @ hand.matrix).translation
+        a = (w - s).normalized(); r = forward - a * forward.dot(a)
+        if r.length < 1e-4: r = up - a * up.dot(a)
+        r.normalize(); el = (e - s) - a * (e - s).dot(a)
+        return math.atan2(a.dot(r.cross(el)), r.dot(el))
+    a0, a1 = angle_at(f0 - 1), angle_at(f1 + 1)
+    d = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+    for n in range(f0, f1 + 1):
+        want = a0 + d * (n - f0 + 1) / float(f1 - f0 + 2)
+        now = angle_at(n)
+        turn = (want - now + math.pi) % (2 * math.pi) - math.pi
+        s = (arm.matrix_world @ upper.matrix).translation; w = (arm.matrix_world @ hand.matrix).translation
+        keep = arm.matrix_world @ hand.matrix
+        turn_about(upper, s, Quaternion((w - s).normalized(), turn))
+        now_hand = arm.matrix_world @ hand.matrix
+        set_world(hand, Matrix.LocRotScale(now_hand.translation, keep.to_quaternion(), now_hand.to_scale()))
+        for pb in (upper, hand): keyframe(pb, n + start - 1)
+        moved.append([k, n, round(math.degrees(turn)), round(math.degrees(want), 1)])
+
 if 'PROBE' in A:
     lo, hi = (int(v) for v in A['PROBE'].split('-'))
     report['before'] = probe(lo, hi)
@@ -217,13 +273,15 @@ moved = []
 for k, op in enumerate(ops):
     if 'FOOT' in op:
         foot_ik(k, op); continue
+    if 'POLE' in op:
+        pole(k, op); continue
     if 'RETIME' in op:
         retime(k, op); continue
     bone_name = op['BONE']; tip_name = op.get('TIP', bone_name)
     dir_from, dir_to = op['DIR'].split('>') if 'DIR' in op else (None, None)
     angle = float(op.get('ANGLE', 0)); axis_mode = op.get('AXIS', 'pitch')
     move = [float(v) for v in op['MOVE'].split(',')] if 'MOVE' in op else None
-    pb = arm.pose.bones[bone_name]; tip = arm.pose.bones[tip_name]
+    pb = P(bone_name); tip = P(tip_name)
     for f in range(start, end + 1):
         n = f - start + 1  # 프레임 표의 번호
         w = weight(op, n)
@@ -240,7 +298,7 @@ for k, op in enumerate(ops):
             moved.append([k, n, round(w, 2), round(shift.length * per, 3)])
             continue
         if dir_from:
-            way = (arm.matrix_world @ arm.pose.bones[dir_to].matrix).translation - (arm.matrix_world @ arm.pose.bones[dir_from].matrix).translation
+            way = (arm.matrix_world @ P(dir_to).matrix).translation - (arm.matrix_world @ P(dir_from).matrix).translation
         else:
             way = tip_before - pivot
         if axis_mode == 'pitch': axis = way.cross(up)

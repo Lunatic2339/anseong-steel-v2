@@ -34,11 +34,8 @@ ModelImporter:
       discarded.\n\t'middle1_l_021' has scale animation that will be discarded.\n\t'thumb1_l_032'
       has scale animation that will be discarded.\n\t'shoulder_r_035_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
-      has translation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
-      has scale animation that will be discarded.\n\t'arm_stretch_r_036' has scale
-      animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
-      has translation animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
+      has scale animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
       has scale animation that will be discarded.\n\t'forearm_stretch_r_038' has
       scale animation that will be discarded.\n\t'hand_r_041_scaleCompensation' has
@@ -53,7 +50,6 @@ ModelImporter:
       will be discarded.\n\t'thigh_stretch_l_057_scaleCompensation' has translation
       animation that will be discarded.\n\t'thigh_stretch_l_057_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'thigh_stretch_l_057'
-      has translation animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
       has translation animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'leg_stretch_l_058'
       has translation animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
@@ -87,8 +83,8 @@ ModelImporter:
       name: ST_4
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 1
-      lastFrame: 246
+      firstFrame: 2
+      lastFrame: 247
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

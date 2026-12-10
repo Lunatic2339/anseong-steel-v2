@@ -31,7 +31,6 @@ ModelImporter:
       that will be discarded.\n\t'middle1_l_021' has scale animation that will be
       discarded.\n\t'thumb1_l_032' has scale animation that will be discarded.\n\t'shoulder_r_035_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
-      has translation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_r_036'
       has scale animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'forearm_stretch_r_038'
@@ -42,7 +41,6 @@ ModelImporter:
       discarded.\n\t'thigh_stretch_l_057_scaleCompensation' has translation animation
       that will be discarded.\n\t'thigh_stretch_l_057_scaleCompensation' is inbetween
       humanoid transforms and has rotation animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
-      has translation animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
       has translation animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
@@ -52,7 +50,8 @@ ModelImporter:
       discarded.\n\t'thigh_stretch_r_065_scaleCompensation' has translation animation
       that will be discarded.\n\t'thigh_stretch_r_065_scaleCompensation' is inbetween
       humanoid transforms and has rotation animation that will be discarded.\n\t'thigh_stretch_r_065'
-      has translation animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
+      has translation animation that will be discarded.\n\t'thigh_stretch_r_065'
+      has scale animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
       has translation animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
       has scale animation that will be discarded.\n\t'leg_stretch_r_066' has translation
@@ -79,8 +78,8 @@ ModelImporter:
       name: ST_5
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 1
-      lastFrame: 237
+      firstFrame: 2
+      lastFrame: 238
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

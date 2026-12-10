@@ -26,29 +26,20 @@ ModelImporter:
       and has rotation animation that will be discarded.\n\t'spine_05_x_08' has scale
       animation that will be discarded.\n\t'c_subneck_1_x_09' has scale animation
       that will be discarded.\n\t'head_x_011' has scale animation that will be discarded.\n\t'shoulder_l_012_scaleCompensation'
-      has translation animation that will be discarded.\n\t'shoulder_l_012_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'shoulder_l_012'
       has scale animation that will be discarded.\n\t'arm_stretch_l_013_scaleCompensation'
-      has translation animation that will be discarded.\n\t'arm_stretch_l_013_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_l_013'
       has scale animation that will be discarded.\n\t'forearm_stretch_l_016_scaleCompensation'
-      has translation animation that will be discarded.\n\t'forearm_stretch_l_016_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'forearm_stretch_l_016'
       has scale animation that will be discarded.\n\t'hand_l_019_scaleCompensation'
-      has translation animation that will be discarded.\n\t'hand_l_019_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'hand_l_019_scaleCompensation'
-      has scale animation that will be discarded.\n\t'hand_l_019' has translation
-      animation that will be discarded.\n\t'hand_l_019' has scale animation that
-      will be discarded.\n\t'middle1_l_021_scaleCompensation' has translation animation
+      has scale animation that will be discarded.\n\t'hand_l_019' has scale animation
       that will be discarded.\n\t'middle1_l_021' has scale animation that will be
-      discarded.\n\t'pinky1_base_l_024' has scale animation that will be discarded.\n\t'pinky1_l_025_scaleCompensation'
-      has translation animation that will be discarded.\n\t'ring1_base_l_028' has
-      scale animation that will be discarded.\n\t'thumb1_l_032' has scale animation
-      that will be discarded.\n\t'shoulder_r_035_scaleCompensation' has translation
-      animation that will be discarded.\n\t'shoulder_r_035_scaleCompensation' is
-      inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'shoulder_r_035_scaleCompensation'
+      discarded.\n\t'pinky1_base_l_024' has scale animation that will be discarded.\n\t'ring1_base_l_028'
+      has scale animation that will be discarded.\n\t'thumb1_l_032' has scale animation
+      that will be discarded.\n\t'shoulder_r_035_scaleCompensation' is inbetween
+      humanoid transforms and has rotation animation that will be discarded.\n\t'shoulder_r_035_scaleCompensation'
       has scale animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
-      has translation animation that will be discarded.\n\t'arm_stretch_r_036_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'arm_stretch_r_036'
       has scale animation that will be discarded.\n\t'forearm_stretch_r_038_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'forearm_stretch_r_038'
@@ -56,30 +47,21 @@ ModelImporter:
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'hand_r_041_scaleCompensation'
       has scale animation that will be discarded.\n\t'hand_r_041' has scale animation
       that will be discarded.\n\t'middle1_base_r_042' has scale animation that will
-      be discarded.\n\t'middle1_r_043_scaleCompensation' has translation animation
-      that will be discarded.\n\t'pinky1_base_r_046' has scale animation that will
-      be discarded.\n\t'pinky1_r_047_scaleCompensation' has translation animation
-      that will be discarded.\n\t'ring1_base_r_050' has scale animation that will
-      be discarded.\n\t'ring1_r_051_scaleCompensation' has translation animation
-      that will be discarded.\n\t'thumb1_r_054' has scale animation that will be
-      discarded.\n\t'thigh_stretch_l_057_scaleCompensation' has translation animation
+      be discarded.\n\t'pinky1_base_r_046' has scale animation that will be discarded.\n\t'ring1_base_r_050'
+      has scale animation that will be discarded.\n\t'thumb1_r_054' has scale animation
       that will be discarded.\n\t'thigh_stretch_l_057_scaleCompensation' is inbetween
       humanoid transforms and has rotation animation that will be discarded.\n\t'thigh_stretch_l_057'
       has scale animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
-      has translation animation that will be discarded.\n\t'leg_stretch_l_058_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'leg_stretch_l_058'
       has scale animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'foot_l_059_scaleCompensation'
       has scale animation that will be discarded.\n\t'foot_l_059' has scale animation
-      that will be discarded.\n\t'thigh_stretch_r_065_scaleCompensation' has translation
-      animation that will be discarded.\n\t'thigh_stretch_r_065_scaleCompensation'
-      is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'thigh_stretch_r_065'
+      that will be discarded.\n\t'thigh_stretch_r_065_scaleCompensation' is inbetween
+      humanoid transforms and has rotation animation that will be discarded.\n\t'thigh_stretch_r_065'
       has scale animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
-      has translation animation that will be discarded.\n\t'leg_stretch_r_066_scaleCompensation'
       is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'leg_stretch_r_066'
-      has translation animation that will be discarded.\n\t'leg_stretch_r_066' has
-      scale animation that will be discarded.\n\t'foot_r_067_scaleCompensation' is
-      inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'foot_r_067_scaleCompensation'
+      has scale animation that will be discarded.\n\t'foot_r_067_scaleCompensation'
+      is inbetween humanoid transforms and has rotation animation that will be discarded.\n\t'foot_r_067_scaleCompensation'
       has scale animation that will be discarded.\n\t'foot_r_067' has scale animation
       that will be discarded.\n"
     animationRetargetingWarnings: 
@@ -98,8 +80,8 @@ ModelImporter:
       name: ST_6
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 1
-      lastFrame: 316
+      firstFrame: 2
+      lastFrame: 317
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

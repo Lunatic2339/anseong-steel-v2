@@ -702,6 +702,10 @@ namespace Anseong.EditorTools
             Steps("ST_1", 117, 91, 106, No, Step);
             Steps("ST_3", 212, 9, 24, No, Step);
             Steps("ST_3", 212, 185, 202, No, Step);
+            // 패턴 6 첫째 내려치기(팀원 B, 2026-12-11 패턴 1~3과 같은 기준으로): 들며 오른발을 뒤로 물려 받친다(Blender). 둘째를 들 때 원본이 오른발을 뒤로 빼므로 그대로 뒤에 둔다.
+            // B의 다른 걸음은 따르지 않는다: 원본은 몸이 패턴마다 앞으로 25~50m 나가고 발이 땅을 스치듯(0.3~1m 들어) 옮겨 가서, 모아 베기에서 동작 자리 그대로 따르게 해 보니
+            // 두 발이 다 붙어 있던 시간이 74% → 37%, 붙은 채 움직인 거리가 15m → 39m로 나빠졌다.
+            Steps("ST_6", 316, 8, 24, No, Step);
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.

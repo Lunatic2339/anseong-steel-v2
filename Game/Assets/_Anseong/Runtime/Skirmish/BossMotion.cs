@@ -55,6 +55,9 @@ namespace Anseong.Skirmish
         [SerializeField, Min(0.01f), Tooltip("맞아서 튕겨나는 동작으로 넘어가는 시간(초). 짧아야 맞은 것 같다.")] float blendHit = 0.1f;
         [SerializeField, Min(0.01f), Tooltip("튕겨나 주저앉았다가 다음 동작으로 일어서는 시간(초). 길어야 무겁다.")] float blendRise = 0.6f;
         [SerializeField, Min(0.01f), Tooltip("서 있기와 걷기 사이, 공격을 마치고 서는 데 걸리는 시간(초).")] float blendCalm = 0.4f;
+        [Min(0.01f), Tooltip("줄의 시작 자세(낮은 자세, 높이 든 자세, 몸 틀기)에서 첫 일격을 들기 시작하는 데로 넘어가는 시간(초). " +
+                             "두 자세의 대검 방향이 크게 달라서 기본값(0.2초)으로 섞으면 대검이 한 틱에 30~66도 홱 돈다(2026-12-11 패턴 4~6. 0.5초에도 몸 틀기에서는 41도).")]
+        public float blendStance = 0.7f;
         float[] eased;
         GruntStep shownStep;
 
@@ -1764,6 +1767,8 @@ namespace Anseong.Skirmish
                 else if (clashRiseLeft > 0f) blendNow = Mathf.Max(blendNow, blendRise);
                 // 달려와 멈추며 대검을 드는 것은 천천히 넘어간다(달리던 발이 한 번에 서면 튄다).
                 if (step == GruntStep.Rise && shownStep == GruntStep.Approach) blendNow = blendCalm;
+                // 시작 자세에서 첫 일격으로: 대검을 땅에 끌거나 머리 위로 세운 자세에서 줄의 처음 자세로 천천히 옮긴다.
+                if (step == GruntStep.Rise && shown >= 0 && shown < clips.Count && IsStanceClip(clips[shown])) blendNow = Mathf.Max(blendNow, blendStance);
                 if (blendOverride > 0f) blendNow = blendOverride;
                 shown = current;
             }
@@ -1816,6 +1821,9 @@ namespace Anseong.Skirmish
         /// 줄의 시작 자세(<see cref="GruntDuel.StanceOf"/>): 줄을 고른 뒤 첫 일격을 들기 전(gruntBeat 0) 서 있는 동안 그 자세를 잡는다.
         /// 걷거나 돌고 있으면 발 동작이 먼저다(false). 자세 동작이 없는 줄(중단)도 false.
         /// </summary>
+        bool IsStanceClip(AnimationClip clip) =>
+            clip != null && (clip == stanceLow.clip || clip == stanceHigh.clip || clip == stanceTwist.clip);
+
         bool Stance(SkirmishState st, float dt)
         {
             var stance = GruntDuel.StanceOf(st.gruntLine);
@@ -2202,6 +2210,7 @@ namespace Anseong.Skirmish
             kind = ArmCounter.None; windup = strike = windupAt = strikeAt = 0f;
             float start = 0f, ready = 0f, hold = 0f, hit = 0f, end = 1f;
             GruntAttack beatAttack = attack;
+            byte beatSide = 0;
             bool found = false, chainClip = false;
             if (chains != null)
                 for (int c = 0; c < chains.Length && !found && !chainClip; c++)
@@ -2214,7 +2223,7 @@ namespace Anseong.Skirmish
                         var beat = ch.beats[b];
                         if (beat == null || u < beat.start - 0.002f || (u >= beat.end && b < ch.beats.Length - 1)) continue;
                         start = beat.start; ready = beat.ready; hold = beat.holdUntil; hit = beat.hit; end = Mathf.Max(beat.hit, beat.end);
-                        beatAttack = beat.attack; found = true;
+                        beatAttack = beat.attack; beatSide = beat.side; found = true;
                         break;
                     }
                 }
@@ -2225,6 +2234,9 @@ namespace Anseong.Skirmish
             }
             if (!found) return false;
             kind = CounterOf(beatAttack);
+            // 줄 파일에서 가로 베기 자리에 반대쪽 가로 베기가 든 일격(프레임 표의 오는 방향이 '로봇 오른쪽', 패턴 6 넷째)은 칼이 가슴 앞을 왼쪽에서 오른쪽으로 지나므로
+            // 반대쪽 가로 베기처럼 엉덩이 뒤로 당긴다(가슴 옆으로 접으면 칼이 지나가는 자리에 팔이 있다).
+            if (beatAttack == GruntAttack.Swing && beatSide == 2) kind = ArmCounter.Pull;
             if (kind == ArmCounter.None) return false;
             float strikeStart = step == GruntStep.Strike && strikeClip == clip ? strikeFrom : Mathf.Max(ready, hold);
             CounterPhase(u, start, ready, strikeStart, hit, end, out windup, out strike, out windupAt, out strikeAt);
