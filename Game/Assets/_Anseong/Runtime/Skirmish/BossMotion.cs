@@ -1671,11 +1671,11 @@ namespace Anseong.Skirmish
             {
                 graph.Evaluate(0f);
                 LockFeet(dt);
+                GripHands(dt);
                 MeetBlade(dt);
                 HoldNeck();
                 AimCannon(dt);
                 PlaceSword();
-                GripLeft(dt);
                 TraceHits();
             }
         }
@@ -1787,27 +1787,61 @@ namespace Anseong.Skirmish
         void LateUpdate()
         {
             LockFeet(Time.deltaTime);
+            // 두 손 쥐기는 칼 맞대기보다 먼저 건다: 맞대기가 상체를 틀면 두 팔과 대검이 함께 돌아 쥔 손이 그대로 남는다.
+            GripHands(Time.deltaTime);
             MeetBlade(Time.deltaTime);
             HoldNeck();
             AimCannon(Time.deltaTime);
             PlaceSword();
-            GripLeft(Time.deltaTime);
             TraceHits();
             Trace();
         }
 
-        [Header("두 손 쥐기 (검도처럼: 오른손은 날밑 쪽, 왼손은 자루 끝 쪽, 2026-12-09 선우)")]
-        [Tooltip("왼손을 대검 자루에 붙인다. 동작 파일(사람 뼈대)에서는 두 손이 자루를 쥐고 있지만(왼손이 오른손보다 날 반대쪽으로 2.9m), 팔 길이와 손 크기가 다른 로봇에 옮기면 왼손이 자루에서 떨어져 한 손으로 쥔 것처럼 보인다.")]
+        [Header("두 손 쥐기 (검도처럼 오른손은 날밑 쪽, 왼손은 자루 끝 쪽. 대검을 가슴 위로 들었을 때만, 2026-12-10 선우)")]
+        [Tooltip("대검을 가슴 위로 들었을 때 두 손으로 쥔다. 보스는 어깨가 사람의 두 배로 넓고 가슴이 어깨 관절보다 앞으로 크게 나와 있어, 팔(11.3m)로는 허리 높이에서 두 손을 몸 앞에 모을 수 없다(2026-12-10 BossMotionGrip으로 잼: 왼손을 자루로 끌어오면 왼팔이 곧게 펴져 가슴을 뚫었다). 그래서 자루를 몸 한가운데로 옮겨 두 팔을 함께 맞추되, 두 팔과 포가 동작 그대로일 때보다 몸에 더 들어가지 않는 만큼만 쥔다. 그 밖에는 한 손(동작 그대로).")]
         public bool twoHanded = true;
         [Min(0f), Tooltip("오른손에서 자루 끝 쪽으로 왼손까지의 거리(m). 동작 파일에서 잰 두 손 사이(날 방향으로 2.9m, 키 35m 기준).")]
         public float gripGap = 2.9f;
-        [Min(0.01f), Tooltip("왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포를 떨쳐 내기)을 할 때 자루에서 손을 떼고 다시 쥐는 데 걸리는 시간(초).")]
+        [Min(0.01f), Tooltip("두 손으로 쥐어 가는 데 걸리는 시간(초). 왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포를 떨쳐 내기, 포효)을 마치고 다시 쥘 때도.")]
         public float gripBlend = 0.3f;
-        float gripWeight;
-        Transform gripUpper, gripLower, gripHand;
-        bool gripLooked;
+        [Min(0.01f), Tooltip("자세 때문에 놓을 때 다 놓는 데 걸리는 시간(초). 바로 놓으면 내려치는 중에 팔이 한 틱에 80도씩 튀었다(2026-12-10 찍기). 길면 그동안 팔이 몸에 조금 들어간다.")]
+        public float gripRelease = 0.12f;
+        [Min(0f), Tooltip("두 손목이 몸통 앞면보다 적어도 이만큼(m) 앞에 있어야 쥔다(주먹의 두께).")]
+        public float gripClear = 1.5f;
+        [Min(0f), Tooltip("팔을 끝까지 펴지 않게 남기는 길이(m).")]
+        public float gripSlack = 0.4f;
+        [Min(0f), Tooltip("대검을 머리 위로 높이 들어 몸 한가운데에서 손이 닿지 않으면, 두 손목이 닿는 높이까지 자루를 이만큼(m)까지 내려 쥔다.")]
+        public float gripLower = 4f;
+        [Range(0f, 1f), Tooltip("자루를 앞으로 얼마나 내미는가: 0이면 동작 그대로의 앞뒤(몸통 앞면과 팔이 닿는 거리 사이로 자름), 1이면 팔이 닿는 가장 앞. 내밀수록 아래팔이 가슴에서 떨어진다.")]
+        public float gripForward = 0.5f;
+        [Min(0f), Tooltip("팔(위팔, 아래팔, 손목)의 굵기 반(m). 이만큼 몸통에서 떨어져야 몸에 안 들어간 것으로 본다.")]
+        public float gripArmRadius = 1f;
+        [Min(0f), Tooltip("두 손으로 쥔 자세가 동작 그대로일 때보다 몸에 이만큼(m)까지는 더 들어가도 된다.")]
+        public float gripTolerance = 0.25f;
+        [Min(0.01f), Tooltip("쥘 수 있는 여유(m)가 0에서 이만큼이 될 때까지 한 손에서 두 손으로 넘어간다. 자세가 바뀌며 손이 갑자기 붙거나 떨어지지 않게.")]
+        public float gripFade = 1.5f;
 
-        /// <summary>왼팔이 대검이 아닌 다른 일을 하는 동작인가(그동안은 왼손을 자루에 붙이지 않는다).</summary>
+        /// <summary>지금 두 손으로 쥔 몫(0 = 한 손, 1 = 두 손). 확인용.</summary>
+        public float GripWeight { get; private set; }
+        /// <summary>마지막으로 쥘 자리를 정할 때의 값: 자루 가운데 높이, 몸통 앞면 조건(need), 팔이 닿는 끝(top), 팔이 닿는 폭. 어깨 틀, m. 확인용.</summary>
+        public Vector4 GripLast { get; private set; }
+        float gripHold, gripCap;
+        Transform gripChest, gripLUpper, gripLLower, gripLHand, gripRUpper, gripRLower, gripCannon;
+        bool gripLooked, gripReady;
+        // 어깨 틀(가슴 뼈 기준으로 적음, 바인드 자세에서 잼): 원점은 두 어깨 관절의 가운데, x는 보스의 오른쪽, y는 위, z는 앞.
+        Vector3 gripOrigin, gripX, gripY, gripZ;
+        // 몸통 기둥: 어깨 틀의 1m 칸(x, y)마다 몸통(골반부터 머리까지, 팔과 다리는 뺌)이 차지하는 z의 가장 앞과 가장 뒤. 몸통이 없는 칸은 앞 -무한.
+        const float GripLowX = -14f, GripLowY = -22f;
+        const int GripCellsX = 28, GripCellsY = 40;
+        float[,] gripFrontZ, gripBackZ;
+        // 왼팔뚝의 포: 포 자리(Boss cannon) 좌표의 가운데, 긴 축의 반, 굵기의 반.
+        Vector3 gripCannonCenter, gripCannonAxis;
+        float gripCannonRadius;
+        // 이번 장의 쥘 자리(GripAllowed가 정하고 GripPut이 쓴다).
+        Vector3 gripRightAt, gripLeftAt;
+        float gripHintUp;
+
+        /// <summary>왼팔이 대검이 아닌 다른 일을 하는 동작인가(그동안은 두 손으로 쥐지 않는다).</summary>
         bool LeftArmBusy()
         {
             if (aimWant > 0f || aimWeight > 0.001f) return true;
@@ -1816,51 +1850,396 @@ namespace Anseong.Skirmish
             return shown == cannon.clip || shown == hurl.clip || shown == shed || shown == burstHit || shown == roar;
         }
 
-        /// <summary>
-        /// 왼손을 대검 자루(오른손에서 자루 끝 쪽으로 gripGap)에 붙인다. 위팔과 아래팔만 돌려 손목 자리를 맞추고(팔꿈치는 동작이 굽힌 쪽으로), 손의 방향은 동작 그대로 둔다.
-        /// 자세를 지어내지 않고 손의 자리만 정한다(발 고정과 같다).
-        /// </summary>
-        void GripLeft(float dt)
+        void GripHands(float dt)
         {
-            if (!Ready || !DrivesArms || hand == null || animator == null || !animator.isHuman) { gripWeight = 0f; return; }
-            if (!gripLooked)
-            {
-                gripLooked = true;
-                gripUpper = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-                gripLower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
-                gripHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
-            }
-            if (gripUpper == null || gripLower == null || gripHand == null) return;
-            bool holds = twoHanded && sword != null && sword.gameObject.activeInHierarchy && !LeftArmBusy();
-            gripWeight = Mathf.MoveTowards(gripWeight, holds ? 1f : 0f, dt / gripBlend);
-            if (gripWeight <= 0.001f) return;
-            var along = hand.TransformDirection(bladeAxis).normalized;
-            var target = Vector3.Lerp(gripHand.position, hand.position - along * gripGap, gripWeight);
-            var handRotation = gripHand.rotation;
-            TwoBone(gripUpper, gripLower, gripHand, target);
-            gripHand.rotation = handRotation;
+            GripWeight = 0f;
+            if (!Ready || !DrivesArms || hand == null || animator == null || !animator.isHuman) { gripHold = 0f; gripCap = 0f; return; }
+            // 쓰러지는 동안에는 쥐지 않는다(넘어지며 팔을 휘젓는 자세마다 두 손이 붙었다 떨어진다).
+            bool holds = twoHanded && sword != null && sword.gameObject.activeInHierarchy && !LeftArmBusy() && (death == null || ShownClip != death);
+            float rate = dt > 0f ? dt / gripBlend : 1f;
+            gripHold = Mathf.MoveTowards(gripHold, holds ? 1f : 0f, rate);
+            // 자세가 허락하는 몫: 줄 때는 빨리(gripRelease, 몸에 들어가지 않게), 늘 때는 천천히(gripBlend, 손이 휙 붙지 않게).
+            float cap = gripHold > 0.001f ? GripAllowed(gripHold) : 0f;
+            gripCap = Mathf.MoveTowards(gripCap, cap, cap < gripCap ? (dt > 0f ? dt / gripRelease : 1f) : rate);
+            GripPut(gripCap);
         }
 
-        /// <summary>a(위팔) → b(아래팔) → c(손목)의 두 마디를 돌려 c를 target에 놓는다. 팔꿈치는 지금 굽은 쪽으로 굽힌다. 닿지 않으면 그쪽으로 곧게 편다.</summary>
-        static void TwoBone(Transform a, Transform b, Transform c, Vector3 target)
+        /// <summary>
+        /// 지금 자세(동작 그대로)에 두 손 쥐기를 건다(시간에 따라 섞지 않고 바로). weight는 쥐려는 몫이고, 실제로 쥐는 몫은 자세가 허락하는 만큼으로 줄어든다.
+        /// 찍는 도구(BossMotionGrip)가 부른다. 돌려주는 값은 실제로 쥔 몫.
+        /// </summary>
+        public float PoseGrip(float weight)
+        {
+            GripPut(GripAllowed(weight));
+            return GripWeight;
+        }
+
+        /// <summary>
+        /// 이번 장에 쥘 수 있는 가장 큰 몫(0~weight)을 찾는다. 쥘 자리(GripSolve)로 두 팔을 옮겨 보고, 두 팔과 포가 동작 그대로일 때보다
+        /// gripTolerance 넘게 몸통에 들어가면 몫을 반씩 줄여 다시 본다. 뼈는 찾기 전 그대로 돌려놓는다.
+        /// </summary>
+        float GripAllowed(float weight)
+        {
+            if (!gripLooked) GripLook();
+            if (!gripReady || hand == null) return 0f;
+            float most = Mathf.Min(Mathf.Clamp01(weight), GripSolve(out gripRightAt, out gripLeftAt, out gripHintUp));
+            if (most <= 0.001f) return 0f;
+            var saved = GripSave();
+            // 점마다 따로 견준다: 어깨 옆 위팔처럼 동작 그대로도 몸에 붙어 있는 점이 있어, 가장 깊은 값 하나로 견주면 새로 박힌 아래팔을 놓친다.
+            GripInside(gripBase);
+            for (int k = 0; k < gripBase.Length; k++) gripBase[k] += gripTolerance;
+            bool Fits(float share)
+            {
+                GripApply(Ease(share));
+                GripInside(gripNow);
+                GripRestore(saved);
+                for (int k = 0; k < gripNow.Length; k++) if (gripNow[k] > gripBase[k]) return false;
+                return true;
+            }
+            if (Fits(most)) return most;
+            float lo = 0f, hi = most;
+            for (int i = 0; i < 5; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                if (Fits(mid)) lo = mid; else hi = mid;
+            }
+            return lo;
+        }
+
+        readonly float[] gripBase = new float[GripPoints], gripNow = new float[GripPoints];
+        const int GripPoints = 13;
+
+        static float Ease(float s) => s * s * (3f - 2f * s);
+
+        void GripPut(float share)
+        {
+            GripWeight = 0f;
+            if (share <= 0.001f || !gripReady) return;
+            float w = Ease(Mathf.Clamp01(share));
+            GripApply(w);
+            GripWeight = w;
+        }
+
+        /// <summary>두 손목을 쥘 자리 쪽으로 w만큼 옮긴다. 위팔과 아래팔만 돌리고, 두 손의 방향은 동작 그대로 둔다(오른손 방향 = 대검 방향). 자세를 지어내지 않고 손의 자리만 정한다(발 고정과 같다).</summary>
+        void GripApply(float w)
+        {
+            var m = gripChest.localToWorldMatrix;
+            var x = m.MultiplyVector(gripX).normalized;
+            var y = m.MultiplyVector(gripY).normalized;
+            var rightRotation = hand.rotation;
+            var leftRotation = gripLHand.rotation;
+            // 팔꿈치는 몸 바깥쪽으로, 손이 높을수록 위로(손을 머리 위로 들면 팔꿈치도 든다).
+            Reach(gripRUpper, gripRLower, hand, Vector3.Lerp(hand.position, gripRightAt, w), x + y * gripHintUp, w);
+            hand.rotation = rightRotation;
+            Reach(gripLUpper, gripLLower, gripLHand, Vector3.Lerp(gripLHand.position, gripLeftAt, w), -x + y * gripHintUp, w);
+            gripLHand.rotation = leftRotation;
+        }
+
+        Quaternion[] GripSave() => new[] { gripRUpper.localRotation, gripRLower.localRotation, hand.localRotation, gripLUpper.localRotation, gripLLower.localRotation, gripLHand.localRotation };
+
+        void GripRestore(Quaternion[] q)
+        {
+            gripRUpper.localRotation = q[0]; gripRLower.localRotation = q[1]; hand.localRotation = q[2];
+            gripLUpper.localRotation = q[3]; gripLLower.localRotation = q[4]; gripLHand.localRotation = q[5];
+        }
+
+        /// <summary>
+        /// 두 손으로 쥘 자리: 자루 가운데를 몸 한가운데(어깨 틀의 x = 0)로 옮기고, 대검 방향은 동작 그대로 둔다. 높이도 동작 그대로이되, 너무 높아 손이 닿지 않으면 gripLower까지 내린다.
+        /// 앞뒤는 두 손목이 몸통 앞면보다 gripClear 앞이면서 두 팔이 닿는 범위 안에서, gripForward만큼 앞으로.
+        /// 돌려주는 값은 들어맞음(0 = 손목이 닿지 않거나 몸 앞에 놓일 수 없음, 1 = 여유가 gripFade 이상). hintUp: 팔꿈치를 위로 드는 몫.
+        /// </summary>
+        float GripSolve(out Vector3 rightAt, out Vector3 leftAt, out float hintUp)
+        {
+            rightAt = hand.position; leftAt = gripLHand.position; hintUp = 0f;
+            GripFrame(out var o, out var x, out var y, out var z);
+            Vector3 Local(Vector3 w) { var d = w - o; return new Vector3(Vector3.Dot(d, x), Vector3.Dot(d, y), Vector3.Dot(d, z)); }
+            Vector3 World(Vector3 l) => o + x * l.x + y * l.y + z * l.z;
+            var along = hand.TransformDirection(bladeAxis).normalized;
+            // 자루 가운데에서 오른손목까지(어깨 틀). 왼손목은 그 반대.
+            var half = new Vector3(Vector3.Dot(along, x), Vector3.Dot(along, y), Vector3.Dot(along, z)) * (gripGap * 0.5f);
+            var mid = Local(hand.position) - half;
+            float reachR = (gripRLower.position - gripRUpper.position).magnitude + (hand.position - gripRLower.position).magnitude - gripSlack;
+            float reachL = (gripLLower.position - gripLUpper.position).magnitude + (gripLHand.position - gripLLower.position).magnitude - gripSlack;
+            var shoulderR = Local(gripRUpper.position);
+            var shoulderL = Local(gripLUpper.position);
+            // 머리 위로 높이 들었으면 몸 한가운데에서는 손이 닿지 않는다(내려치기를 다 든 자세: 오른손목이 어깨보다 9.7m 위, 닿는 높이는 8m 남짓).
+            // 두 손목이 앞뒤로 gripFade만큼 여유를 두고 닿는 높이까지 자루를 내리되, gripLower까지만.
+            float capY = mid.y;
+            void Cap(Vector3 off, Vector3 shoulder, float reach)
+            {
+                float h2 = reach * reach - (off.x - shoulder.x) * (off.x - shoulder.x) - gripFade * gripFade;
+                if (h2 > 0f) capY = Mathf.Min(capY, shoulder.y + Mathf.Sqrt(h2) - off.y);
+            }
+            Cap(half, shoulderR, reachR);
+            Cap(-half, shoulderL, reachL);
+            mid.y = Mathf.Max(capY, mid.y - gripLower);
+            float need = float.NegativeInfinity, top = float.PositiveInfinity, reachRoom = float.PositiveInfinity;
+            // 손목(자루 가운데 + off) 하나: 몸통 앞면보다 앞이어야 하고(need), 어깨에서 팔이 닿아야 한다(top). 둘 다 자루 가운데의 z로 적는다.
+            // 앞뒤로 어디에 두어도 닿지 않으면(r2 < 0) top을 그만큼 뒤로 보내, 쥘 몫이 자세에 따라 끊기지 않고 줄게 한다.
+            void Wrist(Vector3 off, Vector3 shoulder, float reach)
+            {
+                float wy = mid.y + off.y;
+                need = Mathf.Max(need, GripFront(off.x, wy) + gripClear - off.z);
+                float r2 = reach * reach - (off.x - shoulder.x) * (off.x - shoulder.x) - (wy - shoulder.y) * (wy - shoulder.y);
+                float ahead = Mathf.Sign(r2) * Mathf.Sqrt(Mathf.Abs(r2));
+                top = Mathf.Min(top, shoulder.z + ahead - off.z);
+                // 그 높이와 옆자리에서 팔이 앞뒤로 움직일 수 있는 폭(반). 0 아래면 어디에 두어도 닿지 않는다.
+                reachRoom = Mathf.Min(reachRoom, ahead);
+            }
+            Wrist(half, shoulderR, reachR);
+            Wrist(-half, shoulderL, reachL);
+            // 여유: 몸통 앞면과 팔이 닿는 끝 사이, 그리고 팔이 닿는 폭. 머리 위처럼 몸통이 없는 높이에서는 팔이 닿는 폭만 본다.
+            float room = Mathf.Min(top - need, reachRoom);
+            GripLast = new Vector4(mid.y, need, top, reachRoom);
+            if (room <= 0f) return 0f;
+            float at = Mathf.Lerp(Mathf.Clamp(mid.z, need, top), top, gripForward);
+            var c = new Vector3(0f, mid.y, at);
+            rightAt = World(c + half);
+            leftAt = World(c - half);
+            hintUp = Mathf.Clamp((mid.y - 2f) / 6f, -0.6f, 0.8f);
+            return Mathf.Clamp01(room / gripFade);
+        }
+
+        void GripFrame(out Vector3 o, out Vector3 x, out Vector3 y, out Vector3 z)
+        {
+            var m = gripChest.localToWorldMatrix;
+            o = m.MultiplyPoint3x4(gripOrigin);
+            x = m.MultiplyVector(gripX).normalized;
+            y = m.MultiplyVector(gripY).normalized;
+            z = m.MultiplyVector(gripZ).normalized;
+        }
+
+        /// <summary>어깨 틀의 (x, y) 둘레 ±1칸에서 몸통이 가장 앞으로 나온 z. 몸통이 없으면 -무한.</summary>
+        float GripFront(float px, float py)
+        {
+            int cx = Mathf.FloorToInt(px - GripLowX), cy = Mathf.FloorToInt(py - GripLowY);
+            float best = float.NegativeInfinity;
+            for (int i = cx - 1; i <= cx + 1; i++)
+                for (int j = cy - 1; j <= cy + 1; j++)
+                    if (i >= 0 && i < GripCellsX && j >= 0 && j < GripCellsY) best = Mathf.Max(best, gripFrontZ[i, j]);
+            return best;
+        }
+
+        /// <summary>어깨 틀의 점 p(굵기 반 r)가 몸통 기둥 안으로 들어간 깊이(m). 둘레 ±1칸의 가장 앞과 가장 뒤 사이면 들어간 것.</summary>
+        float GripDepth(Vector3 p, float r)
+        {
+            int cx = Mathf.FloorToInt(p.x - GripLowX), cy = Mathf.FloorToInt(p.y - GripLowY);
+            float front = float.NegativeInfinity, back = float.PositiveInfinity;
+            for (int i = cx - 1; i <= cx + 1; i++)
+                for (int j = cy - 1; j <= cy + 1; j++)
+                    if (i >= 0 && i < GripCellsX && j >= 0 && j < GripCellsY && gripFrontZ[i, j] > float.NegativeInfinity)
+                    {
+                        front = Mathf.Max(front, gripFrontZ[i, j]);
+                        back = Mathf.Min(back, gripBackZ[i, j]);
+                    }
+            if (front == float.NegativeInfinity) return 0f;
+            return Mathf.Max(0f, Mathf.Min(front + r - p.z, p.z - (back - r)));
+        }
+
+        /// <summary>지금 뼈 자리에서 두 팔(위팔 끝쪽, 팔꿈치, 아래팔 둘, 손목)과 왼팔뚝의 포(셋)가 몸통 기둥 안으로 들어간 깊이(m)를 점마다 depth에 적는다.</summary>
+        void GripInside(float[] depth)
+        {
+            GripFrame(out var o, out var x, out var y, out var z);
+            Vector3 Local(Vector3 w) { var d = w - o; return new Vector3(Vector3.Dot(d, x), Vector3.Dot(d, y), Vector3.Dot(d, z)); }
+            int n = 0;
+            void Arm(Transform upper, Transform lower, Transform wrist)
+            {
+                Vector3 s = upper.position, e = lower.position, w = wrist.position;
+                depth[n++] = GripDepth(Local(Vector3.Lerp(s, e, 0.6f)), gripArmRadius);
+                depth[n++] = GripDepth(Local(e), gripArmRadius);
+                depth[n++] = GripDepth(Local(Vector3.Lerp(e, w, 0.35f)), gripArmRadius);
+                depth[n++] = GripDepth(Local(Vector3.Lerp(e, w, 0.7f)), gripArmRadius);
+                depth[n++] = GripDepth(Local(w), gripArmRadius);
+            }
+            Arm(gripRUpper, gripRLower, hand);
+            Arm(gripLUpper, gripLLower, gripLHand);
+            // 포는 왼팔뚝에 달려 있을 때만(막 전환에서 떨쳐 낸 뒤에는 뺀다).
+            bool cannonOn = gripCannon != null && gripCannon.gameObject.activeInHierarchy && gripCannon.IsChildOf(gripLLower);
+            for (int k = -1; k <= 1; k++)
+                depth[n++] = cannonOn ? GripDepth(Local(gripCannon.TransformPoint(gripCannonCenter + gripCannonAxis * k)), gripCannonRadius) : 0f;
+        }
+
+        /// <summary>두 손 쥐기에 쓰는 뼈를 찾고, 몸통 기둥과 포의 크기를 한 번 잰다. 몸통은 피부의 바인드 자세(모델의 처음 자세)에서 잰다: 동작과 상관없이 같은 값.</summary>
+        void GripLook()
+        {
+            gripLooked = true;
+            if (animator == null || !animator.isHuman) return;
+            Transform Bone(HumanBodyBones b) => animator.GetBoneTransform(b);
+            gripChest = Bone(HumanBodyBones.UpperChest);
+            if (gripChest == null) gripChest = Bone(HumanBodyBones.Chest);
+            gripLUpper = Bone(HumanBodyBones.LeftUpperArm); gripLLower = Bone(HumanBodyBones.LeftLowerArm); gripLHand = Bone(HumanBodyBones.LeftHand);
+            gripRUpper = Bone(HumanBodyBones.RightUpperArm); gripRLower = Bone(HumanBodyBones.RightLowerArm);
+            var hips = Bone(HumanBodyBones.Hips);
+            if (gripChest == null || gripLUpper == null || gripLLower == null || gripLHand == null || gripRUpper == null || gripRLower == null || hips == null) return;
+            // 가슴 뼈와 두 어깨 관절의 바인드 자리(월드): 그 뼈가 든 피부의 바인드 자세에서. 보스의 몸은 피부 여러 조각이다.
+            var skins = new List<SkinnedMeshRenderer>();
+            foreach (var skin in animator.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                if (skin.enabled && skin.sharedMesh != null) skins.Add(skin);
+            Matrix4x4 chestBind = Matrix4x4.zero;
+            bool haveChest = false, haveLeft = false, haveRight = false;
+            Vector3 left = Vector3.zero, right = Vector3.zero;
+            foreach (var skin in skins)
+            {
+                var bones = skin.bones;
+                var binds = skin.sharedMesh.bindposes;
+                var toWorld = skin.transform.localToWorldMatrix;
+                for (int i = 0; i < bones.Length && i < binds.Length; i++)
+                {
+                    if (bones[i] == gripChest && !haveChest) { chestBind = toWorld * binds[i].inverse; haveChest = true; }
+                    if (bones[i] == gripLUpper && !haveLeft) { left = (toWorld * binds[i].inverse).MultiplyPoint3x4(Vector3.zero); haveLeft = true; }
+                    if (bones[i] == gripRUpper && !haveRight) { right = (toWorld * binds[i].inverse).MultiplyPoint3x4(Vector3.zero); haveRight = true; }
+                }
+            }
+            if (!haveChest) return;
+            // 바인드 자세의 가슴 뼈 기준으로 지금 자리를 옮긴다(피부에 없는 뼈, 뼈에 붙은 메시).
+            var nowToBind = chestBind * gripChest.worldToLocalMatrix;
+            if (!haveLeft) left = nowToBind.MultiplyPoint3x4(gripLUpper.position);
+            if (!haveRight) right = nowToBind.MultiplyPoint3x4(gripRUpper.position);
+            var origin = (left + right) * 0.5f;
+            var x = Vector3.ProjectOnPlane(right - left, Vector3.up).normalized;
+            var y = Vector3.up;
+            var z = Vector3.Cross(x, y);
+            // 가슴 뼈 기준으로 적어 둔다: 상체를 숙이거나 틀면 틀도 같이 돈다.
+            var chestFromWorld = chestBind.inverse;
+            gripOrigin = chestFromWorld.MultiplyPoint3x4(origin);
+            gripX = chestFromWorld.MultiplyVector(x); gripY = chestFromWorld.MultiplyVector(y); gripZ = chestFromWorld.MultiplyVector(z);
+            // 몸통: 골반 아래의 뼈 가운데 어깨(쇄골)부터 팔, 넓적다리부터 다리를 뺀 것. 목과 머리는 넣는다(팔이 머리를 지나가지 않게).
+            Transform Or(Transform first, Transform other) => first != null ? first : other;
+            var cut = new List<Transform> { Or(Bone(HumanBodyBones.LeftShoulder), gripLUpper), Or(Bone(HumanBodyBones.RightShoulder), gripRUpper), Bone(HumanBodyBones.LeftUpperLeg), Bone(HumanBodyBones.RightUpperLeg) };
+            bool Torso(Transform t)
+            {
+                if (t == null || !t.IsChildOf(hips)) return false;
+                foreach (var c in cut) if (c != null && t.IsChildOf(c)) return false;
+                return true;
+            }
+            gripFrontZ = new float[GripCellsX, GripCellsY];
+            gripBackZ = new float[GripCellsX, GripCellsY];
+            for (int i = 0; i < GripCellsX; i++)
+                for (int j = 0; j < GripCellsY; j++) { gripFrontZ[i, j] = float.NegativeInfinity; gripBackZ[i, j] = float.PositiveInfinity; }
+            void Add(Vector3 bindWorld)
+            {
+                var p = bindWorld - origin;
+                int i = Mathf.FloorToInt(Vector3.Dot(p, x) - GripLowX), j = Mathf.FloorToInt(Vector3.Dot(p, y) - GripLowY);
+                if (i < 0 || i >= GripCellsX || j < 0 || j >= GripCellsY) return;
+                float pz = Vector3.Dot(p, z);
+                gripFrontZ[i, j] = Mathf.Max(gripFrontZ[i, j], pz);
+                gripBackZ[i, j] = Mathf.Min(gripBackZ[i, j], pz);
+            }
+            // 꼭짓점만 넣으면 넓은 장갑판(꼭짓점이 몇 개뿐인 큰 삼각형) 자리가 비어 팔이 그 칸으로 지나간다. 삼각형 면 위의 점까지 0.7m 간격으로 넣는다.
+            void Fill(Vector3[] at, bool[] keep, int[] tris)
+            {
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    if (!keep[a] || !keep[b] || !keep[c]) continue;
+                    Vector3 pa = at[a], pb = at[b], pc = at[c];
+                    float edge = Mathf.Max((pb - pa).magnitude, (pc - pb).magnitude, (pa - pc).magnitude);
+                    int n = Mathf.Clamp(Mathf.CeilToInt(edge / 0.7f), 1, 40);
+                    for (int i = 0; i <= n; i++)
+                        for (int j = 0; i + j <= n; j++)
+                            Add(pa + (pb - pa) * (i / (float)n) + (pc - pa) * (j / (float)n));
+                }
+            }
+            foreach (var skin in skins)
+            {
+                var mesh = skin.sharedMesh;
+                if (!mesh.isReadable) continue;
+                var bones = skin.bones;
+                var toWorld = skin.transform.localToWorldMatrix;
+                var verts = mesh.vertices;
+                var weights = mesh.boneWeights;
+                var at = new Vector3[verts.Length];
+                var keep = new bool[verts.Length];
+                bool whole = weights.Length != verts.Length && Torso(skin.rootBone);
+                var torso = new bool[bones.Length];
+                for (int b = 0; b < bones.Length; b++) torso[b] = Torso(bones[b]);
+                for (int v = 0; v < verts.Length; v++)
+                {
+                    // 뼈 무게가 없는 피부는 뿌리 뼈 하나를 따른다.
+                    int b = v < weights.Length ? weights[v].boneIndex0 : -1;
+                    keep[v] = whole || (b >= 0 && b < torso.Length && torso[b]);
+                    if (keep[v]) { at[v] = toWorld.MultiplyPoint3x4(verts[v]); Add(at[v]); }
+                }
+                Fill(at, keep, mesh.triangles);
+            }
+            foreach (var filter in animator.GetComponentsInChildren<MeshFilter>(false))
+            {
+                var r = filter.GetComponent<MeshRenderer>();
+                if (r == null || !r.enabled || filter.sharedMesh == null || !filter.sharedMesh.isReadable || !Torso(filter.transform)) continue;
+                var toBind = nowToBind * filter.transform.localToWorldMatrix;
+                var verts = filter.sharedMesh.vertices;
+                var at = new Vector3[verts.Length];
+                var keep = new bool[verts.Length];
+                for (int v = 0; v < verts.Length; v++) { at[v] = toBind.MultiplyPoint3x4(verts[v]); keep[v] = true; Add(at[v]); }
+                Fill(at, keep, filter.sharedMesh.triangles);
+            }
+            // 왼팔뚝의 포: 자리 좌표에서 메시들의 범위. 가장 긴 축을 따라 세 점, 굵기는 둘째로 긴 쪽의 반.
+            foreach (var t in animator.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") gripCannon = t;
+            if (gripCannon != null)
+            {
+                var bounds = new Bounds();
+                bool any = false;
+                foreach (var filter in gripCannon.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (filter.sharedMesh == null) continue;
+                    var mb = filter.sharedMesh.bounds;
+                    var toMount = gripCannon.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var corner = toMount.MultiplyPoint3x4(mb.center + Vector3.Scale(mb.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1)));
+                        if (!any) { bounds = new Bounds(corner, Vector3.zero); any = true; } else bounds.Encapsulate(corner);
+                    }
+                }
+                if (any)
+                {
+                    var e = bounds.extents;
+                    int longest = e.x >= e.y && e.x >= e.z ? 0 : e.y >= e.z ? 1 : 2;
+                    gripCannonCenter = bounds.center;
+                    gripCannonAxis = Vector3.zero; gripCannonAxis[longest] = e[longest];
+                    float a = longest == 0 ? e.y : e.x, b2 = longest == 2 ? e.y : e.z;
+                    gripCannonRadius = Mathf.Max(a, b2);
+                }
+                else gripCannon = null;
+            }
+            gripReady = true;
+        }
+
+        /// <summary>
+        /// a(위팔) → b(아래팔) → c(손목)를 돌려 c를 target에 놓는다. 팔꿈치는 동작이 굽힌 축(경첩)으로만 접고 편다. 닿지 않으면 그쪽으로 다 편다.
+        /// 그다음 팔 전체를 어깨→target 축으로 돌려 팔꿈치가 hint 쪽을 보게 한다(twist 몫만큼. 손목 자리는 그대로).
+        /// </summary>
+        static void Reach(Transform a, Transform b, Transform c, Vector3 target, Vector3 hint, float twist)
         {
             Vector3 pa = a.position, pb = b.position, pc = c.position;
             float ab = (pb - pa).magnitude, bc = (pc - pb).magnitude;
             if (ab < 1e-4f || bc < 1e-4f) return;
-            var toTarget = target - pa;
-            float reach = Mathf.Clamp(toTarget.magnitude, Mathf.Abs(ab - bc) + 1e-3f, ab + bc - 1e-3f);
-            var dir = toTarget.sqrMagnitude > 1e-8f ? toTarget.normalized : (pc - pa).normalized;
-            // 지금 팔꿈치가 굽은 쪽(어깨→손목 선에서 팔꿈치 쪽). 팔이 곧게 펴져 있으면 아래팔의 굽는 축으로 정한다.
-            var bend = (pb - pa) - Vector3.Project(pb - pa, pc - pa);
-            bend -= Vector3.Project(bend, dir);
-            if (bend.sqrMagnitude < 1e-6f) bend = Vector3.Cross(dir, b.right).sqrMagnitude > 1e-6f ? Vector3.Cross(dir, b.right) : Vector3.Cross(dir, Vector3.up);
-            bend.Normalize();
-            float cosA = Mathf.Clamp((ab * ab + reach * reach - bc * bc) / (2f * ab * reach), -1f, 1f);
-            float sinA = Mathf.Sqrt(1f - cosA * cosA);
-            var elbow = pa + (dir * cosA + bend * sinA) * ab;
-            a.rotation = Quaternion.FromToRotation(pb - pa, elbow - pa) * a.rotation;
-            pb = b.position; pc = c.position;
-            b.rotation = Quaternion.FromToRotation(pc - pb, pa + dir * reach - pb) * b.rotation;
+            float want = Mathf.Clamp((target - pa).magnitude, Mathf.Abs(ab - bc) + 1e-3f, ab + bc - 1e-3f);
+            // 1) 팔꿈치를 경첩대로 접거나 편다(경첩 축은 지금 굽은 면에 수직. 곧게 펴져 있으면 hint 쪽으로 접는 면).
+            var hinge = Vector3.Cross(pb - pa, pc - pb);
+            if (hinge.sqrMagnitude < 1e-6f) hinge = Vector3.Cross(pb - pa, hint);
+            if (hinge.sqrMagnitude > 1e-8f)
+            {
+                hinge.Normalize();
+                float now = Vector3.Angle(pa - pb, pc - pb);
+                float goal = Mathf.Acos(Mathf.Clamp((ab * ab + bc * bc - want * want) / (2f * ab * bc), -1f, 1f)) * Mathf.Rad2Deg;
+                b.rotation = Quaternion.AngleAxis(now - goal, hinge) * b.rotation;
+            }
+            // 2) 어깨에서 팔 전체를 target 쪽으로.
+            a.rotation = Quaternion.FromToRotation(c.position - pa, target - pa) * a.rotation;
+            // 3) 어깨→target 축으로 팔 전체를 돌려 팔꿈치가 hint 쪽을 보게.
+            var axis = target - pa;
+            if (twist > 0f && axis.sqrMagnitude > 1e-6f)
+            {
+                var elbow = Vector3.ProjectOnPlane(b.position - pa, axis);
+                var toward = Vector3.ProjectOnPlane(hint, axis);
+                if (elbow.sqrMagnitude > 1e-6f && toward.sqrMagnitude > 1e-6f)
+                {
+                    // 팔꿈치가 hint의 거의 반대쪽이면 도는 방향이 장마다 뒤집혀 팔이 튄다. 135도부터 180도까지 도는 몫을 0으로 줄인다.
+                    float angle = Vector3.SignedAngle(elbow, toward, axis);
+                    float keep = Mathf.Clamp01((180f - Mathf.Abs(angle)) / 45f);
+                    a.rotation = Quaternion.AngleAxis(angle * twist * keep, axis) * a.rotation;
+                }
+            }
         }
 
         // ── 움직임 기록(개발 빌드·에디터 전용) ──
