@@ -13,6 +13,7 @@ namespace Anseong.EditorTools
     /// 등장 영상의 장면별 기준 사진을 맵 위에서 찍는다(팀원의 스토리보드 구도대로, 보스와 로봇이 자세를 잡은 채로).
     /// 무엇을 어디서 찍을지는 글 파일 한 줄에 하나씩 적는다. 코드를 다시 컴파일하지 않고 구도와 자세를 고칠 수 있다.
     ///   boss X Z 방향 동작이름 지점(0~1) [띄울 높이]   보스를 세우고 동작의 한 순간을 입힌다.  boss off 는 숨김
+    ///   walk 동작이름 지점                              보스 자세를 바꾸되 땅을 딛은 발은 앞 사진의 자리에 둔다(연속 사진에서 발이 밀리지 않게). 지점은 1을 넘어도 된다
     ///   robot X Z 방향                               우리 로봇을 세운다.                      robot off 는 숨김
     ///   cockpit on|off                               조종석 틀과 계기를 로봇 눈 자리에 놓는다(조종석 안에서 찍을 때)
     ///   hall intact|blown                            벽돌 건물을 터지기 전 / 터진 뒤 모습으로
@@ -196,6 +197,16 @@ namespace Anseong.EditorTools
             File.Delete(onBlack); File.Delete(onWhite);
         }
 
+        /// <summary>보스의 두 발 가운데 더 낮은 것(땅을 딛고 있는 발).</summary>
+        static HumanBodyBones LowerFoot(Transform bossRoot)
+        {
+            var animator = bossRoot.GetComponentInChildren<Animator>();
+            return animator.GetBoneTransform(HumanBodyBones.LeftFoot).position.y <= animator.GetBoneTransform(HumanBodyBones.RightFoot).position.y
+                ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot;
+        }
+
+        static Vector3 FootAt(Transform bossRoot, HumanBodyBones foot) => bossRoot.GetComponentInChildren<Animator>().GetBoneTransform(foot).position;
+
         public static void CaptureStoryboard()
         {
             try
@@ -238,6 +249,9 @@ namespace Anseong.EditorTools
                 int taken = 0, shotW = 1920, shotH = 1080;
                 bool matte = false;
                 var hidden = new List<Renderer>();
+                // walk 줄이 쓰는 것: 앞 보스 자세의 동작과 시점, 땅을 딛고 있는 발과 그 발의 자리.
+                string walkClip = null; float walkTime = 0f;
+                var walkFoot = HumanBodyBones.LeftFoot; var walkAnchor = Vector3.zero;
                 var log = new List<string>();
                 foreach (var raw in File.ReadAllLines(shots))
                 {
@@ -254,7 +268,47 @@ namespace Anseong.EditorTools
                             if (w.Length > 6) boss.GetComponentInChildren<Animator>().transform.position += Vector3.up * F(w[6]);
                             PlaceBossSword(boss);
                             log.Add($"boss {w[4]} @ {w[5]} posed={posed}");
+                            walkClip = w[4]; walkTime = F(w[5]);
+                            walkFoot = LowerFoot(boss); walkAnchor = FootAt(boss, walkFoot);
                             break;
+                        case "walk":
+                        {
+                            // 보스를 그 동작의 그 순간으로 바꾸되, 앞 사진에서 땅을 딛고 있던 발이 그 자리에 그대로 있게 보스를 옮긴다.
+                            // 같은 동작에서 시간이 앞으로 가면 그 사이를 잘게 나눠 걸음을 이어 간다(딛는 발이 바뀌면 새로 디딘 발을 붙잡는다).
+                            // 지점은 1을 넘어도 된다(1.35는 두 번째 걸음 주기의 0.35). 방향은 앞 줄의 것을 쓴다.
+                            string clip = w[1]; float to = F(w[2]);
+                            string file = BossMotionImport.Folder + clip + ".fbx";
+                            void Hold()
+                            {
+                                var now = FootAt(boss, walkFoot);
+                                boss.position += new Vector3(walkAnchor.x - now.x, 0f, walkAnchor.z - now.z);
+                            }
+                            if (clip == walkClip && to > walkTime)
+                            {
+                                int steps = Mathf.CeilToInt((to - walkTime) * 90f);
+                                for (int i = 1; i <= steps; i++)
+                                {
+                                    float at = Mathf.Lerp(walkTime, to, i / (float)steps);
+                                    PoseBoss(boss, file, at - Mathf.Floor(at));
+                                    Hold();
+                                    // 더 낮은 발이 바뀌면(다른 발이 땅에 닿으면) 그 발을 붙잡는다.
+                                    var lower = LowerFoot(boss);
+                                    if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); }
+                                }
+                            }
+                            else
+                            {
+                                // 다른 동작으로 넘어갈 때는 딛고 있던 발을 그대로 두고 새 자세를 입힌다.
+                                PoseBoss(boss, file, to - Mathf.Floor(to));
+                                Hold();
+                                var lower = LowerFoot(boss);
+                                if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); }
+                            }
+                            PlaceBossSword(boss);
+                            walkClip = clip; walkTime = to;
+                            log.Add($"walk {clip} @ {to:F2} -> boss ({boss.position.x:F1}, {boss.position.z:F1}), 딛은 발 {walkFoot} ({walkAnchor.x:F1}, {walkAnchor.z:F1})");
+                            break;
+                        }
                         case "robot":
                             if (w[1] == "off") { mech.gameObject.SetActive(false); break; }
                             mech.gameObject.SetActive(true);
