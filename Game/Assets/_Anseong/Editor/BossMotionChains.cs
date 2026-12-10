@@ -86,6 +86,7 @@ namespace Anseong.EditorTools
                             hold = Mathf.Max(0f, held - beat.ready) * length,
                             strike = Mathf.Max(0f, beat.hit - held) * length,
                             recover = Mathf.Max(0f, Mathf.Max(beat.hit, beat.end) - beat.hit) * length,
+                            side = beat.side,
                         });
                     }
                 }

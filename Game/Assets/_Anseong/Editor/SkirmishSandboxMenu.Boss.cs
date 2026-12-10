@@ -553,6 +553,14 @@ namespace Anseong.EditorTools
             motion.chains = BossMotionChains.Load(Clip);
             // 틈 밖에서 맞았을 때: 대검을 가슴 높이로 가로로 들어 받는다(GS_blocking_1, 끝 자세에서 날이 옆으로 눕는다. 측정값으로 확인).
             motion.block = Clip("GS_blocking_1");
+            // 줄의 시작 자세(2026-12-10, 기획 5절: 시작 자세로 어느 줄인지 알아본다). 줄을 고른 뒤 첫 일격을 들기 전 서 있는 동안 튼다(BossMotion.Stance).
+            // 하단(방패 깨기) = MS_stance_low: 대검을 넘겨 오른쪽 뒤 땅에 끝을 내려놓고 다리를 넓게 벌려 낮게 앉는다(0.225에 자세가 잡히고 0.60까지 그대로, 출처-Meshy.md).
+            // 상단(난무) = AC_stance_high: 대검을 머리 위로 크게 한 바퀴 돌리고 오른 어깨 위로 높이 세운다(0.50에 가장 높이, 출처-AICloud.md). 포효는 넣지 않는다(12-05 선우).
+            // 몸을 틂(쓸어 마무리)은 동작이 아직 없다(서 있기).
+            if (Clip("MS_stance_low") != null)
+                motion.stanceLow = new BossMotion.Move { clip = Clip("MS_stance_low"), ready = 0.225f, holdUntil = 0.60f, holdSpeed = 1f };
+            if (Clip("AC_stance_high") != null)
+                motion.stanceHigh = new BossMotion.Move { clip = Clip("AC_stance_high"), ready = 0.50f, holdUntil = 0.55f, holdSpeed = 0.3f };
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
             // 그때까지는 의뢰서가 정한 재료를 그대로, 의뢰서와 같은 공격에 쓴다(팀원이 만드는 것은 바꾸지 않는다, 2026-12-05 선우).
             // 막는 쪽은 이 동작들에서 칼이 들어오는 쪽에 맞춘다(GruntDuel.IncomingSide).
@@ -568,9 +576,12 @@ namespace Anseong.EditorTools
             motion.swing = Clip("AN_swing") != null
                 ? new BossMotion.Move { clip = Clip("AN_swing"), ready = 0.403f, hit = 0.548f }
                 : new BossMotion.Move { clip = Clip("GS_slash_1"), ready = 0.44f, hit = 0.53f };
-            // 반대쪽 가로 베기 = GS_slash_3(AN_swing2): 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
-            // 팀원 것이 오기 전에는 회전 베기와 같은 동작이다(회전 베기의 재료는 GS_high_spin_attack_1 → AN_spin).
-            motion.backhand = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
+            // 반대쪽 가로 베기 = AN_swing2(75장, 팀원 B, 2026-12-10): 두 손으로 천천히 준비해(39번, 0.514) 한 손으로 로봇의 오른쪽에서 들어온다
+            // (49번, 0.649: 칼끝이 로봇 자리 앞 24m의 오른쪽을 지난다. Logs/b-blade.txt). 앞 가운데에 왔을 때는 칼끝이 앞 14m까지만 나온다.
+            // 없으면 재료 GS_slash_3: 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
+            motion.backhand = Clip("AN_swing2") != null
+                ? new BossMotion.Move { clip = Clip("AN_swing2"), ready = 0.514f, hit = 0.649f }
+                : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
             // 돌아서며 가로 베기(모아 돌진의 끝, 의뢰서에 없음) = GS_slash_4의 앞 토막: 몸을 틀어 든 자세(0.28)에서 한 바퀴 돌며 로봇의 오른쪽에서 수평으로(0.44). 뒤의 내리찍기는 쓰지 않는다.
             motion.turnCut = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
             // 낮은 자세 베기 = GS_slash_5: 낮춘 자세에서 대검을 아래로 끌어 모았다가(0.2) 아래에서 비스듬히 올려 벤다(0.36에 칼끝이 앞 39m, 높이 37m. 로봇의 왼쪽에서 들어온다).
@@ -621,9 +632,15 @@ namespace Anseong.EditorTools
             motion.kick = Clip("AN_kick") != null
                 ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.403f }
                 : new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
-            // 회전 베기: 대검을 높이 들었다가(0.15) 왼쪽 끝(0.45)에서 오른쪽 끝(0.55)까지 넓게 쓸어 낸다(GS_slash_3, 제자리 동작).
+            // 회전 베기 = AN_spin(64장, 팀원 B, 2026-12-10): 대검을 든 채 서 있다가(19번까지, 0.286) 한 바퀴 돌아 칼끝이 앞 34m를 높이 23으로
+            // 로봇의 왼쪽에서 가로지른다(59번, 0.921). 도는 동안(19~52번, 1.1초)을 회전 베기의 멈춤(sweepHold 1.1초)에 제 빠르기로 틀고(holdSpeed 1),
+            // 마지막 휘두름(52~59번)을 내려치는 시간에 튼다. 내려치는 시간(0.3초)에 한 바퀴를 몰아 틀면 세 배 넘게 빨리 돈다.
+            // 벤 자세로 끝나 서 있기로 섞여 돌아간다. 패턴 5의 셋째는 ST_5 속 같은 동작을 쓰고, 이것은 난무의 끝이 회전 베기로 갈릴 때 나온다.
+            // 없으면: 대검을 높이 들었다가(0.15) 왼쪽 끝(0.45)에서 오른쪽 끝(0.55)까지 넓게 쓸어 낸다(GS_slash_3, 제자리 동작).
             // 몸을 한 바퀴 돌리는 GS_high_spin_attack_1 은 가운데 토막만 쓰면 넘어가는 순간 몸통이 130도쯤 홱 돌았다(기록: 초당 2950도). 쓰지 않는다.
-            motion.sweep = new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.55f };
+            motion.sweep = Clip("AN_spin") != null
+                ? new BossMotion.Move { clip = Clip("AN_spin"), ready = 0.286f, holdUntil = 0.810f, holdSpeed = 1f, hit = 0.921f }
+                : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.55f };
             // 뛰어 내려찍기: 0.30에 발이 뜨고 0.55에 칼끝이 가장 빠르다(내려앉으며 벤다).
             motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
             // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
@@ -652,6 +669,13 @@ namespace Anseong.EditorTools
             // 0.25~0.6에 반동으로 포구가 들리고 엉덩이가 2m 물러났다가, 0.85에 다시 수평으로 겨눈다. 그 뒤는 팔을 내린다.
             motion.cannon = new BossMotion.Move { clip = Clip("MS_cannon_fire"), start = 0f, ready = 0.2f, hit = 0.2f };
             motion.recoilFrom = 0.25f; motion.recoilUntil = 0.85f;
+            // 모아 쏘기 = MS_cannon_charged3(Meshy, 4초, 2026-12-10 연결): 왼팔을 앞으로 곧게 겨누고(0.15) 모으는 동안 0.25까지 붙들다가,
+            // 쏜 순간(0.275)부터 큰 반동으로 팔이 머리 위까지 튀어 오르고 몸이 뒤로 틀린 뒤(0.45~0.55) 다시 앞을 겨눈다(0.70). 출처-Meshy.md의 잰 값.
+            if (Clip("MS_cannon_charged3") != null)
+            {
+                motion.chargedCannon = new BossMotion.Move { clip = Clip("MS_cannon_charged3"), start = 0f, ready = 0.15f, holdUntil = 0.25f, holdSpeed = 0.15f, hit = 0.27f };
+                motion.chargedRecoilFrom = 0.275f; motion.chargedRecoilUntil = 0.70f;
+            }
             // 아래 셋은 받은 묶음에서 고른 동작이다(2026-12-01). 지점은 장면 사진만 보고 잡은 첫 값이라 움직이는 것을 보고 고쳐야 한다.
             // 속임 베기: 대검을 두 손으로 몸 앞에 세우고 버틴다. 베는 순간부터는 그쪽의 베기 동작으로 넘어가므로 닿는 지점은 쓰지 않는다.
             motion.feint = new BossMotion.Move { clip = Clip("GS_power_up_1"), ready = 0.25f, hit = 0.25f, holdUntil = 0.65f, holdSpeed = 0.4f };
@@ -1319,7 +1343,9 @@ namespace Anseong.EditorTools
                         string lineGuard = System.Environment.GetEnvironmentVariable("BOSS_GUARD");
                         if (!open && (lineGuard == "guard" || lineGuard == "parry")) surveyMode = lineGuard == "guard" ? "막기" : "쳐내기";
                         int patterns = session.BossPatterns;
-                        Until(st => st.gruntStep == GruntStep.Rise || st.gruntAiming, name + " 첫 예고");
+                        // 환경 변수 BOSS_STRIP_STANCE=1: 줄을 고른 직후(시작 자세를 잡는 동안)부터 찍는다. 없으면 첫 예고부터.
+                        if (System.Environment.GetEnvironmentVariable("BOSS_STRIP_STANCE") != "1")
+                            Until(st => st.gruntStep == GruntStep.Rise || st.gruntAiming, name + " 첫 예고");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0;
                         for (int tick = 0; tick < 1700; tick++)

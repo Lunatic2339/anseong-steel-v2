@@ -36,6 +36,8 @@ namespace Anseong.Skirmish
             public string file;
             public int beat;
             public float start, ready, holdUntil, hit, end;
+            /// <summary>오는 방향 칸에 "로봇 왼쪽"이 있으면 1, "로봇 오른쪽"이면 2, 없으면 0(공격 종류의 규칙대로). 팀원이 적은 "왼쪽·오른쪽"은 기준이 섞여 있어 읽지 않는다.</summary>
+            public byte side;
         }
 
         /// <summary>파일 이름(ST_3.fbx, ST_3, st3)에서 줄 번호를 읽는다. 줄 파일이 아니면 None.</summary>
@@ -57,6 +59,8 @@ namespace Anseong.Skirmish
             var head = table[0];
             int Col(string name) { for (int i = 0; i < head.Count; i++) if (head[i].Trim().TrimStart('﻿') == name) return i; return -1; }
             int file = Col("파일"), beat = Col("몇째 일격"), start = Col("들기 시작"), ready = Col("다 든 순간"), hit = Col("닿는 순간"), end = Col("거두기 끝");
+            int from = -1;
+            for (int i = 0; i < head.Count; i++) if (head[i].Trim().StartsWith("오는 방향")) { from = i; break; }
             if (file < 0 || beat < 0 || ready < 0 || hit < 0) return rows;
             string Cell(List<string> r, int i) => i >= 0 && i < r.Count ? r[i] : "";
             for (int i = 1; i < table.Count; i++)
@@ -73,13 +77,14 @@ namespace Anseong.Skirmish
                     start = startAt, ready = readyAt, holdUntil = holdAt > readyAt ? holdAt : -1f,
                     // 닿는 순간을 범위로 적었으면 그 가운데.
                     hit = hitTo > hitFrom ? (hitFrom + hitTo) * 0.5f : hitFrom, end = endAt,
+                    side = (byte)(Cell(r, from).Contains("로봇 왼쪽") ? 1 : Cell(r, from).Contains("로봇 오른쪽") ? 2 : 0),
                 });
             }
             return rows;
         }
 
         /// <summary>
-        /// 줄 파일 하나의 토막들을 만든다. frames는 그 동작의 프레임 수(길이 × 초당 장수). rows는 그 파일의 줄들(몇째 일격 차례가 아니어도 된다).
+        /// 줄 파일 하나의 토막들을 만든다. frames는 그 동작의 길이 × 초당 장수(장이 80개면 79). rows는 그 파일의 줄들(몇째 일격 차례가 아니어도 된다).
         /// 닿는 순간이 빈 일격은 토막을 만들지 않는다(그 일격부터는 낱 동작을 쓴다).
         /// </summary>
         public static BossMotion.Chain Build(BossLine line, AnimationClip clip, float frames, IList<Row> rows)
@@ -90,7 +95,9 @@ namespace Anseong.Skirmish
             var by = new Row?[attacks.Length];
             foreach (var r in rows)
                 if (r.beat >= 1 && r.beat <= attacks.Length) by[r.beat - 1] = r;
-            float F(float frame) => Mathf.Clamp01(frame / frames);
+            // 표의 프레임은 1부터 센다(팀원 표, 첫 장 = 1). 동작 속 시간은 (N - 1) / 초당 장수이고, frames는 길이 × 초당 장수(장 사이 칸의 수)다.
+            // 예전에는 N / frames로 읽어 모든 지점이 한 장씩 늦었다(2026-12-10 고침).
+            float F(float frame) => Mathf.Clamp01((frame - 1f) / frames);
             for (int b = 0; b < attacks.Length; b++)
             {
                 if (by[b] == null || by[b].Value.hit < 0f) break;
@@ -115,6 +122,7 @@ namespace Anseong.Skirmish
                     holdUntil = r.holdUntil >= 0f ? Mathf.Clamp(F(r.holdUntil), ready, hit) : 0f,
                     // 모아 베기는 오래 버틴다: 버티는 구간을 더 천천히 늘여 튼다.
                     holdSpeed = attacks[b] == GruntAttack.BigSlam ? 0.25f : 0.4f,
+                    side = r.side,
                 };
             }
             return chain;

@@ -475,7 +475,8 @@ namespace Anseong.Skirmish
                             case GruntAttack.Rush: state = st.gruntRed ? "모아 돌진\n옆으로 걸어라" : "모아 돌진\n맞춰 쳐내라"; break;
                             case GruntAttack.Quake: state = "땅 울림\n방패로 버텨라"; break;
                             case GruntAttack.Throw: state = "던진다\n벗어나거나 쳐라"; break;
-                            default: state = GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left ? "왼쪽\n막아라" : "오른쪽\n막아라"; break;
+                            // 쪽은 보스가 정한 막는 쪽(줄 파일의 일격은 동작에 맞춘 쪽, GruntDuel.Side).
+                            default: state = st.gruntSide == Pilot.PilotSide.Left ? "왼쪽\n막아라" : "오른쪽\n막아라"; break;
                         }
                         stateColor = danger; break;
                     case GruntStep.Stagger: case GruntStep.Frozen: state = "빈틈\n쳐라"; stateColor = strike; break;
@@ -519,7 +520,7 @@ namespace Anseong.Skirmish
                 sideBar.enabled = telegraph;
                 if (telegraph)
                 {
-                    bool fromLeft = feint ? feintLeft : GruntDuel.IncomingSide(st.gruntAttack) == Pilot.PilotSide.Left;
+                    bool fromLeft = feint ? feintLeft : st.gruntSide == Pilot.PilotSide.Left;
                     sideBar.rectTransform.anchoredPosition = new Vector2(fromLeft ? -470f : 470f, 0f);
                     sideBar.color = danger;
                 }

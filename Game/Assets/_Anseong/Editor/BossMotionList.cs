@@ -97,7 +97,8 @@ namespace Anseong.EditorTools
             return "";
         }
 
-        static string Frame(AnimationClip clip, float at) => $"{Mathf.RoundToInt(at * clip.length * clip.frameRate)}({at:0.###})";
+        // 프레임은 팀원 표처럼 1부터 센다(첫 장 = 1, 시간 = (번호 - 1) / 초당 장수).
+        static string Frame(AnimationClip clip, float at) => $"{Mathf.RoundToInt(at * clip.length * clip.frameRate) + 1}({at:0.###})";
 
         static string Points(BossMotion.Move m)
         {
@@ -154,7 +155,7 @@ namespace Anseong.EditorTools
             sb.AppendLine();
             sb.AppendLine("> 손으로 고치지 않는다. 보스 장면을 만들 때마다 `Editor/BossMotionList.cs`가 꽂힌 동작을 읽어 다시 쓴다(따로 만들 때: `-executeMethod Anseong.EditorTools.BossMotionList.Run`).");
             sb.AppendLine("> 무엇을 어디에 쓸지 정하는 곳은 `Editor/SkirmishSandboxMenu.Boss.cs`의 `Motion()`, 패턴 파일의 일격 자리는 동작 폴더의 `프레임-표.csv`다. 기획상의 전체 목록과 할 일은 `docs/동작-목록-보스.md`.");
-            sb.AppendLine("> 지점은 `프레임(비율)`. 프레임은 그 동작 파일의 장 번호(초당 장수 × 시간)다.");
+            sb.AppendLine("> 지점은 `프레임(비율)`. 프레임은 팀원 프레임 표처럼 1부터 센 장 번호다(시간 = (번호 - 1) / 초당 장수).");
             sb.AppendLine();
 
             var used = new HashSet<AnimationClip>();
@@ -254,6 +255,13 @@ namespace Anseong.EditorTools
                 if (p == null || p.clip == null) continue;
                 used.Add(p.clip);
                 sb.AppendLine($"| 쳐내짐(튕겨 나가는 쪽 오른쪽 {p.toward.x:0}, 위 {p.toward.y:0}) | `{p.clip.name}` {Frame(p.clip, p.from)}~{Frame(p.clip, p.end)} | {Source(p.clip.name)} | {p.clip.length:0.00}초 |");
+            }
+            // 줄의 시작 자세(하단 = 방패 깨기, 상단 = 난무, 몸을 틂 = 쓸어 마무리).
+            foreach (var (slot, m) in new[] { ("시작 자세: 하단(패턴 4)", motion.stanceLow), ("시작 자세: 상단(패턴 6)", motion.stanceHigh), ("시작 자세: 몸을 틂(패턴 5)", motion.stanceTwist) })
+            {
+                if (m == null || m.clip == null) { sb.AppendLine($"| {slot} | 없음(서 있기) | | |"); continue; }
+                used.Add(m.clip);
+                sb.AppendLine($"| {slot} | `{m.clip.name}` 자세 {Frame(m.clip, m.ready)}, 버팀 끝 {Frame(m.clip, Mathf.Max(m.ready, m.holdUntil))} | {Source(m.clip.name)} | {m.clip.length:0.00}초 |");
             }
             sb.AppendLine();
 

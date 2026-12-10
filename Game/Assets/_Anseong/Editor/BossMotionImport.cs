@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -44,12 +45,86 @@ namespace Anseong.EditorTools
             }
         }
 
+        const string BossModel = "Assets/_Anseong/Art/BossMecha/BossMecha.fbx";
+
+        /// <summary>
+        /// 보스 모델 자체의 뼈대(thigh_stretch_l_057 같은 이름, 145개)로 내보낸 동작인가. 팀원 B의 결과(2026-12-10)가 그렇다.
+        /// 이 뼈대는 Unity가 사람형 뼈를 스스로 찾지 못해(LeftUpperLeg 없음) 보스 모델의 연결을 그대로 빌려 와야 한다.
+        /// Mixamo·Meshy 뼈대로 내보낸 것은 지금처럼 스스로 찾는다.
+        /// </summary>
+        static bool UsesBossRig(string path)
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(path);
+                return Contains(bytes, "thigh_stretch_l_057") && !Contains(bytes, "mixamorig");
+            }
+            catch (IOException) { return false; }
+        }
+
+        static readonly System.Reflection.FieldInfo ParentName = typeof(SkeletonBone).GetField("parentName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+
+        static SkeletonBone Bone(string name, string parent, Vector3 position, Quaternion rotation, Vector3 scale)
+        {
+            object bone = new SkeletonBone { name = name, position = position, rotation = rotation, scale = scale };
+            ParentName?.SetValue(bone, parent);
+            return (SkeletonBone)bone;
+        }
+
+        /// <summary>
+        /// 보스 모델의 사람형 연결을 이 파일에 맞춘 것. 뼈 이름과 사람형 연결, _rootJoint 아래 뼈의 기준 자세는 보스 모델 것 그대로 쓰고,
+        /// 그 위(보스 모델에서는 BossMecha → … → Object_4 → _rootJoint)는 이 파일처럼 맨 위(파일 이름) → _rootJoint로 바꾼다.
+        /// _rootJoint의 자리와 방향은 보스 모델의 맨 위에서 본 값이다(같은 뼈대라 몸이 서 있는 방향이 같다).
+        /// </summary>
+        static bool BossHuman(string fileRoot, out HumanDescription human)
+        {
+            human = default;
+            var avatar = AssetDatabase.LoadAllAssetsAtPath(BossModel).OfType<Avatar>().FirstOrDefault();
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(BossModel);
+            if (avatar == null || !avatar.isHuman || model == null) return false;
+            var rootJoint = model.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "_rootJoint");
+            if (rootJoint == null) return false;
+            var below = new System.Collections.Generic.HashSet<string>(rootJoint.GetComponentsInChildren<Transform>(true).Where(t => t != rootJoint).Select(t => t.name));
+            human = avatar.humanDescription;
+            // 뼈의 기준 자세(skeleton)를 비워 두면 Unity가 연결을 버리고 스스로 찾다가 실패하고(LeftUpperLeg 없음),
+            // _rootJoint 위를 빼면 "_rootJoint가 없다"고 거절한다(2026-12-10). 그래서 맨 위 둘을 이 파일 구조로 새로 적는다.
+            var top = model.transform;
+            var skeleton = new System.Collections.Generic.List<SkeletonBone>
+            {
+                Bone(fileRoot, "", Vector3.zero, Quaternion.identity, Vector3.one),
+                Bone(rootJoint.name, fileRoot, top.InverseTransformPoint(rootJoint.position), Quaternion.Inverse(top.rotation) * rootJoint.rotation,
+                    new Vector3(rootJoint.lossyScale.x / top.lossyScale.x, rootJoint.lossyScale.y / top.lossyScale.y, rootJoint.lossyScale.z / top.lossyScale.z)),
+            };
+            skeleton.AddRange(human.skeleton.Where(b => below.Contains(b.name)));
+            human.skeleton = skeleton.ToArray();
+            return human.human != null && human.human.Length > 0;
+        }
+
+        static bool Contains(byte[] bytes, string text)
+        {
+            var key = System.Text.Encoding.ASCII.GetBytes(text);
+            for (int i = 0; i + key.Length <= bytes.Length; i++)
+            {
+                int k = 0;
+                while (k < key.Length && bytes[i + k] == key[k]) k++;
+                if (k == key.Length) return true;
+            }
+            return false;
+        }
+
         void OnPreprocessModel()
         {
             if (!assetPath.StartsWith(Folder)) return;
             var importer = (ModelImporter)assetImporter;
             importer.animationType = ModelImporterAnimationType.Human;
             importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            if (UsesBossRig(assetPath))
+            {
+                // 보스 모델의 사람형 연결을 그대로 빌린다. "다른 아바타 복사"는 맨 위 마디가 달라서(보스 모델은 _rootJoint 위에 Object_4가 있고,
+                // 동작 파일은 _rootJoint가 맨 위 바로 밑이다) 맞지 않는다고 거절한다. 그래서 _rootJoint 아래의 뼈만 골라 이 파일의 연결로 쓴다.
+                if (BossHuman(Path.GetFileNameWithoutExtension(assetPath), out var human)) importer.humanDescription = human;
+                else Debug.LogWarning($"BOSS_MOTION {assetPath}: 보스 모델 뼈대로 내보낸 동작인데 보스 모델의 사람형 연결({BossModel})을 찾지 못했다.");
+            }
             importer.materialImportMode = ModelImporterMaterialImportMode.None;
             importer.importAnimation = true;
         }

@@ -177,6 +177,7 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("다 든 뒤 든 채 버티는 구간.")] public float hold;
         [Min(0f), Tooltip("버팀이 끝난 뒤 닿는 순간까지.")] public float strike;
         [Min(0f), Tooltip("닿는 순간부터 이 일격의 토막 끝까지(다음 일격을 드는 움직임이 시작하는 곳. 마지막 일격은 서 있기).")] public float recover;
+        [Tooltip("막아야 하는 쪽을 줄 파일의 동작에 맞춘다. 0 = 공격 종류의 규칙대로(IncomingSide), 1 = 왼쪽, 2 = 오른쪽.")] public byte side;
     }
 
     public enum PunchResult : byte
@@ -608,7 +609,10 @@ namespace Anseong.Skirmish
         /// <summary>로봇이 지금 옆으로 비켜 있는 거리. 교전 규칙이 매 틱 넣는다(돌진 판정에 쓴다).</summary>
         public float Dodge;
         /// <summary>지금 공격을 막아야 하는 쪽(속임 베기는 숨겨진 답). 큰 내려베기는 어느 쪽이든 된다.</summary>
-        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : Attack == GruntAttack.BigSlam ? PilotSide.Left : IncomingSide(Attack);
+        public PilotSide Side => Attack == GruntAttack.Feint ? feintSide : chainSide == 1 ? PilotSide.Left : chainSide == 2 ? PilotSide.Right
+            : Attack == GruntAttack.BigSlam ? PilotSide.Left : IncomingSide(Attack);
+        /// <summary>줄 파일의 일격이 막아야 하는 쪽을 동작에 맞춘 것(<see cref="ChainBeatTime.side"/>). 0이면 공격 종류의 규칙대로.</summary>
+        byte chainSide;
         /// <summary>예고하는 중(팔을 올림, 멈춤, 내려침).</summary>
         public bool Telegraphing => Step == GruntStep.Rise || Step == GruntStep.Hold || Step == GruntStep.Strike;
         /// <summary>P2가 보고 말해 줘야 하는 예고 중. 이 동안에는 자폭 드론을 띄우지 않는다.</summary>
@@ -895,11 +899,13 @@ namespace Anseong.Skirmish
         /// <summary>
         /// 일격이 로봇의 어느 쪽으로 오는가(막는 쪽). 막는 쪽을 동작에 맞춘다(2026-12-05 선우). 동작은 팀원이 의뢰서대로 만드는 것을 그대로 쓴다.
         /// 보스는 대검을 오른손에 쥐어서 앞손으로 휘두르는 베기는 보스의 오른쪽 = 로봇의 왼쪽에서 들어온다(Logs/motion-blade-all.txt의 칼끝 x로 잼).
-        /// 왼쪽: 가로 베기(AN_swing ← GS_slash_1), 낮은 자세 베기(AN_low ← GS_slash_5), 미끄러져 베기(GS_slide_attack_1).
+        /// 왼쪽: 가로 베기(AN_swing ← GS_slash_1), 낮은 자세 베기(AN_low ← GS_slash_5), 미끄러져 베기(GS_slide_attack_1),
+        /// 회전 베기(AN_spin ← GS_high_spin_attack_1. 한 바퀴 돌아 앞을 낮게 가로지를 때 보스의 오른쪽에서 왼쪽으로 간다. 2026-12-10 팀원 B 것으로 바꾸며 오른쪽에서 고침).
         /// 오른쪽: 반대쪽 가로 베기(AN_swing2 ← GS_slash_3), 돌아서며 가로 베기(GS_slash_4 앞 토막),
         /// 내려치기(AN_slam ← GS_attack_1. 거의 정수리에서 내려온다. 좌우 베기(줄 1)에서 가로 베기와 다른 쪽이어야 해서 오른쪽).
+        /// 줄 파일의 일격은 프레임 표에서 쪽을 따로 정할 수 있다(<see cref="ChainBeatTime.side"/>, <see cref="Side"/>).
         /// </summary>
-        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Swing || attack == GruntAttack.LowCut || attack == GruntAttack.Slide ? PilotSide.Left : PilotSide.Right;
+        public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Swing || attack == GruntAttack.LowCut || attack == GruntAttack.Slide || attack == GruntAttack.Sweep ? PilotSide.Left : PilotSide.Right;
 
         /// <summary>이 상태에서 주먹이 들어가는 비율. 0이면 닿지 않거나 튕긴다.</summary>
         public float PunchMultiplier()
@@ -1997,12 +2003,14 @@ namespace Anseong.Skirmish
                 holdFor = hold + (rise + hold) * Mathf.Max(0f, longer - 1f);
                 strikeFor = Mathf.Max(0.05f, beatTime.strike / speed);
                 chainRecover = Mathf.Max(0.05f, beatTime.recover / speed) * Tempo;
+                chainSide = beatTime.side;
                 phaseScale = Tempo;
                 Enter(GruntStep.Rise, rise * Tempo);
             }
             else
             {
                 chainRecover = -1f;
+                chainSide = 0;
                 Enter(GruntStep.Rise, Settings.riseSeconds * phaseScale);
             }
             Emit(GruntEventKind.TelegraphStarted);

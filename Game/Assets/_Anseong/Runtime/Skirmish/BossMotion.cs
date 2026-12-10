@@ -63,6 +63,13 @@ namespace Anseong.Skirmish
         public AnimationClip walk, walkBack, stagger, death;
         [Tooltip("틈 밖에서 맞았을 때 대검으로 막아 내는 동작(끝 자세에서 멈춘다).")] public AnimationClip block;
 
+        [Header("줄의 시작 자세 (기획 5절: 시작 자세로 어느 줄인지 알아본다)")]
+        [Tooltip("하단(방패 깨기), 상단(난무), 몸을 틂(쓸어 마무리). 줄을 고른 뒤 첫 일격을 들기 전, 서 있는 동안 튼다. " +
+                 "처음부터 ready까지 제 빠르기로 자세를 잡고, holdUntil까지 holdSpeed로 이어 튼 뒤 그 자리에 머문다. 비어 있으면 서 있기.")]
+        public Move stanceLow = new Move(), stanceHigh = new Move(), stanceTwist = new Move();
+        float stanceTime;
+        AnimationClip stanceClip;
+
         [Header("자세 무너짐 (대검을 짚고 무릎 꿇기 → 버티기 → 일어서기)")]
         public AnimationClip kneel, kneelHold, kneelRise;
         [Min(0.05f), Tooltip("무릎 꿇기와 일어서기를 트는 빠르기(1 = 원래 빠르기). 몸이 커서 사람보다 느리다.")] public float kneelSpeed = 0.6f, kneelRiseSpeed = 0.6f;
@@ -723,6 +730,7 @@ namespace Anseong.Skirmish
             [Range(0f, 1f), Tooltip("토막이 끝나는 자리. 다음 일격의 start와 같다. 마지막 일격은 줄 파일의 끝(서 있기).")] public float end = 1f;
             [Range(0f, 1f), Tooltip("든 채 버티는 구간의 끝(줄 파일 속 '…'의 멈춤, 모아 베기의 버팀). ready 이하면 버티는 동안 한 자세로 멈춰 있다.")] public float holdUntil;
             [Range(0.05f, 1f)] public float holdSpeed = 0.4f;
+            [Tooltip("막아야 하는 쪽을 이 동작에 맞춘다(프레임 표의 오는 방향에 '로봇 왼쪽'·'로봇 오른쪽'). 0 = 공격 종류의 규칙대로, 1 = 왼쪽, 2 = 오른쪽.")] public byte side;
         }
 
         /// <summary>줄 파일 하나(팀원이 낱 동작을 이어 만든 ST_n). 일격 사이에 서 있기로 돌아가지 않는다.</summary>
@@ -817,6 +825,10 @@ namespace Anseong.Skirmish
         public Move cannon = new Move();
         [Range(0f, 1f)] public float recoilFrom = 0.25f, recoilUntil = 0.85f;
         [Min(0.1f), Tooltip("반동을 트는 빠르기(1 = 원래 빠르기). 모아 쏜 것은 이보다 느리게 튼다.")] public float recoilSpeed = 1.3f;
+        [Tooltip("모아 쏘기 전용 동작(비면 한 발과 같은 동작). 겨누고(start → ready), 모으는 동안 holdUntil까지 holdSpeed로 이어 틀고, 쏜 순간부터 큰 반동(chargedRecoilFrom → chargedRecoilUntil).")]
+        public Move chargedCannon = new Move();
+        [Range(0f, 1f)] public float chargedRecoilFrom = 0.275f, chargedRecoilUntil = 0.70f;
+        AnimationClip cannonClipNow;
         [Range(0f, 60f), Tooltip("포가 조준선이 가리키는 자리를 향하도록 왼팔 윗마디를 돌려 맞추는 한도(도). 동작이 겨눈 방향에서 이만큼까지만 고친다.")]
         public float aimLimit = 35f;
         [Min(0f), Tooltip("포의 가운데에서 포구까지(m).")] public float cannonHalfLength = 5.5f;
@@ -1117,8 +1129,8 @@ namespace Anseong.Skirmish
                 case GruntAttack.LowCut: return lowCut.Has ? lowCut : swing;
                 case GruntAttack.Backhand: return backhand.Has ? backhand : slam;
                 case GruntAttack.TurnCut: return turnCut.Has ? turnCut : swing;
-                case GruntAttack.Shot:
-                case GruntAttack.ChargedShot: return cannon;
+                case GruntAttack.Shot: return cannon;
+                case GruntAttack.ChargedShot: return chargedCannon.Has ? chargedCannon : cannon;
                 default: return null;
             }
         }
@@ -1130,7 +1142,8 @@ namespace Anseong.Skirmish
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
             var all = new List<AnimationClip> { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip,
-                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed };
+                lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed,
+                stanceLow.clip, stanceHigh.clip, stanceTwist.clip, chargedCannon.clip };
             if (hitStand != null) all.AddRange(hitStand);
             if (parries != null) foreach (var p in parries) if (p != null) all.Add(p.clip);
             if (chains != null) foreach (var c in chains) if (c != null) all.Add(c.clip);
@@ -1321,26 +1334,34 @@ namespace Anseong.Skirmish
             bool cannonUp = !dead && !finale && st.gruntAiming && GruntDuel.IsShot(st.gruntAttack) && cannon.Has;
             if (cannonUp)
             {
-                float length = cannon.clip.length;
-                if (!cannonWasUp)
+                // 모아 쏘기는 전용 동작이 있으면 그것으로(2026-12-10, MS_cannon_charged3). 한 발에서 모아 쏘기로 넘어가면 다시 겨눈다.
+                bool charged = st.gruntAttack == GruntAttack.ChargedShot && chargedCannon.Has;
+                var gun = charged ? chargedCannon : cannon;
+                float length = gun.clip.length;
+                if (!cannonWasUp || gun.clip != cannonClipNow)
                 {
-                    cannonTime = length * cannon.start; cannonRaise = 0f; cannonFired = false; cannonSlot = cannonMain;
+                    cannonTime = length * gun.start; cannonRaise = 0f; cannonFired = false; cannonSlot = charged ? -1 : cannonMain;
                     cannonRaiseSeconds = Mathf.Max(0.4f, (st.gruntImpactIn - s.grunt.strikeSeconds) * 0.6f);
+                    cannonClipNow = gun.clip;
                 }
                 // 쏜 순간(내려치는 단계가 끝남): 반동의 처음으로 간다.
                 if (lastStep == GruntStep.Strike && step != GruntStep.Strike)
                 {
-                    cannonTime = length * recoilFrom; cannonFired = true;
-                    if (cannonAlt >= 0) { cannonSlot = cannonSlot == cannonMain ? cannonAlt : cannonMain; blendOverride = blendShot; }
+                    cannonTime = length * (charged ? chargedRecoilFrom : recoilFrom); cannonFired = true;
+                    if (!charged && cannonAlt >= 0) { cannonSlot = cannonSlot == cannonMain ? cannonAlt : cannonMain; blendOverride = blendShot; }
                 }
                 if (cannonFired)
-                    cannonTime = Mathf.Min(cannonTime + dt * recoilSpeed * (st.gruntAttack == GruntAttack.ChargedShot ? 0.7f : 1f), length * recoilUntil);
+                    cannonTime = charged ? Mathf.Min(cannonTime + dt, length * chargedRecoilUntil)
+                        : Mathf.Min(cannonTime + dt * recoilSpeed * (st.gruntAttack == GruntAttack.ChargedShot ? 0.7f : 1f), length * recoilUntil);
                 else
                 {
                     cannonRaise += dt;
                     float p = Mathf.Clamp01(cannonRaise / cannonRaiseSeconds);
                     p = p * p * (3f - 2f * p);
-                    cannonTime = Mathf.Lerp(length * cannon.start, length * cannon.ready, p);
+                    cannonTime = Mathf.Lerp(length * gun.start, length * gun.ready, p);
+                    // 모으는 동안: 다 겨눈 뒤 holdUntil까지 천천히 이어 튼다(겨눈 채 굳지 않게).
+                    if (p >= 1f && gun.holdUntil > gun.ready)
+                        cannonTime = Mathf.Min(length * gun.ready + (cannonRaise - cannonRaiseSeconds) * gun.holdSpeed, length * gun.holdUntil);
                 }
                 aimAt = st.gruntAim;
             }
@@ -1357,7 +1378,7 @@ namespace Anseong.Skirmish
                 deathTime += dt * deathSpeed;
                 Set(death, deathTime, false);
             }
-            else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannon.clip, cannonTime, false); }
+            else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannonClipNow != null ? cannonClipNow : cannon.clip, cannonTime, false); }
             else if (breaker == BreakerStage.Roar && shed != null && cannonMount != null)
             {
                 // 막 전환: 망가진 포를 왼팔로 떨쳐 내던진다(로봇은 포효하지 않는다, 2026-12-05 선우).
@@ -1613,6 +1634,7 @@ namespace Anseong.Skirmish
                         Set(block, blockTime, false);
                     }
                     else if (step == GruntStep.Idle && FlowChain(st, dt)) { }
+                    else if (step == GruntStep.Idle && Stance(st, dt)) { }
                     else if (!Feet(dt)) Set(idle, loopTime, true);
                     break;
             }
@@ -1671,6 +1693,7 @@ namespace Anseong.Skirmish
             {
                 graph.Evaluate(0f);
                 LockFeet(dt);
+                UnrollArms(dt);
                 GripHands(dt);
                 MeetBlade(dt);
                 HoldNeck();
@@ -1684,6 +1707,24 @@ namespace Anseong.Skirmish
         /// 보스가 움직이고 있으면 그 방향의 발 동작(앞, 뒤, 왼쪽, 오른쪽)을, 발이 땅에서 미끄러지지 않는 빠르기로 튼다.
         /// 움직이지 않으면 false(서 있는 동작을 쓴다).
         /// </summary>
+        /// <summary>
+        /// 줄의 시작 자세(<see cref="GruntDuel.StanceOf"/>): 줄을 고른 뒤 첫 일격을 들기 전(gruntBeat 0) 서 있는 동안 그 자세를 잡는다.
+        /// 걷거나 돌고 있으면 발 동작이 먼저다(false). 자세 동작이 없는 줄(중단)도 false.
+        /// </summary>
+        bool Stance(SkirmishState st, float dt)
+        {
+            var stance = GruntDuel.StanceOf(st.gruntLine);
+            var m = st.gruntBeat != 0 ? null : stance == BossStance.Low ? stanceLow : stance == BossStance.High ? stanceHigh : stance == BossStance.Twist ? stanceTwist : null;
+            var local = Quaternion.Inverse(transform.rotation) * velocity;
+            if (m == null || !m.Has || new Vector2(local.z, local.x).magnitude >= moveThreshold) { stanceTime = 0f; stanceClip = null; return false; }
+            if (stanceClip != m.clip) { stanceClip = m.clip; stanceTime = 0f; }
+            stanceTime += dt;
+            float length = m.clip.length, enter = length * m.ready;
+            float at = stanceTime <= enter ? stanceTime : Mathf.Min(enter + (stanceTime - enter) * m.holdSpeed, length * Mathf.Max(m.ready, m.holdUntil));
+            Set(m.clip, at, false);
+            return true;
+        }
+
         bool Feet(float dt)
         {
             var local = Quaternion.Inverse(transform.rotation) * velocity;
@@ -1788,6 +1829,7 @@ namespace Anseong.Skirmish
         {
             LockFeet(Time.deltaTime);
             // 두 손 쥐기는 칼 맞대기보다 먼저 건다: 맞대기가 상체를 틀면 두 팔과 대검이 함께 돌아 쥔 손이 그대로 남는다.
+            UnrollArms(Time.deltaTime);
             GripHands(Time.deltaTime);
             MeetBlade(Time.deltaTime);
             HoldNeck();
@@ -1821,6 +1863,59 @@ namespace Anseong.Skirmish
         [Min(0.01f), Tooltip("쥘 수 있는 여유(m)가 0에서 이만큼이 될 때까지 한 손에서 두 손으로 넘어간다. 자세가 바뀌며 손이 갑자기 붙거나 떨어지지 않게.")]
         public float gripFade = 1.5f;
 
+        [Header("팔 비틀림 이어 붙이기 (2026-12-10)")]
+        [Tooltip("동작 속 위팔·아래팔이 제 축으로 한 장에 반 바퀴 가까이 도는 것(뼈 방향과 팔꿈치 자리는 그대로)을 이어 붙인다. " +
+                 "팀원 B가 보스 모델 뼈대로 낸 동작(회전 베기, 모아 베기, 패턴 4~6)은 손목 비틀림이 180도를 넘는 장에서 사람형 근육 값이 뒤집혀 " +
+                 "아래팔과 손이 한 틱에 170도씩 돌았다(손의 방향과 자리는 그대로). 뒤집힌 만큼 거꾸로 돌려 두고, armUnrollDecay로 천천히 동작 쪽으로 돌려보낸다.")]
+        public bool armUnroll = true;
+        [Min(100f), Tooltip("제 축으로 이 빠르기(도/초)보다 빨리 돌면 뒤집힌 것으로 본다. 동작 속 아래팔이 실제로 도는 것은 가장 빨라야 초당 1000도 남짓이다.")]
+        public float armUnrollRate = 2500f;
+        [Min(0f), Tooltip("이어 붙인 비틀림을 동작 쪽으로 돌려보내는 빠르기(도/초). 반 바퀴를 0.5초에.")]
+        public float armUnrollDecay = 360f;
+        readonly Quaternion[] unrollPrev = new Quaternion[4];
+        readonly Vector3[] unrollPrevAxis = new Vector3[4];
+        readonly float[] unrollOffset = new float[4];
+        readonly bool[] unrollHas = new bool[4];
+
+        /// <summary>두 팔(위팔, 아래팔)의 비틀림 뒤집힘을 이어 붙인다. 동작이 자세를 쓴 직후, 다른 보정(두 손 쥐기 등)보다 먼저 부른다.</summary>
+        void UnrollArms(float dt)
+        {
+            if (!armUnroll || animator == null || !animator.isHuman || dt <= 0f) return;
+            UnrollArm(0, animator.GetBoneTransform(HumanBodyBones.RightUpperArm), animator.GetBoneTransform(HumanBodyBones.RightLowerArm), animator.GetBoneTransform(HumanBodyBones.RightHand), dt);
+            UnrollArm(2, animator.GetBoneTransform(HumanBodyBones.LeftUpperArm), animator.GetBoneTransform(HumanBodyBones.LeftLowerArm), animator.GetBoneTransform(HumanBodyBones.LeftHand), dt);
+        }
+
+        void UnrollArm(int slot, Transform upper, Transform lower, Transform wrist, float dt)
+        {
+            if (upper == null || lower == null || wrist == null) return;
+            // 동작이 쓴 그대로의 방향(위에서부터 고치면 아래 뼈의 방향이 바뀌므로 먼저 적어 둔다).
+            Quaternion upperAnim = upper.rotation, lowerAnim = lower.rotation, wristAnim = wrist.rotation;
+            float Fix(int i, Transform bone, Quaternion anim, Vector3 axis)
+            {
+                if (axis.sqrMagnitude < 1e-8f) { unrollHas[i] = false; return 0f; }
+                axis.Normalize();
+                if (unrollHas[i] && Vector3.Angle(unrollPrevAxis[i], axis) < 45f)
+                {
+                    // 앞 장의 방향을 이번 뼈 방향으로 맞춘 뒤 남는 것이 제 축으로 돈 만큼이다.
+                    var aligned = Quaternion.FromToRotation(unrollPrevAxis[i], axis) * unrollPrev[i];
+                    (anim * Quaternion.Inverse(aligned)).ToAngleAxis(out float angle, out var around);
+                    if (angle > 180f) angle -= 360f;
+                    float roll = angle * Vector3.Dot(around.normalized, axis);
+                    if (Mathf.Abs(roll) / dt > armUnrollRate) unrollOffset[i] = Mathf.DeltaAngle(0f, unrollOffset[i] - roll);
+                }
+                unrollOffset[i] = Mathf.MoveTowards(unrollOffset[i], 0f, armUnrollDecay * dt);
+                unrollPrev[i] = anim; unrollPrevAxis[i] = axis; unrollHas[i] = true;
+                return unrollOffset[i];
+            }
+            float upperRoll = Fix(slot, upper, upperAnim, lower.position - upper.position);
+            float lowerRoll = Fix(slot + 1, lower, lowerAnim, wrist.position - lower.position);
+            if (Mathf.Abs(upperRoll) < 0.01f && Mathf.Abs(lowerRoll) < 0.01f) return;
+            // 제 축으로만 돌리므로 팔꿈치와 손목의 자리는 그대로다. 아래 뼈들은 동작이 쓴 방향으로 되돌린다.
+            upper.rotation = Quaternion.AngleAxis(upperRoll, (lower.position - upper.position).normalized) * upperAnim;
+            lower.rotation = Quaternion.AngleAxis(lowerRoll, (wrist.position - lower.position).normalized) * lowerAnim;
+            wrist.rotation = wristAnim;
+        }
+
         /// <summary>지금 두 손으로 쥔 몫(0 = 한 손, 1 = 두 손). 확인용.</summary>
         public float GripWeight { get; private set; }
         /// <summary>마지막으로 쥘 자리를 정할 때의 값: 자루 가운데 높이, 몸통 앞면 조건(need), 팔이 닿는 끝(top), 팔이 닿는 폭. 어깨 틀, m. 확인용.</summary>
@@ -1847,7 +1942,7 @@ namespace Anseong.Skirmish
             if (aimWant > 0f || aimWeight > 0.001f) return true;
             var shown = ShownClip;
             if (shown == null) return false;
-            return shown == cannon.clip || shown == hurl.clip || shown == shed || shown == burstHit || shown == roar;
+            return shown == cannon.clip || (chargedCannon.Has && shown == chargedCannon.clip) || shown == hurl.clip || shown == shed || shown == burstHit || shown == roar;
         }
 
         void GripHands(float dt)

@@ -34,11 +34,11 @@ namespace Anseong.Tests
             CollectionAssert.AreEqual(new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam }, chain.beats.Select(b => b.attack).ToArray());
             var b0 = chain.beats[0]; var b1 = chain.beats[1]; var b2 = chain.beats[2];
             Assert.AreEqual(0f, b0.start, 1e-4f, "첫 일격은 파일의 처음(서 있기)에서");
-            Assert.AreEqual(0.2f, b0.ready, 1e-4f);
-            Assert.AreEqual(0.3f, b0.hit, 1e-4f);
-            Assert.AreEqual(0.4f, b0.end, 1e-4f, "경계는 앞 일격이 닿는 순간과 다음 일격을 다 든 순간의 가운데");
+            Assert.AreEqual(0.19f, b0.ready, 1e-4f, "표의 프레임은 1부터: 20번 = (20 - 1) / 100");
+            Assert.AreEqual(0.29f, b0.hit, 1e-4f);
+            Assert.AreEqual(0.39f, b0.end, 1e-4f, "경계는 앞 일격이 닿는 순간과 다음 일격을 다 든 순간의 가운데");
             Assert.AreEqual(b0.end, b1.start, 1e-4f, "토막은 빈틈없이 잇닿는다");
-            Assert.AreEqual(0.7f, b1.end, 1e-4f);
+            Assert.AreEqual(0.69f, b1.end, 1e-4f);
             Assert.AreEqual(b1.end, b2.start, 1e-4f);
             Assert.AreEqual(1f, b2.end, 1e-4f, "마지막 일격은 파일의 끝(서 있기)까지");
         }
@@ -51,11 +51,11 @@ namespace Anseong.Tests
                 + "ST_4.fbx,방패 깨기,2,200,50,60,70,,,,,\n"
                 + "ST_4.fbx,방패 깨기,3,200,,100~140 (버티는 구간),160,190,,,,\n";
             var chain = BossChainTable.Build(BossLine.ShieldBreak, null, 200f, BossChainTable.Read(csv));
-            Assert.AreEqual(0.025f, chain.beats[0].start, 1e-4f, "들기 시작을 적었으면 그 자리");
-            Assert.AreEqual(0.25f, chain.beats[0].end, 1e-4f, "다음 일격의 들기 시작이 이 일격의 끝");
-            Assert.AreEqual(0.5f, chain.beats[2].ready, 1e-4f);
-            Assert.AreEqual(0.7f, chain.beats[2].holdUntil, 1e-4f);
-            Assert.AreEqual(0.95f, chain.beats[2].end, 1e-4f, "거두기 끝을 적었으면 그 자리");
+            Assert.AreEqual(0.02f, chain.beats[0].start, 1e-4f, "들기 시작을 적었으면 그 자리");
+            Assert.AreEqual(0.245f, chain.beats[0].end, 1e-4f, "다음 일격의 들기 시작이 이 일격의 끝");
+            Assert.AreEqual(0.495f, chain.beats[2].ready, 1e-4f);
+            Assert.AreEqual(0.695f, chain.beats[2].holdUntil, 1e-4f);
+            Assert.AreEqual(0.945f, chain.beats[2].end, 1e-4f, "거두기 끝을 적었으면 그 자리");
             Assert.AreEqual(GruntAttack.BigSlam, chain.beats[2].attack);
             Assert.Less(chain.beats[2].holdSpeed, chain.beats[0].holdSpeed, "모아 베기는 버티는 구간을 더 천천히 늘여 튼다");
         }

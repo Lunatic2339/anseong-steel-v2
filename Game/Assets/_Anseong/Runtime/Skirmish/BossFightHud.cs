@@ -870,10 +870,10 @@ namespace Anseong.Skirmish
             // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 조종석 기둥의 빛줄이 붉게 맥동한다.
             // 1막에서만 보여 준다: 1막은 가르치는 막, 2막은 시험하는 막이다(기획 문서 7절). 2막에서는 보스의 몸짓을 보고 막는다.
             bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
-            // 쪽은 규칙(GruntDuel.IncomingSide)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽).
+            // 쪽은 보스가 정한 막는 쪽(GruntDuel.Side)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽). 줄 파일의 일격은 동작에 맞춘 쪽.
             bool cut = st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing;
-            bool guardLeft = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Left;
-            bool guardRight = telegraph && cut && GruntDuel.IncomingSide(st.gruntAttack) == Anseong.Pilot.PilotSide.Right;
+            bool guardLeft = telegraph && cut && st.gruntSide == Anseong.Pilot.PilotSide.Left;
+            bool guardRight = telegraph && cut && st.gruntSide == Anseong.Pilot.PilotSide.Right;
 
             // 특별한 공격의 표시: P1의 돌진(양쪽 기둥이 노랗게 + 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
             bool winding = boss && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
