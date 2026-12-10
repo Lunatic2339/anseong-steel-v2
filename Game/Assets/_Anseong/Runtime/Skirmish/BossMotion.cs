@@ -1207,10 +1207,21 @@ namespace Anseong.Skirmish
             {
                 armLayers = AnimationLayerMixerPlayable.Create(graph, 2);
                 graph.Connect(mixer, 0, armLayers, 0);
-                freeArmPlayer = AnimationClipPlayable.Create(graph, freeArm);
-                freeArmPlayer.SetSpeed(0);
-                freeArmPlayer.SetApplyFootIK(false);
-                graph.Connect(freeArmPlayer, 0, armLayers, 1);
+                // 빌린 왼팔: 대기, 앞으로 내밂, 가슴 옆으로 접음, 엉덩이 뒤로 당김을 섞는다(무게는 박자의 단계로, CounterArm).
+                var poses = new[] { freeArm, armReach.clip, armTuck.clip, armPull.clip };
+                armPoseMixer = AnimationMixerPlayable.Create(graph, poses.Length);
+                armPosePlayers = new AnimationClipPlayable[poses.Length];
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    var p = AnimationClipPlayable.Create(graph, poses[i] != null ? poses[i] : freeArm);
+                    p.SetSpeed(0);
+                    p.SetApplyFootIK(false);
+                    graph.Connect(p, 0, armPoseMixer, i);
+                    armPoseMixer.SetInputWeight(i, i == 0 ? 1f : 0f);
+                    armPosePlayers[i] = p;
+                }
+                armReachW = armTuckW = armPullW = armStrikeHeld = 0f;
+                graph.Connect(armPoseMixer, 0, armLayers, 1);
                 armLayers.SetInputWeight(0, 1f);
                 armLayers.SetInputWeight(1, 0f);
                 var leftArm = new AvatarMask();
@@ -1737,7 +1748,8 @@ namespace Anseong.Skirmish
                 freeArmWeight = Mathf.MoveTowards(freeArmWeight, free ? 1f : 0f, Application.isPlaying || BlendOutsidePlay ? dt / freeArmBlend : 1f);
                 armLayers.SetInputWeight(1, freeArmWeight * freeArmWeight * (3f - 2f * freeArmWeight));
                 float from = freeArm.length * freeArmFrom, to = freeArm.length * Mathf.Max(freeArmFrom, freeArmTo);
-                freeArmPlayer.SetTime(to - from > 0.01f ? from + Mathf.PingPong(loopTime, to - from) : from);
+                armPosePlayers[0].SetTime(to - from > 0.01f ? from + Mathf.PingPong(loopTime, to - from) : from);
+                CounterArm(step, move, st.gruntAttack, dt);
             }
             if (!Application.isPlaying)
             {
@@ -1899,9 +1911,83 @@ namespace Anseong.Skirmish
         [Tooltip("켜면 대검은 오른손만 쥐고(두 손 쥐기를 하지 않는다), 왼팔은 동작 파일 대신 freeArm 동작의 왼팔(옆으로 편하게 늘어뜨린 팔)을 튼다. 근접 동작 파일들은 원본이 두 손으로 쥐는 Mixamo 대검 동작이라 그대로 두면 왼손이 자루 근처를 맴돈다. 왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포 떨쳐 내기, 포 과부하, 포효)을 할 때와 막 전환, 마무리, 쓰러질 때는 동작 그대로.")]
         public bool freeLeftArm;
         [Tooltip("왼팔을 빌려 올 동작. 자세를 짓지 않고 있는 동작의 왼팔만 덮어 튼다.")] public AnimationClip freeArm;
-        [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 이 사이를 오가고, 둘이 같으면 그 자세에 둔다. GS_idle_5의 33장(0.142)은 왼손이 옆에서 엉덩이보다 3m쯤 앞에 있고 팔꿈치를 20도 굽힌 자세다. 33~177장을 오가던 첫 판은 그 절반(41~65장, 137~169장)에서 왼손이 엉덩이보다 4~6m 뒤로 가서, 대기할 때 팔이 뒤로 빠져 보였다(2026-12-10 선우).")]
-        public float freeArmFrom = 0.142f, freeArmTo = 0.142f;
+        [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 이 사이를 오가고, 둘이 같으면 그 자세에 둔다. MS_pommel의 10장(0.15)은 팔꿈치를 80도쯤 굽혀 손이 허리 앞에 있고 포구가 앞을 약간 아래로 보는 자세다. " +
+                 "GS_idle_5의 33장(팔꿈치 19도, 포구가 바로 아래)에 두었던 판은 처음부터 끝까지 팔이 축 늘어져 보였다(2026-12-11 선우). 33~177장을 오가던 첫 판은 왼손이 엉덩이보다 4~6m 뒤로 갔다(2026-12-10 선우).")]
+        public float freeArmFrom = 0.15f, freeArmTo = 0.15f;
         [Min(0.01f), Tooltip("왼팔이 원본과 빌린 팔 사이를 오가는 데 걸리는 시간(초).")] public float freeArmBlend = 0.4f;
+
+        /// <summary>한 손 판의 왼팔이 박자의 한 단계에서 빌려 오는 자세.</summary>
+        [Serializable]
+        public class ArmPose
+        {
+            [Tooltip("왼팔을 빌려 올 동작.")] public AnimationClip clip;
+            [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 그 단계가 나아가는 만큼 from에서 to로 튼다.")] public float from, to;
+            [Range(0f, 1f), Tooltip("얼마나 그 자세로 가는가(1 = 다, 나머지는 대기 자세). 포가 무거우니 사람보다 덜.")] public float weight = 1f;
+            public bool Has => clip != null;
+        }
+
+        /// <summary>일격이 나갈 때 왼팔이 하는 일.</summary>
+        public enum ArmCounter : byte { None, Reach, Tuck, Pull }
+
+        [Tooltip("한 손 판의 왼팔을 박자마다 검과 반대로 움직인다(2026-12-11 선우와 정함). 한 손으로 검을 쓸 때 다른 팔은 늘어뜨리지 않고 균형을 잡는다: " +
+                 "검을 들거나 뒤로 뺄 때는 앞으로 내밀고(armReach), 가로 베기가 나갈 때는 칼이 지나갈 가슴 앞을 비켜 가슴 옆으로 접어 당기고(armTuck), " +
+                 "내려치기·반대쪽 가로 베기·찌르기가 나갈 때는 엉덩이 옆·뒤로 당겨 내리고(armPull), 거두는 동안 대기 자세(freeArm)로 돌아온다. 자세는 짓지 않고 있는 동작의 왼팔을 빌린다.")]
+        public bool armCounter = true;
+        [Tooltip("검을 들거나 뒤로 뺄 때, 발차기 때 왼팔을 앞으로 내미는 자세.")] public ArmPose armReach = new ArmPose();
+        [Tooltip("가로 베기가 나갈 때 가슴 옆으로 접어 당기는 자세.")] public ArmPose armTuck = new ArmPose();
+        [Tooltip("내려치기, 반대쪽 가로 베기, 찌르기가 나갈 때 엉덩이 옆·뒤로 당겨 내리는 자세.")] public ArmPose armPull = new ArmPose();
+        [Range(0f, 1f), Tooltip("검을 드는 동안 앞으로 내미는 정도(armReach의 몇 할). 발차기는 다 내민다.")] public float armWindup = 0.5f;
+        [Min(0.1f), Tooltip("왼팔 자세의 무게가 바뀌는 가장 큰 빠르기(1/초). 줄 파일이 다음 토막으로 건너뛸 때 팔이 튀지 않게.")] public float armPoseRate = 6f;
+        AnimationMixerPlayable armPoseMixer;
+        AnimationClipPlayable[] armPosePlayers;
+        float armReachW, armTuckW, armPullW, armStrikeHeld, armStrikeAtHeld;
+        /// <summary>그 틱에 빌린 자세의 무게(내밂, 접음, 당김). 찍기 도구가 적는다.</summary>
+        public float ArmReachWeight => armReachW;
+        public float ArmTuckWeight => armTuckW;
+        public float ArmPullWeight => armPullW;
+
+        /// <summary>일격이 나갈 때 왼팔이 하는 일. 앞손으로 크게 휘두르는 가로 베기(로봇의 왼쪽에서 오는 것)는 접고, 위에서 내려오거나 반대쪽에서 오거나 찌르는 것은 당기고, 발차기는 내민다.</summary>
+        public static ArmCounter CounterOf(GruntAttack attack)
+        {
+            switch (attack)
+            {
+                case GruntAttack.Swing: case GruntAttack.Sweep: case GruntAttack.Slide: case GruntAttack.LowCut: case GruntAttack.Feint:
+                    return ArmCounter.Tuck;
+                case GruntAttack.Slam: case GruntAttack.BigSlam: case GruntAttack.JumpSlam: case GruntAttack.Thrust: case GruntAttack.Rush:
+                case GruntAttack.Backhand: case GruntAttack.TurnCut:
+                    return ArmCounter.Pull;
+                case GruntAttack.Kick:
+                    return ArmCounter.Reach;
+                default:
+                    return ArmCounter.None;
+            }
+        }
+
+        /// <summary>
+        /// 일격의 토막 안 자리(u, 동작 길이에 대한 비율)에서 왼팔의 단계: 드는 동안(start → ready) 앞으로 내밀어 가고(windup), 든 채 버티는 동안은 그대로,
+        /// 나가는 동안(strikeFrom → hit) 내민 팔을 거두며 접거나 당기고(strike), 거두는 동안(hit → end) 대기 자세로 풀린다. 넘어가는 양은 천천히 시작해서 천천히 끝난다.
+        /// windupProgress, strikeProgress는 빌린 구간을 어디까지 틀지(0~1).
+        /// </summary>
+        public static void CounterPhase(float u, float start, float ready, float strikeFrom, float hit, float end,
+            out float windup, out float strike, out float windupProgress, out float strikeProgress)
+        {
+            windup = strike = windupProgress = strikeProgress = 0f;
+            strikeFrom = Mathf.Clamp(strikeFrom, ready, hit);
+            if (u < start) return;
+            if (u < ready) { windup = windupProgress = Smooth01((u - start) / Mathf.Max(1e-4f, ready - start)); return; }
+            windupProgress = 1f;
+            if (u < strikeFrom) { windup = 1f; return; }
+            if (u < hit)
+            {
+                float p = Smooth01((u - strikeFrom) / Mathf.Max(1e-4f, hit - strikeFrom));
+                windup = 1f - p; strike = strikeProgress = p;
+                return;
+            }
+            strikeProgress = 1f;
+            strike = 1f - Smooth01((u - hit) / Mathf.Max(1e-4f, end - hit));
+        }
+
+        static float Smooth01(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
         [Tooltip("빌린 왼팔에 관성을 준다(선우: 총 있는 손이 자연스러운 반동으로). 자세를 짓지 않는다: 어깨에 매달린 위팔이 몸통이 돌거나 어깨가 흔들릴 때 조금 늦게 따라가고, 한 번 넘쳤다가 동작의 자리로 돌아온다(용수철과 마찰).")]
         public bool armSway = true;
         [Min(0.1f), Tooltip("되돌아오는 세기(1/초²). 클수록 빨리 따라간다. 50이면 한 번 흔들리는 데 0.9초쯤.")] public float armSwayStiffness = 50f;
@@ -1916,7 +2002,6 @@ namespace Anseong.Skirmish
         public float ArmSwayCarryPush { get; private set; }
         public float ArmSwayTargetTurn { get; private set; }
         AnimationLayerMixerPlayable armLayers;
-        AnimationClipPlayable freeArmPlayer;
         bool hasFreeArm;
         float freeArmWeight;
         [Min(0f), Tooltip("오른손에서 자루 끝 쪽으로 왼손까지의 거리(m). 동작 파일에서 잰 두 손 사이(날 방향으로 2.9m, 키 35m 기준).")]
@@ -2012,6 +2097,97 @@ namespace Anseong.Skirmish
         // 이번 장의 쥘 자리(GripAllowed가 정하고 GripPut이 쓴다).
         Vector3 gripRightAt, gripLeftAt;
         float gripHintUp;
+
+        /// <summary>
+        /// 한 손 판의 왼팔(2026-12-11): 보이는 동작의 시간으로 박자의 단계를 보고 빌린 자세(내밂, 접음, 당김)의 무게를 정한다.
+        /// 방패에 막혀 온 길로 되돌아가는 동안은 동작의 시간이 거꾸로 가므로 거두는 시간으로 푼다(되감듯 팔이 다시 앞으로 나오지 않게).
+        /// 그 위에 관성(SwayArm)이 붙는다: 팔이 빨리 접히거나 멈출 때 늦게 따라가고 한 번 넘친다.
+        /// </summary>
+        void CounterArm(GruntStep step, Move move, GruntAttack attack, float dt)
+        {
+            float reach = 0f, tuck = 0f, pull = 0f;
+            var clip = ShownClip;
+            if (armCounter && clip != null && current >= 0 && current < times.Length
+                && CounterBeat(clip, times[current] / Mathf.Max(0.01f, clip.length), step, move, attack, out var kind, out float windup, out float strike, out float windupAt, out float strikeAt))
+            {
+                // 방패에 막혀 되돌아가거나(거두는 단계) 쳐내져 튕겨날 때(같은 동작을 거꾸로 트는 휘청임)는 동작의 시간이 거꾸로 간다.
+                bool bounced = strikeClip == clip && ((step == GruntStep.Recover && strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f) || step == GruntStep.Stagger);
+                if (bounced)
+                {
+                    float back = step == GruntStep.Stagger ? staggerTime / Mathf.Max(0.05f, staggerTotal) : recoverTime / Mathf.Max(0.05f, recoverTotal);
+                    windup = 0f;
+                    strike = armStrikeHeld * (1f - Smooth01(back));
+                    strikeAt = armStrikeAtHeld;
+                }
+                else { armStrikeHeld = strike; armStrikeAtHeld = strikeAt; }
+                if (kind == ArmCounter.Reach)
+                {
+                    reach = (windup * armWindup + strike) * armReach.weight;
+                    armReachAt = Mathf.Max(windupAt, strikeAt);
+                }
+                else
+                {
+                    reach = windup * armWindup * armReach.weight;
+                    if (windup > 0f) armReachAt = windupAt;
+                    if (kind == ArmCounter.Tuck) { tuck = strike * armTuck.weight; armTuckAt = strikeAt; }
+                    else { pull = strike * armPull.weight; armPullAt = strikeAt; }
+                }
+            }
+            float rate = Application.isPlaying || BlendOutsidePlay ? armPoseRate * dt : 1f;
+            armReachW = Mathf.MoveTowards(armReachW, armReach.Has ? reach : 0f, rate);
+            armTuckW = Mathf.MoveTowards(armTuckW, armTuck.Has ? tuck : 0f, rate);
+            armPullW = Mathf.MoveTowards(armPullW, armPull.Has ? pull : 0f, rate);
+            float sum = armReachW + armTuckW + armPullW, k = sum > 1f ? 1f / sum : 1f;
+            armPoseMixer.SetInputWeight(0, Mathf.Max(0f, 1f - sum * k));
+            armPoseMixer.SetInputWeight(1, armReachW * k);
+            armPoseMixer.SetInputWeight(2, armTuckW * k);
+            armPoseMixer.SetInputWeight(3, armPullW * k);
+            // 빌린 구간은 그 단계가 나아간 만큼 튼다. 단계가 없을 때(서 있기)는 마지막 자리에 둔 채 무게만 빠진다(자세가 한 틱에 튀지 않게).
+            if (armReach.Has) armPosePlayers[1].SetTime(armReach.clip.length * Mathf.Lerp(armReach.from, armReach.to, armReachAt));
+            if (armTuck.Has) armPosePlayers[2].SetTime(armTuck.clip.length * Mathf.Lerp(armTuck.from, armTuck.to, armTuckAt));
+            if (armPull.Has) armPosePlayers[3].SetTime(armPull.clip.length * Mathf.Lerp(armPull.from, armPull.to, armPullAt));
+        }
+
+        float armReachAt, armTuckAt, armPullAt;
+
+        /// <summary>
+        /// 보이는 동작(clip)의 자리 u가 어느 일격의 토막인지와 그 단계. 줄 파일이면 u가 든 일격(그 일격의 공격), 낱 동작이면 지금 공격.
+        /// 내려치는 단계에서는 실제로 내려치기 시작한 자리(strikeFrom)부터 센다. 왼팔이 할 일이 없는 공격이면 false.
+        /// </summary>
+        bool CounterBeat(AnimationClip clip, float u, GruntStep step, Move move, GruntAttack attack,
+            out ArmCounter kind, out float windup, out float strike, out float windupAt, out float strikeAt)
+        {
+            kind = ArmCounter.None; windup = strike = windupAt = strikeAt = 0f;
+            float start = 0f, ready = 0f, hold = 0f, hit = 0f, end = 1f;
+            GruntAttack beatAttack = attack;
+            bool found = false, chainClip = false;
+            if (chains != null)
+                for (int c = 0; c < chains.Length && !found && !chainClip; c++)
+                {
+                    var ch = chains[c];
+                    if (ch == null || ch.clip != clip || ch.beats == null) continue;
+                    chainClip = true;
+                    for (int b = 0; b < ch.beats.Length; b++)
+                    {
+                        var beat = ch.beats[b];
+                        if (beat == null || u < beat.start - 0.002f || (u >= beat.end && b < ch.beats.Length - 1)) continue;
+                        start = beat.start; ready = beat.ready; hold = beat.holdUntil; hit = beat.hit; end = Mathf.Max(beat.hit, beat.end);
+                        beatAttack = beat.attack; found = true;
+                        break;
+                    }
+                }
+            if (!found && !chainClip && move != null && move.Has && move.clip == clip)
+            {
+                start = move.start; ready = move.ready; hold = move.holdUntil; hit = move.hit; end = Mathf.Max(move.hit, move.end);
+                found = true;
+            }
+            if (!found) return false;
+            kind = CounterOf(beatAttack);
+            if (kind == ArmCounter.None) return false;
+            float strikeStart = step == GruntStep.Strike && strikeClip == clip ? strikeFrom : Mathf.Max(ready, hold);
+            CounterPhase(u, start, ready, strikeStart, hit, end, out windup, out strike, out windupAt, out strikeAt);
+            return true;
+        }
 
         /// <summary>왼팔이 대검이 아닌 다른 일을 하는 동작인가(그동안은 두 손으로 쥐지 않는다).</summary>
         bool LeftArmBusy()

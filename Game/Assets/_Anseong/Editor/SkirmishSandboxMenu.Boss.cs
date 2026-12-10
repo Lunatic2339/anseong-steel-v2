@@ -660,9 +660,18 @@ namespace Anseong.EditorTools
                 motion.rushCharge = new BossMotion.Move { clip = Clip("GS_crouching_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             // 헛침(2026-12-10, 기획 9절) = MS_ground_strike의 뒤쪽: 대검이 땅에 박힌 자리(0.35)에서 가장 깊이 주저앉고(0.56),
             // 버티며 당기다가(0.65부터) 뽑아 일어선다(0.95). 회전 베기·뛰어 내려찍기를 헛쳐 열린 틈 동안 튼다(BossMotion.whiffStuck).
-            // 한 손(2026-12-10 선우: 기본틀은 한 손으로): 대검은 오른손만 쥐고, 왼팔은 GS_idle_5의 33장 자세(옆에 늘어뜨림)를 빌려 관성으로 흔든다.
+            // 한 손(2026-12-10 선우: 기본틀은 한 손으로): 대검은 오른손만 쥐고, 왼팔(포)은 다른 동작의 왼팔을 빌려 관성으로 흔든다.
             // 예전 두 손 판은 BOSS_TWO_HAND=1로 찍어 볼 수 있다.
-            motion.freeArm = Clip("GS_idle_5");
+            // 왼팔은 박자마다 검과 반대로(2026-12-11 선우와 정함, 잰 값은 Logs/arm-poses.txt):
+            //  대기 = MS_pommel 10장(0.15): 팔꿈치 80도쯤, 손이 허리 앞, 포구가 앞을 약간 아래로. GS_idle_5의 33장(팔꿈치 19도, 포구가 바로 아래)은 축 늘어져 보였다.
+            //  들 때·발차기 = spell_cast_1 11~15장(0.29~0.41): 팔을 곧게 펴 가슴 높이로 앞으로 내밂(포구가 정면). 드는 동안은 절반만, 포가 무거우니 8할.
+            //  가로 베기 = MS_pommel 15~25장(0.24~0.41): 팔꿈치 115도로 접어 손을 가슴 높이 몸 옆(앞뒤 +4 → -3m)으로 당김. 원래 이 동작도 오른손으로 크게 가로로 쓸 때 왼팔이 이렇게 한다.
+            //  내려치기·반대쪽 가로 베기·찌르기 = MS_upslash2 23~35장(0.30~0.46): 팔을 펴 손을 엉덩이 높이에서 몸 뒤(-9 → -13m)로 당김. 7할.
+            motion.freeArm = Clip("MS_pommel");
+            motion.freeArmFrom = motion.freeArmTo = 0.15f;
+            motion.armReach = new BossMotion.ArmPose { clip = Clip("spell_cast_1"), from = 0.29f, to = 0.41f, weight = 0.8f };
+            motion.armTuck = new BossMotion.ArmPose { clip = Clip("MS_pommel"), from = 0.24f, to = 0.41f, weight = 1f };
+            motion.armPull = new BossMotion.ArmPose { clip = Clip("MS_upslash2"), from = 0.30f, to = 0.46f, weight = 0.7f };
             motion.freeLeftArm = motion.freeArm != null;
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
@@ -1186,6 +1195,8 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_TWO_HAND") == "1") { bossMotion.twoHanded = true; bossMotion.freeLeftArm = false; }
                     // 환경 변수 BOSS_NO_SWAY=1: 왼팔의 관성을 끄고 찍는다(견줄 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_SWAY") == "1") bossMotion.armSway = false;
+                    // 환경 변수 BOSS_NO_COUNTER=1(2026-12-11): 왼팔을 박자마다 움직이지 않고 대기 자세에만 둔다(견줄 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_COUNTER") == "1") bossMotion.armCounter = false;
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
@@ -1452,10 +1463,10 @@ namespace Anseong.EditorTools
                             if (stepBefore != session.State.gruntStep && bossMotion != null)
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
                             FeetTick();
-                            // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)을 적는다.
+                            // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)과 빌린 자세의 무게(내밂, 접음, 당김)를 적는다.
                             if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
-                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초");
-                            // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
+                                          $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");                            // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;
                             bool over = session.BossPatterns != patterns || session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;
                             if (tick > 100 && !flying && over) break;

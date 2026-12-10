@@ -276,7 +276,15 @@ namespace Anseong.EditorTools
             if (motion.freeArm != null)
             {
                 used.Add(motion.freeArm);
-                sb.AppendLine($"| 한 손 판의 왼팔({(motion.freeLeftArm ? "켬" : "끔, 지금은 두 손 판")}) | `{motion.freeArm.name}` {Frame(motion.freeArm, motion.freeArmFrom)}~{Frame(motion.freeArm, motion.freeArmTo)}의 왼팔만 | {Source(motion.freeArm.name)} | {motion.freeArm.length:0.00}초 |");
+                sb.AppendLine($"| 한 손 판의 왼팔({(motion.freeLeftArm ? "켬" : "끔, 지금은 두 손 판")}): 대기 | `{motion.freeArm.name}` {Frame(motion.freeArm, motion.freeArmFrom)}~{Frame(motion.freeArm, motion.freeArmTo)}의 왼팔만 | {Source(motion.freeArm.name)} | {motion.freeArm.length:0.00}초 |");
+                // 박자마다 검과 반대로(2026-12-11): 들 때 내밀고, 나갈 때 접거나 당긴다.
+                foreach (var (slot, p) in new[] { ("한 손 판의 왼팔: 들 때·발차기에 앞으로 내밂", motion.armReach), ("한 손 판의 왼팔: 가로 베기가 나갈 때 가슴 옆으로 접음", motion.armTuck),
+                                                 ("한 손 판의 왼팔: 내려치기·반대쪽 가로 베기·찌르기가 나갈 때 엉덩이 뒤로 당김", motion.armPull) })
+                {
+                    if (!motion.armCounter || p == null || p.clip == null) continue;
+                    used.Add(p.clip);
+                    sb.AppendLine($"| {slot} | `{p.clip.name}` {Frame(p.clip, p.from)}~{Frame(p.clip, p.to)}의 왼팔만, {p.weight * 100f:0}% | {Source(p.clip.name)} | {p.clip.length:0.00}초 |");
+                }
             }
             sb.AppendLine();
 

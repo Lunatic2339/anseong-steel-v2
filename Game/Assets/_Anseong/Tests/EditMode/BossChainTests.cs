@@ -349,5 +349,44 @@ namespace Anseong.Tests
             Assert.AreEqual(0.2f * k, Span(2, GruntStep.Hold), 0.05f, "2째 버팀: " + seen);
             Assert.AreEqual(0.3f * k, Span(2, GruntStep.Strike), 0.05f, "2째 치기: " + seen);
         }
+
+        [Test]
+        public void 한_손_판의_왼팔은_들_때_내밀고_나갈_때_접거나_당기고_거둘_때_풀린다()
+        {
+            // 패턴 1 둘째 일격(ST_1, 가로 베기)의 토막: 시작 0.46, 다 듦 0.68, 닿음 0.77, 끝 1.
+            const float start = 0.46f, ready = 0.68f, hit = 0.77f, end = 1f;
+            void At(float u, out float w, out float s, out float wp, out float sp) => BossMotion.CounterPhase(u, start, ready, ready, hit, end, out w, out s, out wp, out sp);
+
+            At(0.40f, out var w, out var s, out _, out _);
+            Assert.AreEqual(0f, w + s, 1e-4f, "토막 앞에서는 대기 자세");
+            At(0.57f, out w, out s, out var wp, out _);
+            Assert.That(w > 0.2f && w < 0.8f && s == 0f, $"드는 중간: 반쯤 내밀었다(내밂 {w}, 접음 {s})");
+            Assert.AreEqual(w, wp, 1e-4f, "내미는 구간도 드는 만큼 튼다");
+            At(ready, out w, out s, out _, out _);
+            Assert.AreEqual(1f, w, 1e-4f, "다 들었을 때 다 내밀었다");
+            At((ready + hit) * 0.5f, out w, out s, out _, out var sp);
+            Assert.AreEqual(1f, w + s, 1e-4f, "나가는 동안 내민 팔이 접히는 팔로 넘어간다");
+            Assert.That(s > 0.3f && sp > 0.3f, $"나가는 중간: 접고 있다({s})");
+            At(hit, out w, out s, out _, out sp);
+            Assert.AreEqual(1f, s, 1e-4f, "닿을 때 다 접었다");
+            Assert.AreEqual(0f, w, 1e-4f);
+            At(0.999f, out w, out s, out _, out sp);
+            Assert.That(s < 0.01f && sp == 1f, $"거두고 나면 대기 자세로(접음 {s})");
+
+            // 버티는 구간(줄 파일 속 '…')이 있으면 그동안은 내민 채로, 버팀이 끝난 뒤부터 접는다.
+            BossMotion.CounterPhase(0.72f, start, ready, 0.74f, hit, end, out w, out s, out _, out _);
+            Assert.AreEqual(1f, w, 1e-4f, "버티는 동안은 내민 채");
+            Assert.AreEqual(0f, s, 1e-4f);
+        }
+
+        [Test]
+        public void 한_손_판의_왼팔은_가로_베기에_접고_내려치기에_당기고_발차기에_내민다()
+        {
+            Assert.AreEqual(BossMotion.ArmCounter.Tuck, BossMotion.CounterOf(GruntAttack.Swing));
+            Assert.AreEqual(BossMotion.ArmCounter.Pull, BossMotion.CounterOf(GruntAttack.Slam));
+            Assert.AreEqual(BossMotion.ArmCounter.Pull, BossMotion.CounterOf(GruntAttack.Backhand), "반대쪽 가로 베기는 팔을 벌린다(뒤로)");
+            Assert.AreEqual(BossMotion.ArmCounter.Reach, BossMotion.CounterOf(GruntAttack.Kick));
+            Assert.AreEqual(BossMotion.ArmCounter.None, BossMotion.CounterOf(GruntAttack.Shot), "포를 쏠 때는 왼팔이 제 일을 한다");
+        }
     }
 }
