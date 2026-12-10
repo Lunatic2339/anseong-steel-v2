@@ -207,6 +207,47 @@ namespace Anseong.EditorTools
 
         static Vector3 FootAt(Transform bossRoot, HumanBodyBones foot) => bossRoot.GetComponentInChildren<Animator>().GetBoneTransform(foot).position;
 
+        /// <summary>맵의 평평한 바닥 높이(부지 바닥 판의 윗면).</summary>
+        const float SurfaceGround = -0.2f;
+        static List<Collider> surfaceColliders;
+
+        /// <summary>
+        /// (x, z)에서 위에서 내려다본 가장 높은 겉면: 건물 앞 패인 자리(SC_Crater)와 그 안의 잔해 더미, 쇳덩이. 그 밖은 평평한 바닥.
+        /// 맵 물건에는 충돌체가 없으므로 처음 부를 때 이것들에만 사진용 충돌체를 붙인다(장면은 저장하지 않는다).
+        /// </summary>
+        static float SurfaceAt(float x, float z)
+        {
+            if (surfaceColliders == null)
+            {
+                surfaceColliders = new List<Collider>();
+                foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    bool isCrater = r.transform.root.name == "SC_Crater" && !r.name.Contains("soot");
+                    bool isRubble = false;
+                    for (var t = r.transform; t != null; t = t.parent) if (t.name == "Blown hall rubble" || t.name.StartsWith("Throw chunk")) isRubble = true;
+                    var filter = r.GetComponent<MeshFilter>();
+                    if ((!isCrater && !isRubble) || filter == null || filter.sharedMesh == null) continue;
+                    // 잔해는 멀리서 쓰는 가벼운 모델(LOD) 말고 가까이서 보이는 것만
+                    if (isRubble && filter.sharedMesh.name.EndsWith("_Low")) continue;
+                    var collider = r.gameObject.AddComponent<MeshCollider>();
+                    collider.sharedMesh = filter.sharedMesh;
+                    surfaceColliders.Add(collider);
+                }
+                Physics.SyncTransforms();
+            }
+            // 구덩이 겉면과 잔해 꼭대기를 따로 잰다. 잔해는 구덩이가 파인 곳(겉면이 바닥보다 0.3 넘게 낮은 곳)을 메운 것만 발판으로 친다.
+            // 그 밖의 잔해 더미(건물 안 등)는 예전처럼 발이 묻힌 채 둔다(더미 꼭대기에 올라서면 보스가 뜬다)
+            float crater = float.NegativeInfinity, rubble = float.NegativeInfinity;
+            foreach (var hit in Physics.RaycastAll(new Vector3(x, 80f, z), Vector3.down, 120f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (!surfaceColliders.Contains(hit.collider)) continue;
+                if (hit.collider.transform.root.name == "SC_Crater") crater = Mathf.Max(crater, hit.point.y);
+                else rubble = Mathf.Max(rubble, hit.point.y);
+            }
+            if (float.IsNegativeInfinity(crater)) return SurfaceGround;
+            return crater < SurfaceGround - 0.3f ? Mathf.Max(crater, rubble) : crater;
+        }
+
         public static void CaptureStoryboard()
         {
             try
@@ -270,6 +311,8 @@ namespace Anseong.EditorTools
                             log.Add($"boss {w[4]} @ {w[5]} posed={posed}");
                             walkClip = w[4]; walkTime = F(w[5]);
                             walkFoot = LowerFoot(boss); walkAnchor = FootAt(boss, walkFoot);
+                            // 디딘 발 밑의 겉면에 맞춘다(walk 줄과 같은 규칙). 띄울 높이를 준 줄은 그대로 둔다
+                            if (w.Length <= 6) { boss.position += Vector3.up * (SurfaceAt(walkAnchor.x, walkAnchor.z) - SurfaceGround); walkAnchor = FootAt(boss, walkFoot); PlaceBossSword(boss); }
                             break;
                         case "walk":
                         {
@@ -282,6 +325,9 @@ namespace Anseong.EditorTools
                             {
                                 var now = FootAt(boss, walkFoot);
                                 boss.position += new Vector3(walkAnchor.x - now.x, 0f, walkAnchor.z - now.z);
+                                // 디딘 발 밑의 겉면(건물 앞 패인 자리나 그 안의 잔해)에 발이 닿게 높이를 맞춘다. 평평한 바닥(-0.2)에서는 예전처럼 0
+                                float surface = SurfaceAt(walkAnchor.x, walkAnchor.z);
+                                boss.position = new Vector3(boss.position.x, surface - SurfaceGround, boss.position.z);
                             }
                             if (clip == walkClip && to > walkTime)
                             {
@@ -293,7 +339,7 @@ namespace Anseong.EditorTools
                                     Hold();
                                     // 더 낮은 발이 바뀌면(다른 발이 땅에 닿으면) 그 발을 붙잡는다.
                                     var lower = LowerFoot(boss);
-                                    if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); }
+                                    if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); Hold(); }
                                 }
                             }
                             else
@@ -302,11 +348,11 @@ namespace Anseong.EditorTools
                                 PoseBoss(boss, file, to - Mathf.Floor(to));
                                 Hold();
                                 var lower = LowerFoot(boss);
-                                if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); }
+                                if (lower != walkFoot && FootAt(boss, lower).y < FootAt(boss, walkFoot).y - 0.15f) { walkFoot = lower; walkAnchor = FootAt(boss, lower); Hold(); }
                             }
                             PlaceBossSword(boss);
                             walkClip = clip; walkTime = to;
-                            log.Add($"walk {clip} @ {to:F2} -> boss ({boss.position.x:F1}, {boss.position.z:F1}), 딛은 발 {walkFoot} ({walkAnchor.x:F1}, {walkAnchor.z:F1})");
+                            log.Add($"walk {clip} @ {to:F2} -> boss ({boss.position.x:F1}, {boss.position.y:F2}, {boss.position.z:F1}), 딛은 발 {walkFoot} ({walkAnchor.x:F1}, {walkAnchor.z:F1})");
                             break;
                         }
                         case "robot":
@@ -347,6 +393,9 @@ namespace Anseong.EditorTools
                             var lamp = new GameObject("Storyboard light").AddComponent<Light>();
                             lamp.type = LightType.Point; lamp.shadows = LightShadows.None; lamp.color = new Color(1f, 0.95f, 0.88f);
                             lamp.transform.position = new Vector3(F(w[1]), F(w[2]), F(w[3])); lamp.range = F(w[4]); lamp.intensity = F(w[5]);
+                            // 바닥 판과 건물 앞 패인 자리(MapGround 층)는 비추지 않는다. 바닥에는 꼭짓점 단위로만 닿아 네모난 얼룩이 생긴다
+                            int groundLayer = LayerMask.NameToLayer("MapGround");
+                            if (groundLayer >= 0) lamp.cullingMask = ~(1 << groundLayer);
                             break;
                         }
                         case "shutter":
