@@ -23,7 +23,8 @@ namespace Anseong.EditorTools
     ///   size 가로 세로                                 이 뒤로 찍는 사진의 크기
     ///   backdrop R G B                               누끼용: 두 로봇(쥔 검과 방패 포함)만 남기고 맵을 끄고, 배경을 단색(0~255)으로.
     ///                                                이 뒤의 shot은 배경이 투명한 판도 함께 저장한다(저장폴더/투명/)
-    ///   probe 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각 x y     그 구도의 사진(1920×1080)에서 화소 (x, y, 왼쪽 위가 0)에 걸린 물건을 가까운 순서로 기록에 적는다
+    ///   hide 글자 | unhide                              이름 경로에 그 글자가 든 것(또는 그 종류, 예: ParticleSystemRenderer)을 끈다 / 되돌린다
+    ///   probe 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각 x y    그 구도의 사진(1920×1080)에서 화소 (x, y, 왼쪽 위가 0)에 걸린 물건을 가까운 순서로 기록에 적는다
     /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureStoryboard -shots 글파일 -out 저장폴더
     /// 맵은 저장하지 않는다. 성능 때문에 꺼 둔 물건과 가벼운 모델로 바꾼 건물은 사진을 찍는 동안만 원래대로 돌린다.
     /// </summary>
@@ -236,6 +237,7 @@ namespace Anseong.EditorTools
                 float F(string s) => float.Parse(s, inv);
                 int taken = 0, shotW = 1920, shotH = 1080;
                 bool matte = false;
+                var hidden = new List<Renderer>();
                 var log = new List<string>();
                 foreach (var raw in File.ReadAllLines(shots))
                 {
@@ -299,6 +301,25 @@ namespace Anseong.EditorTools
                         case "size":
                             shotW = int.Parse(w[1], inv); shotH = int.Parse(w[2], inv);
                             break;
+                        case "hide":
+                        {
+                            // 사진에 찍힌 것을 찾을 때: 이름 경로에 그 글자가 든 것(또는 그 종류의 그리는 것)을 끈다. unhide 로 되돌린다.
+                            string part = string.Join(" ", w, 1, w.Length - 1);
+                            int count = 0;
+                            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                            {
+                                if (!r.enabled) continue;
+                                var t = r.transform; var path = t.name; while (t.parent != null) { t = t.parent; path = t.name + "/" + path; }
+                                if (r.GetType().Name != part && !path.Contains(part)) continue;
+                                r.enabled = false; hidden.Add(r); count++;
+                            }
+                            log.Add($"hide {part}: {count}");
+                            break;
+                        }
+                        case "unhide":
+                            foreach (var r in hidden) if (r != null) r.enabled = true;
+                            hidden.Clear();
+                            break;
                         case "backdrop":
                         {
                             // 누끼용. 보스와 우리 로봇(쥔 검과 방패 포함)만 남기고 맵의 모델, 땅, 불과 연기를 끈다.
@@ -330,9 +351,23 @@ namespace Anseong.EditorTools
                             float sx = (F(w[8]) / 1920f * 2f - 1f) * tan * (1920f / 1080f), sy = (1f - F(w[9]) / 1080f * 2f) * tan;
                             var ray = new Ray(eye, look * new Vector3(sx, sy, 1f).normalized);
                             var hits = new List<(float d, string what)>();
-                            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                            // 끝에 각도(도)를 더 주면, 빛줄기에서 그 각도 안에 드는 작은 물건(가장 긴 변 60 미만)도 적는다. 아주 멀리 있는 가는 것을 찾을 때.
+                            float near = w.Length > 10 ? Mathf.Tan(F(w[10]) * Mathf.Deg2Rad) : 0f;
+                            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                             {
-                                if (!r.enabled || !r.bounds.IntersectRay(ray)) continue;
+                                if (!r.enabled) continue;
+                                if (near > 0f && r.bounds.size.magnitude < 60f)
+                                {
+                                    var toward = r.bounds.center - ray.origin; float along = Vector3.Dot(toward, ray.direction);
+                                    float off = (toward - ray.direction * along).magnitude - r.bounds.extents.magnitude;
+                                    if (along > 0f && off < along * near) hits.Add((along, $"[{off / along * Mathf.Rad2Deg:F2}도 옆] {r.GetType().Name} " + Path_(r.transform) + " size " + r.bounds.size.ToString("F1") + " at " + r.bounds.center.ToString("F0")));
+                                }
+                                if (!r.bounds.IntersectRay(ray, out float boxAt)) continue;
+                                // 입자, 줄, 뼈대 모델처럼 모양을 삼각형으로 잴 수 없는 것은 상자로 적는다.
+                                if (!(r is MeshRenderer)) { hits.Add((boxAt, $"[{r.GetType().Name}] " + Path_(r.transform) + " size " + r.bounds.size.ToString("F1"))); continue; }
+                                // 멀리 있는 아주 가는 것은 화소 한가운데를 지나는 빛줄기가 비껴갈 수 있다. 가는 상자에 걸리면 적어 둔다.
+                                var size = r.bounds.size;
+                                if (Mathf.Min(size.x, Mathf.Min(size.y, size.z)) < 3f) hits.Add((boxAt, "[가는 상자] " + Path_(r.transform) + " size " + size.ToString("F1")));
                                 var filter = r.GetComponent<MeshFilter>();
                                 var mesh = filter != null ? filter.sharedMesh : null;
                                 // 에디터에서는 읽기 끈 모델도 꼭짓점을 읽을 수 있다. 없으면 상자로만 잰다.
@@ -352,7 +387,7 @@ namespace Anseong.EditorTools
                             }
                             static string Path_(Transform t) { var s = t.name; while (t.parent != null) { t = t.parent; s = t.name + "/" + s; } return s; }
                             log.Add($"probe {w[8]},{w[9]} of {string.Join(" ", w, 1, 7)}");
-                            foreach (var (d, what) in hits.OrderBy(h => h.d).Take(6)) log.Add($"  {d,7:F1}  {what}");
+                            foreach (var (d, what) in hits.OrderBy(h => h.d).Take(12)) log.Add($"  {d,7:F1}  {what}");
                             break;
                         }
                         case "shot":
