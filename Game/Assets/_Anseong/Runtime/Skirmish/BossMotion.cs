@@ -70,6 +70,18 @@ namespace Anseong.Skirmish
         float stanceTime;
         AnimationClip stanceClip;
 
+        [Header("헛침 (기획 9절: 큰 공격을 헛치면 대검이 땅에 박히고, 뽑는 동안이 틈)")]
+        [Tooltip("헛쳐서 열린 틈(회전 베기, 뛰어 내려찍기) 동안 트는 동작. start = 대검이 땅에 박힌 자리, ready = 가장 깊이 주저앉은 자리, holdUntil = 뽑기 시작, end = 다 일어선 자리. " +
+                 "틈의 앞 15%에 박힌 채 주저앉고, 다음 45%에 버티며 당기고, 나머지에 뽑아 일어선다.")]
+        public Move whiffStuck = new Move();
+        bool whiffed;
+        /// <summary>헛쳐서 틈이 났다(교전 규칙의 Whiffed 사건). 다음 예고까지 유효하다.</summary>
+        public void Whiffed() => whiffed = true;
+
+        [Tooltip("모아 돌진의 모으기(기획 7절 10번: 물러나 몸을 낮추고 추진기를 모은다). 드는 동안 처음부터 ready까지(웅크림), 버티는 동안 holdUntil까지 holdSpeed로 튼다. " +
+                 "내지르는 순간부터는 돌진 동작(rush)으로 넘어간다. 비어 있으면 돌진 동작의 앞부분을 느리게 튼다.")]
+        public Move rushCharge = new Move();
+
         [Header("자세 무너짐 (대검을 짚고 무릎 꿇기 → 버티기 → 일어서기)")]
         public AnimationClip kneel, kneelHold, kneelRise;
         [Min(0.05f), Tooltip("무릎 꿇기와 일어서기를 트는 빠르기(1 = 원래 빠르기). 몸이 커서 사람보다 느리다.")] public float kneelSpeed = 0.6f, kneelRiseSpeed = 0.6f;
@@ -1118,7 +1130,7 @@ namespace Anseong.Skirmish
                 case GruntAttack.Swing: return swing;
                 case GruntAttack.BigSlam: return bigSlam.Has ? bigSlam : slam;
                 case GruntAttack.Thrust: return thrust;
-                case GruntAttack.Rush: return rush.Has ? rush : thrust;
+                case GruntAttack.Rush: return (step == GruntStep.Rise || step == GruntStep.Hold) && rushCharge.Has ? rushCharge : rush.Has ? rush : thrust;
                 case GruntAttack.Quake: return quake.Has ? quake : kick;
                 case GruntAttack.Throw: return hurl.Has ? hurl : callSwarm;
                 case GruntAttack.Kick: return kick;
@@ -1143,7 +1155,7 @@ namespace Anseong.Skirmish
             clips.Clear(); players.Clear();
             var all = new List<AnimationClip> { idle, walk, walkBack, strafeLeft, strafeRight, stagger, death, block, slam.clip, swing.clip, bigSlam.clip, thrust.clip, feint.clip, aimHeli.clip, callSwarm.clip, kick.clip, sweep.clip, jumpSlam.clip, slide.clip, cannon.clip, rush.clip, quake.clip, hurl.clip,
                 lowCut.clip, backhand.clip, turnCut.clip, kneel, kneelHold, kneelRise, hitKneel, run, runBack, turnLeft, turnRight, roar, clash, burstHit, shed,
-                stanceLow.clip, stanceHigh.clip, stanceTwist.clip, chargedCannon.clip };
+                stanceLow.clip, stanceHigh.clip, stanceTwist.clip, chargedCannon.clip, whiffStuck.clip, rushCharge.clip };
             if (hitStand != null) all.AddRange(hitStand);
             if (parries != null) foreach (var p in parries) if (p != null) all.Add(p.clip);
             if (chains != null) foreach (var c in chains) if (c != null) all.Add(c.clip);
@@ -1282,7 +1294,7 @@ namespace Anseong.Skirmish
             bool struck = lastHp > 0f && st.gruntHp < lastHp - 0.01f;
             lastHp = st.gruntHp;
             MoveRate = 0f;
-            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; parry = null; staggerTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Recover) { recoverTime = 0f; recoverTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) { strikeShown = -1f; strikeTouch = TouchKind.None; strikeTouchAt = -1f; parried = false; parry = null; strikeSweep = Vector3.zero; } }
+            if (step != lastStep) { if (step == GruntStep.Stagger) { staggerTime = 0f; hitClip = null; kneelTime = 0f; parry = null; staggerTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Recover) { recoverTime = 0f; recoverTotal = Mathf.Max(0.1f, st.gruntTimer); } if (step == GruntStep.Hold) holdTime = 0f; if (step == GruntStep.Rise) { strikeShown = -1f; strikeTouch = TouchKind.None; strikeTouchAt = -1f; parried = false; whiffed = false; parry = null; strikeSweep = Vector3.zero; } }
             kneeling = step == GruntStep.Stagger && st.gruntBroken && kneel != null && !dead;
             var breaker = (BreakerStage)st.gruntBreaker;
             lookTarget = st.mech + Vector3.up * lookHeight;
@@ -1587,6 +1599,17 @@ namespace Anseong.Skirmish
                     {
                         burstTime += dt * burstHitSpeed;
                         Set(burstHit, Mathf.Min(burstTime, burstHit.length), false);
+                        break;
+                    }
+                    // 헛쳐서 열린 틈: 대검이 땅에 박힌 채 주저앉았다가, 버티며 당기고, 뽑아 일어선다. 맞아도 박힌 대검을 뽑는 동작을 이어 간다.
+                    if (whiffed && whiffStuck.Has)
+                    {
+                        float u = Mathf.Clamp01(staggerTime / Mathf.Max(0.1f, staggerTotal));
+                        float pull = Mathf.Max(whiffStuck.ready, whiffStuck.holdUntil);
+                        float at = u < 0.15f ? Mathf.Lerp(whiffStuck.start, whiffStuck.ready, u / 0.15f)
+                            : u < 0.6f ? Mathf.Lerp(whiffStuck.ready, pull, (u - 0.15f) / 0.45f)
+                            : Mathf.Lerp(pull, whiffStuck.end, Ease((u - 0.6f) / 0.4f));
+                        Set(whiffStuck.clip, whiffStuck.clip.length * at, false);
                         break;
                     }
                     // 튕겨나 있는 동안 검·주먹이 들어가면 서서 맞는 동작을 튼다. 다 틀면 그 끝 자세(선 자세)로 남는다.

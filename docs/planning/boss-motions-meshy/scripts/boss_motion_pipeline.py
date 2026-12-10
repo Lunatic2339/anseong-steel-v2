@@ -132,6 +132,14 @@ MOTIONS = {
     'rip_out': (3, 'A heavy giant reaches forward with its LEFT hand at chest height and grabs something fixed in front of it, '
                    'braces its legs, leans back and wrenches it free with one hard pull, rocking back as it comes loose, and '
                    'ends holding it in the left hand beside its hip. Feet planted wide, feet do not move, facing forward.'),
+    # 여섯째 판(2026-12-10): 패턴 5의 시작 자세(몸을 크게 틂)와 벽에 처박힘. Mixamo에도 동작 폴더에도 맞는 것이 없었다.
+    'twist_stance': (3, 'A heavy giant holding a long sword in its right hand slowly twists its torso far to its right, swinging '
+                        'the right hand back past its right hip so the blade trails low behind it, left shoulder turned to the '
+                        'front, knees bending lower and lower as it coils like a spring, then settles in the coiled pose. Feet '
+                        'planted wide, feet do not move.'),
+    'wall_slam': (3, 'A heavy giant is struck hard in the chest and thrown backward, stumbles two heavy steps back and crashes '
+                     'its back into a solid wall, head and arms snapping back from the impact, slumps against the wall with '
+                     'knees bent for a moment, then pushes itself off the wall and staggers forward to stand.'),
 }
 
 

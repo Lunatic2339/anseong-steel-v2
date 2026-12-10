@@ -256,13 +256,21 @@ namespace Anseong.EditorTools
                 used.Add(p.clip);
                 sb.AppendLine($"| 쳐내짐(튕겨 나가는 쪽 오른쪽 {p.toward.x:0}, 위 {p.toward.y:0}) | `{p.clip.name}` {Frame(p.clip, p.from)}~{Frame(p.clip, p.end)} | {Source(p.clip.name)} | {p.clip.length:0.00}초 |");
             }
-            // 줄의 시작 자세(하단 = 방패 깨기, 상단 = 난무, 몸을 틂 = 쓸어 마무리).
-            foreach (var (slot, m) in new[] { ("시작 자세: 하단(패턴 4)", motion.stanceLow), ("시작 자세: 상단(패턴 6)", motion.stanceHigh), ("시작 자세: 몸을 틂(패턴 5)", motion.stanceTwist) })
+            // 줄의 시작 자세(하단 = 방패 깨기, 상단 = 난무, 몸을 틂 = 쓸어 마무리), 모아 돌진의 모으기, 헛침.
+            foreach (var (slot, m) in new[] { ("시작 자세: 하단(패턴 4)", motion.stanceLow), ("시작 자세: 상단(패턴 6)", motion.stanceHigh), ("시작 자세: 몸을 틂(패턴 5)", motion.stanceTwist),
+                                             ("모아 돌진: 몸 낮춰 모으기", motion.rushCharge) })
             {
-                if (m == null || m.clip == null) { sb.AppendLine($"| {slot} | 없음(서 있기) | | |"); continue; }
+                if (m == null || m.clip == null) { sb.AppendLine($"| {slot} | 없음 | | |"); continue; }
                 used.Add(m.clip);
                 sb.AppendLine($"| {slot} | `{m.clip.name}` 자세 {Frame(m.clip, m.ready)}, 버팀 끝 {Frame(m.clip, Mathf.Max(m.ready, m.holdUntil))} | {Source(m.clip.name)} | {m.clip.length:0.00}초 |");
             }
+            if (motion.whiffStuck != null && motion.whiffStuck.clip != null)
+            {
+                var w = motion.whiffStuck;
+                used.Add(w.clip);
+                sb.AppendLine($"| 헛침: 박힌 대검을 뽑기(회전 베기·뛰어 내려찍기를 헛친 틈) | `{w.clip.name}` 박힘 {Frame(w.clip, w.start)}, 주저앉음 {Frame(w.clip, w.ready)}, 뽑기 {Frame(w.clip, w.holdUntil)}, 일어섬 {Frame(w.clip, w.end)} | {Source(w.clip.name)} | {w.clip.length:0.00}초 |");
+            }
+            else sb.AppendLine("| 헛침: 박힌 대검을 뽑기 | 없음(튕겨남 동작) | | |");
             sb.AppendLine();
 
             // ── 안 쓰는 파일 ──

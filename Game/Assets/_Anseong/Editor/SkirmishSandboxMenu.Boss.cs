@@ -556,7 +556,10 @@ namespace Anseong.EditorTools
             // 줄의 시작 자세(2026-12-10, 기획 5절: 시작 자세로 어느 줄인지 알아본다). 줄을 고른 뒤 첫 일격을 들기 전 서 있는 동안 튼다(BossMotion.Stance).
             // 하단(방패 깨기) = MS_stance_low: 대검을 넘겨 오른쪽 뒤 땅에 끝을 내려놓고 다리를 넓게 벌려 낮게 앉는다(0.225에 자세가 잡히고 0.60까지 그대로, 출처-Meshy.md).
             // 상단(난무) = AC_stance_high: 대검을 머리 위로 크게 한 바퀴 돌리고 오른 어깨 위로 높이 세운다(0.50에 가장 높이, 출처-AICloud.md). 포효는 넣지 않는다(12-05 선우).
-            // 몸을 틂(쓸어 마무리)은 동작이 아직 없다(서 있기).
+            // 몸을 틂(쓸어 마무리) = GS_blocking_1(Mixamo "Standing To Block"): 선 자세에서 몸을 옆으로 크게 틀어 대검을 머리 위에 가로로 들고 낮게 버틴다
+            // (0.6에 다 틀고 끝까지 엉덩이가 내려간다. 틈 밖에서 맞아 막아 낼 때와 같은 동작이다).
+            if (Clip("GS_blocking_1") != null)
+                motion.stanceTwist = new BossMotion.Move { clip = Clip("GS_blocking_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             if (Clip("MS_stance_low") != null)
                 motion.stanceLow = new BossMotion.Move { clip = Clip("MS_stance_low"), ready = 0.225f, holdUntil = 0.60f, holdSpeed = 1f };
             if (Clip("AC_stance_high") != null)
@@ -651,6 +654,14 @@ namespace Anseong.EditorTools
             // 모으는 동안에는 0.10에서 0.17까지(내디디기 직전) 아주 천천히 이어 튼다.
             if (Clip("MS_thrust") != null)
                 motion.rush = new BossMotion.Move { clip = Clip("MS_thrust"), ready = 0.10f, hit = 0.40f, holdUntil = 0.17f, holdSpeed = 0.05f };
+            // 모으기(2026-12-10, 기획 7절 10번: 몸을 낮추고 추진기를 모은다) = GS_crouching_1(Mixamo "Stand To Crouch"): 대검을 오른어깨 쪽에 든 채
+            // 엉덩이가 24m에서 12m까지 낮게 웅크린다(0.95에 다 웅크림, Logs/new-blade.txt). 내지르는 순간 MS_thrust의 다 든 자리로 넘어간다.
+            if (Clip("GS_crouching_1") != null)
+                motion.rushCharge = new BossMotion.Move { clip = Clip("GS_crouching_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
+            // 헛침(2026-12-10, 기획 9절) = MS_ground_strike의 뒤쪽: 대검이 땅에 박힌 자리(0.35)에서 가장 깊이 주저앉고(0.56),
+            // 버티며 당기다가(0.65부터) 뽑아 일어선다(0.95). 회전 베기·뛰어 내려찍기를 헛쳐 열린 틈 동안 튼다(BossMotion.whiffStuck).
+            if (Clip("MS_ground_strike") != null)
+                motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
             // 발을 다 든 0.20에서 0.30까지는 버티는 동안 천천히 이어 튼다.
             // 2026-12-05 선우: "다리가 너무 많이 올라갔다. 로봇은 육중하니까 적당히만". MS_stomp는 무릎을 엉덩이보다 36cm 위로 치켜드는 스모식 들기라
@@ -844,6 +855,13 @@ namespace Anseong.EditorTools
                         mech.move = Vector3.zero; mech.dash = false; mech.punchDamage = 0f;
                         mech.guardSide = now.gruntSide;
                         mech.guard = surveyMode == "막기" ? coming : surveyMode == "쳐내기" && coming && now.gruntImpactIn <= 0.25f;
+                    }
+                    // 환경 변수 BOSS_DODGE=1: 예고가 닿기 0.7초 전에 막지 않고 뒤로 빠진다(큰 공격을 헛치게 해서 헛침 동작을 찍는다).
+                    if (System.Environment.GetEnvironmentVariable("BOSS_DODGE") == "1")
+                    {
+                        var now = session.State;
+                        bool coming = now.gruntStep == GruntStep.Rise || now.gruntStep == GruntStep.Hold || now.gruntStep == GruntStep.Strike;
+                        if (coming && now.gruntImpactIn <= 0.7f) { mech.dash = true; mech.guard = false; }
                     }
                     if (SkirmishMath.Direction(ref mech.aim)) aim = mech.aim;
                     session.SetMech(mech);
