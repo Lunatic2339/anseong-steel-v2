@@ -122,7 +122,7 @@ namespace Anseong.EditorTools
                         int frames = Mathf.RoundToInt(clip.length * clip.frameRate);
                         int samples = perFrame ? Mathf.Max(1, frames) : Samples;
                         lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis", "hand_y", "mid_y", "blade_pitch", "chest_y", "head_y", "shoulder_r_y", "arm_r_pitch", "hand_r_side", "hand_l_x", "hand_l_y", "hand_l_z", "hands_apart", "elbow_l_bend",
-                            "hand_z", "blade_x", "blade_y", "blade_z", "edge_lead", "wrist_r_bend", "edge_x", "edge_y", "edge_z"));
+                            "hand_z", "blade_x", "blade_y", "blade_z", "edge_lead", "wrist_r_bend", "edge_x", "edge_y", "edge_z", "shoulder_r_x", "shoulder_r_z", "chest_yaw", "chest_pitch"));
                         Vector3 last = Vector3.zero;
                         Quaternion lastR = Quaternion.identity, lastL = Quaternion.identity;
                         Quaternion lastFL = Quaternion.identity, lastHL = Quaternion.identity;
@@ -172,7 +172,12 @@ namespace Anseong.EditorTools
                                 EdgeLead(bladeDir, hand.TransformDirection(edgeLocal), tipMove).ToString("0"),
                                 Vector3.Angle(hand.position - foreR.position, bladeDir).ToString("0"),
                                 // 날이 서는 쪽(날에 수직인 단위 벡터, x는 보스 오른쪽이 +): 오른손의 날이 바깥(+x)을 보나 안쪽을 보나.
-                                edgeDir.x.ToString("0.00"), edgeDir.y.ToString("0.00"), edgeDir.z.ToString("0.00")));
+                                edgeDir.x.ToString("0.00"), edgeDir.y.ToString("0.00"), edgeDir.z.ToString("0.00"),
+                                // 어깨와 몸통(2026-12-11, 들 때 어깨가 뒤로 빠지는가): 오른 어깨 관절의 옆·앞뒤 자리, 두 어깨를 잇는 선이 위에서 볼 때 돈 각(+는 오른 어깨가 뒤로),
+                                // 가슴이 앞으로 숙인 각(+는 앞으로, 엉덩이에서 가슴 뼈로 가는 방향).
+                                (upperR.position.x * perMetre).ToString("0.0"), (upperR.position.z * perMetre).ToString("0.0"),
+                                (Mathf.Atan2(-(upperR.position.z - leftUpper.position.z), upperR.position.x - leftUpper.position.x) * Mathf.Rad2Deg).ToString("0"),
+                                (Mathf.Atan2(chest.position.z - hips.position.z, chest.position.y - hips.position.y) * Mathf.Rad2Deg).ToString("0")));
                             lastElbow = foreR.position; lastUpperAxis = foreR.position - upperR.position; lastForeAxis = hand.position - foreR.position;
                             lastR = hand.rotation; lastL = leftHand.rotation; lastFL = foreR.localRotation; lastHL = hand.localRotation;
                         }
