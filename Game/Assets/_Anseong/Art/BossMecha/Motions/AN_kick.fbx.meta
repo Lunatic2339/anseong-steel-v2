@@ -35,8 +35,8 @@ ModelImporter:
       name: AN_kick
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 0
-      lastFrame: 77
+      firstFrame: 1
+      lastFrame: 78
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -47,7 +47,7 @@ ModelImporter:
       loopBlend: 0
       loopBlendOrientation: 1
       loopBlendPositionY: 1
-      loopBlendPositionXZ: 0
+      loopBlendPositionXZ: 1
       keepOriginalOrientation: 1
       keepOriginalPositionY: 1
       keepOriginalPositionXZ: 0

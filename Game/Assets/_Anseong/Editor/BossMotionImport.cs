@@ -15,6 +15,11 @@ namespace Anseong.EditorTools
     {
         public const string Folder = "Assets/_Anseong/Art/BossMecha/Motions/";
         static readonly string[] Looping = { "idle", "walk", "run", "strafe" };
+        /// <summary>
+        /// 앞뒤·좌우 이동을 자세에 넣는 동작(2026-12-11). 발차기는 골반을 앞으로 밀어 넣어야 22m 앞 로봇에 닿는데, 자세에 넣지 않으면 그 이동이 루트 이동으로 빠져
+        /// (보스는 루트 이동을 쓰지 않는다) 게임에서 지워진다. 디딤발은 발 고정이 제자리에 붙들고 다리를 굽혀 맞춘다. 이 파일들은 동작 전체로 보면 제자리다(root speed z 0).
+        /// </summary>
+        static readonly string[] BakeTravel = { "AN_kick", "ST_2" };
 
         /// <summary>
         /// 이 폴더의 동작 파일을 이 설정으로 다시 들여온다. 환경 변수 BOSS_MOTION_FILTER(쉼표로 여러 개)로 고른 것만.
@@ -149,8 +154,8 @@ namespace Anseong.EditorTools
                 clips[i].keepOriginalOrientation = true;
                 clips[i].lockRootHeightY = true;
                 clips[i].keepOriginalPositionY = true;
-                // 앞뒤·좌우 이동은 자세에 넣지 않는다. 보스의 Animator는 루트 이동을 쓰지 않으므로 제자리에서 움직인다.
-                clips[i].lockRootPositionXZ = false;
+                // 앞뒤·좌우 이동은 자세에 넣지 않는다. 보스의 Animator는 루트 이동을 쓰지 않으므로 제자리에서 움직인다. 발차기가 든 파일만 넣는다(BakeTravel).
+                clips[i].lockRootPositionXZ = System.Array.IndexOf(BakeTravel, name) >= 0;
             }
             importer.clipAnimations = clips;
         }

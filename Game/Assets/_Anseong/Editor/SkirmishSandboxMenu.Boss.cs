@@ -631,6 +631,9 @@ namespace Anseong.EditorTools
             // 1인 보스의 공격(2026-12-04). 지점은 BossMotionBlade로 잰 값(Logs/boss-blade.txt)이다.
             // 발차기 = AN_kick(78장, 팀원 A): 무릎을 당겨 들고(24번, 0.299) 오른발을 앞으로 뻗는다(32번, 0.403. 발끝이 앞 16m, 높이 14m).
             // 2026-12-09 닿음 조사(BOSS_STRIP=contacts): 22m 앞 로봇에 여섯 번 다 닿지 않았다(헛침). 팀원 원본 GS_kick_1은 발끝이 앞 26m까지 나갔다.
+            // 2026-12-11 고침(선우와 정함, Blender로 AN_kick과 ST_2 첫째에 같은 값): 차는 순간 골반을 앞으로 4.7m·아래로 2m 밀어 넣고, 차는 다리를 35도 더 들고,
+            // 상체를 8도 덜 젖히고, 대검 든 팔을 들어 올린다. 발목이 앞 22m, 높이 26m(로봇 가슴)까지 간다. 골반 이동이 게임에서 지워지지 않게
+            // 두 파일만 앞뒤 이동을 자세에 넣는다(BossMotionImport.BakeTravel). 디딤발은 발 고정이 붙들어, 게임에서 골반은 2.2m 앞으로 나간다.
             // 없으면 재료 GS_kick_1: 오른발이 0.25에서 뜨기 시작해 0.45에 머리 높이(37m)까지 올라간다.
             motion.kick = Clip("AN_kick") != null
                 ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.403f }
@@ -664,12 +667,13 @@ namespace Anseong.EditorTools
             // 예전 두 손 판은 BOSS_TWO_HAND=1로 찍어 볼 수 있다.
             // 왼팔은 박자마다 검과 반대로(2026-12-11 선우와 정함, 잰 값은 Logs/arm-poses.txt):
             //  대기 = MS_pommel 10장(0.15): 팔꿈치 80도쯤, 손이 허리 앞, 포구가 앞을 약간 아래로. GS_idle_5의 33장(팔꿈치 19도, 포구가 바로 아래)은 축 늘어져 보였다.
-            //  들 때·발차기 = spell_cast_1 11~15장(0.29~0.41): 팔을 곧게 펴 가슴 높이로 앞으로 내밂(포구가 정면). 드는 동안은 절반만, 포가 무거우니 8할.
+            //  들 때·발차기 = MS_cannon_fire 9~11장(0.136~0.17): 포를 어깨 높이에서 정면으로 겨눔(팔꿈치 37도). 드는 동안은 절반만, 포가 무거우니 8할.
+            //    처음 고른 spell_cast_1 11~15장(팔을 곧게 앞으로)은 재는 도구로는 앞을 향했는데 게임 화면에서는 옆으로 수평으로 뻗어 T자처럼 보였다(12-11 선우와 발차기를 볼 때).
             //  가로 베기 = MS_pommel 15~25장(0.24~0.41): 팔꿈치 115도로 접어 손을 가슴 높이 몸 옆(앞뒤 +4 → -3m)으로 당김. 원래 이 동작도 오른손으로 크게 가로로 쓸 때 왼팔이 이렇게 한다.
             //  내려치기·반대쪽 가로 베기·찌르기 = MS_upslash2 23~35장(0.30~0.46): 팔을 펴 손을 엉덩이 높이에서 몸 뒤(-9 → -13m)로 당김. 7할.
             motion.freeArm = Clip("MS_pommel");
             motion.freeArmFrom = motion.freeArmTo = 0.15f;
-            motion.armReach = new BossMotion.ArmPose { clip = Clip("spell_cast_1"), from = 0.29f, to = 0.41f, weight = 0.8f };
+            motion.armReach = new BossMotion.ArmPose { clip = Clip("MS_cannon_fire"), from = 0.136f, to = 0.17f, weight = 0.8f };
             motion.armTuck = new BossMotion.ArmPose { clip = Clip("MS_pommel"), from = 0.24f, to = 0.41f, weight = 1f };
             motion.armPull = new BossMotion.ArmPose { clip = Clip("MS_upslash2"), from = 0.30f, to = 0.46f, weight = 0.7f };
             motion.freeLeftArm = motion.freeArm != null;

@@ -13,6 +13,7 @@
 #   right / forward / up: 보스 기준 축(첫 장에서 왼어깨 → 오른어깨가 right, 위가 up, forward = up × right)의 둘레로 돈다(오른손 법칙).
 #   forward +는 위를 오른쪽으로 넘긴다(머리 위의 칼은 오른쪽으로, 아래로 뻗은 칼은 왼쪽으로: 휘두르는 면이 오른 위 → 왼 아래로 기운다).
 #   right +는 위를 뒤로 넘긴다(머리 위의 칼은 뒤로 젖혀지고, 앞으로 뻗은 칼은 위로 들린다).
+# MOVE=<오른쪽>,<위>,<앞>: 돌리지 않고 뼈를 보스 기준으로 그만큼(m, 키 35m 기준) 옮긴다(골반 mixamorig:Hips를 앞으로 밀어 넣을 때). 창은 ANGLE과 같다.
 # 프레임은 팀원 프레임 표처럼 1부터 센 장 번호다. FROM~FULL 사이에 0에서 ANGLE까지 부드럽게 들어가고, UNTIL~OUT_BY에 다시 0으로 돌아온다.
 # 여러 번 돌리려면 결과를 다시 넣어 한 번 더 돌리거나, OPS=<목록.json>(위 인자의 묶음을 차례로 담은 JSON 목록)으로 한 번에 준다.
 # PROBE=<처음>-<끝>: 돌리기 전과 뒤의 대검(손 → 끝 20m, 키 35m 기준)을 장마다 재어 보고서에 적는다(보스 기준 x 오른쪽, y 위, z 앞).
@@ -92,7 +93,8 @@ moved = []
 for k, op in enumerate(ops):
     bone_name = op['BONE']; tip_name = op.get('TIP', bone_name)
     dir_from, dir_to = op['DIR'].split('>') if 'DIR' in op else (None, None)
-    angle = float(op['ANGLE']); axis_mode = op.get('AXIS', 'pitch')
+    angle = float(op.get('ANGLE', 0)); axis_mode = op.get('AXIS', 'pitch')
+    move = [float(v) for v in op['MOVE'].split(',')] if 'MOVE' in op else None
     pb = arm.pose.bones[bone_name]; tip = arm.pose.bones[tip_name]
     for f in range(start, end + 1):
         n = f - start + 1  # 프레임 표의 번호
@@ -102,6 +104,13 @@ for k, op in enumerate(ops):
         world = arm.matrix_world @ pb.matrix
         pivot = world.translation.copy()
         tip_before = (arm.matrix_world @ tip.matrix).translation.copy()
+        if move is not None:
+            shift = (right * move[0] + up * move[1] + forward * move[2]) * (w / per)
+            pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(shift) @ world)
+            bpy.context.view_layer.update()
+            pb.keyframe_insert('location', frame=f)
+            moved.append([k, n, round(w, 2), round(shift.length * per, 3)])
+            continue
         if dir_from:
             way = (arm.matrix_world @ arm.pose.bones[dir_to].matrix).translation - (arm.matrix_world @ arm.pose.bones[dir_from].matrix).translation
         else:
