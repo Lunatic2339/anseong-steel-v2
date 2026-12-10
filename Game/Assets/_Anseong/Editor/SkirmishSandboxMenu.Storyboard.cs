@@ -23,6 +23,7 @@ namespace Anseong.EditorTools
     ///   size 가로 세로                                 이 뒤로 찍는 사진의 크기
     ///   backdrop R G B                               누끼용: 두 로봇(쥔 검과 방패 포함)만 남기고 맵을 끄고, 배경을 단색(0~255)으로.
     ///                                                이 뒤의 shot은 배경이 투명한 판도 함께 저장한다(저장폴더/투명/)
+    ///   probe 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각 x y     그 구도의 사진(1920×1080)에서 화소 (x, y, 왼쪽 위가 0)에 걸린 물건을 가까운 순서로 기록에 적는다
     /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureStoryboard -shots 글파일 -out 저장폴더
     /// 맵은 저장하지 않는다. 성능 때문에 꺼 둔 물건과 가벼운 모델로 바꾼 건물은 사진을 찍는 동안만 원래대로 돌린다.
     /// </summary>
@@ -318,6 +319,40 @@ namespace Anseong.EditorTools
                             log.Add($"backdrop {w[1]} {w[2]} {w[3]} renderers off {off}");
                             matte = true;
                             Directory.CreateDirectory($"{folder}/투명");
+                            break;
+                        }
+                        case "probe":
+                        {
+                            // 사진에 찍힌 것이 맵의 무엇인지 찾는다. 맵 물건에는 충돌체가 없어서, 화소를 지나는 빛줄기가 겉모양에 실제로 닿는지를 삼각형으로 잰다.
+                            var eye = new Vector3(F(w[1]), F(w[2]), F(w[3]));
+                            var look = Quaternion.LookRotation(new Vector3(F(w[4]), F(w[5]), F(w[6])) - eye);
+                            float tan = Mathf.Tan(F(w[7]) * 0.5f * Mathf.Deg2Rad);
+                            float sx = (F(w[8]) / 1920f * 2f - 1f) * tan * (1920f / 1080f), sy = (1f - F(w[9]) / 1080f * 2f) * tan;
+                            var ray = new Ray(eye, look * new Vector3(sx, sy, 1f).normalized);
+                            var hits = new List<(float d, string what)>();
+                            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                            {
+                                if (!r.enabled || !r.bounds.IntersectRay(ray)) continue;
+                                var filter = r.GetComponent<MeshFilter>();
+                                var mesh = filter != null ? filter.sharedMesh : null;
+                                // 에디터에서는 읽기 끈 모델도 꼭짓점을 읽을 수 있다. 없으면 상자로만 잰다.
+                                var v = mesh != null ? mesh.vertices : null;
+                                if (v == null || v.Length == 0) { if (r.bounds.IntersectRay(ray, out float bd)) hits.Add((bd, "[상자만] " + Path_(r.transform) + " mesh=" + (mesh != null ? mesh.name : "-"))); continue; } var tris = mesh.triangles; var m = r.transform.localToWorldMatrix;
+                                float best = float.MaxValue;
+                                for (int i = 0; i < tris.Length; i += 3)
+                                {
+                                    var a = m.MultiplyPoint3x4(v[tris[i]]); var b = m.MultiplyPoint3x4(v[tris[i + 1]]); var c = m.MultiplyPoint3x4(v[tris[i + 2]]);
+                                    var e1 = b - a; var e2 = c - a; var p = Vector3.Cross(ray.direction, e2); float det = Vector3.Dot(e1, p);
+                                    if (Mathf.Abs(det) < 1e-7f) continue;
+                                    var s = ray.origin - a; float u = Vector3.Dot(s, p) / det; if (u < 0f || u > 1f) continue;
+                                    var q = Vector3.Cross(s, e1); float vv = Vector3.Dot(ray.direction, q) / det; if (vv < 0f || u + vv > 1f) continue;
+                                    float t = Vector3.Dot(e2, q) / det; if (t > 0f && t < best) best = t;
+                                }
+                                if (best < float.MaxValue) hits.Add((best, Path_(r.transform) + " mesh=" + mesh.name + " at " + ray.GetPoint(best).ToString("F1")));
+                            }
+                            static string Path_(Transform t) { var s = t.name; while (t.parent != null) { t = t.parent; s = t.name + "/" + s; } return s; }
+                            log.Add($"probe {w[8]},{w[9]} of {string.Join(" ", w, 1, 7)}");
+                            foreach (var (d, what) in hits.OrderBy(h => h.d).Take(6)) log.Add($"  {d,7:F1}  {what}");
                             break;
                         }
                         case "shot":
