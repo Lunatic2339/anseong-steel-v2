@@ -35,8 +35,8 @@ ModelImporter:
       name: AN_slam
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 0
-      lastFrame: 79
+      firstFrame: 1
+      lastFrame: 80
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

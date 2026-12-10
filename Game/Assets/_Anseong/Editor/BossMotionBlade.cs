@@ -122,7 +122,7 @@ namespace Anseong.EditorTools
                         int frames = Mathf.RoundToInt(clip.length * clip.frameRate);
                         int samples = perFrame ? Mathf.Max(1, frames) : Samples;
                         lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis", "hand_y", "mid_y", "blade_pitch", "chest_y", "head_y", "shoulder_r_y", "arm_r_pitch", "hand_r_side", "hand_l_x", "hand_l_y", "hand_l_z", "hands_apart", "elbow_l_bend",
-                            "hand_z", "blade_x", "blade_y", "blade_z", "edge_lead", "wrist_r_bend"));
+                            "hand_z", "blade_x", "blade_y", "blade_z", "edge_lead", "wrist_r_bend", "edge_x", "edge_y", "edge_z"));
                         Vector3 last = Vector3.zero;
                         Quaternion lastR = Quaternion.identity, lastL = Quaternion.identity;
                         Quaternion lastFL = Quaternion.identity, lastHL = Quaternion.identity;
@@ -137,6 +137,7 @@ namespace Anseong.EditorTools
                             float speed = i == 0 ? 0f : (tip - last).magnitude / (clip.length / samples);
                             var bladeDir = hand.TransformDirection(axis).normalized;
                             var tipMove = i == 0 ? Vector3.zero : tip - last;
+                            var edgeDir = Vector3.ProjectOnPlane(hand.TransformDirection(edgeLocal), bladeDir).normalized;
                             last = tip;
                             var cannon = (leftHand.position - leftElbow.position).normalized;
                             lines.Add(string.Join(Tab, (at * frames + 1f).ToString("0.0"), at.ToString("0.000"), tip.x.ToString("0.0"), tip.y.ToString("0.0"), tip.z.ToString("0.0"), speed.ToString("0"),
@@ -169,7 +170,9 @@ namespace Anseong.EditorTools
                                 (hand.position.z * perMetre).ToString("0.0"),
                                 bladeDir.x.ToString("0.00"), bladeDir.y.ToString("0.00"), bladeDir.z.ToString("0.00"),
                                 EdgeLead(bladeDir, hand.TransformDirection(edgeLocal), tipMove).ToString("0"),
-                                Vector3.Angle(hand.position - foreR.position, bladeDir).ToString("0")));
+                                Vector3.Angle(hand.position - foreR.position, bladeDir).ToString("0"),
+                                // 날이 서는 쪽(날에 수직인 단위 벡터, x는 보스 오른쪽이 +): 오른손의 날이 바깥(+x)을 보나 안쪽을 보나.
+                                edgeDir.x.ToString("0.00"), edgeDir.y.ToString("0.00"), edgeDir.z.ToString("0.00")));
                             lastElbow = foreR.position; lastUpperAxis = foreR.position - upperR.position; lastForeAxis = hand.position - foreR.position;
                             lastR = hand.rotation; lastL = leftHand.rotation; lastFL = foreR.localRotation; lastHL = hand.localRotation;
                         }
