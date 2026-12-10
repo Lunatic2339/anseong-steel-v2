@@ -35,8 +35,8 @@ ModelImporter:
       name: ST_3
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 0
-      lastFrame: 211
+      firstFrame: 2
+      lastFrame: 213
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

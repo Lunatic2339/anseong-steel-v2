@@ -1201,7 +1201,25 @@ namespace Anseong.Skirmish
                 players.Add(player);
             }
             var output = AnimationPlayableOutput.Create(graph, "Boss", animator);
-            output.SetSourcePlayable(mixer);
+            // 한 손 판: 왼팔(어깨뼈부터 손가락까지)만 다른 동작에서 빌려 오는 층을 위에 얹는다. 무게는 Show에서 정한다(끄면 0).
+            hasFreeArm = freeArm != null;
+            if (hasFreeArm)
+            {
+                armLayers = AnimationLayerMixerPlayable.Create(graph, 2);
+                graph.Connect(mixer, 0, armLayers, 0);
+                freeArmPlayer = AnimationClipPlayable.Create(graph, freeArm);
+                freeArmPlayer.SetSpeed(0);
+                freeArmPlayer.SetApplyFootIK(false);
+                graph.Connect(freeArmPlayer, 0, armLayers, 1);
+                armLayers.SetInputWeight(0, 1f);
+                armLayers.SetInputWeight(1, 0f);
+                var leftArm = new AvatarMask();
+                for (var part = AvatarMaskBodyPart.Root; part < AvatarMaskBodyPart.LastBodyPart; part++)
+                    leftArm.SetHumanoidBodyPartActive(part, part == AvatarMaskBodyPart.LeftArm || part == AvatarMaskBodyPart.LeftFingers);
+                armLayers.SetLayerMaskFromAvatarMask(1, leftArm);
+                output.SetSourcePlayable(armLayers);
+            }
+            else output.SetSourcePlayable(mixer);
             weights = new float[clips.Count];
             eased = new float[clips.Count];
             times = new float[clips.Count];
@@ -1712,6 +1730,15 @@ namespace Anseong.Skirmish
                 mixer.SetInputWeight(i, total > 0f ? eased[i] / total : (i == current ? 1f : 0f));
                 players[i].SetTime(times[i]);
             }
+            if (hasFreeArm)
+            {
+                // 한 손 판: 왼팔이 다른 일을 하지 않는 동안만 빌린 왼팔을 튼다.
+                bool free = freeLeftArm && !dead && !finale && breaker == BreakerStage.None && !LeftArmBusy() && (death == null || ShownClip != death);
+                freeArmWeight = Mathf.MoveTowards(freeArmWeight, free ? 1f : 0f, Application.isPlaying || BlendOutsidePlay ? dt / freeArmBlend : 1f);
+                armLayers.SetInputWeight(1, freeArmWeight * freeArmWeight * (3f - 2f * freeArmWeight));
+                float from = freeArm.length * freeArmFrom, to = freeArm.length * Mathf.Max(freeArmFrom + 0.01f, freeArmTo);
+                freeArmPlayer.SetTime(from + Mathf.PingPong(loopTime, to - from));
+            }
             if (!Application.isPlaying)
             {
                 graph.Evaluate(0f);
@@ -1865,6 +1892,18 @@ namespace Anseong.Skirmish
         [Header("두 손 쥐기 (검도처럼 오른손은 날밑 쪽, 왼손은 자루 끝 쪽. 대검을 가슴 위로 들었을 때만, 2026-12-10 선우)")]
         [Tooltip("대검을 가슴 위로 들었을 때 두 손으로 쥔다. 보스는 어깨가 사람의 두 배로 넓고 가슴이 어깨 관절보다 앞으로 크게 나와 있어, 팔(11.3m)로는 허리 높이에서 두 손을 몸 앞에 모을 수 없다(2026-12-10 BossMotionGrip으로 잼: 왼손을 자루로 끌어오면 왼팔이 곧게 펴져 가슴을 뚫었다). 그래서 자루를 몸 한가운데로 옮겨 두 팔을 함께 맞추되, 두 팔과 포가 동작 그대로일 때보다 몸에 더 들어가지 않는 만큼만 쥔다. 그 밖에는 한 손(동작 그대로).")]
         public bool twoHanded = true;
+
+        [Header("한 손 (2026-12-10 선우: 두 손이 애매하니 한 손 판도 본다)")]
+        [Tooltip("켜면 대검은 오른손만 쥐고(두 손 쥐기를 하지 않는다), 왼팔은 동작 파일 대신 freeArm 동작의 왼팔(옆으로 편하게 늘어뜨린 팔)을 튼다. 근접 동작 파일들은 원본이 두 손으로 쥐는 Mixamo 대검 동작이라 그대로 두면 왼손이 자루 근처를 맴돈다. 왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포 떨쳐 내기, 포 과부하, 포효)을 할 때와 막 전환, 마무리, 쓰러질 때는 동작 그대로.")]
+        public bool freeLeftArm;
+        [Tooltip("왼팔을 빌려 올 동작. 자세를 짓지 않고 있는 동작의 왼팔만 덮어 튼다.")] public AnimationClip freeArm;
+        [Range(0f, 1f), Tooltip("빌려 오는 구간(비율). 이 사이를 오간다. GS_idle_5는 33~177장(0.145~0.78)에서 왼손이 자루에서 20m쯤 떨어져 옆에 늘어져 있고, 두 끝의 자세가 거의 같다.")]
+        public float freeArmFrom = 0.145f, freeArmTo = 0.78f;
+        [Min(0.01f), Tooltip("왼팔이 원본과 빌린 팔 사이를 오가는 데 걸리는 시간(초).")] public float freeArmBlend = 0.4f;
+        AnimationLayerMixerPlayable armLayers;
+        AnimationClipPlayable freeArmPlayer;
+        bool hasFreeArm;
+        float freeArmWeight;
         [Min(0f), Tooltip("오른손에서 자루 끝 쪽으로 왼손까지의 거리(m). 동작 파일에서 잰 두 손 사이(날 방향으로 2.9m, 키 35m 기준).")]
         public float gripGap = 2.9f;
         [Min(0.01f), Tooltip("두 손으로 쥐어 가는 데 걸리는 시간(초). 왼팔이 다른 일(포 겨누기와 쏘기, 던지기, 포를 떨쳐 내기, 포효)을 마치고 다시 쥘 때도.")]
@@ -1973,7 +2012,7 @@ namespace Anseong.Skirmish
             GripWeight = 0f;
             if (!Ready || !DrivesArms || hand == null || animator == null || !animator.isHuman) { gripHold = 0f; gripCap = 0f; return; }
             // 쓰러지는 동안에는 쥐지 않는다(넘어지며 팔을 휘젓는 자세마다 두 손이 붙었다 떨어진다).
-            bool holds = twoHanded && sword != null && sword.gameObject.activeInHierarchy && !LeftArmBusy() && (death == null || ShownClip != death);
+            bool holds = twoHanded && !freeLeftArm && sword != null && sword.gameObject.activeInHierarchy && !LeftArmBusy() && (death == null || ShownClip != death);
             float rate = dt > 0f ? dt / gripBlend : 1f;
             gripHold = Mathf.MoveTowards(gripHold, holds ? 1f : 0f, rate);
             // 자세가 허락하는 몫: 줄 때는 빨리(gripRelease, 몸에 들어가지 않게), 늘 때는 천천히(gripBlend, 손이 휙 붙지 않게).

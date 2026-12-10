@@ -660,6 +660,8 @@ namespace Anseong.EditorTools
                 motion.rushCharge = new BossMotion.Move { clip = Clip("GS_crouching_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             // 헛침(2026-12-10, 기획 9절) = MS_ground_strike의 뒤쪽: 대검이 땅에 박힌 자리(0.35)에서 가장 깊이 주저앉고(0.56),
             // 버티며 당기다가(0.65부터) 뽑아 일어선다(0.95). 회전 베기·뛰어 내려찍기를 헛쳐 열린 틈 동안 튼다(BossMotion.whiffStuck).
+            // 한 손 판의 왼팔(2026-12-10): GS_idle_5의 33~177장은 오른손만 대검을 쥐고 왼팔을 옆으로 늘어뜨린 채 천천히 흔든다. 켜는 것은 BossMotion.freeLeftArm(기본은 끔, 두 손 판).
+            motion.freeArm = Clip("GS_idle_5");
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
@@ -1176,9 +1178,24 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FEET_FREE") == "1") bossMotion.feet.enabled = false;
                     // 환경 변수 BOSS_ONE_HAND=1: 왼손을 대검 자루에 붙이지 않고 찍는다(두 손 쥐기와 견주어 볼 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_ONE_HAND") == "1") bossMotion.twoHanded = false;
+                    // 환경 변수 BOSS_FREE_ARM=1(2026-12-10): 한 손 판. 대검은 오른손만 쥐고 왼팔은 빌려 온 동작(BossMotion.freeArm)을 튼다.
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_FREE_ARM") == "1") { bossMotion.twoHanded = false; bossMotion.freeLeftArm = true; }
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+                    // 환경 변수 BOSS_GUARD_Y=수(2026-12-10): 자동 조작이 막을 때 방패를 드는 높이(어깨 기준, 팔 길이의 비율. 게임 값은 왼쪽 0.15, 오른쪽 0.1).
+                    // 가로 베기를 가슴 높이로 낮춘 뒤 자동 조작의 방패가 날 위에 떠 있어서, 방패로 받는 모습을 찍을 때 낮춘다. 찍기에서만 바꾸고 게임 값은 그대로.
+                    if (mechArms != null && float.TryParse(System.Environment.GetEnvironmentVariable("BOSS_GUARD_Y"), System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out float guardY))
+                    {
+                        var arms = new SerializedObject(mechArms);
+                        foreach (var field in new[] { "guardLeftPose", "guardRightPose" })
+                        {
+                            var pose = arms.FindProperty(field);
+                            if (pose != null) { var v = pose.vector3Value; v.y = guardY; pose.vector3Value = v; }
+                        }
+                        arms.ApplyModifiedPropertiesWithoutUndo();
+                    }
                     var bones = bossMotion != null ? bossMotion.GetComponentsInChildren<Transform>(true) : new Transform[0];
                     var before = new Quaternion[bones.Length];
                     // 발바닥이 붙어 있는지: 틱마다 두 발이 다 평평하게 닿아 있었는지와, 닿은 채로 발이 땅 위를 움직인 거리를 센다.

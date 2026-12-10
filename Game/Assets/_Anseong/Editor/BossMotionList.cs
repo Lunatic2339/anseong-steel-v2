@@ -242,6 +242,8 @@ namespace Anseong.EditorTools
                 if (f.FieldType == typeof(AnimationClip)) clips.Add(f.GetValue(motion) as AnimationClip);
                 else if (f.FieldType == typeof(AnimationClip[])) clips.AddRange((f.GetValue(motion) as AnimationClip[]) ?? new AnimationClip[0]);
                 else continue;
+                // 한 손 판의 왼팔은 아래에서 구간과 함께 따로 적는다.
+                if (f.Name == nameof(BossMotion.freeArm)) continue;
                 string slot = ClipNames.TryGetValue(f.Name, out var cn) ? cn : f.Name;
                 foreach (var clip in clips)
                 {
@@ -271,6 +273,11 @@ namespace Anseong.EditorTools
                 sb.AppendLine($"| 헛침: 박힌 대검을 뽑기(회전 베기·뛰어 내려찍기를 헛친 틈) | `{w.clip.name}` 박힘 {Frame(w.clip, w.start)}, 주저앉음 {Frame(w.clip, w.ready)}, 뽑기 {Frame(w.clip, w.holdUntil)}, 일어섬 {Frame(w.clip, w.end)} | {Source(w.clip.name)} | {w.clip.length:0.00}초 |");
             }
             else sb.AppendLine("| 헛침: 박힌 대검을 뽑기 | 없음(튕겨남 동작) | | |");
+            if (motion.freeArm != null)
+            {
+                used.Add(motion.freeArm);
+                sb.AppendLine($"| 한 손 판의 왼팔({(motion.freeLeftArm ? "켬" : "끔, 지금은 두 손 판")}) | `{motion.freeArm.name}` {Frame(motion.freeArm, motion.freeArmFrom)}~{Frame(motion.freeArm, motion.freeArmTo)}의 왼팔만 | {Source(motion.freeArm.name)} | {motion.freeArm.length:0.00}초 |");
+            }
             sb.AppendLine();
 
             // ── 안 쓰는 파일 ──

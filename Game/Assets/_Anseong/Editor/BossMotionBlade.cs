@@ -98,6 +98,8 @@ namespace Anseong.EditorTools
                 Transform hand = animator.GetBoneTransform(HumanBodyBones.RightHand), head = animator.GetBoneTransform(HumanBodyBones.Head);
                 Transform leftFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot), rightFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
                 Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                Transform leftUpper = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform chest = animator.GetBoneTransform(HumanBodyBones.UpperChest) ?? animator.GetBoneTransform(HumanBodyBones.Chest) ?? hips;
                 Transform leftElbow = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm), leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
                 Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
                 // 날은 주먹의 엄지 쪽으로 나간다(새끼손가락 뿌리에서 가운뎃손가락 뿌리 쪽). BossMotionPreview와 같은 기준.
@@ -117,7 +119,7 @@ namespace Anseong.EditorTools
                         // 환경 변수 BOSS_MOTION_PER_FRAME=1: 40칸이 아니라 프레임마다 잰다. 첫 칸 frame은 팀원 표의 번호(1부터)다.
                         int frames = Mathf.RoundToInt(clip.length * clip.frameRate);
                         int samples = perFrame ? Mathf.Max(1, frames) : Samples;
-                        lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis"));
+                        lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis", "hand_y", "mid_y", "blade_pitch", "chest_y", "head_y", "shoulder_r_y", "arm_r_pitch", "hand_r_side", "hand_l_x", "hand_l_y", "hand_l_z", "hands_apart", "elbow_l_bend"));
                         Vector3 last = Vector3.zero;
                         Quaternion lastR = Quaternion.identity, lastL = Quaternion.identity;
                         Quaternion lastFL = Quaternion.identity, lastHL = Quaternion.identity;
@@ -143,7 +145,20 @@ namespace Anseong.EditorTools
                                 // 팔꿈치 자리가 움직인 거리(m, 키 35m 기준)와 위팔·아래팔의 뼈 방향이 돈 각도: 이것이 작은데 근육 값이 뒤집히면 뼈가 제 축으로만 돈 것이다.
                                 (i == 0 ? 0f : (foreR.position - lastElbow).magnitude * perMetre).ToString("0.0"),
                                 (i == 0 ? 0f : Vector3.Angle(lastUpperAxis, foreR.position - upperR.position)).ToString("0"),
-                                (i == 0 ? 0f : Vector3.Angle(lastForeAxis, hand.position - foreR.position)).ToString("0")));
+                                (i == 0 ? 0f : Vector3.Angle(lastForeAxis, hand.position - foreR.position)).ToString("0"),
+                                // 높이(2026-12-10, 가로 베기를 가슴 높이로 낮출 때): 손, 날 가운데(손에서 10m), 날이 수평에서 기운 각(+는 끝이 위), 가슴, 머리.
+                                (hand.position.y * perMetre).ToString("0.0"),
+                                ((hand.position.y + hand.TransformDirection(axis).normalized.y * (SwordLength * 0.5f / perMetre)) * perMetre).ToString("0.0"),
+                                (Mathf.Asin(Mathf.Clamp(hand.TransformDirection(axis).normalized.y, -1f, 1f)) * Mathf.Rad2Deg).ToString("0"),
+                                (chest.position.y * perMetre).ToString("0.0"), (head.position.y * perMetre).ToString("0.0"),
+                                // 오른 어깨 관절 높이, 어깨에서 손으로 가는 팔이 수평에서 든 각(+는 위), 손의 옆 자리(x, 보스 오른쪽이 +).
+                                (upperR.position.y * perMetre).ToString("0.0"),
+                                (Mathf.Asin(Mathf.Clamp((hand.position - upperR.position).normalized.y, -1f, 1f)) * Mathf.Rad2Deg).ToString("0"),
+                                (hand.position.x * perMetre).ToString("0.0"),
+                                // 왼손(2026-12-10, 한 손 판의 왼팔을 고를 때): 자리(x는 보스 오른쪽이 +), 두 손 사이, 왼팔꿈치가 굽은 각(0이면 곧게 폄).
+                                (leftHand.position.x * perMetre).ToString("0.0"), (leftHand.position.y * perMetre).ToString("0.0"), (leftHand.position.z * perMetre).ToString("0.0"),
+                                ((leftHand.position - hand.position).magnitude * perMetre).ToString("0.0"),
+                                Vector3.Angle(leftElbow.position - leftUpper.position, leftHand.position - leftElbow.position).ToString("0")));
                             lastElbow = foreR.position; lastUpperAxis = foreR.position - upperR.position; lastForeAxis = hand.position - foreR.position;
                             lastR = hand.rotation; lastL = leftHand.rotation; lastFL = foreR.localRotation; lastHL = hand.localRotation;
                         }
