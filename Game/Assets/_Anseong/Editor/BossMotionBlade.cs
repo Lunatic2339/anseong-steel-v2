@@ -104,6 +104,8 @@ namespace Anseong.EditorTools
                 Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
                 // 날은 주먹의 엄지 쪽으로 나간다(새끼손가락 뿌리에서 가운뎃손가락 뿌리 쪽). BossMotionPreview와 같은 기준.
                 var axis = hand.InverseTransformDirection(Find("middle1_base_r_042").position - Find("pinky1_base_r_046").position).normalized;
+                // 날이 서는 쪽: 손목에서 가운뎃손가락 뿌리 쪽(주먹의 손등 마디 쪽). 게임이 대검을 놓는 기준과 같다(SkirmishSandboxMenu.Boss의 edge).
+                var edgeLocal = hand.InverseTransformDirection(Find("middle1_base_r_042").position - hand.position).normalized;
                 float perMetre = 35f * 0.93f / Mathf.Max(0.01f, head.position.y - Mathf.Min(leftFoot.position.y, rightFoot.position.y));
 
                 string only = System.Environment.GetEnvironmentVariable("BOSS_MOTION_FILTER");
@@ -119,7 +121,8 @@ namespace Anseong.EditorTools
                         // 환경 변수 BOSS_MOTION_PER_FRAME=1: 40칸이 아니라 프레임마다 잰다. 첫 칸 frame은 팀원 표의 번호(1부터)다.
                         int frames = Mathf.RoundToInt(clip.length * clip.frameRate);
                         int samples = perFrame ? Mathf.Max(1, frames) : Samples;
-                        lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis", "hand_y", "mid_y", "blade_pitch", "chest_y", "head_y", "shoulder_r_y", "arm_r_pitch", "hand_r_side", "hand_l_x", "hand_l_y", "hand_l_z", "hands_apart", "elbow_l_bend"));
+                        lines.Add(string.Join(Tab, "frame", "at", "tip_x", "tip_y", "tip_z", "tip_speed", "hips_z", "hips_y", "foot_r_y", "foot_r_z", "foot_l_y", "cannon_x", "cannon_y", "cannon_z", "hand_r_turn", "hand_l_turn", "forearm_r_local", "hand_r_local", "elbow_r_move", "upper_r_axis", "fore_r_axis", "hand_y", "mid_y", "blade_pitch", "chest_y", "head_y", "shoulder_r_y", "arm_r_pitch", "hand_r_side", "hand_l_x", "hand_l_y", "hand_l_z", "hands_apart", "elbow_l_bend",
+                            "hand_z", "blade_x", "blade_y", "blade_z", "edge_lead", "wrist_r_bend"));
                         Vector3 last = Vector3.zero;
                         Quaternion lastR = Quaternion.identity, lastL = Quaternion.identity;
                         Quaternion lastFL = Quaternion.identity, lastHL = Quaternion.identity;
@@ -132,6 +135,8 @@ namespace Anseong.EditorTools
                             clip.SampleAnimation(model, clip.length * Mathf.Min(at, 0.999f));
                             var tip = (hand.position + hand.TransformDirection(axis).normalized * (SwordLength / perMetre)) * perMetre;
                             float speed = i == 0 ? 0f : (tip - last).magnitude / (clip.length / samples);
+                            var bladeDir = hand.TransformDirection(axis).normalized;
+                            var tipMove = i == 0 ? Vector3.zero : tip - last;
                             last = tip;
                             var cannon = (leftHand.position - leftElbow.position).normalized;
                             lines.Add(string.Join(Tab, (at * frames + 1f).ToString("0.0"), at.ToString("0.000"), tip.x.ToString("0.0"), tip.y.ToString("0.0"), tip.z.ToString("0.0"), speed.ToString("0"),
@@ -158,7 +163,13 @@ namespace Anseong.EditorTools
                                 // 왼손(2026-12-10, 한 손 판의 왼팔을 고를 때): 자리(x는 보스 오른쪽이 +), 두 손 사이, 왼팔꿈치가 굽은 각(0이면 곧게 폄).
                                 (leftHand.position.x * perMetre).ToString("0.0"), (leftHand.position.y * perMetre).ToString("0.0"), (leftHand.position.z * perMetre).ToString("0.0"),
                                 ((leftHand.position - hand.position).magnitude * perMetre).ToString("0.0"),
-                                Vector3.Angle(leftElbow.position - leftUpper.position, leftHand.position - leftElbow.position).ToString("0")));
+                                Vector3.Angle(leftElbow.position - leftUpper.position, leftHand.position - leftElbow.position).ToString("0"),
+                                // 날의 각도와 궤적(2026-12-11, 내려치기를 판단할 때): 손의 앞뒤 자리, 날 방향(손 → 끝, 단위 벡터), 날이 앞서는가(끝이 움직이는 방향과 날이 선 쪽 사이의 각.
+                                // 둘 다 날에 수직인 성분으로. 0 = 날이 앞장서 벤다, 90 = 넓은 면으로 친다, 180 = 등으로 친다. 끝이 거의 안 움직이면 -1), 손목이 꺾인 각(아래팔 방향과 날 방향 사이, 0 = 일직선).
+                                (hand.position.z * perMetre).ToString("0.0"),
+                                bladeDir.x.ToString("0.00"), bladeDir.y.ToString("0.00"), bladeDir.z.ToString("0.00"),
+                                EdgeLead(bladeDir, hand.TransformDirection(edgeLocal), tipMove).ToString("0"),
+                                Vector3.Angle(hand.position - foreR.position, bladeDir).ToString("0")));
                             lastElbow = foreR.position; lastUpperAxis = foreR.position - upperR.position; lastForeAxis = hand.position - foreR.position;
                             lastR = hand.rotation; lastL = leftHand.rotation; lastFL = foreR.localRotation; lastHL = hand.localRotation;
                         }
@@ -176,6 +187,15 @@ namespace Anseong.EditorTools
                 Debug.LogException(e);
                 EditorApplication.Exit(1);
             }
+        }
+
+        /// <summary>끝이 움직이는 방향과 날이 선 쪽 사이의 각(도, 둘 다 날에 수직인 성분). 끝이 0.3m보다 덜 움직였으면 -1.</summary>
+        static float EdgeLead(Vector3 blade, Vector3 edge, Vector3 tipMove)
+        {
+            var move = Vector3.ProjectOnPlane(tipMove, blade);
+            var e = Vector3.ProjectOnPlane(edge, blade);
+            if (move.magnitude < 0.3f || e.sqrMagnitude < 1e-6f) return -1f;
+            return Vector3.Angle(move, e);
         }
     }
 }
