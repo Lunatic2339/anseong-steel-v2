@@ -81,7 +81,7 @@ def probe(lo, hi):
             if move.length * per > 0.3: lead = math.degrees(move.angle(edge))
         last = tip
         if n >= lo:
-            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), blade=boss(blade, False), edge=boss(edge, False), lead=round(lead)))
+            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), shoulder=boss(W('mixamorig:RightArm')), blade=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [blade]], edge=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [edge]], lead=round(lead)))
     return rows
 
 if 'PROBE' in A:
