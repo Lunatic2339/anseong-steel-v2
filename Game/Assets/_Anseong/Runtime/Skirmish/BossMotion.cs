@@ -1698,7 +1698,8 @@ namespace Anseong.Skirmish
                     // 줄 파일의 일격이면 그 뒤 서 있는 단계에서 다음 일격으로 이어 튼다.
                     if (chainAt >= 0) { flowChain = chainAt; flowBeat = chainBeat; } else flowChain = -1;
                     // 낱 동작은 점점 빨라지게(k²), 줄 파일은 그 속에 빨라지는 움직임이 이미 있으므로 고르게 튼다.
-                    float at = Mathf.Lerp(from, move.hit, chainAt >= 0 ? k : k * k);
+                    // 회전 베기(낱 동작)는 고르게: 동작 파일이 이미 빨라지며 돌고(2026-12-11), 버티는 단계 끝의 빠르기를 이어 받는다. k²로 틀면 0에서 다시 출발해 멈칫한다.
+                    float at = Mathf.Lerp(from, move.hit, chainAt >= 0 || move == sweep && move.holdUntil > move.ready ? k : k * k);
                     // 막 전환의 두 손 내리찍기: 로봇의 검에 걸리면 그 자리에서, 아니면 bindAt에서 멈춘다(그 뒤 힘겨루기).
                     if (bindWatch)
                     {

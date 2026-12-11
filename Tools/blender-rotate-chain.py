@@ -149,13 +149,33 @@ def retime(k, op):
             if n0 <= n <= n1: return o0 + (o1 - o0) * (n - n0) / max(1e-6, n1 - n0)
         return n
     bones = list(arm.pose.bones)
+    # 장 사이 자세는 앞뒤 온 장의 자세를 뼈마다 가장 짧은 회전으로 잇는다. 곡선을 장 사이에서 읽으면 회전값의 부호가 뒤집힌 곳(팀원 B 회전 베기의 팔꿈치 잇기 자리)에서
+    # 아래팔이 한 틱에 155도 돌았다(2026-12-11, 회전 베기를 빨라지게 다시 채울 때).
+    whole = {}
+    def pose_at(f):
+        if f not in whole:
+            sc.frame_set(f)
+            whole[f] = {pb.name: pb.matrix_basis.copy() for pb in bones}
+        return whole[f]
     poses = {}
     for f in range(start, end + 1):
         n = f - start + 1
         if not (pts[0][0] < n < pts[-1][0]): continue
         g = old(n) + start - 1
-        sc.frame_set(int(math.floor(g)), subframe=g - math.floor(g))
-        poses[f] = {pb.name: pb.matrix_basis.copy() for pb in bones}
+        f0 = int(math.floor(g)); t = g - f0
+        A, B = pose_at(f0), pose_at(min(end, f0 + 1))
+        # 한 장에 120도 넘게 도는 뼈가 있는 장 사이(팔꿈치 잇기로 위팔이 제 축으로 168도 돌아간 곳)는 섞지 않고 가까운 온 장의 자세를 통째로 쓴다.
+        # 섞으면 반쯤 돌아간 위팔을 사람형으로 옮기며 아래팔이 한 틱에 155도 돌았고, 그 뼈만 끊고 아래뼈를 섞으면 손이 한 틱에 4m 튀었다(2026-12-11). 원본에서도 한 장에 넘어가던 곳이다.
+        if any(A[pb.name].to_quaternion().rotation_difference(B[pb.name].to_quaternion()).angle > math.radians(120) for pb in bones):
+            poses[f] = {k: v.copy() for k, v in (A if t < 0.5 else B).items()}
+            continue
+        pose = {}
+        for pb in bones:
+            ma, mb = A[pb.name], B[pb.name]
+            la, ra, sa = ma.decompose(); lb, rb, sb = mb.decompose()
+            if ra.dot(rb) < 0.0: rb.negate()
+            pose[pb.name] = Matrix.LocRotScale(la.lerp(lb, t), ra.slerp(rb, t), sa.lerp(sb, t))
+        poses[f] = pose
     for f, pose in poses.items():
         for pb in bones:
             pb.matrix_basis = pose[pb.name]
@@ -308,8 +328,10 @@ def spin_steps(k, op):
     names = {'L': 'mixamorig:LeftFoot', 'R': 'mixamorig:RightFoot'}
     steps = []
     for s in op['STEPS'].split(','):
-        parts = s.split(':'); side, span, h = parts[:3]; a, b = (int(v) for v in span.split('-'))
-        steps.append((side, a, b, float(h), float(parts[3]) if len(parts) > 3 else None))
+        # <발>:<드는 장>-<디디는 장>:<드는 높이 m>[:<디디는 각 또는 ->[:<디디는 너비 배>[:<가운데에서 바깥으로 더 벌리는 m>]]]
+        parts = s.split(':') + [''] * 3; side, span, h = parts[:3]; a, b = (int(v) for v in span.split('-'))
+        steps.append((side, a, b, float(h), float(parts[3]) if parts[3] not in ('', '-') else None,
+                      float(parts[4]) if parts[4] not in ('', '-') else None, float(parts[5]) if parts[5] not in ('', '-') else 0.0))
     wide = float(op.get('WIDE', 1.0))
     def rot2(v, t):
         c, s = math.cos(t), math.sin(t); return Vector((c * v.x - s * v.y, s * v.x + c * v.y))
@@ -353,22 +375,23 @@ def spin_steps(k, op):
     for side in names:
         mine = sorted([st for st in steps if st[0] == side], key=lambda x: x[1])
         q, n_from = q0[side], f0
-        for i, (_, a, b, h, off) in enumerate(mine):
+        for i, (_, a, b, h, off, rad, arc) in enumerate(mine):
             for n in range(n_from, a + 1): plan[side][n] = (q, 0.0)
             nxt = mine[i + 1][1] if i + 1 < len(mine) else f1
             delta = theta[nxt] - theta[b]
             # 디디는 각: 주면 그 각(도, 몸 기준 제자리에서. -면 디딘 발이 쓸려 갈 쪽의 반대, 곧 몸이 도는 쪽), 없으면 다음에 들릴 때까지 도는 각의 가운데.
             land = rot2(home[side], delta / 2.0) if off is None else rot2(home[side], -math.radians(off) * turn_sign)
-            land = land * wide
+            land = land * (wide if rad is None else rad)
             lift = rot2(q, -theta[a])
             b0, r0, r1 = ang(lift), lift.length, land.length
             db = (ang(land) - b0 + math.pi) % (2 * math.pi) - math.pi
             for n in range(a + 1, b):
                 t = (n - a) / float(b - a); e = smooth(t)
-                body = Vector((math.cos(b0 + db * e), math.sin(b0 + db * e))) * (r0 + (r1 - r0) * e)
+                body = Vector((math.cos(b0 + db * e), math.sin(b0 + db * e))) * (r0 + (r1 - r0) * e + arc / per * math.sin(math.pi * t))
                 plan[side][n] = (rot2(body, theta[n]), h * math.sin(math.pi * t))
             q, n_from = rot2(land, theta[b]), b
-            report.setdefault('spin_steps', []).append(dict(foot=side, lift=a, land=b, height=h, swing_deg=round(math.degrees(db)), turn_after=round(math.degrees(delta))))
+            report.setdefault('spin_steps', []).append(dict(foot=side, lift=a, land=b, height=h, swing_deg=round(math.degrees(db)), turn_after=round(math.degrees(delta)),
+                                                            land_radius_m=round(r1 * per, 1)))
         for n in range(n_from, f1 + 1): plan[side][n] = (q, 0.0)
     worst = 0.0
     for n in range(f0, f1 + 1):

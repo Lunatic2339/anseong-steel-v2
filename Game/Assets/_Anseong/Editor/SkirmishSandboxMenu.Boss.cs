@@ -643,13 +643,17 @@ namespace Anseong.EditorTools
                 ? new BossMotion.Move { clip = Clip("AN_kick"), ready = 0.299f, hit = 0.429f }
                 : new BossMotion.Move { clip = Clip("GS_kick_1"), ready = 0.25f, hit = 0.44f };
             // 회전 베기 = AN_spin(64장, 팀원 B, 2026-12-10): 대검을 든 채 서 있다가(19번까지, 0.286) 한 바퀴 돌아 칼끝이 앞 34m를 높이 23으로
-            // 로봇의 왼쪽에서 가로지른다(59번, 0.921). 도는 동안(19~52번, 1.1초)을 회전 베기의 멈춤(sweepHold 1.1초)에 제 빠르기로 틀고(holdSpeed 1),
-            // 마지막 휘두름(52~59번)을 내려치는 시간에 튼다. 내려치는 시간(0.3초)에 한 바퀴를 몰아 틀면 세 배 넘게 빨리 돈다.
+            // 로봇의 왼쪽에서 가로지른다(59번, 0.921). 도는 앞부분(19~48번)을 회전 베기의 멈춤(sweepHold 1.1초)에 고르게 틀고,
+            // 마지막 휘두름(48~59번)을 내려치는 시간(0.3초)에 고르게 이어 튼다. 내려치는 시간에 한 바퀴를 몰아 틀면 세 배 넘게 빨리 돈다.
+            // 2026-12-11 선우(걸음이 잰걸음이고 모멘텀이 없다, 가속하는 느낌이 있어야 한다): 동작 파일의 19~59장을 천천히 시작해 빨라지게 다시 채웠고(Blender RETIME),
+            // 세 걸음(오른발을 몸 아래로 들여 딛어 축으로 삼고, 왼발을 날린 채 돌다가 디뎌 버티고, 오른발을 내디뎌 멈춤)을 넣었다. 멈춤의 끝을 52 → 48번으로 당겨
+            // 내려치는 0.3초가 빨라진 끝부분을 이어 받는다(멈춤 끝에서 초당 26장 → 내려치기 38장). holdSpeed는 멈춤을 고르게 채우는 것보다 느리게(0.7):
+            // 제 빠르기(1)로 두면 멈춤이 끝나기 0.1초 전에 48번에 닿아 멈칫했다.
             // 벤 자세로 끝나 서 있기로 섞여 돌아간다. 패턴 5의 셋째는 ST_5 속 같은 동작을 쓰고, 이것은 난무의 끝이 회전 베기로 갈릴 때 나온다.
             // 없으면: 대검을 높이 들었다가(0.15) 왼쪽 끝(0.45)에서 오른쪽 끝(0.55)까지 넓게 쓸어 낸다(GS_slash_3, 제자리 동작).
             // 몸을 한 바퀴 돌리는 GS_high_spin_attack_1 은 가운데 토막만 쓰면 넘어가는 순간 몸통이 130도쯤 홱 돌았다(기록: 초당 2950도). 쓰지 않는다.
             motion.sweep = Clip("AN_spin") != null
-                ? new BossMotion.Move { clip = Clip("AN_spin"), ready = 0.286f, holdUntil = 0.810f, holdSpeed = 1f, hit = 0.921f }
+                ? new BossMotion.Move { clip = Clip("AN_spin"), ready = 0.286f, holdUntil = 0.746f, holdSpeed = 0.7f, hit = 0.921f }
                 : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.55f };
             // 뛰어 내려찍기: 0.30에 발이 뜨고 0.55에 칼끝이 가장 빠르다(내려앉으며 벤다).
             motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
@@ -709,11 +713,12 @@ namespace Anseong.EditorTools
             // 두 발이 다 붙어 있던 시간이 74% → 37%, 붙은 채 움직인 거리가 15m → 39m로 나빠졌다.
             Steps("ST_6", 316, 8, 24, No, Step);
             // 회전 베기(AN_spin, 패턴 5 셋째 = ST_5의 같은 동작, 2026-12-11 선우: 돌 때 발이 안 움직이고 빙글빙글 돈다): Blender로 걸음을 넣었다(Tools/blender-rotate-chain.py SPIN).
-            //  417도 도는 동안 오른발(20~25장)·왼발(27~37)·오른발(38~46)·왼발(47~61)을 몸 둘레로 돌려 딛는다(두 발이 몸 둘레로 75도 넘게 떨어지게). ST_5는 135장 뒤.
+            //  도는 구간을 천천히 시작해 빨라지게 다시 채우고(RETIME), 오른발을 몸 아래로 들여 딛고(19~33장) 그 발을 축으로 304도를 도는 동안 왼발을 몸 옆에 날린 채 돌다가 디디고(34~56),
+            //  오른발을 제자리로 내디딘다(57~64). ST_5는 135장 뒤.
+            //  (12-11 처음에는 네 걸음을 고르게 넣었더니 선우: 잰걸음이고 모멘텀이 없다.)
             //  축발은 무게 중심(게임이 제자리에 두는 점)에 대해 같은 자리에 박혀 발 방향만 돈다. 그래서 도는 동안 발을 풀지 않고(pivot), 들린 발은 동작 자리 그대로 따른다
             //  (디디는 자리가 몸 둘레의 정해진 자리라 옮긴 만큼 따르면 서 있기와 동작의 발 너비 차이가 걸음마다 쌓인다). 처음 장(16, ST_5 151)에 왼발이 4m 들려 있다가 2장에 내려오므로 그 뒤부터.
-            //  재 보니(BOSS_LIMB_LOG, # 회전) 땅에 닿은 채 미끄러진 거리가 패턴 5에서 20m → 3.3m, 패턴 6에서 28m → 3.0m.
-            Steps("AN_spin", 64, 19, 64, Kick, Kick, true);
+                        Steps("AN_spin", 64, 19, 64, Kick, Kick, true);
             Steps("ST_5", 237, 154, 237, Kick, Kick, true);
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
