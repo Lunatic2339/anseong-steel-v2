@@ -21,6 +21,7 @@
 # FOOT=<발 뼈>(+MOVE, LIFT, PIN): 발을 옮겨 디디고 다리 두 마디를 굽혀 맞춘다. RETIME=새장:옛장,...: 구간을 다시 채운다. POLE=<위팔 뼈>: 팔꿈치만 이어 준다.
 # BRIDGE=<처음>-<끝> BONES=<뼈>,...: 그 뼈들만 처음 장과 끝 장 사이를 부드럽게 잇는다(원본이 한 장에 건너뛰는 곳). pitch는 TIP(방향을 정하는 뼈)을 꼭 준다(없으면 돌지 않는다).
 #   자세한 것은 각 함수의 설명과 docs/tools/동작-도구.md 4절.
+# HOLD=<장> BONES=<뼈>,... FROM=.. [FULL UNTIL OUT_BY]: 그 뼈들을 창 안에서 그 장의 자세(제 부모 기준)로 둔다(다리면 굽힘이 그대로 유지된다). hold의 설명.
 # SPIN=<처음>-<끝> STEPS=R:20-25:1.8:-50,L:27-37:2.6:-50,... [WIDE=1.12]: 몸을 한 바퀴 돌리는 구간에 걸음을 넣는다(축발은 박고 다른 발을 들어 돌려 디딘다). spin_steps의 설명.
 # 팀원 B의 파일처럼 보스 모델 자체 뼈대(root_x_03, arm_stretch_r_036 …)면 mixamorig: 이름을 그 뼈대의 같은 뼈로 읽는다(BOSS_RIG).
 import bpy, sys, json, math, addon_utils
@@ -204,6 +205,31 @@ def bridge(k, op):
             pb.matrix_basis = Matrix.LocRotScale(pb.matrix_basis.to_translation(), ra.slerp(rb, t), sa.lerp(sb, t))
             keyframe(pb, f)
         moved.append([k, n, round(t, 2), 0.0])
+    bpy.context.view_layer.update()
+
+def hold(k, op):
+    """HOLD=<장>, BONES=<뼈>,..., FROM~FULL[~UNTIL~OUT_BY]: 창 안의 장에서 그 뼈들의 회전을 그 장의 것(제 부모 기준)으로 바꾼다(들고 나는 곳은 섞는다).
+    있는 자세를 빌려 오는 것이다. 다리에 쓰면 동작 속 발이 골반을 따라 조금 움직인다. 게임에서 디딘 발은 땅에 묶이므로 보통은 그대로 둔다.
+    FOOT으로 발목을 원래 자리에 맞추면 원본에서 발이 내려가는 곳에 다리가 다시 곧게 펴져, 게임에서 무릎이 잠깐 1m 안으로 들어갔다 돌아왔다(모아 쏘기 77~81장).
+    Meshy 모아 쏘기의 왼다리: 모으는 동안 무릎이 안으로 모였다가(발끝보다 50~110도 안쪽) 쏜 뒤 다리가 곧게 펴지는 80장에서 무릎이 바깥 뒤로 넘어가
+    게임에서 디딘 왼다리의 무릎이 안팎으로 출렁였다. 무릎이 앞을 향하는 60장의 다리를 빌렸다(2026-12-12)."""
+    at = int(op['HOLD'])
+    names = [P(n.strip()).name for n in op['BONES'].split(',')]
+    sc.frame_set(at + start - 1)
+    held = {n: arm.pose.bones[n].matrix_basis.to_quaternion() for n in names}
+    for f in range(start, end + 1):
+        n = f - start + 1
+        w = weight(op, n) if 'FROM' in op else 1.0
+        if w <= 1e-4: continue
+        sc.frame_set(f)
+        for name in names:
+            pb = arm.pose.bones[name]
+            loc, rot, scale = pb.matrix_basis.decompose()
+            to = held[name].copy()
+            if rot.dot(to) < 0.0: to.negate()
+            pb.matrix_basis = Matrix.LocRotScale(loc, rot.slerp(to, w), scale)
+            keyframe(pb, f)
+        moved.append([k, n, round(w, 2), 0.0])
     bpy.context.view_layer.update()
 
 def keyframe(pb, f):
@@ -448,6 +474,8 @@ for k, op in enumerate(ops):
         retime(k, op); continue
     if 'BRIDGE' in op:
         bridge(k, op); continue
+    if 'HOLD' in op:
+        hold(k, op); continue
     bone_name = op['BONE']; tip_name = op.get('TIP', bone_name)
     dir_from, dir_to = op['DIR'].split('>') if 'DIR' in op else (None, None)
     angle = float(op.get('ANGLE', 0)); axis_mode = op.get('AXIS', 'pitch')
