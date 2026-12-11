@@ -51,6 +51,9 @@ namespace Anseong.Skirmish
         [NonSerialized] public Follow followLeft, followRight;
         /// <summary>몸을 크게 틀어도 도는 공격으로 보지 않는다(발을 풀지 않는다). 시작 자세를 잡는 동안 <see cref="BossMotion"/>이 켠다(2026-12-11).</summary>
         [NonSerialized] public bool noSpin;
+        /// <summary>서 있는 동안: 제자리에서 너무 벗어난 발을 옮겨 디딘다(<see cref="strayDistance"/>). <see cref="BossMotion"/>이 켠다(2026-12-11).</summary>
+        [NonSerialized] public bool tidy;
+        [Min(1f), Tooltip("서 있는 동안 발이 제자리(골반 아래, 처음 자세의 발 너비)에서 이만큼(m) 넘게 벗어나 있으면 옮겨 디딘다.")] public float strayDistance = 5f;
 
         [Serializable]
         public class Foot
@@ -246,11 +249,14 @@ namespace Anseong.Skirmish
                 bool far = Vector3.Distance(f.upper.position, f.at) > leg * Mathf.Lerp(reach, 1f, 0.5f);
                 var toes = f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward);
                 bool turned = Vector3.Angle(Flat(toes), hipForward) > twist;
-                if (!far && !turned) continue;
                 // 옮겨 디딜 자리: 지금 골반 아래, 처음 자세의 발 너비로, 몸이 보는 쪽을 향해.
                 var facing = Quaternion.LookRotation(hipForward, Vector3.up);
                 var under = Flat((left.upper.position + right.upper.position) * 0.5f);
                 var home = under + facing * new Vector3(f.home.x, 0f, f.home.z - (left.home.z + right.home.z) * 0.5f);
+                // 서 있는 동안(tidy) 발이 제자리에서 strayDistance 넘게 벗어나 있으면 옮겨 디딘다. 회전 베기 뒤 두 발이 16m 벌어진 채 남아
+                // 다음 패턴의 첫 내려치기에서 받치는 걸음이 시작될 때 골반이 한 틱에 1.3m 튀었다(2026-12-11).
+                bool stray = tidy && Vector3.Distance(Flat(f.at), home) > strayDistance;
+                if (!far && !turned && !stray) continue;
                 f.stepFrom = f.at; f.stepFromRotation = f.rotation;
                 f.stepTo = new Vector3(home.x, root.position.y + f.ankleHeight, home.z);
                 f.stepToRotation = FlatRotation(f, hipForward);

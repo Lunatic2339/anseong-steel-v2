@@ -558,12 +558,14 @@ namespace Anseong.EditorTools
             // 상단(난무) = AC_stance_high: 대검을 머리 위로 크게 한 바퀴 돌리고 오른 어깨 위로 높이 세운다(0.50에 가장 높이, 출처-AICloud.md). 포효는 넣지 않는다(12-05 선우).
             // 몸을 틂(쓸어 마무리) = GS_blocking_1(Mixamo "Standing To Block"): 선 자세에서 몸을 옆으로 크게 틀어 대검을 머리 위에 가로로 들고 낮게 버틴다
             // (0.6에 다 틀고 끝까지 엉덩이가 내려간다. 틈 밖에서 맞아 막아 낼 때와 같은 동작이다).
+            // 2026-12-11 선우: 패턴 초반에 칼을 현란하게 휘두르는 것을 살짝 줄인다. 하단은 칼을 넘겨 올리는 앞부분(0~0.07, 칼이 130도 돎)을,
+            // 상단은 머리 둘레로 크게 처음 한 번 휘두르는 것(0~0.15, 200도쯤)을 건너뛰고 start부터 튼다(BossMotion.Stance).
             if (Clip("GS_blocking_1") != null)
                 motion.stanceTwist = new BossMotion.Move { clip = Clip("GS_blocking_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             if (Clip("MS_stance_low") != null)
-                motion.stanceLow = new BossMotion.Move { clip = Clip("MS_stance_low"), ready = 0.225f, holdUntil = 0.60f, holdSpeed = 1f };
+                motion.stanceLow = new BossMotion.Move { clip = Clip("MS_stance_low"), start = 0.07f, ready = 0.225f, holdUntil = 0.60f, holdSpeed = 1f };
             if (Clip("AC_stance_high") != null)
-                motion.stanceHigh = new BossMotion.Move { clip = Clip("AC_stance_high"), ready = 0.50f, holdUntil = 0.55f, holdSpeed = 0.3f };
+                motion.stanceHigh = new BossMotion.Move { clip = Clip("AC_stance_high"), start = 0.15f, ready = 0.50f, holdUntil = 0.55f, holdSpeed = 0.3f };
             // 근접 낱 동작(내려치기, 가로 베기, 반대쪽 가로 베기, 낮은 자세 베기)은 팀원이 다듬어 AN_*로 낸다(team-handoff-20261204/동작-다듬기 의뢰서).
             // 그때까지는 의뢰서가 정한 재료를 그대로, 의뢰서와 같은 공격에 쓴다(팀원이 만드는 것은 바꾸지 않는다, 2026-12-05 선우).
             // 막는 쪽은 이 동작들에서 칼이 들어오는 쪽에 맞춘다(GruntDuel.IncomingSide).

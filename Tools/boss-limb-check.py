@@ -299,3 +299,23 @@ order = ['몸 돌기', '두 발 뜸', '튐(관절)', '튐(자리)', '비틀림 �
 events.sort(key=lambda e: (order.index(e[0]) if e[0] in order else 99, e[1]))
 for kind, a, b, peak, k, text in events:
     print(f"{kind}\t{t[a]:.2f}~{t[b]:.2f}s\t정점 {t[k]:.2f}s(사진 {k // 2:03d})\t{text}\t{label(k)}")
+
+# 첫머리(2026-12-11 선우: 패턴 초반에 칼을 현란하게 휘두르는 것을 살짝 줄인다): 시작 자세(첫 일격 전 서 있는 동안의 시작 자세 동작)와
+# 첫 일격 들기·버티기 동안 칼이 돈 각의 합과 칼끝의 가장 빠른 때, 첫 일격을 칠 때와 견준다. 찍기를 시작한 첫 0.06초는 뺀다(앞 장면의 자세가 섞인다).
+bladev = unit(tip - hilt)
+def opening(mask, name):
+    mask = mask & (t >= 0.06)
+    idx = np.where(mask)[0]
+    if len(idx) < 2:
+        print(f'# 첫머리 {name}: 없음'); return 0.0
+    a, b = idx[0], idx[-1]
+    turn = np.degrees(np.arccos(np.clip(np.sum(bladev[a + 1:b + 1] * bladev[a:b], 1), -1, 1)))
+    speed = np.linalg.norm(tip[a + 1:b + 1] - tip[a:b], axis=1) / 0.02
+    print(f'# 첫머리 {name}: {t[a]:.2f}~{t[b]:.2f}초 칼이 돈 각 {turn.sum():.0f}°, 칼끝 가장 빠름 {speed.max():.0f}m/s')
+    return turn.sum()
+stance_clip = np.array([s.split('#')[0] in ('MS_stance_low', 'AC_stance_high', 'GS_blocking_1') for s in shown])
+steps = np.array(step); beats = np.array(beat)
+total = opening((steps == 'Idle') & (beats == '0') & stance_clip, '시작 자세')
+total += opening((beats == '1') & np.isin(steps, ['Rise', 'Hold']), '첫 일격 들기·버티기')
+print(f'# 첫머리 준비 동작 합: 칼이 돈 각 {total:.0f}°')
+opening((beats == '1') & (steps == 'Strike'), '첫 일격 치기')

@@ -58,6 +58,8 @@ namespace Anseong.Skirmish
         [Min(0.01f), Tooltip("줄의 시작 자세(낮은 자세, 높이 든 자세, 몸 틀기)에서 첫 일격을 들기 시작하는 데로 넘어가는 시간(초). " +
                              "두 자세의 대검 방향이 크게 달라서 기본값(0.2초)으로 섞으면 대검이 한 틱에 30~66도 홱 돈다(2026-12-11 패턴 4~6. 0.5초에도 몸 틀기에서는 41도).")]
         public float blendStance = 0.7f;
+        [Min(0.01f), Tooltip("몸을 트는 시작 자세(GS_blocking_1, 대검을 가로로 들어 막는 자세)에서 첫 일격으로 넘어가는 시간(초). 두 자세의 대검이 반대쪽이라 0.7초로 섞으면 칼이 옆으로 한 바퀴 넘게(435도) 감기며 칼끝이 663m/s까지 빨라졌다(패턴 5, 2026-12-11).")]
+        public float blendStanceTwist = 1f;
         float[] eased;
         GruntStep shownStep;
 
@@ -71,10 +73,10 @@ namespace Anseong.Skirmish
                  "처음부터 ready까지 제 빠르기로 자세를 잡고, holdUntil까지 holdSpeed로 이어 튼 뒤 그 자리에 머문다. 비어 있으면 서 있기.")]
         public Move stanceLow = new Move(), stanceHigh = new Move(), stanceTwist = new Move();
         [Min(0f), Tooltip("시작 자세를 틀기 전에 그 동작의 첫 장(대기 자세)으로 먼저 옮겨 가는 시간(초). 시작 자세 동작은 대기 자세에서 시작하는데, " +
-                          "앞 패턴이 끝난 자세에서 바로 섞으며 틀었더니 첫 0.2초에 대검이 몸과 다리를 뚫고 홱 넘어갔다(패턴 5·6, 2026-12-11).")]
-        public float stanceSettle = 0.4f;
+                          "앞 패턴이 끝난 자세에서 바로 섞으며 틀었더니 첫 0.2초에 대검이 몸과 다리를 뚫고 홱 넘어갔다(패턴 5·6, 2026-12-11). 0.4초로는 칼이 320도 휙 돌아 0.6초로 늘렸다.")]
+        public float stanceSettle = 0.6f;
         [Min(0f), Tooltip("시작 자세가 잡히는 데 적어도 이만큼(초) 쓴다. GS_blocking_1(몸을 틂)은 원래 0.47초 만에 대검을 홱 넘겨 막는 동작이다.")]
-        public float stanceEnterMin = 0.7f;
+        public float stanceEnterMin = 0.85f;
         [Range(1f, 3f), Tooltip("서 있을 시간이 모자라면 시작 자세를 이만큼까지 빨리 튼다. 그래도 모자라면 자세를 잡지 않고 서 있는다: " +
                                 "반쯤 틀다 끊고 첫 일격으로 섞으면 몸이 돌다 만 채 되돌아오고 발이 떴다(패턴 4, 2026-12-11).")]
         public float stanceMaxRate = 1.6f;
@@ -1347,11 +1349,13 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>줄의 마지막 일격(또는 낱 동작)을 거두다 만 채 서 있는 단계가 되면, 걷지 않는 동안 그 동작을 제 빠르기로 끝까지 튼 뒤 서 있기로 섞는다.</summary>
-        bool FinishSwing(float dt)
+        bool FinishSwing(SkirmishState st, float dt)
         {
             if (finishSlot < 0) return false;
             var local = Quaternion.Inverse(transform.rotation) * velocity;
             finishLeft -= dt;
+            // 다음 줄에 시작 자세가 있으면 그 자세를 잡을 시간(옮겨 가기, 자세 잡기, 버티기)을 남기고 멈춘다. 다 틀었더니 패턴 4 다음 패턴 5의 시작 자세가 빠졌다(12-11).
+            if (st.gruntBeat == 0 && GruntDuel.StanceOf(st.gruntLine) != BossStance.Mid && st.gruntTimer < stanceSettle + stanceEnterMin + stanceHoldMin) finishLeft = 0f;
             if (finishSlot != current || finishLeft <= 0f || new Vector2(local.x, local.z).magnitude >= moveThreshold || times[current] >= finishUntil - 0.01f) { finishSlot = -1; return false; }
             SetAt(current, Mathf.MoveTowards(times[current], finishUntil, dt), false);
             return true;
@@ -1790,7 +1794,7 @@ namespace Anseong.Skirmish
                         blockTime = lastBlock <= 0f ? 0f : blockTime + dt;
                         Set(block, blockTime, false);
                     }
-                    else if (step == GruntStep.Idle && FinishSwing(dt)) { }
+                    else if (step == GruntStep.Idle && FinishSwing(st, dt)) { }
                     else if (step == GruntStep.Idle && FlowChain(st, dt)) { }
                     else if (step == GruntStep.Idle && Stance(st, dt)) { }
                     else if (!Feet(dt)) Set(idle, loopTime, true);
@@ -1816,6 +1820,7 @@ namespace Anseong.Skirmish
             // 풀었더니 발이 뜨고, 20~30도 기울어 발끝이 땅에 묻힌 채 끌렸다(패턴 4·5·6, 2026-12-11). 많이 틀면 발 고정이 한 발씩 옮겨 디딘다. 걷거나 도는 동안(MoveRate)은 예전대로.
             stanceLeaving = Mathf.Max(0f, stanceLeaving - dt);
             feet.noSpin = (step == GruntStep.Idle && MoveRate <= 0f) || stanceLeaving > 0f;
+            feet.tidy = step == GruntStep.Idle && MoveRate <= 0f;
             lastBlock = st.gruntBlock;
             lastStep = step;
             lastBreaker = breaker;
@@ -1841,7 +1846,7 @@ namespace Anseong.Skirmish
                 // 달려와 멈추며 대검을 드는 것은 천천히 넘어간다(달리던 발이 한 번에 서면 튄다).
                 if (step == GruntStep.Rise && shownStep == GruntStep.Approach) blendNow = blendCalm;
                 // 시작 자세에서 첫 일격으로: 대검을 땅에 끌거나 머리 위로 세운 자세에서 줄의 처음 자세로 천천히 옮긴다.
-                if (step == GruntStep.Rise && shown >= 0 && shown < clips.Count && IsStanceClip(clips[shown])) { blendNow = Mathf.Max(blendNow, blendStance); stanceLeaving = blendNow; }
+                if (step == GruntStep.Rise && shown >= 0 && shown < clips.Count && IsStanceClip(clips[shown])) { blendNow = Mathf.Max(blendNow, clips[shown] == stanceTwist.clip ? blendStanceTwist : blendStance); stanceLeaving = blendNow; }
                 // 줄의 첫 일격은 앞 자세가 무엇이든(시작 자세를 못 잡았거나 앞 줄을 거두던 자세) 같은 시간으로 천천히 옮긴다.
                 // 0.2초로 섞었더니 앞 줄의 모아 베기 끝 자세에서 첫 가로 베기를 들 때 팔꿈치가 거꾸로 꺾이고 대검이 머리를 지나갔다(패턴 4 → 5, 2026-12-11).
                 else if (step == GruntStep.Rise && chainAt >= 0 && chainBeat == 0) blendNow = Mathf.Max(blendNow, blendStance);
@@ -1908,16 +1913,21 @@ namespace Anseong.Skirmish
             var local = Quaternion.Inverse(transform.rotation) * velocity;
             if (m == null || !m.Has || new Vector2(local.z, local.x).magnitude >= moveThreshold) { stanceTime = 0f; stanceClip = null; stanceSkip = false; return false; }
             if (stanceSkip) return false;
-            float length = m.clip.length, enter = length * m.ready;
+            // m.start부터 튼다: 시작 자세 동작의 앞부분(칼을 크게 휘두르는 것)을 덜 튼다(2026-12-11 선우: 패턴 초반에 칼을 현란하게 휘두르는 것을 살짝 줄인다).
+            float length = m.clip.length, from = length * Mathf.Clamp01(m.start), enter = Mathf.Max(from, length * m.ready);
             if (stanceClip != m.clip)
             {
                 // 남은 서 있는 시간에 맞춰 자세를 잡는 빠르기를 정한다: 먼저 첫 장으로 옮겨 가고(stanceSettle), 자세를 잡고, 적어도 stanceHoldMin 버틴다.
-                float left = st.gruntTimer - stanceSettle - stanceHoldMin, want = Mathf.Max(enter, stanceEnterMin);
-                stanceRate = left >= want ? enter / Mathf.Max(0.01f, want) : enter / Mathf.Max(0.01f, left);
+                // 옮겨 가는 시간도 남은 시간에 맞춘다(모자라면 0.3초까지 줄인다).
+                float settle = Mathf.Clamp((st.gruntTimer - stanceHoldMin) * 0.35f, Mathf.Min(0.3f, stanceSettle), stanceSettle);
+                float left = st.gruntTimer - settle - stanceHoldMin, entry = Mathf.Max(0.01f, enter - from), want = Mathf.Max(entry, stanceEnterMin);
+                stanceRate = left >= want ? entry / want : entry / Mathf.Max(0.01f, left);
                 if (left < want && (left <= 0.01f || stanceRate > stanceMaxRate)) { stanceSkip = true; return false; }
-                stanceClip = m.clip; stanceTime = 0f; stanceSettleLeft = stanceSettle;
+                stanceClip = m.clip; stanceTime = from; stanceSettleLeft = settle;
+                // 첫 장으로 옮겨 가는 섞기도 그 시간에 맞춘다(서 있기의 0.4초로 섞었더니 앞 패턴 끝 자세에서 칼이 0.4초에 320도 휙 돌았다, 패턴 6).
+                blendOverride = settle;
             }
-            if (stanceSettleLeft > 0f) { stanceSettleLeft -= dt; Set(m.clip, 0f, false); return true; }
+            if (stanceSettleLeft > 0f) { stanceSettleLeft -= dt; Set(m.clip, from, false); return true; }
             stanceTime = Mathf.Min(stanceTime + dt * (stanceTime < enter ? stanceRate : m.holdSpeed), length * Mathf.Max(m.ready, m.holdUntil));
             Set(m.clip, stanceTime, false);
             return true;
