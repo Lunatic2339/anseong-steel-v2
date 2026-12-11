@@ -1552,6 +1552,15 @@ namespace Anseong.EditorTools
                         Special(pool);
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, name + " 시작");
                         if (forceLine != null) forceLine(); else session.ForceBossLine(range, line);
+                        // BOSS_STRIP_STANCE=1(2026-12-11): 줄을 억지로 고르면 그 전 서 있기의 남은 시간(0.46초쯤)에 첫 일격을 들어 시작 자세가 잡히기 전에 끊겼다.
+                        // 게임처럼 줄을 고른 때의 서 있는 시간((idleSeconds + 그 줄의 쉼) × 템포)으로 맞춘다. 시작 자세가 있는 줄은 쉼이 시작 자세 시간이다.
+                        if (System.Environment.GetEnvironmentVariable("BOSS_STRIP_STANCE") == "1" && session.Boss != null && session.Boss.Step == GruntStep.Idle)
+                        {
+                            var boss = session.Boss;
+                            var pause = typeof(GruntDuel).GetField("nextPause", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                            var timer = typeof(GruntDuel).GetProperty("Timer");
+                            if (pause != null && timer != null) timer.SetValue(boss, (boss.Settings.idleSeconds + (float)pause.GetValue(boss)) * boss.Tempo);
+                        }
                         standOpen = open; standGuard = !open;
                         // 환경 변수 BOSS_GUARD=guard|parry: 막는 패턴(open이 아닌 것)에서 로봇이 자동 조작 대신 정해진 대로 막는다(예고부터 / 닿기 0.25초 전에).
                         string lineGuard = System.Environment.GetEnvironmentVariable("BOSS_GUARD");

@@ -49,6 +49,8 @@ namespace Anseong.Skirmish
         /// 동작이 발을 들면 따르고, 내려놓으면 그 자리에 다시 묶는다. 땅에 있는 동안은 묶여 있어 미끄러지지 않는다.
         /// </summary>
         [NonSerialized] public Follow followLeft, followRight;
+        /// <summary>몸을 크게 틀어도 도는 공격으로 보지 않는다(발을 풀지 않는다). 시작 자세를 잡는 동안 <see cref="BossMotion"/>이 켠다(2026-12-11).</summary>
+        [NonSerialized] public bool noSpin;
 
         [Serializable]
         public class Foot
@@ -169,6 +171,7 @@ namespace Anseong.Skirmish
             foreach (var f in new[] { left, right })
                 if (f.planted) offFeet = Mathf.Max(offFeet, Vector3.Angle(Flat(f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward)), hipForward));
             if (spinSpeed > spinRate && offFeet > twist * 0.8f) spinning = true; else if (spinSpeed < spinRate * 0.5f) spinning = false;
+            if (noSpin) spinning = false;
             // 시간이 멈춰 있으면(dt = 0) 실행 중에는 그대로 두고, 에디터에서 사진을 찍을 때만 바로 맞춘다.
             float jump = Application.isPlaying ? 0f : 1f;
             spinFade = Mathf.MoveTowards(spinFade, spinning ? 0f : 1f, dt > 0f ? rate * 1.5f : jump);
