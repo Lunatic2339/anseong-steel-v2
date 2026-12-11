@@ -951,6 +951,9 @@ namespace Anseong.Skirmish
         [SerializeField, Range(0f, 1f), Tooltip("튕겨 돌아가는 양: 닿은 자리에서 내려치기를 시작한 자리까지의 몫.")] float bounceShare = 0.2f;
         [SerializeField, Range(0.2f, 1f), Tooltip("방패에 막혀 거두는 단계에서 튕김이 쓰는 몫(나머지는 든 자리로 돌아가는 데 쓴다).")] float bounceRoom = 0.45f;
         [SerializeField, Min(0.5f), Tooltip("방패에 막혀 튕긴 뒤 든 자리로 돌아가는 빠르기의 한도(동작의 원래 빠르기의 몇 배).")] float bounceReturnRate = 1.5f;
+        [SerializeField, Min(0f), Tooltip("회전 베기가 막혔을 때 튕겨 되돌아가는 양(동작 시간, 초). 온 길로 튕기면 몸이 거꾸로 돈다: 패턴 5 셋째가 방패에 닿은 뒤 0.9초 만에 300도를 되감았다(2026-12-11 선우: 빙글빙글 돈다). " +
+                 "0.08초 분량은 몸이 30도쯤 되돌아가는 것이다. 튕긴 뒤에는 그 자리에서 이어 거둔다(몸에 맞았을 때와 같은 길).")]
+        float spinBounceSeconds = 0.08f;
         [SerializeField, Min(1f), Tooltip("줄의 마지막 일격과 낱 동작을 거두는 빠르기의 한도(원래 빠르기의 몇 배). 넘는 만큼은 이어지는 서 있는 단계에서 제 빠르기로 마저 튼다.")] float recoverMaxRate = 1.3f;
         // 거두다 만 동작: 서 있는 단계에서 이 칸을 finishUntil(초)까지 제 빠르기로 마저 튼다. 없으면 -1.
         [SerializeField, Min(0f), Tooltip("거두다 만 동작을 서 있는 단계에서 마저 트는 가장 긴 시간(초). 모아 베기는 일어서기까지 이 안에 끝난다. " +
@@ -1024,6 +1027,8 @@ namespace Anseong.Skirmish
         {
             float c = strikeTouchAt, r = Mathf.Min(strikeFrom, c);
             float b = c - (c - r) * (parry != null ? bounceShare : parried ? parriedBounceShare : bounceShare);
+            // 회전 베기는 칼만 조금 되튕긴다(spinBounceSeconds). 온 길로 많이 돌아가면 몸이 거꾸로 돈다.
+            if (strikeAttack == GruntAttack.Sweep && strikeClip != null) { b = Mathf.Max(b, c - spinBounceSeconds / Mathf.Max(0.01f, strikeClip.length)); r = Mathf.Max(r, b); }
             float bounce = BounceTime;
             // 거두는 단계(roomToReturn): 튕긴 뒤 든 자리로 돌아갈 시간을 남기고, 돌아가는 빠르기도 동작의 원래 빠르기의 bounceReturnRate배까지로 둔다.
             // 줄 파일의 거두는 단계는 0.26초쯤이라 튕김(0.22초)이 거의 다 쓰고, 남은 0.04초에 든 자리까지 돌아가느라 손이 한 틱에 6.5m 홱 돌았다(패턴 4~6 막힘, 2026-12-11).
@@ -1098,6 +1103,8 @@ namespace Anseong.Skirmish
             [Range(0f, 1f)] public float from, to = 1f;
             [Tooltip("그 발이 걸음을 따르는 방법. 반걸음은 옮긴 만큼(Relative), 차는 발은 동작 자리 그대로(Absolute).")]
             public BossFootLock.Follow left, right;
+            [Tooltip("몸을 한 바퀴 돌리는 동작에 넣은 걸음(회전 베기): 도는 동안에도 발을 풀지 않고, 디딘 발은 박힌 채 발 방향만 돌며(축발), 발 고정이 스스로 옮겨 디디지 않는다.")]
+            public bool pivot;
         }
         [Tooltip("걸음을 넣은 구간(반걸음 내디디는 발차기, 오른발을 물려 받치는 내려치기, 차는 발). 그동안 그 발은 동작이 들면 따르고 내려놓은 자리에 평평하게 다시 묶인다. " +
                  "구간 밖에서는 예전처럼 디딘 자리에 묶어 둔다(팀원 동작 속 걸음은 게임이 이동을 버려 미끄러지므로 따르지 않는다).")]
@@ -1114,6 +1121,7 @@ namespace Anseong.Skirmish
         void FollowSteps()
         {
             var left = BossFootLock.Follow.None; var right = BossFootLock.Follow.None;
+            bool pivot = false;
             var clip = ShownClip;
             if (clip != null)
             {
@@ -1123,9 +1131,10 @@ namespace Anseong.Skirmish
                     {
                         if (w.left != BossFootLock.Follow.None) left = w.left;
                         if (w.right != BossFootLock.Follow.None) right = w.right;
+                        pivot |= w.pivot;
                     }
             }
-            feet.followLeft = left; feet.followRight = right;
+            feet.followLeft = left; feet.followRight = right; feet.pivot = pivot;
         }
 
         void LockFeet(float dt)
@@ -1632,8 +1641,10 @@ namespace Anseong.Skirmish
                             : Mathf.Max(s.grunt.riseSeconds, (st.gruntImpactIn - s.grunt.strikeSeconds) * raiseShare);
                         // 회전 베기: 드는 것은 원래 빠르기에 가깝게 하고 남은 예고를 도는 데 쓴다. 예고에 맞춰 천천히 들었더니 도는 구간이 버티는 단계에 다 들지 못해
                         // 남은 한 바퀴(0.9초 분량)를 내려치는 0.32초에 몰아 틀었다(칼끝 한 틱 45m, 골반 한 틱 1m, 2026-12-11).
+                        // 드는 단계 안에 다 든다(AN_spin 1~19장은 대검을 든 채 서 있는 장이라 빨리 틀어도 보이지 않는다). 드는 것이 버티는 단계로 넘어가면 한 바퀴를
+                        // 0.7초에 몰아 돌아(원래 빠르기의 1.5배) 넣은 걸음이 종종걸음이 됐다(2026-12-11 선우: 돌 때 발이 안 움직이고 빙글빙글 돈다). 버티는 단계(1.1초)를 다 도는 데 쓴다.
                         if (chainAt < 0 && move == sweep && move.holdUntil > move.ready)
-                            raiseSeconds = Mathf.Min(raiseSeconds, Mathf.Max(s.grunt.riseSeconds, move.clip.length * (move.ready - move.start) * 1.2f));
+                            raiseSeconds = Mathf.Min(raiseSeconds, Mathf.Max(0.05f, st.gruntTimer + dt));
                         // 줄 파일에서 이어 드는데 지금 자리가 앞 일격의 닿는 지점보다 앞이면(닿아서 되돌아갔으면) 이 일격의 토막 시작으로 섞여 건너간다.
                         if (chainAt >= 0 && current == SlotOf(move.clip))
                         {
@@ -1710,7 +1721,11 @@ namespace Anseong.Skirmish
                     // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
                     // 방패에 막혔다(틈 없이 이어 간다): 칼이 방패를 지나가지 않고 온 길로 튕겼다가 거둬들인다.
                     // 몸에 맞았으면 튕기지 않고 끝까지 휘두른다(2026-12-09 선우: 고심해서 만든 때리는 동작이 칼 하나에 막혀 안 보인다. 적어도 맞을 때는 끝까지 보여야 한다).
-                    if (strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip == move.clip)
+                    bool shielded = strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip == move.clip;
+                    // 회전 베기는 온 길로 튕겨 든 자리까지 돌아가면 한 바퀴를 거꾸로 되감는다(패턴 5 셋째가 방패에 닿은 뒤 0.9초에 300도, 2026-12-11).
+                    // 조금만 되튕긴 뒤(Bounced가 spinBounceSeconds까지만) 그 자리에서 이어 거둔다: 아래 몸에 맞았을 때의 길로 간다.
+                    bool spinBack = shielded && strikeAttack == GruntAttack.Sweep;
+                    if (shielded && !spinBack)
                     {
                         Set(move.clip, move.clip.length * Bounced(recoverTime, recoverTotal, true), false);
                         break;
@@ -1718,16 +1733,29 @@ namespace Anseong.Skirmish
                     float until = Mathf.Max(move.hit, move.end);
                     // 칼이 다 내려오기 전에 로봇에 닿아 판정이 났으면(닿음 판정) 내려오던 자리에서 이어 간다. 치는 자세로 건너뛰지 않는다.
                     float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
+                    float elapsed = recoverTime, recoverLeft = recoverTotal;
+                    if (spinBack)
+                    {
+                        float bounceFor = Mathf.Min(BounceTime, recoverTotal * bounceRoom);
+                        if (recoverTime < bounceFor)
+                        {
+                            Set(move.clip, move.clip.length * Bounced(recoverTime, bounceFor), false);
+                            break;
+                        }
+                        start = Bounced(bounceFor, bounceFor); elapsed = recoverTime - bounceFor; recoverLeft = Mathf.Max(0.05f, recoverTotal - bounceFor);
+                    }
                     float rest = move.clip.length * (until - start);
                     // 줄 파일의 일격: 규칙의 거두는 단계가 줄 파일 속 거두는 움직임의 길이라, 그 시간에 딱 맞춰 튼다(끝이 곧 다음 일격을 드는 움직임의 시작).
                     // 몸에 맞아 판정이 일찍 났으면 남은 내려치기도 거두는 단계에 들어 있다(규칙이 그만큼 늘인다): 그 시간에 맞춰 끝까지 휘두른다.
-                    float quick = chainAt >= 0 || strikeTouch == TouchKind.Body ? rest / Mathf.Max(0.05f, recoverTotal)
+                    // 막힌 회전 베기는 되튕긴 뒤 제 빠르기보다 느리게 틀지 않는다(남은 것이 짧으면 끝 자세에서 선다).
+                    float quick = spinBack ? Mathf.Max(1f, rest / recoverLeft)
+                        : chainAt >= 0 || strikeTouch == TouchKind.Body ? rest / Mathf.Max(0.05f, recoverLeft)
                         : s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
                     // 줄의 마지막 일격과 낱 동작: 거두는 움직임이 길면(팀원 B의 모아 베기는 닿은 뒤 2.1초 동안 깊이 웅크렸다 일어선다) 거두는 단계(1초쯤)에 몰아 틀지 않는다.
                     // 몰아 틀었더니 남은 내려치기가 0.06초, 일어서기가 0.1초에 끝났다(패턴 4, 2026-12-11). recoverMaxRate배까지만 빨리 틀고, 남은 것은 이어지는 서 있는 단계에서 제 빠르기로 마저 튼다.
                     bool lastBeat = chainAt < 0 || chainBeat >= chains[chainAt].beats.Length - 1;
                     if (lastBeat && quick > recoverMaxRate) { quick = recoverMaxRate; finishSlot = SlotOf(move.clip); finishUntil = move.clip.length * until; finishLeft = finishMaxSeconds; }
-                    Set(move.clip, Mathf.Min(move.clip.length * start + recoverTime * quick, move.clip.length * until), false);
+                    Set(move.clip, Mathf.Min(move.clip.length * start + elapsed * quick, move.clip.length * until), false);
                     break;
                 case GruntStep.Stagger:
                     staggerTime += dt;

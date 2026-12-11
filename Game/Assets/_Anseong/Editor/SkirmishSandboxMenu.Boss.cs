@@ -691,10 +691,10 @@ namespace Anseong.EditorTools
             // 반걸음은 옮긴 만큼(서 있기의 오른발은 동작보다 4m 더 뒤라, 동작 속 자리를 그대로 따르면 물러서는 걸음이 제자리걸음이 된다),
             // 차는 발은 동작 자리 그대로(닿는 거리가 동작대로 나오게). 둘 다 땅에 있는 동안은 묶여 있고 들릴 때만 따른다.
             const BossFootLock.Follow No = BossFootLock.Follow.None, Step = BossFootLock.Follow.Relative, Kick = BossFootLock.Follow.Absolute;
-            void Steps(string name, int frames, int from, int to, BossFootLock.Follow left, BossFootLock.Follow right)
+            void Steps(string name, int frames, int from, int to, BossFootLock.Follow left, BossFootLock.Follow right, bool pivot = false)
             {
                 var c = Clip(name);
-                if (c != null) motion.stepWindows.Add(new BossMotion.StepWindow { clip = c, from = (from - 1f) / (frames - 1f), to = (to - 1f) / (frames - 1f), left = left, right = right });
+                if (c != null) motion.stepWindows.Add(new BossMotion.StepWindow { clip = c, from = (from - 1f) / (frames - 1f), to = (to - 1f) / (frames - 1f), left = left, right = right, pivot = pivot });
             }
             Steps("AN_kick", 78, 1, 72, Step, Kick);
             Steps("ST_2", 168, 1, 72, Step, Kick);
@@ -708,6 +708,13 @@ namespace Anseong.EditorTools
             // B의 다른 걸음은 따르지 않는다: 원본은 몸이 패턴마다 앞으로 25~50m 나가고 발이 땅을 스치듯(0.3~1m 들어) 옮겨 가서, 모아 베기에서 동작 자리 그대로 따르게 해 보니
             // 두 발이 다 붙어 있던 시간이 74% → 37%, 붙은 채 움직인 거리가 15m → 39m로 나빠졌다.
             Steps("ST_6", 316, 8, 24, No, Step);
+            // 회전 베기(AN_spin, 패턴 5 셋째 = ST_5의 같은 동작, 2026-12-11 선우: 돌 때 발이 안 움직이고 빙글빙글 돈다): Blender로 걸음을 넣었다(Tools/blender-rotate-chain.py SPIN).
+            //  417도 도는 동안 오른발(20~25장)·왼발(27~37)·오른발(38~46)·왼발(47~61)을 몸 둘레로 돌려 딛는다(두 발이 몸 둘레로 75도 넘게 떨어지게). ST_5는 135장 뒤.
+            //  축발은 무게 중심(게임이 제자리에 두는 점)에 대해 같은 자리에 박혀 발 방향만 돈다. 그래서 도는 동안 발을 풀지 않고(pivot), 들린 발은 동작 자리 그대로 따른다
+            //  (디디는 자리가 몸 둘레의 정해진 자리라 옮긴 만큼 따르면 서 있기와 동작의 발 너비 차이가 걸음마다 쌓인다). 처음 장(16, ST_5 151)에 왼발이 4m 들려 있다가 2장에 내려오므로 그 뒤부터.
+            //  재 보니(BOSS_LIMB_LOG, # 회전) 땅에 닿은 채 미끄러진 거리가 패턴 5에서 20m → 3.3m, 패턴 6에서 28m → 3.0m.
+            Steps("AN_spin", 64, 19, 64, Kick, Kick, true);
+            Steps("ST_5", 237, 154, 237, Kick, Kick, true);
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.

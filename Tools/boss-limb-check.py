@@ -319,3 +319,33 @@ total = opening((steps == 'Idle') & (beats == '0') & stance_clip, '시작 자세
 total += opening((beats == '1') & np.isin(steps, ['Rise', 'Hold']), '첫 일격 들기·버티기')
 print(f'# 첫머리 준비 동작 합: 칼이 돈 각 {total:.0f}°')
 opening((beats == '1') & (steps == 'Strike'), '첫 일격 치기')
+
+# 회전(2026-12-11 선우: 돌 때 발이 안 움직이고 빙글빙글 돈다): 골반이 3초 안에 한쪽으로 200도 넘게 도는 구간마다
+# 도는 각과 시간, 발마다 걸음 수(발목이 1m 넘게 들린 횟수)와 땅에 닿아 있던 몫, 땅에 닿은 채 미끄러진 거리, 끝난 뒤 1.5초 안에 거꾸로 되돌아 돈 각.
+def spins():
+    found, i = [], 0
+    while i < T - 1:
+        j_best = None
+        for j in range(i + 1, T):
+            if t[j] - t[i] > 3.0: break
+            if abs(pyaw[j] - pyaw[i]) >= 200: j_best = j
+        if j_best is None: i += 1; continue
+        sgn = np.sign(pyaw[j_best] - pyaw[i]); a, b = i, j_best
+        while b + 1 < T and (pyaw[b + 1] - pyaw[b]) * sgn > 0.2: b += 1
+        while a > 0 and (pyaw[a] - pyaw[a - 1]) * sgn > 0.2: a -= 1
+        found.append((a, b, sgn)); i = b + 1
+    return found
+for a, b, sgn in spins():
+    after = np.where(t <= t[b] + 1.5)[0][-1]
+    back = max(0.0, float(np.max((pyaw[b] - pyaw[b:after + 1]) * sgn)))
+    parts = []
+    for side, nm in (('L', '왼'), ('R', '오른')):
+        up = F(f'foot{side}.up')[a:b + 1]
+        foot = pos['LeftFoot' if side == 'L' else 'RightFoot'][a:b + 1]
+        lifts = int(np.sum((up[1:] > 1.0) & (up[:-1] <= 1.0)))
+        ground = up < 0.3
+        mv = np.linalg.norm((foot[1:] - foot[:-1])[:, [0, 2]], axis=1)
+        slide = mv[ground[1:] & ground[:-1]]
+        parts.append(f"{nm}발 걸음 {lifts}번, 땅에 {100 * ground.mean():.0f}%, 닿은 채 미끄러짐 {slide.sum():.1f}m(한 틱 최대 {slide.max() if len(slide) else 0:.2f}m), 가장 높이 {up.max():.1f}m")
+    print(f"# 회전 {t[a]:.2f}~{t[b]:.2f}초 {abs(pyaw[b] - pyaw[a]):.0f}° ({abs(pyaw[b] - pyaw[a]) / max(0.02, t[b] - t[a]):.0f}°/초) [{label(a)} → {label(b)}]: "
+          + " / ".join(parts) + f" / 끝난 뒤 1.5초 안에 거꾸로 {back:.0f}°")

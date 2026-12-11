@@ -20,6 +20,7 @@
 #   날이 서는 쪽은 손목에서 가운뎃손가락 뿌리 쪽(게임이 대검을 놓는 기준). 결과 파일을 '-'로 주면 쓰지 않고 재기만 한다.
 # FOOT=<발 뼈>(+MOVE, LIFT, PIN): 발을 옮겨 디디고 다리 두 마디를 굽혀 맞춘다. RETIME=새장:옛장,...: 구간을 다시 채운다. POLE=<위팔 뼈>: 팔꿈치만 이어 준다.
 #   자세한 것은 각 함수의 설명과 docs/tools/동작-도구.md 4절.
+# SPIN=<처음>-<끝> STEPS=R:20-25:1.8:-50,L:27-37:2.6:-50,... [WIDE=1.12]: 몸을 한 바퀴 돌리는 구간에 걸음을 넣는다(축발은 박고 다른 발을 들어 돌려 디딘다). spin_steps의 설명.
 # 팀원 B의 파일처럼 보스 모델 자체 뼈대(root_x_03, arm_stretch_r_036 …)면 mixamorig: 이름을 그 뼈대의 같은 뼈로 읽는다(BOSS_RIG).
 import bpy, sys, json, math, addon_utils
 from mathutils import Matrix, Vector, Quaternion
@@ -265,14 +266,133 @@ def pole(k, op):
         for pb in (upper, hand): keyframe(pb, n + start - 1)
         moved.append([k, n, round(math.degrees(turn)), round(math.degrees(want), 1)])
 
-if 'PROBE' in A:
-    lo, hi = (int(v) for v in A['PROBE'].split('-'))
-    report['before'] = probe(lo, hi)
+def leg_to(foot, target, rot, pin):
+    """다리 두 마디를 굽혀 발목을 target(세계)에 놓고 발을 rot(세계 회전)으로 돌린다. 무릎이 굽는 쪽은 동작 그대로. pin만큼만 맞춘다. 닿지 못한 거리(m)를 돌려준다."""
+    lower = real_parent(foot); upper = real_parent(lower)
+    a = (arm.matrix_world @ upper.matrix).translation.copy()
+    b = (arm.matrix_world @ lower.matrix).translation.copy()
+    c = (arm.matrix_world @ foot.matrix).translation.copy()
+    target = c.lerp(target, pin)
+    ab, bc = (b - a).length, (c - b).length
+    to = target - a
+    d = min(max(to.length, abs(ab - bc) + 1e-4), ab + bc - 1e-4)
+    way = to.normalized()
+    leg = (c - a).normalized()
+    pole = (b - a) - leg * (b - a).dot(leg)
+    if pole.length < 1e-6: pole = forward.copy()
+    pole = leg.rotation_difference(way) @ pole.normalized()
+    pole = (pole - way * pole.dot(way)).normalized()
+    along = (ab * ab - bc * bc + d * d) / (2 * d)
+    knee = a + way * along + pole * math.sqrt(max(0.0, ab * ab - along * along))
+    turn_about(upper, a, (b - a).rotation_difference(knee - a))
+    b2 = (arm.matrix_world @ lower.matrix).translation.copy()
+    c2 = (arm.matrix_world @ foot.matrix).translation.copy()
+    turn_about(lower, b2, (c2 - b2).rotation_difference(a + way * d - b2))
+    now = arm.matrix_world @ foot.matrix
+    set_world(foot, Matrix.LocRotScale(now.translation, now.to_quaternion().slerp(rot, pin), now.to_scale()))
+    return max(0.0, to.length - d) * per
+
+def spin_steps(k, op):
+    """SPIN=<처음>-<끝>, STEPS=<발>:<드는 장>-<디디는 장>:<드는 높이 m>[:<디디는 각>],..., WIDE=<디디는 너비 배>: 몸을 한 바퀴 돌리는 구간에 걸음을 넣는다(2026-12-11 선우: 돌 때 발이 안 움직이고 빙글빙글 돈다).
+    팀원 B의 회전 베기는 발을 1m 안쪽으로만 들고 미끄러지며 몸이 60m 나간다. 게임은 몸의 앞뒤·좌우 이동을 버리므로(제자리) 두 발이 몸에 붙은 채 팽이처럼 돌았다.
+    여기서는 몸의 자리(무게 중심)를 기준으로 발의 자리를 다시 놓는다. 게임이 버리는 이동은 그대로 두고, 무게 중심에 대한 발의 자리만 바꾼다.
+      디딘 발: 무게 중심에 대해 같은 자리에 박혀 있다(게임은 무게 중심을 제자리에 두므로 땅에 박힌다). 발바닥은 땅과 수평이고, 발 방향만 몸을 따라 돈다(축발로 돌기).
+      옮기는 발: 드는 장에서 디디는 장까지 몸 둘레로 돌아가 디딘다. 몸 기준으로는 제 옆을 지나 뒤에서 앞으로 크게 내딛는 걸음이고, 가운데에서 높이만큼 든다.
+      디디는 자리: 디디는 각을 주면 처음 자세의 발 자리에서 몸 둘레로 그 각(도)만큼 돌린 자리. -는 몸이 도는 쪽이다(디딘 발은 몸이 돌면 반대쪽으로 쓸려 가므로 그만큼 쓸릴 틈이 생긴다).
+        안 주면 그 발이 다음에 들릴 때까지(없으면 끝까지) 몸이 도는 각의 가운데에서 처음 자세의 발 자리에 오게(몸 기준으로 제자리 앞뒤 같은 각만큼 쓸린다).
+        가운데에 두면 한 발이 내려올 때 다른 발이 많이 쓸려 와 있어 두 발이 4m까지 붙었다. 두 발이 몸 둘레로 70도 넘게 떨어지게 각을 주고(세션 임시 폴더 step_plan.py로 찾음),
+        WIDE배만큼 넓게 디딘다(게임에서는 사람형으로 옮기며 발이 몸 쪽으로 25%쯤 들어온다).
+    처음 자세(처음 장)의 발 자리와 높이가 기준이다. 처음 장부터 RAMP장 동안 원본 다리에서 넘어간다. 끝 장은 파일의 끝까지 둔다(끝에서 원본으로 돌아가지 않는다)."""
+    f0, f1 = (int(v) for v in op['SPIN'].split('-'))
+    ramp = int(op.get('RAMP', 3))
+    names = {'L': 'mixamorig:LeftFoot', 'R': 'mixamorig:RightFoot'}
+    steps = []
+    for s in op['STEPS'].split(','):
+        parts = s.split(':'); side, span, h = parts[:3]; a, b = (int(v) for v in span.split('-'))
+        steps.append((side, a, b, float(h), float(parts[3]) if len(parts) > 3 else None))
+    wide = float(op.get('WIDE', 1.0))
+    def rot2(v, t):
+        c, s = math.cos(t), math.sin(t); return Vector((c * v.x - s * v.y, s * v.x + c * v.y))
+    def ang(v): return math.atan2(v.y, v.x)
+    # 장마다 골반의 자리(땅에 눕힌 것)와 몸이 보는 쪽(두 허벅지 뿌리를 잇는 선의 각, 이어 붙인 값).
+    # 발의 자리는 무게 중심(땅에 눕힌 것)을 기준으로 놓는다. 게임(사람형, 앞뒤·좌우 이동을 자세에 넣지 않음)은 무게 중심을 제자리에 두므로,
+    # 골반을 기준으로 놓았더니 도는 동안 골반이 무게 중심 둘레로 ±2.5m 맴돌아 박힌 발과 몸의 자리가 어긋나 두 발이 5.4m까지 붙었다(2026-12-11).
+    # 무게 중심은 몸 마디의 무게 몫(de Leva)으로 어림한다. 다리는 발을 옮기면 바뀌므로 마디 중심을 엉덩이 관절과 발목 사이로 어림해 발의 자리와 함께 푼다:
+    # 넓적다리 14.16%(엉덩이에서 발목 쪽으로 1/4), 정강이 4.33%(3/4), 발 1.37%(발목) → 다리 하나 = 19.86·엉덩이 + 8.16·(발목 - 엉덩이).
+    SEG = [(6.94, 'Head', 'Head'), (11.17, 'Hips', 'Spine'), (16.33, 'Spine', 'Spine2'), (15.96, 'Spine2', 'Neck')]
+    for s_ in ('Left', 'Right'): SEG += [(2.71, s_ + 'Arm', s_ + 'ForeArm'), (1.62, s_ + 'ForeArm', s_ + 'Hand'), (0.61, s_ + 'Hand', s_ + 'Hand')]
+    def flat(v): return Vector((v.x, v.y))
+    theta, upper_mass, thigh, last, acc = {}, {}, {}, None, 0.0
+    for n in range(f0, f1 + 1):
+        sc.frame_set(n + start - 1)
+        l, r = W('mixamorig:LeftUpLeg'), W('mixamorig:RightUpLeg')
+        t = math.atan2(r.y - l.y, r.x - l.x)
+        acc = t if last is None else acc + ((t - last + math.pi) % (2 * math.pi) - math.pi)
+        last = t; theta[n] = acc
+        upper_mass[n] = sum((flat(W('mixamorig:' + a_) + W('mixamorig:' + b_)) * (w_ / 2.0) for w_, a_, b_ in SEG), Vector((0.0, 0.0)))
+        thigh[n] = {'L': flat(l), 'R': flat(r)}
+    def centre(n, q):
+        # q: 무게 중심에 대한 두 발목 자리. 무게 중심 = (윗몸 + Σ(11.70·엉덩이 + 8.16·q)) / 83.68
+        return (upper_mass[n] + sum((thigh[n][s_] * 11.70 + q[s_] * 8.16 for s_ in ('L', 'R')), Vector((0.0, 0.0)))) / 83.68
+    sc.frame_set(f0 + start - 1)
+    ground = min(W(names['L']).z, W(names['R']).z)
+    feet0 = {s: flat(W(nm)) for s, nm in names.items()}
+    c0 = (upper_mass[f0] + sum((thigh[f0][s_] * 19.86 + (feet0[s_] - thigh[f0][s_]) * 8.16 for s_ in ('L', 'R')), Vector((0.0, 0.0)))) / 100.0
+    q0 = {s: feet0[s] - c0 for s in names}
+    # 제자리(몸 기준 발 자리)는 두 발의 가운데를 무게 중심에 맞춘 처음 장의 발 너비다. 무게 중심은 처음 장에 두 발 가운데에서 3~4m 비켜 있어서(대검을 든 쪽),
+    # 그대로 무게 중심 둘레로 돌리면 한 발은 가깝고 한 발은 멀어 두 발이 6m까지 붙었다. 첫 걸음 전에 디뎌 있는 발은 게임에서 박혀 있으니 처음 자리는 상관없다.
+    mid0 = (feet0['L'] + feet0['R']) * 0.5
+    home = {s: rot2(feet0[s] - mid0, -theta[f0]) for s in names}
+    # 평평한 발: 모델의 처음 자세(발바닥이 땅과 수평)를 몸이 돈 만큼 세로축으로 돌린 것.
+    bl = arm.matrix_world @ arm.data.bones[P('mixamorig:LeftUpLeg').name].head_local
+    br = arm.matrix_world @ arm.data.bones[P('mixamorig:RightUpLeg').name].head_local
+    rest_theta = math.atan2(br.y - bl.y, br.x - bl.x)
+    rest = {s: (arm.matrix_world.to_3x3() @ arm.data.bones[P(nm).name].matrix_local.to_3x3()).normalized().to_quaternion() for s, nm in names.items()}
+    turn_sign = 1.0 if theta[f1] >= theta[f0] else -1.0
+    plan = {s: {} for s in names}
+    for side in names:
+        mine = sorted([st for st in steps if st[0] == side], key=lambda x: x[1])
+        q, n_from = q0[side], f0
+        for i, (_, a, b, h, off) in enumerate(mine):
+            for n in range(n_from, a + 1): plan[side][n] = (q, 0.0)
+            nxt = mine[i + 1][1] if i + 1 < len(mine) else f1
+            delta = theta[nxt] - theta[b]
+            # 디디는 각: 주면 그 각(도, 몸 기준 제자리에서. -면 디딘 발이 쓸려 갈 쪽의 반대, 곧 몸이 도는 쪽), 없으면 다음에 들릴 때까지 도는 각의 가운데.
+            land = rot2(home[side], delta / 2.0) if off is None else rot2(home[side], -math.radians(off) * turn_sign)
+            land = land * wide
+            lift = rot2(q, -theta[a])
+            b0, r0, r1 = ang(lift), lift.length, land.length
+            db = (ang(land) - b0 + math.pi) % (2 * math.pi) - math.pi
+            for n in range(a + 1, b):
+                t = (n - a) / float(b - a); e = smooth(t)
+                body = Vector((math.cos(b0 + db * e), math.sin(b0 + db * e))) * (r0 + (r1 - r0) * e)
+                plan[side][n] = (rot2(body, theta[n]), h * math.sin(math.pi * t))
+            q, n_from = rot2(land, theta[b]), b
+            report.setdefault('spin_steps', []).append(dict(foot=side, lift=a, land=b, height=h, swing_deg=round(math.degrees(db)), turn_after=round(math.degrees(delta))))
+        for n in range(n_from, f1 + 1): plan[side][n] = (q, 0.0)
+    worst = 0.0
+    for n in range(f0, f1 + 1):
+        f = n + start - 1
+        sc.frame_set(f)
+        pin = smooth((n - f0) / float(max(1, ramp)))
+        com = centre(n, {s_: plan[s_][n][0] for s_ in names})
+        for side, nm in names.items():
+            q, h = plan[side][n]
+            body_turn = Quaternion(Vector((0.0, 0.0, 1.0)), theta[n] - rest_theta)
+            target = Vector((com.x + q.x, com.y + q.y, ground + h / per))
+            short = leg_to(P(nm), target, body_turn @ rest[side], pin)
+            worst = max(worst, short)
+            foot = P(nm); lower = real_parent(foot); upper = real_parent(lower)
+            for pb in (upper, lower, foot): keyframe(pb, f)
+            moved.append([k, n, round(pin, 2), round(h, 2)])
+    report['spin_short_m'] = round(worst, 2)
 
 moved = []
 for k, op in enumerate(ops):
     if 'FOOT' in op:
         foot_ik(k, op); continue
+    if 'SPIN' in op:
+        spin_steps(k, op); continue
     if 'POLE' in op:
         pole(k, op); continue
     if 'RETIME' in op:

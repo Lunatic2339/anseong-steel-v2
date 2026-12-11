@@ -8,7 +8,8 @@ namespace Anseong.Skirmish
     /// 받은 동작은 사람의 검술이라 벨 때마다 발을 떼고 옮긴다. 여기서는 동작을 다 입힌 뒤에, 묶인 발의 발바닥을 디딘 자리에 평평하게 놓고
     /// 다리(윗마디, 아랫마디)를 그 자리에 맞춰 굽힌다. 몸통과 팔은 동작 그대로다. 자세를 새로 짓지 않는다: 발의 자리만 정한다.
     /// 묶인 채로는 다리가 닿지 않거나(몸이 밀려났다) 몸이 발에서 너무 돌아갔을 때만 한 발씩 옮겨 디딘다(무겁게, 낮게).
-    /// 몸을 한 바퀴 돌리며 베는 동작처럼 골반이 빠르게 도는 동안은 묶을 수 없어서 풀어 준다.
+    /// 몸을 한 바퀴 돌리며 베는 동작처럼 골반이 빠르게 도는 동안은 묶을 수 없어서 풀어 준다. 다만 그 동작에 걸음을 넣은 구간(<see cref="pivot"/>, 회전 베기)은
+    /// 풀지 않고 걸음을 따른다: 축발은 박힌 채 발 방향만 돌고, 다른 발이 들려 돌아가 디딘다.
     /// <see cref="BossMotion"/>이 어느 발을 묶을지 정하고(<see cref="Want"/>), 뼈가 다 움직인 뒤(LateUpdate)에 <see cref="Apply"/>를 부른다.
     /// </summary>
     [Serializable]
@@ -26,6 +27,9 @@ namespace Anseong.Skirmish
         [Tooltip("동작이 넣은 걸음을 따를 때: 동작 속 발목이 서 있을 때보다 이만큼(m) 넘게 들리면 들린 것으로 보고, touchDown(m) 아래로 내려오면 그 자리에 평평하게 다시 묶는다. 들고 내리는 데 freeSeconds(초).")]
         public float liftOff = 0.8f;
         public float touchDown = 0.3f;
+        [Min(0.5f), Tooltip("들린 발이 들린 높이(liftOff) 아래에서 이보다 느리면(m/초) 디딘 것으로 본다. 도는 걸음 구간과, 걸음 구간이 끝난 뒤에만. "
+                 + "동작 속 디딘 발이 사람형으로 옮기며 게임의 땅보다 0.4m쯤 떠 있어 touchDown 아래로 내려오지 않고 끝까지 떠 있던 발이 있었다(회전 베기, 2026-12-11).")]
+        public float restSpeed = 10f;
         [Min(0.02f)] public float freeSeconds = 0.15f;
         [Min(0.02f), Tooltip("차는 발(동작 자리 그대로)이 디딘 자리에서 동작 자리로 넘어가는 시간(초). 서 있기와 동작의 발 자리가 몇 m 달라서 짧으면 다리가 확 튄다.")]
         public float kickBlendSeconds = 0.45f;
@@ -54,6 +58,12 @@ namespace Anseong.Skirmish
         /// <summary>서 있는 동안: 제자리에서 너무 벗어난 발을 옮겨 디딘다(<see cref="strayDistance"/>). <see cref="BossMotion"/>이 켠다(2026-12-11).</summary>
         [NonSerialized] public bool tidy;
         [Min(1f), Tooltip("서 있는 동안 발이 제자리(골반 아래, 처음 자세의 발 너비)에서 이만큼(m) 넘게 벗어나 있으면 옮겨 디딘다.")] public float strayDistance = 5f;
+        /// <summary>
+        /// 몸을 한 바퀴 돌리는 동작에 넣은 걸음을 따르는 중(<see cref="BossMotion"/>이 걸음 구간의 pivot으로 켠다, 2026-12-11).
+        /// 도는 동안에도 발을 풀지 않는다. 디딘 발은 자리는 박힌 채 발 방향만 동작을 따라 돈다(축발로 돌기). 발 고정이 스스로 옮겨 디디지 않는다(동작의 걸음이 이끈다).
+        /// </summary>
+        [NonSerialized] public bool pivot;
+        [Min(30f), Tooltip("축발로 돌 때 발 방향이 동작을 따라 도는 빠르기의 한도(도/초). 몸은 한 바퀴를 1.1초에 돈다(초당 330도).")] public float pivotTurnRate = 720f;
 
         [Serializable]
         public class Foot
@@ -73,6 +83,9 @@ namespace Anseong.Skirmish
             [NonSerialized] public bool lifted, relative;
             [NonSerialized] public float free;
             [NonSerialized] public Vector3 liftAnim, liftAt;
+            // 지난 틱의 동작 속 발 자리, 골반 기준(들린 발이 멈췄는지 보려고).
+            [NonSerialized] public Vector3 lastAnim;
+            [NonSerialized] public bool hasLastAnim;
             /// <summary>묶음이 풀린 정도: 동작 자리 그대로 따를 때만 푼다(옮긴 만큼 따를 때는 묶인 자리를 옮긴다).</summary>
             public float Loose => relative ? 0f : free;
             public bool Stepping => stepTime >= 0f;
@@ -174,7 +187,8 @@ namespace Anseong.Skirmish
             foreach (var f in new[] { left, right })
                 if (f.planted) offFeet = Mathf.Max(offFeet, Vector3.Angle(Flat(f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward)), hipForward));
             if (spinSpeed > spinRate && offFeet > twist * 0.8f) spinning = true; else if (spinSpeed < spinRate * 0.5f) spinning = false;
-            if (noSpin) spinning = false;
+            // 도는 동작에 걸음이 들어 있으면 풀지 않고 그 걸음을 따른다(축발은 박혀 돌고 다른 발이 돌아가 디딘다).
+            if (noSpin || pivot) spinning = false;
             // 시간이 멈춰 있으면(dt = 0) 실행 중에는 그대로 두고, 에디터에서 사진을 찍을 때만 바로 맞춘다.
             float jump = Application.isPlaying ? 0f : 1f;
             spinFade = Mathf.MoveTowards(spinFade, spinning ? 0f : 1f, dt > 0f ? rate * 1.5f : jump);
@@ -192,7 +206,12 @@ namespace Anseong.Skirmish
                 var follow = f == left ? followLeft : followRight;
                 var anim = f.foot.position;
                 float height = anim.y - (root.position.y + f.ankleHeight);
-                if (f.lifted && (!f.planted || height < touchDown))
+                // 골반 기준으로 잰다: 게임은 무게 중심을 제자리에 두므로 도는 동안 골반이 초당 15m로 맴돌아, 동작 속에서 디딘 발도 땅 위로는 그만큼 움직인다.
+                var animRel = anim - hips.position;
+                float animSpeed = dt > 0f && f.hasLastAnim ? Flat(animRel - f.lastAnim).magnitude / dt : float.MaxValue;
+                f.lastAnim = animRel; f.hasLastAnim = true;
+                bool down = height < touchDown || (pivot || follow == Follow.None) && height < liftOff && animSpeed < restSpeed;
+                if (f.lifted && (!f.planted || down))
                 {
                     f.lifted = false;
                     if (f.planted)
@@ -206,11 +225,16 @@ namespace Anseong.Skirmish
                     f.lifted = true; f.relative = follow == Follow.Relative;
                     f.liftAnim = anim; f.liftAt = new Vector3(f.at.x, root.position.y + f.ankleHeight, f.at.z);
                 }
-                float blendTime = f.lifted && !f.relative ? kickBlendSeconds : freeSeconds;
+                // 도는 걸음(pivot)은 한 걸음이 0.3~0.4초라 차는 발처럼 천천히 넘어가면 다 넘어가기 전에 디뎌서, 디디는 순간 발이 동작 자리로 튄다.
+                float blendTime = f.lifted && !f.relative && !pivot ? kickBlendSeconds : freeSeconds;
                 f.free = Mathf.MoveTowards(f.free, f.lifted ? 1f : 0f, dt > 0f ? dt / blendTime : jump);
                 // 옮긴 만큼: 디뎌 있던 자리에서 동작 속 발이 옮겨 간 만큼 옮기고, 동작만큼 든다(들고 내리는 순간은 부드럽게).
                 if (f.lifted && f.relative)
                     f.at = f.liftAt + Flat(anim - f.liftAnim) + Vector3.up * (Mathf.Max(0f, height) * f.free);
+                // 축발로 돌기: 디딘 자리는 그대로, 발의 방향만 동작의 발을 따라 돈다(발바닥은 평평하게). 몸이 150도 넘게 도는 동안 발이 그대로면 다리가 꼬인다.
+                // 초당 pivotTurnRate도까지만 돈다: 걸음 구간에 들어서는 순간 서 있던 발 방향에서 동작의 발 방향으로 한 틱에 30도 홱 돌았다.
+                if (pivot && f.planted && !f.lifted && !f.Stepping)
+                    f.rotation = dt > 0f ? Quaternion.RotateTowards(f.rotation, FlatRotation(f, FootForward(f, root)), pivotTurnRate * dt) : FlatRotation(f, FootForward(f, root));
             }
             if (!left.planted && !right.planted) return;
 
@@ -243,8 +267,8 @@ namespace Anseong.Skirmish
                     if (k >= 1f) { f.stepTime = -1f; Steps++; }
                     continue;
                 }
-                // 동작의 걸음을 따르는 동안은 스스로 옮겨 디디지 않는다(두 발이 함께 뜬다).
-                if (f.weight < 0.99f || other.Stepping || f.lifted || other.lifted || f.free > 0f || other.free > 0f) continue;
+                // 동작의 걸음을 따르는 동안은 스스로 옮겨 디디지 않는다(두 발이 함께 뜬다). 도는 걸음 구간(pivot)은 끝까지 동작이 이끈다.
+                if (pivot || f.weight < 0.99f || other.Stepping || f.lifted || other.lifted || f.free > 0f || other.free > 0f) continue;
                 float leg = Vector3.Distance(f.upper.position, f.lower.position) + Vector3.Distance(f.lower.position, f.foot.position);
                 bool far = Vector3.Distance(f.upper.position, f.at) > leg * Mathf.Lerp(reach, 1f, 0.5f);
                 var toes = f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward);
