@@ -1289,6 +1289,107 @@ namespace Anseong.EditorTools
                         swayMax = swaySum = 0f;
                         flatTicks = allTicks = 0; slid = 0f; hipsOut = 0f; wasFlat[0] = wasFlat[1] = false;
                     }
+                    // 환경 변수 BOSS_LIMB_LOG=1(2026-12-11): 줄을 찍는 동안 틱(0.02초)마다 몸·팔·다리 뼈의 자리와 방향, 대검 손잡이·끝, 포, 발바닥 기울기와 발 고정 상태를
+                    // 보스 기준(오른쪽·위·앞 m)으로 strips/limbs-<이름>.csv에 적는다. 궤적에서 튐, 꺾임, 몸이나 칼에 파고듦, 끌림, 떨림을 찾으려고.
+                    // 둘째 줄(#굵기)은 마디마다 겉모양의 굵기(m): 꼭짓점을 가장 무겁게 잡은 사람 뼈로 나누고, 그 뼈에서 다음 뼈까지 선분과의 거리 가운데 70%째와 95%째.
+                    bool limbOn = System.Environment.GetEnvironmentVariable("BOSS_LIMB_LOG") == "1";
+                    var limbAnimator = bossMotion != null ? bossMotion.GetComponentInChildren<Animator>(true) : null;
+                    var limbIds = new[] { HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head,
+                        HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
+                        HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
+                        HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes,
+                        HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot, HumanBodyBones.RightToes };
+                    var limbT = new Transform[limbIds.Length];
+                    if (limbAnimator != null && limbAnimator.isHuman) for (int i = 0; i < limbIds.Length; i++) limbT[i] = limbAnimator.GetBoneTransform(limbIds[i]);
+                    var limbCulture = System.Globalization.CultureInfo.InvariantCulture;
+                    List<string> LimbStart()
+                    {
+                        if (!limbOn || bossMotion == null || limbAnimator == null || !limbAnimator.isHuman) return null;
+                        var head = new List<string> { "t", "step", "attack", "beat", "shown" };
+                        for (int i = 0; i < limbIds.Length; i++)
+                            if (limbT[i] != null) foreach (var c in new[] { "x", "y", "z", "qx", "qy", "qz", "qw" }) head.Add(limbIds[i] + "." + c);
+                        head.AddRange(new[] { "hilt.x", "hilt.y", "hilt.z", "tip.x", "tip.y", "tip.z", "cannon.x", "cannon.y", "cannon.z", "cannonF.x", "cannonF.y", "cannonF.z",
+                            "footL.flat", "footL.tilt", "footL.up", "footL.planted", "footL.free", "footR.flat", "footR.tilt", "footR.up", "footR.planted", "footR.free", "mech.x", "mech.z" });
+                        var rows = new List<string> { string.Join(",", head) };
+                        var owner = new Dictionary<Transform, int>();
+                        for (int i = 0; i < limbT.Length; i++) if (limbT[i] != null) owner[limbT[i]] = i;
+                        int Owner(Transform t) { for (; t != null; t = t.parent) if (owner.TryGetValue(t, out int i)) return i; return -1; }
+                        Transform Next(int i)
+                        {
+                            for (int j = i + 1; j < limbIds.Length; j++)
+                                if (limbT[j] != null && limbT[j].parent != null && Owner(limbT[j].parent) == i) return limbT[j];
+                            return null;
+                        }
+                        var dist = new List<float>[limbT.Length];
+                        for (int i = 0; i < dist.Length; i++) dist[i] = new List<float>();
+                        foreach (var skin in bossMotion.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        {
+                            if (skin.sharedMesh == null || skin.bones == null || skin.bones.Length == 0) continue;
+                            var baked = new Mesh();
+                            skin.BakeMesh(baked, false);
+                            var verts = baked.vertices;
+                            // 구운 꼭짓점에 크기가 들어 있는지 판마다 달라서, 렌더러의 월드 상자와 크기가 맞는 쪽으로 옮긴다.
+                            float worldSize = skin.bounds.size.magnitude;
+                            float withScale = skin.transform.TransformVector(baked.bounds.size).magnitude, without = baked.bounds.size.magnitude;
+                            bool scaleIt = Mathf.Abs(Mathf.Log(withScale / Mathf.Max(worldSize, 1e-6f))) < Mathf.Abs(Mathf.Log(without / Mathf.Max(worldSize, 1e-6f)));
+                            var weights = skin.sharedMesh.boneWeights;
+                            var boneOwner = new int[skin.bones.Length];
+                            for (int b = 0; b < boneOwner.Length; b++) boneOwner[b] = Owner(skin.bones[b]);
+                            for (int v = 0; v < verts.Length && v < weights.Length; v++)
+                            {
+                                int i = boneOwner[weights[v].boneIndex0];
+                                if (i < 0) continue;
+                                var p = scaleIt ? skin.transform.TransformPoint(verts[v]) : skin.transform.position + skin.transform.rotation * verts[v];
+                                var a = limbT[i].position; var nb = Next(i);
+                                var b2 = nb != null ? nb.position : a;
+                                var ab = b2 - a; float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+                                dist[i].Add(Vector3.Distance(p, a + ab * t));
+                            }
+                            Object.DestroyImmediate(baked);
+                        }
+                        var radius = new List<string> { "#굵기" };
+                        for (int i = 0; i < limbT.Length; i++)
+                        {
+                            if (limbT[i] == null) continue;
+                            dist[i].Sort();
+                            float Pct(float q) => dist[i].Count == 0 ? 0f : dist[i][Mathf.Min(dist[i].Count - 1, (int)(q * dist[i].Count))];
+                            var nb = Next(i);
+                            radius.Add($"{limbIds[i]}={Pct(0.7f).ToString("0.00", limbCulture)}/{Pct(0.95f).ToString("0.00", limbCulture)}/{(nb != null ? nb.name : "-")}");
+                        }
+                        rows.Add(string.Join(",", radius));
+                        return rows;
+                    }
+                    void LimbRow(List<string> rows, int tick)
+                    {
+                        if (rows == null) return;
+                        var root = bossMotion.transform;
+                        var back = Quaternion.Inverse(root.rotation);
+                        var sb = new System.Text.StringBuilder();
+                        sb.Append((tick * 0.02f).ToString("0.00", limbCulture)).Append(',').Append(session.State.gruntStep).Append(',').Append(session.State.gruntAttack)
+                          .Append(',').Append(session.State.gruntBeat).Append(',').Append(bossMotion.Shown);
+                        void N(float f) => sb.Append(',').Append(f.ToString("0.###", limbCulture));
+                        void V(Vector3 p) { var v = back * (p - root.position); N(v.x); N(v.y); N(v.z); }
+                        void D(Vector3 d) { var v = back * d; N(v.x); N(v.y); N(v.z); }
+                        for (int i = 0; i < limbT.Length; i++)
+                        {
+                            if (limbT[i] == null) continue;
+                            V(limbT[i].position);
+                            var q = back * limbT[i].rotation; N(q.x); N(q.y); N(q.z); N(q.w);
+                        }
+                        if (bossMotion.BladeNow(out var hilt, out var tip)) { V(hilt); V(tip); } else sb.Append(",,,,,,");
+                        var mount = bossMotion.CannonMount;
+                        if (mount != null) { V(mount.position); D(mount.forward); } else sb.Append(",,,,,,");
+                        foreach (var f in new[] { bossMotion.feet.left, bossMotion.feet.right })
+                        {
+                            if (!f.Bound) { sb.Append(",,,,,"); continue; }
+                            N(bossMotion.feet.IsFlat(f, root) ? 1 : 0);
+                            N(Vector3.Angle(f.foot.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.up), Vector3.up));
+                            N(f.foot.position.y - (root.position.y + f.ankleHeight));
+                            N(f.planted ? 1 : 0); N(f.free);
+                        }
+                        var mech = back * (session.State.mech - root.position); N(mech.x); N(mech.z);
+                        rows.Add(sb.ToString());
+                    }
                     void Strip(string name, params GruntAttack[] attacks)
                     {
                         Special(attacks);
@@ -1461,6 +1562,7 @@ namespace Anseong.EditorTools
                             Until(st => st.gruntStep == GruntStep.Rise || st.gruntAiming, name + " 첫 예고");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0;
+                        var limbRows = LimbStart();
                         for (int tick = 0; tick < 1700; tick++)
                         {
                             if (tick % (every > 0 ? every : 10) == 0)
@@ -1498,6 +1600,7 @@ namespace Anseong.EditorTools
                             if (stepBefore != session.State.gruntStep && bossMotion != null)
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
                             FeetTick();
+                            LimbRow(limbRows, tick);
                             // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)과 빌린 자세의 무게(내밂, 접음, 당김)를 적는다.
                             if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
@@ -1535,6 +1638,7 @@ namespace Anseong.EditorTools
                         }
                         standOpen = standGuard = false;
                         surveyMode = null;
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-" + name + ".csv", limbRows);
                         jumps.Add($"{name}	frames={frame}");
                         FeetReport(name);
                     }

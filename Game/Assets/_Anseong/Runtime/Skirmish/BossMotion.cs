@@ -479,6 +479,16 @@ namespace Anseong.Skirmish
             tip = hilt + hand.TransformDirection(bladeAxis).normalized * swordLength;
         }
 
+        /// <summary>확인용(찍는 도구가 궤적을 적는다): 지금 대검의 손잡이와 끝(월드), 포가 달린 자리.</summary>
+        public bool BladeNow(out Vector3 hilt, out Vector3 tip)
+        {
+            hilt = tip = Vector3.zero;
+            if (hand == null) return false;
+            BossBlade(out hilt, out tip);
+            return true;
+        }
+        public Transform CannonMount => cannonMount;
+
         /// <summary>로봇의 검(손잡이 → 끝). 검 모델의 가장 긴 축을 날로 본다.</summary>
         bool PlayerBladeLine(out Vector3 hilt, out Vector3 tip)
         {
