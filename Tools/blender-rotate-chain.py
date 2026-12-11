@@ -19,6 +19,7 @@
 # PROBE=<처음>-<끝>: 돌리기 전과 뒤의 대검(손 → 끝 20m, 키 35m 기준)을 장마다 재어 보고서에 적는다(보스 기준 x 오른쪽, y 위, z 앞).
 #   날이 서는 쪽은 손목에서 가운뎃손가락 뿌리 쪽(게임이 대검을 놓는 기준). 결과 파일을 '-'로 주면 쓰지 않고 재기만 한다.
 # FOOT=<발 뼈>(+MOVE, LIFT, PIN): 발을 옮겨 디디고 다리 두 마디를 굽혀 맞춘다. RETIME=새장:옛장,...: 구간을 다시 채운다. POLE=<위팔 뼈>: 팔꿈치만 이어 준다.
+# BRIDGE=<처음>-<끝> BONES=<뼈>,...: 그 뼈들만 처음 장과 끝 장 사이를 부드럽게 잇는다(원본이 한 장에 건너뛰는 곳). pitch는 TIP(방향을 정하는 뼈)을 꼭 준다(없으면 돌지 않는다).
 #   자세한 것은 각 함수의 설명과 docs/tools/동작-도구.md 4절.
 # SPIN=<처음>-<끝> STEPS=R:20-25:1.8:-50,L:27-37:2.6:-50,... [WIDE=1.12]: 몸을 한 바퀴 돌리는 구간에 걸음을 넣는다(축발은 박고 다른 발을 들어 돌려 디딘다). spin_steps의 설명.
 # 팀원 B의 파일처럼 보스 모델 자체 뼈대(root_x_03, arm_stretch_r_036 …)면 mixamorig: 이름을 그 뼈대의 같은 뼈로 읽는다(BOSS_RIG).
@@ -183,6 +184,27 @@ def retime(k, op):
         moved.append([k, f - start + 1, 1.0, round(old(f - start + 1), 2)])
     bpy.context.view_layer.update()
     original_feet.clear(); record_feet()
+
+def bridge(k, op):
+    """BRIDGE=<처음>-<끝>, BONES=<뼈>,<뼈>,...: 처음 장과 끝 장 사이를 그 뼈들만 두 장의 자세로 부드럽게 잇는다(뼈마다 제 부모 기준 회전을 가장 짧게).
+    원본이 한 장에 건너뛰는 곳(Meshy 모아 쏘기 79→80장에 왼허벅지가 31도, 게임에서는 한 틱 119도)에 쓴다. 다른 뼈와 박자는 그대로다(2026-12-12)."""
+    a, b = (int(v) for v in op['BRIDGE'].split('-'))
+    names = [P(n.strip()).name for n in op['BONES'].split(',')]
+    def basis(f):
+        sc.frame_set(f + start - 1)
+        return {n: arm.pose.bones[n].matrix_basis.copy() for n in names}
+    A, B = basis(a), basis(b)
+    for n in range(a + 1, b):
+        t = smooth((n - a) / float(b - a)); f = n + start - 1
+        sc.frame_set(f)
+        for name in names:
+            la, ra, sa = A[name].decompose(); lb, rb, sb = B[name].decompose()
+            if ra.dot(rb) < 0.0: rb.negate()
+            pb = arm.pose.bones[name]
+            pb.matrix_basis = Matrix.LocRotScale(pb.matrix_basis.to_translation(), ra.slerp(rb, t), sa.lerp(sb, t))
+            keyframe(pb, f)
+        moved.append([k, n, round(t, 2), 0.0])
+    bpy.context.view_layer.update()
 
 def keyframe(pb, f):
     mode = pb.rotation_mode
@@ -420,6 +442,8 @@ for k, op in enumerate(ops):
         pole(k, op); continue
     if 'RETIME' in op:
         retime(k, op); continue
+    if 'BRIDGE' in op:
+        bridge(k, op); continue
     bone_name = op['BONE']; tip_name = op.get('TIP', bone_name)
     dir_from, dir_to = op['DIR'].split('>') if 'DIR' in op else (None, None)
     angle = float(op.get('ANGLE', 0)); axis_mode = op.get('AXIS', 'pitch')

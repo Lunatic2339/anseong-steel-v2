@@ -97,6 +97,12 @@ namespace Anseong.Skirmish
         float spinFade = 1f, spinSpeed;
         Vector3 lastHipForward;
         bool spinning;
+        [Min(1f), Tooltip("보스의 자리가 한 틱에 이보다(m) 많이 옮겨지면(규칙이 자리를 바로잡았다) 묶인 발을 지금 동작의 자리에 새로 디딘다. " +
+                 "패턴 7(포격)이 끝나 다가오기에서 서 있기로 넘어갈 때 보스가 한 틱에 17m 옮겨졌는데 발은 옛 자리에 묶여 두 발이 한 틱에 18~21m 건너뛰었다(2026-12-12). " +
+                 "뛰어 내려찍기·돌진은 한 틱에 3m 안쪽으로 간다.")]
+        public float jumpDistance = 6f;
+        Vector3 lastRoot;
+        bool hasLastRoot;
         /// <summary>옮겨 디딘 횟수(발소리와 먼지).</summary>
         public int Steps { get; private set; }
         /// <summary>지금 발이 묶여 있는 정도(0~1, 두 발 가운데 큰 쪽). 확인용.</summary>
@@ -176,6 +182,14 @@ namespace Anseong.Skirmish
         public void Apply(Transform root, float dt)
         {
             if (!enabled || hips == null || !left.Bound || !right.Bound || root == null) return;
+            // 자리가 한 틱에 크게 옮겨졌으면 옛 자리에 묶인 발을 버리고 지금 동작이 둔 자리에 새로 디딘다.
+            if (hasLastRoot && dt > 0f && (root.position - lastRoot).sqrMagnitude > jumpDistance * jumpDistance)
+                foreach (var f in new[] { left, right })
+                {
+                    f.lifted = false; f.free = 0f; f.hasLastAnim = false;
+                    if (f.planted) PlantHere(f, root);
+                }
+            lastRoot = root.position; hasLastRoot = true;
             float rate = dt / Mathf.Max(0.01f, blendSeconds);
             var hipForward = HipForward(root);
             // 골반이 빠르게 도는 동안(돌면서 베는 동작)은 묶지 않는다. 다리가 꼬인다. 천천히 트는 것은 묶은 채로 한 발씩 옮겨 디뎌 따라간다.

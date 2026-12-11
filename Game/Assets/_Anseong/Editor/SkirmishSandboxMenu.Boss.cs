@@ -588,6 +588,8 @@ namespace Anseong.EditorTools
                 ? new BossMotion.Move { clip = Clip("AN_swing2"), ready = 0.514f, hit = 0.649f }
                 : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
             // 돌아서며 가로 베기(모아 돌진의 끝, 의뢰서에 없음) = GS_slash_4의 앞 토막: 몸을 틀어 든 자세(0.28)에서 한 바퀴 돌며 로봇의 오른쪽에서 수평으로(0.44). 뒤의 내리찍기는 쓰지 않는다.
+            // 2026-12-12(패턴 7~10, 회전 베기와 같은 기준): 오른손이 얼굴 앞으로(머리 가운데에서 4.6m) 지나가던 7~21장에 오른팔 20도·아래팔 30도를 내렸고,
+            // 3~24장을 천천히 감다가 빨라지게 다시 채웠다. 닿는 24장은 그대로다. 걸음은 넣지 않았다(아래 Steps의 설명). 값은 docs/tools/동작-도구.md 4절.
             motion.turnCut = new BossMotion.Move { clip = Clip("GS_slash_4"), ready = 0.28f, hit = 0.44f, end = 0.5f };
             // 낮은 자세 베기 = GS_slash_5: 낮춘 자세에서 대검을 아래로 끌어 모았다가(0.2) 아래에서 비스듬히 올려 벤다(0.36에 칼끝이 앞 39m, 높이 37m. 로봇의 왼쪽에서 들어온다).
             motion.lowCut = new BossMotion.Move { clip = Clip("GS_slash_5"), ready = 0.2f, hit = 0.36f };
@@ -655,8 +657,13 @@ namespace Anseong.EditorTools
             motion.sweep = Clip("AN_spin") != null
                 ? new BossMotion.Move { clip = Clip("AN_spin"), ready = 0.286f, holdUntil = 0.746f, holdSpeed = 0.7f, hit = 0.921f }
                 : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.55f };
-            // 뛰어 내려찍기: 0.30에 발이 뜨고 0.55에 칼끝이 가장 빠르다(내려앉으며 벤다).
-            motion.jumpSlam = new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
+            // 뛰어 내려찍기(2026-12-12): Mixamo GS_jump_attack_1은 몸이 두 바퀴(723도) 돌며 77m를 가는 동작이라 게임에서 한 바퀴 넘게(462도) 돌아 등을 보이고
+            // 발이 12~16m 미끄러졌다. 내려치기(AN_slam, 칼과 윗몸)에 제자리 뛰기(GS_jump_2)의 골반과 다리를 이은 AN_jumpslam을 쓴다(Tools/blender-splice.py, 80장):
+            // 칼을 들며 웅크리고(29장, 0.354에서 버팀), 박차고 떠서(33~41장, 발이 13m 뜸) 내려앉는 45장(0.557)에 칼이 닿고, 웅크렸다가 일어선다(58~76장).
+            // 뜨고 떨어지는 빠르기가 동작에 있어 내려치는 구간을 고르게 튼다(even). 없으면 예전 것.
+            motion.jumpSlam = Clip("AN_jumpslam") != null
+                ? new BossMotion.Move { clip = Clip("AN_jumpslam"), ready = 0.354f, hit = 0.557f, even = true }
+                : new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
             // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
             motion.slide = new BossMotion.Move { clip = Clip("GS_slide_attack_1"), ready = 0.42f, hit = 0.66f };
             // 모아 돌진(2026-12-05): Meshy로 만들고 오른손목을 돌려 둔 MS_thrust. 잰 값(Logs/boss-blade.txt, 키 35m 기준):
@@ -667,6 +674,8 @@ namespace Anseong.EditorTools
                 motion.rush = new BossMotion.Move { clip = Clip("MS_thrust"), ready = 0.10f, hit = 0.40f, holdUntil = 0.17f, holdSpeed = 0.05f };
             // 모으기(2026-12-10, 기획 7절 10번: 몸을 낮추고 추진기를 모은다) = GS_crouching_1(Mixamo "Stand To Crouch"): 대검을 오른어깨 쪽에 든 채
             // 엉덩이가 24m에서 12m까지 낮게 웅크린다(0.95에 다 웅크림, Logs/new-blade.txt). 내지르는 순간 MS_thrust의 다 든 자리로 넘어간다.
+            // 2026-12-12: 웅크린 동안 대검이 얼굴 앞을 지나 머리에 1m 파고들어(칼과 머리 사이 4.0m) 칼끝을 보스의 오른쪽 바깥으로 40도 눕혔다(오른손, 4~14장에 들어감, 칼과 머리 8m 넘게).
+            // 앞으로 눕힌 첫 판은 앞으로 겨눈 왼팔(빌린 자세)과 포를 칼이 지나갔다.
             if (Clip("GS_crouching_1") != null)
                 motion.rushCharge = new BossMotion.Move { clip = Clip("GS_crouching_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
             // 헛침(2026-12-10, 기획 9절) = MS_ground_strike의 뒤쪽: 대검이 땅에 박힌 자리(0.35)에서 가장 깊이 주저앉고(0.56),
@@ -720,6 +729,9 @@ namespace Anseong.EditorTools
             //  (디디는 자리가 몸 둘레의 정해진 자리라 옮긴 만큼 따르면 서 있기와 동작의 발 너비 차이가 걸음마다 쌓인다). 처음 장(16, ST_5 151)에 왼발이 4m 들려 있다가 2장에 내려오므로 그 뒤부터.
                         Steps("AN_spin", 64, 19, 64, Kick, Kick, true);
             Steps("ST_5", 237, 154, 237, Kick, Kick, true);
+            // 돌아서며 가로 베기(GS_slash_4)에는 걸음을 넣지 않았다(2026-12-12): 회전 베기처럼 무게 중심 기준으로 세 걸음을 넣어 보니, Mixamo 뼈대라 보스 몸
+            // (골반 관절이 몸 가운데에서 더 멂)에 옮기면 원본에서 박힌 축발이 12m 원을 그렸고, 발 고정으로 축발을 박으면 두 다리가 엇갈렸다(정강이 7m 겹침).
+            // 원본 발놀림 그대로 두고 발은 예전처럼 풀어 둔다(BossMotion의 travels).
             if (Clip("MS_ground_strike") != null)
                 motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
@@ -742,6 +754,8 @@ namespace Anseong.EditorTools
             motion.recoilFrom = 0.25f; motion.recoilUntil = 0.85f;
             // 모아 쏘기 = MS_cannon_charged3(Meshy, 4초, 2026-12-10 연결): 왼팔을 앞으로 곧게 겨누고(0.15) 모으는 동안 0.25까지 붙들다가,
             // 쏜 순간(0.275)부터 큰 반동으로 팔이 머리 위까지 튀어 오르고 몸이 뒤로 틀린 뒤(0.45~0.55) 다시 앞을 겨눈다(0.70). 출처-Meshy.md의 잰 값.
+            // 2026-12-12: 원본 79→80장(0.66)에 왼허벅지가 한 장에 31도 건너뛰어 게임에서 왼다리가 한 틱 119도 뒤집혔다. 왼다리 세 뼈만 74~86장 사이를 이었고(BRIDGE),
+            // 모으는 동안 두 무릎이 붙어 정강이가 겹쳐서 허벅지를 바깥으로 10도씩 벌렸다(8~20장에 들어가 100~112장에 풀림).
             if (Clip("MS_cannon_charged3") != null)
             {
                 motion.chargedCannon = new BossMotion.Move { clip = Clip("MS_cannon_charged3"), start = 0f, ready = 0.15f, holdUntil = 0.25f, holdSpeed = 0.15f, hit = 0.27f };
