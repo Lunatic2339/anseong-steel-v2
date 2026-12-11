@@ -433,6 +433,10 @@ def spin_steps(k, op):
     report['spin_short_m'] = round(worst, 2)
 
 moved = []
+# PROBE=<처음>-<끝>: 고치기 전과 뒤를 잰다(2026-12-12: 범위를 읽는 줄이 빠져 PROBE를 주면 끝에서 오류가 났다).
+if 'PROBE' in A:
+    lo, hi = (int(v) for v in A['PROBE'].split('-'))
+    report['before'] = probe(lo, hi)
 for k, op in enumerate(ops):
     if 'FOOT' in op:
         foot_ik(k, op); continue

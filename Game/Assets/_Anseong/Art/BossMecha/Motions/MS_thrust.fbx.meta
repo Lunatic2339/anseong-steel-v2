@@ -33,10 +33,10 @@ ModelImporter:
     clipAnimations:
     - serializedVersion: 16
       name: MS_thrust
-      takeName: MS_thrust_95
-      internalID: 9133262612844594384
-      firstFrame: 1
-      lastFrame: 90
+      takeName: Scene
+      internalID: -623603649343465320
+      firstFrame: 2
+      lastFrame: 91
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

@@ -87,7 +87,7 @@ namespace Anseong.Tests
             Assert.IsTrue(flurry[4] == GruntAttack.BigSlam || flurry[4] == GruntAttack.Sweep, "난무의 끝은 모아 베기나 회전 베기");
             CollectionAssert.AreEqual(new[] { Shot, Shot, Shot, Shot, Shot, Shot, GruntAttack.ChargedShot }, Beats(BossLine.Barrage), "7 포격");
             CollectionAssert.AreEqual(new[] { GruntAttack.Throw, GruntAttack.Throw, GruntAttack.Rush }, Beats(BossLine.Wreck), "8 구조물 던지기");
-            CollectionAssert.AreEqual(new[] { GruntAttack.Quake, GruntAttack.Quake, GruntAttack.JumpSlam }, Beats(BossLine.Quake), "9 땅 울림");
+            CollectionAssert.AreEqual(new[] { GruntAttack.JumpSlam, GruntAttack.JumpSlam }, Beats(BossLine.Quake), "9 땅 울림(2026-12-12: 충격파를 빼고 뛰어 내려찍기 둘)");
             CollectionAssert.AreEqual(new[] { GruntAttack.Rush, GruntAttack.TurnCut }, Beats(BossLine.Rush), "10 모아 돌진");
             CollectionAssert.AreEqual(new[] { Shot, Shot, GruntAttack.Slide, Slam }, Beats(BossLine.ShootIn), "쏘고 들어오기");
             CollectionAssert.AreEqual(new[] { Swing, Slam, Shot, Shot, GruntAttack.ChargedShot }, Beats(BossLine.CutShoot), "베고 빠지며 쏘기");
@@ -265,23 +265,22 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 땅_울림_줄은_물러나서_치고_마지막에_뛰어든다()
+        public void 땅_울림_줄은_물러난_자리에서_뛰어들고_곧바로_한_번_더_뛴다()
         {
+            // 2026-12-12 선우: 충격파(발 구르기)는 없앤다. 뛰어 내려찍기 둘: 물러난 자리에서 뛰어들고, 내려앉은 자리에서 빠르게 한 번 더.
             var g = Boss();
             g.ForceLine(BossLine.Quake);
             var from = new List<float>();
             var holds = new List<float>();
-            for (float t = 0f; t < 40f && from.Count < 3; t += Dt)
+            for (float t = 0f; t < 40f && from.Count < 2; t += Dt)
             {
                 g.Tick(Dt, Robot, true, g.Side);
                 foreach (var e in g.Events)
                     if (e.Kind == GruntEventKind.TelegraphStarted) { from.Add(Vector3.Distance(g.Position, Robot)); holds.Add(g.ImpactIn); }
             }
-            Assert.AreEqual(g.Spec.quakeDistance, from[0], 2f, "물러나서 친다");
-            Assert.AreEqual(g.Spec.quakeDistance, from[1], 2f, "둘째도 그 자리에서");
-            Assert.Less(holds[1], holds[0] * 0.75f, "둘째 충격파는 빠르다");
-            Assert.AreEqual(g.Spec.quakeDistance, from[2], 2f, "그 자리에서 뛰어든다");
-            // 뛰어 내려찍기가 끝나면 로봇 앞에 와 있다.
+            Assert.AreEqual(g.Spec.quakeDistance, from[0], 2f, "물러난 자리에서 뛰어든다");
+            Assert.Less(from[1], 25f, "둘째는 내려앉은 자리에서");
+            Assert.Less(holds[1], holds[0] * 0.75f, "둘째는 빠르다");
             for (float t = 0f; t < 10f && g.Attack == GruntAttack.JumpSlam && g.Telegraphing; t += Dt) g.Tick(Dt, Robot, false, PilotSide.Left);
             Assert.Less(Vector3.Distance(g.Position, Robot), 25f);
         }

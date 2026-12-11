@@ -672,6 +672,8 @@ namespace Anseong.EditorTools
             // 모으는 동안에는 0.10에서 0.17까지(내디디기 직전) 아주 천천히 이어 튼다.
             if (Clip("MS_thrust") != null)
                 motion.rush = new BossMotion.Move { clip = Clip("MS_thrust"), ready = 0.10f, hit = 0.40f, holdUntil = 0.17f, holdSpeed = 0.05f };
+            // 2026-12-12 선우(돌진이 어색하다, 발도 안 움직이고 칼 쥐는 것도 어색하다): 다 내뻗은 자세(0.40~0.72)에서 칼이 머리 높이에서 왼쪽 앞으로 32도 비껴
+            // 머리 위에 가로로 얹힌 것처럼 보여 오른손목을 세로축으로 32도 돌렸다(18~78장, blender-rotate-chain.py AXIS=yaw). 나아가는 동안은 앞으로 달리기를 튼다(BossMotion.rushRunShare).
             // 모으기(2026-12-10, 기획 7절 10번: 몸을 낮추고 추진기를 모은다) = GS_crouching_1(Mixamo "Stand To Crouch"): 대검을 오른어깨 쪽에 든 채
             // 엉덩이가 24m에서 12m까지 낮게 웅크린다(0.95에 다 웅크림, Logs/new-blade.txt). 내지르는 순간 MS_thrust의 다 든 자리로 넘어간다.
             // 2026-12-12: 웅크린 동안 대검이 얼굴 앞을 지나 머리에 1m 파고들어(칼과 머리 사이 4.0m) 칼끝을 보스의 오른쪽 바깥으로 40도 눕혔다(오른손, 4~14장에 들어감, 칼과 머리 8m 넘게).

@@ -884,6 +884,9 @@ namespace Anseong.Skirmish
             "0.1초로는 몸이 한 틱에 홱 돌아 대검 끝이 한 틱 4.4m 튀었다(2026-12-12, 대검 든 팔은 이제 서 있기에서 빌린다).")] float blendShot = 0.2f;
         float cannonTime, cannonRaise, cannonRaiseSeconds = 1f, aimWeight, aimWant;
         bool cannonCatch;
+        float strikeStartAt;
+        [Range(0f, 0.9f), Tooltip("모아 돌진의 내지르기에서 앞으로 달리는 몫(나머지 몫에 찌른다). 0이면 처음부터 찌르기 동작으로 미끄러져 온다(2026-12-12).")]
+        public float rushRunShare = 0.6f;
         [SerializeField, Min(1f), Tooltip("모아 쏘기를 쏜 순간 모으는 자세가 반동의 처음에 못 미쳤으면 그 사이를 이 배의 빠르기로 이어 간다(2026-12-12).")] float chargedCatchUp = 3f;
         Vector3 aimAt;
         /// <summary>포구의 자리(포 모델이 달려 있을 때).</summary>
@@ -1714,20 +1717,47 @@ namespace Anseong.Skirmish
                     // 내려치는 구간은 남은 시간으로 직접 잇는다(끝나는 순간이 막기 판정이다).
                     // 규칙의 남은 시간은 1초에 50번만 바뀌고 화면은 60~90번 그려서, 그 값으로 바로 틀면 어떤 프레임은 멈추고 어떤 프레임은 두 배로 간다
                     // (2026-12-02 기록: 내려치는 동안 뼈의 빠르기가 프레임 사이에 초당 4400도씩 튀었다). 화면 프레임의 시간으로 이어 가고, 규칙의 시간에는 조금씩만 맞춘다.
-                    if (lastStep != GruntStep.Strike) { strikeTotal = Mathf.Max(0.02f, st.gruntTimer); strikeTime = 0f; }
+                    // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서). 내려치기를 시작할 때 한 번만 정한다:
+                    // 틱마다 다시 정했더니 모아 돌진에서 모으기 동작(GS_crouching_1)의 버팀 지점 0.999가 찌르기 동작으로 넘어가 둘째 틱부터 다 내뻗은 자리(0.40)에 붙어,
+                    // 0.9초 동안 그 자세로 굳어 30m를 미끄러져 갔다(2026-12-12, 패턴 8·10).
+                    if (lastStep != GruntStep.Strike)
+                    {
+                        strikeTotal = Mathf.Max(0.02f, st.gruntTimer); strikeTime = 0f;
+                        strikeStartAt = SlotOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
+                    }
                     else strikeTime += dt;
                     float byRule = strikeTotal - st.gruntTimer;
                     if (Application.isPlaying) strikeTime = Mathf.Lerp(strikeTime, byRule, 0.08f); else strikeTime = byRule;
                     float k = Mathf.Clamp01(strikeTime / strikeTotal);
-                    // 버티던 지점에서 이어 간다(속임 베기처럼 예고와 베기의 동작이 다르면 그 동작의 예고 지점에서).
-                    float from = SlotOf(move.clip) == current ? Mathf.Clamp(heldAt, move.ready, move.hit) : move.ready;
+                    float from = Mathf.Clamp(strikeStartAt, move.ready, move.hit);
+                    // 모아 돌진(2026-12-12 선우: 발도 안 움직이고 칼 쥐는 것도 어색하다): 나아가는 앞 몫(rushRunShare)은 앞으로 달리기를 몸이 가는 빠르기에 맞춰 틀고
+                    // (대검은 달리기 동작이 든 대로), 남은 몫에 찌르기 동작의 내디디기(holdUntil)부터 다 내뻗기(hit)까지를 튼다.
+                    if (move == rush && rushRunShare > 0f && run != null && chainAt < 0)
+                    {
+                        if (k < rushRunShare)
+                        {
+                            var flat = velocity; flat.y = 0f;
+                            MoveRate = Mathf.Clamp(flat.magnitude / Mathf.Max(0.01f, runSpeed * humanScale), 0.25f, 1.6f);
+                            movePhase += dt * MoveRate / Mathf.Max(0.01f, run.length);
+                            // 낮게 웅크린 자세에서 박차고 일어서며 달리기로 넘어가는 섞기는 길게(기본 섞기로는 골반이 한 틱에 1.4m 솟았다).
+                            if (ShownClip == rushCharge.clip) blendOverride = 0.4f;
+                            Set(run, Mathf.Repeat(movePhase, 1f) * run.length, true);
+                            strikeClip = null;
+                            break;
+                        }
+                        from = Mathf.Max(from, move.holdUntil);
+                        k = Mathf.Clamp01((k - rushRunShare) / Mathf.Max(0.01f, 1f - rushRunShare));
+                        // 달리던 자세에서 찌르기로 넘어가는 섞기는 조금 길게(달리던 다리가 내디디기로 이어지게).
+                        if (ShownClip == run) blendOverride = 0.25f;
+                    }
                     // 줄 파일의 일격이면 그 뒤 서 있는 단계에서 다음 일격으로 이어 튼다.
                     if (chainAt >= 0) { flowChain = chainAt; flowBeat = chainBeat; } else flowChain = -1;
                     // 낱 동작은 점점 빨라지게(k²), 줄 파일은 그 속에 빨라지는 움직임이 이미 있으므로 고르게 튼다.
                     // 회전 베기(낱 동작)는 고르게: 동작 파일이 이미 빨라지며 돌고(2026-12-11), 버티는 단계 끝의 빠르기를 이어 받는다. k²로 틀면 0에서 다시 출발해 멈칫한다.
                     // 땅 울림(발 구르기)도 고르게: 동작 속 발이 이미 빨라지며 내리밟는다. k²로 틀었더니 빠른 둘째 발 구르기에서 디디기 직전 한 틱에 발이 9m, 골반이 1.7m 튀었다(2026-12-12).
                     // 뛰어 내려찍기(뛰기 + 내려치기를 이은 동작, 2026-12-12)도 고르게: 뜨고 떨어지는 빠르기가 동작에 들어 있다.
-                    float at = Mathf.Lerp(from, move.hit, chainAt >= 0 || move == sweep && move.holdUntil > move.ready || move == quake || move.even ? k : k * k);
+                    // 모아 돌진의 찌르기(달린 뒤 남은 몫)도 고르게: 남은 0.36초에 0.68초 분량을 k²로 몰았더니 끝에서 골반이 한 틱에 1.4m 내려앉았다(2026-12-12).
+                    float at = Mathf.Lerp(from, move.hit, chainAt >= 0 || move == sweep && move.holdUntil > move.ready || move == quake || move.even || move == rush && rushRunShare > 0f && run != null ? k : k * k);
                     // 막 전환의 두 손 내리찍기: 로봇의 검에 걸리면 그 자리에서, 아니면 bindAt에서 멈춘다(그 뒤 힘겨루기).
                     if (bindWatch)
                     {

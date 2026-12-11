@@ -655,9 +655,11 @@ namespace Anseong.Skirmish
         /// <summary>멀리 물러나 서서 하는 공격인가(포, 모아 돌진).</summary>
         public static bool StandsOff(GruntAttack attack) => IsShot(attack) || attack == GruntAttack.Rush || attack == GruntAttack.Throw;
         /// <summary>다음에 칠 것이 물러나 서서 하는 공격이다. 이 동안에는 맞붙는 거리가 아니라 <see cref="StandRange"/>에 선다(근접을 치다가 포로 넘어가는 줄이면 여기서 물러난다).</summary>
-        public bool Ranging => planned.Count > 0 && (StandsOff(planned.Peek()) || planned.Peek() == GruntAttack.Quake && Line == BossLine.Quake);
+        public bool Ranging => planned.Count > 0 && (StandsOff(planned.Peek()) || planned.Peek() == GruntAttack.Quake && Line == BossLine.Quake || QuakeLeap);
+        /// <summary>땅 울림 줄의 첫 뛰어 내려찍기: 물러난 자리(quakeDistance)에서 뛰어든다(2026-12-12 선우: 충격파는 없앤다. 줄은 뛰어 내려찍기 둘).</summary>
+        bool QuakeLeap => Line == BossLine.Quake && planned.Count >= 2 && planned.Peek() == GruntAttack.JumpSlam;
         /// <summary>다음 공격을 하려고 서는 거리(m).</summary>
-        public float StandRange => planned.Count == 0 ? ShotRange : planned.Peek() == GruntAttack.Rush ? Spec.rushDistance : planned.Peek() == GruntAttack.Quake ? Spec.quakeDistance : ShotRange;
+        public float StandRange => planned.Count == 0 ? ShotRange : planned.Peek() == GruntAttack.Rush ? Spec.rushDistance : planned.Peek() == GruntAttack.Quake || QuakeLeap ? Spec.quakeDistance : ShotRange;
         /// <summary>지금 줄에서 포를 쏠 때 서는 거리(m). 멀리(<see cref="GruntSpec.shotDistance"/>) 아니면 쏘고 바로 들어오는 줄의 가까운 거리(<see cref="GruntSpec.shotMidDistance"/>).</summary>
         public float ShotRange => shotRange > 0f ? shotRange : Spec.shotDistance;
         float shotRange;
@@ -1715,7 +1717,9 @@ namespace Anseong.Skirmish
                     break;
                 case BossLine.Quake:
                     nextMove = MoveStyle.Far; nextPause = 0.3f;
-                    B(GruntAttack.Quake); B(GruntAttack.Quake, r, Spec.quickHold, 1); B(GruntAttack.JumpSlam);
+                    // 2026-12-12 선우(발 구르기가 어색하다, 충격파는 없애야겠다): 충격파 둘을 빼고 뛰어 내려찍기 둘로 친다. 첫째는 물러난 자리에서 뛰어들고,
+                    // 둘째는 내려앉은 자리에서 곧바로(버티기가 짧게) 한 번 더 뛴다. 다른 박자 둘, 마지막은 자리를 벗어나는 답은 그대로다.
+                    B(GruntAttack.JumpSlam); B(GruntAttack.JumpSlam, r, Spec.quickHold);
                     break;
                 case BossLine.Rush:
                     nextMove = MoveStyle.Far; nextPause = 0.3f;

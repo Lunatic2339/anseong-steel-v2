@@ -86,6 +86,9 @@ namespace Anseong.Skirmish
             // 지난 틱의 동작 속 발 자리, 골반 기준(들린 발이 멈췄는지 보려고).
             [NonSerialized] public Vector3 lastAnim;
             [NonSerialized] public bool hasLastAnim;
+            // 지난 틱에 맞춘 무릎이 굽는 쪽(빠르기 한도를 두려고).
+            [NonSerialized] public Vector3 lastPole;
+            [NonSerialized] public bool hasPole;
             /// <summary>묶음이 풀린 정도: 동작 자리 그대로 따를 때만 푼다(옮긴 만큼 따를 때는 묶인 자리를 옮긴다).</summary>
             public float Loose => relative ? 0f : free;
             public bool Stepping => stepTime >= 0f;
@@ -103,6 +106,11 @@ namespace Anseong.Skirmish
         public float jumpDistance = 6f;
         Vector3 lastRoot;
         bool hasLastRoot;
+        [Tooltip("묶지 않은 발도 땅 아래로 내려가지 않게 다리를 굽혀 받친다(2026-12-12). 사람형으로 옮긴 동작 속 발이 게임 땅보다 0.8m 낮은 동작이 많아, " +
+                 "묶음이 풀리는 틱에 발이 0.8m 떨어지고 다시 묶이는 틱에 0.8m 튀어 올랐다(던지기 끝, 돌진 시작, 걷기 전후).")]
+        public bool keepAboveGround = true;
+        [Min(30f), Tooltip("무릎이 굽는 쪽이 바뀌는 빠르기의 한도(도/초). 동작 속 다리가 거의 펴지거나 비틀릴 때 무릎이 한 틱에 옆으로 3.6m 넘어갔다(패턴 7 모아 쏘기, 2026-12-12).")]
+        public float kneeTurnRate = 360f;
         /// <summary>옮겨 디딘 횟수(발소리와 먼지).</summary>
         public int Steps { get; private set; }
         /// <summary>지금 발이 묶여 있는 정도(0~1, 두 발 가운데 큰 쪽). 확인용.</summary>
@@ -250,7 +258,11 @@ namespace Anseong.Skirmish
                 if (pivot && f.planted && !f.lifted && !f.Stepping)
                     f.rotation = dt > 0f ? Quaternion.RotateTowards(f.rotation, FlatRotation(f, FootForward(f, root)), pivotTurnRate * dt) : FlatRotation(f, FootForward(f, root));
             }
-            if (!left.planted && !right.planted) return;
+            if (!left.planted && !right.planted)
+            {
+                foreach (var f in new[] { left, right }) AboveGround(f, root, hipForward, dt);
+                return;
+            }
 
             // 다리가 닿지 않으면 골반을 디딘 자리 쪽으로 당긴다.
             var shift = Vector3.zero;
@@ -304,9 +316,19 @@ namespace Anseong.Skirmish
             foreach (var f in new[] { left, right })
             {
                 float w = f.planted ? f.weight * spinFade * (1f - f.Loose) : 0f;
-                if (w <= 0.001f) continue;
-                Solve(f, f.at, f.rotation, w * w * (3f - 2f * w), root, hipForward);
+                if (w <= 0.001f) { AboveGround(f, root, hipForward, dt); continue; }
+                Solve(f, f.at, f.rotation, w * w * (3f - 2f * w), root, hipForward, kneeTurnRate * dt, true);
             }
+        }
+
+        /// <summary>묶지 않은 발: 동작 속 발이 땅 아래로 내려가 있으면 그 자리 위 땅 높이로 받친다(발 방향과 발가락은 동작 그대로). 묶인 발을 맞출 때도 땅 아래로는 내리지 않으므로
+        /// 묶고 푸는 동안 높이가 이어진다. 땅 위에 있으면 동작 그대로 둔다.</summary>
+        void AboveGround(Foot f, Transform root, Vector3 hipForward, float dt)
+        {
+            float ground = root.position.y + f.ankleHeight;
+            var c = f.foot.position;
+            if (!keepAboveGround || c.y >= ground - 0.01f) { f.hasPole = false; return; }
+            Solve(f, new Vector3(c.x, ground, c.z), f.foot.rotation, 1f, root, hipForward, kneeTurnRate * dt, false);
         }
 
         /// <summary>
@@ -329,7 +351,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>다리 두 마디를 굽혀 발목을 target에 놓고 발을 rotation으로 돌린다. 무릎이 굽는 쪽은 동작의 것을 따른다.</summary>
-        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward)
+        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward, float maxKneeTurn, bool flattenToes)
         {
             Vector3 a = f.upper.position, b = f.lower.position, c = f.foot.position;
             var animated = f.foot.rotation;
@@ -355,6 +377,14 @@ namespace Anseong.Skirmish
             // 무릎은 몸의 뒤쪽으로 굽지 않는다.
             float behind = 0.1f - Vector3.Dot(pole, steady);
             if (behind > 0f) pole = (pole + steady * (behind * 2f)).normalized;
+            // 무릎이 굽는 쪽은 한 틱에 maxKneeTurn도까지만 바뀐다(동작 속 다리가 거의 펴졌다 굽을 때 한 틱에 뒤집히지 않게).
+            if (f.hasPole && maxKneeTurn > 0f)
+            {
+                var limited = Vector3.RotateTowards(f.lastPole, pole, maxKneeTurn * Mathf.Deg2Rad, 0f);
+                limited -= Vector3.Project(limited, direction);
+                if (limited.sqrMagnitude > 1e-8f) pole = limited.normalized;
+            }
+            f.lastPole = pole; f.hasPole = true;
             float along = (ab * ab - bc * bc + d * d) / (2f * d);
             float side = Mathf.Sqrt(Mathf.Max(0f, ab * ab - along * along));
             var knee = a + direction * along + pole * side;
@@ -363,7 +393,7 @@ namespace Anseong.Skirmish
             f.upper.rotation = Aim(b - a, knee - a, hinge) * f.upper.rotation;
             f.lower.rotation = Aim(f.foot.position - f.lower.position, a + direction * d - f.lower.position, hinge) * f.lower.rotation;
             f.foot.rotation = Quaternion.Slerp(animated, rotation, w);
-            if (f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, w);
+            if (flattenToes && f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, w);
         }
     }
 }
