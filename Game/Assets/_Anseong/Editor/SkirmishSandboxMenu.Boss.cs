@@ -918,10 +918,17 @@ namespace Anseong.EditorTools
                 // 닿음 판정: 화면의 판정 상자가 잰 닿음을 규칙에 넘긴다(게임과 같게). 환경 변수 BOSS_TOUCH=0이면 예전처럼 시간으로 정한다.
                 bool touchRules = System.Environment.GetEnvironmentVariable("BOSS_TOUCH") != "0";
                 BossMotion touchMotion = null;
+                // 환경 변수 BOSS_GAP_HIT=1(2026-12-12): 줄을 찍을 때도 로봇이 틈(튕겨남, 쳐내짐)에 친다(틈에 서서 맞는 보스 동작을 보려고). 없으면 틈에도 치지 않는다.
+                bool gapHit = System.Environment.GetEnvironmentVariable("BOSS_GAP_HIT") == "1";
+                bool reactTail = gapHit || System.Environment.GetEnvironmentVariable("BOSS_DODGE") == "1" || System.Environment.GetEnvironmentVariable("BOSS_STRIP_TAIL") == "1";
+                // 틈 밖에서도 친다(자세 무너짐 찍기의 앞부분: 대검으로 막아 내는 동작).
+                bool poking = false;
                 void Tick()
                 {
                     var mech = SkirmishBots.Mech(session.State, settings);
-                    if (!attack) mech.punchDamage = 0f;
+                    float botPunch = mech.punchDamage;
+                    if (!attack && !gapHit) mech.punchDamage = 0f;
+                    if (poking) mech.punchDamage = 25f;
                     if (walkTo.HasValue) mech.move = walkTo.Value;
                     // 포격을 찍을 때: 막지 않고 서 있는다(조종석에서 방패에 가리지 않게).
                     if (standOpen) { mech.guard = false; mech.move = Vector3.zero; mech.dash = false; }
@@ -931,7 +938,7 @@ namespace Anseong.EditorTools
                     {
                         var now = session.State;
                         bool coming = now.gruntStep == GruntStep.Rise || now.gruntStep == GruntStep.Hold || now.gruntStep == GruntStep.Strike;
-                        mech.move = Vector3.zero; mech.dash = false; mech.punchDamage = 0f;
+                        mech.move = Vector3.zero; mech.dash = false; mech.punchDamage = gapHit ? botPunch : 0f;
                         mech.guardSide = now.gruntSide;
                         mech.guard = surveyMode == "막기" ? coming : surveyMode == "쳐내기" && coming && now.gruntImpactIn <= 0.25f;
                     }
@@ -944,7 +951,8 @@ namespace Anseong.EditorTools
                     }
                     if (SkirmishMath.Direction(ref mech.aim)) aim = mech.aim;
                     session.SetMech(mech);
-                    session.SetGunner(attack ? SkirmishBots.Gunner(session.State, settings) : default);
+                    // 1인 판에는 헬기 사수가 없다(2026-12-12: 켜 두었더니 자세 무너짐 찍기에서 사수의 포가 0.14초마다 맞혀 꿇은 보스가 떨었다).
+                    session.SetGunner(attack && !settings.singlePlayer ? SkirmishBots.Gunner(session.State, settings) : default);
                     if (touchMotion == null) touchMotion = Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
                     session.ContactRules = touchRules && session.Settings.contactRules && touchMotion != null && touchMotion.HitsReady;
                     if (touchMotion != null) { var touch = touchMotion.TakeTouch(); if (session.ContactRules) session.SetBossTouch(touch); }
@@ -1675,7 +1683,10 @@ namespace Anseong.EditorTools
                             }
                             // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;
-                            bool over = session.BossPatterns != patterns || session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;
+                            // 반응을 찍을 때(BOSS_GAP_HIT, BOSS_DODGE, BOSS_STRIP_TAIL=1, 2026-12-12)는 마지막 틈을 끝까지 찍는다: 보스가 다음 줄을 고를 때까지.
+                            // 예전 조건은 틈이 1.5초 남으면 멈춰서, 쳐내져 줄이 끊긴 보스의 튕겨나는 동작과 막혀 튕겨난 동작이 0.5초쯤에서 잘렸다.
+                            bool over = session.BossPatterns != patterns
+                                        || !reactTail && session.BossPlannedLeft == 0 && session.State.gruntStep == GruntStep.Stagger && session.State.gruntTimer < 1.5f;
                             if (tick > 100 && !flying && over) break;
                         }
                         standOpen = standGuard = false;
@@ -1748,33 +1759,52 @@ namespace Anseong.EditorTools
                         session = keep;
                     }
                     // 자세 무너짐(BOSS_STRIP=break): 서 있는 보스의 자세 피해를 다 채워 무너뜨리고, 무릎 꿇기 → 꿇은 채 맞기(로봇이 친다) → 일어서기를 찍는다.
+                    // BOSS_POKE=1(2026-12-12): 무너뜨리기 전에 로봇이 틈 밖에서 1.8초 동안 쳐서, 보스가 대검으로 막아 내는 동작부터 찍는다.
+                    // BOSS_FRONT=1이면 옆 대신 보스 정면에서 몸 전체를 찍고, BOSS_LIMB_LOG=1이면 줄 찍기처럼 strips/limbs-break.csv를 적는다.
                     void BreakStrip()
                     {
                         Special(GruntAttack.Slam);
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "자세 무너짐 시작");
                         var grunt = session.Grunt;
-                        typeof(GruntDuel).GetProperty(nameof(GruntDuel.Posture)).GetSetMethod(true).Invoke(grunt, new object[] { grunt.Spec.postureBreak + 5f });
-                        Until(st => st.gruntBroken, "자세 무너짐");
+                        void Topple() => typeof(GruntDuel).GetProperty(nameof(GruntDuel.Posture)).GetSetMethod(true).Invoke(grunt, new object[] { grunt.Spec.postureBreak + 5f });
+                        int pokeTicks = System.Environment.GetEnvironmentVariable("BOSS_POKE") == "1" ? 90 : 0;
+                        if (pokeTicks == 0) { Topple(); Until(st => st.gruntBroken, "자세 무너짐"); }
+                        // 치는 동안 보스가 내려치기를 들지 않고 서 있게 서 있는 시간을 늘린다(처음 찍었을 때 0.5초 만에 들어서 막아 내는 동작이 안 나왔다).
+                        else typeof(GruntDuel).GetProperty("Timer")?.SetValue(grunt, pokeTicks * 0.02f + 0.6f);
                         attack = true;
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0, after = 0;
-                        for (int tick = 0; tick < 600 && after < 50; tick++)
+                        var limbRows = LimbStart();
+                        bool broke = pokeTicks == 0;
+                        for (int tick = 0; tick < 600 + pokeTicks && after < 50; tick++)
                         {
+                            poking = !broke && tick < pokeTicks;
+                            if (!broke && tick == pokeTicks) Topple();
+                            if (session.State.gruntBroken) broke = true;
                             if (tick % (every > 0 ? every : 5) == 0)
                             {
-                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
-                                var eye = mid + facing * new Vector3(62f, 6f, 0f);
-                                Pilot(false);
-                                Look(eye, mid);
-                                Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/break-side-{frame:000}", eye, mid, 50f);
+                                if (frontView) FrontShot($"strips/break-front-{frame:000}");
+                                else
+                                {
+                                    var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                    var eye = mid + facing * new Vector3(62f, 6f, 0f);
+                                    Pilot(false);
+                                    Look(eye, mid);
+                                    Hud(SkirmishSeat.Mech, true);
+                                    Shot($"strips/break-side-{frame:000}", eye, mid, 50f);
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech, true);
+                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
                                 Shot($"strips/break-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
                                 frame++;
                             }
                             var stepBefore = session.State.gruntStep;
                             Tick();
+                            LimbRow(limbRows, tick);
+                            if (stepBefore != session.State.gruntStep && bossMotion != null)
+                                jumps.Add($"break	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	동작 {bossMotion.Shown}");
                             float worst = 0f; string which = "";
                             for (int i = 0; i < bones.Length; i++)
                             {
@@ -1783,9 +1813,10 @@ namespace Anseong.EditorTools
                                 before[i] = bones[i].localRotation;
                             }
                             if (worst > 20f) jumps.Add($"break	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}	동작 {(bossMotion != null ? bossMotion.Shown : "")}");
-                            if (session.State.gruntStep != GruntStep.Stagger) after++;
+                            if (broke && session.State.gruntStep != GruntStep.Stagger) after++;
                         }
-                        attack = false;
+                        attack = poking = false;
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-break.csv", limbRows);
                         jumps.Add($"break	frames={frame}");
                     }
                     // 마무리(BOSS_STRIP=finale): 보스 체력을 끝까지 내려 마무리를 시작시키고, 자동 조작이 받아내고 치는 것부터 쓰러진 뒤 4초까지 찍는다.
