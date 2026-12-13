@@ -501,6 +501,12 @@ namespace Anseong.EditorTools
                 motion.strafeLeftSpeed = Mathf.Abs(motion.strafeLeft.averageSpeed.x);
                 motion.strafeRightSpeed = Mathf.Abs(motion.strafeRight.averageSpeed.x);
             }
+            // 2026-12-13 이동 찍기(BOSS_STRIP=move, fight, 발 고정을 푼 채): 땅을 딛는 발이 몸에 대해 뒤로 가는 빠르기(= 게임 속 보폭의 빠르기)를 재 보니
+            // 동작 파일의 평균 빠르기 × humanScale과 달랐다: 앞으로 걷기 1.27배, 뒤로 걷기 1.28배, 왼쪽 옆걸음 0.63배, 오른쪽 옆걸음 0.93배, 달리기 0.79배(아래).
+            // 보스 몸으로 옮겨 튼 다리 길이와 동작마다의 걸음 모양이 달라서다. 틀린 채로는 딛는 발이 땅에서 초당 2~5m(옆걸음은 14~20m) 미끄러졌다.
+            // 이제 걷는 동안에도 발을 묶지만(BossMotion.lockWhileWalking), 보폭이 맞아야 들린 발이 묶인 자리에서 동작 자리로 크게 건너뛰지 않는다.
+            motion.walkSpeed *= 1.27f; motion.walkBackSpeed *= 1.28f;
+            motion.strafeLeftSpeed *= 0.63f; motion.strafeRightSpeed *= 0.93f;
             // 동작 파일 속 사람의 키는 약 1.8m다.
             motion.humanScale = BossHeightForMotion / 1.8f;
             // 튕겨났을 때: 대검이 위로 젖혀지는 동작을 쓴다. GS_impact_2 는 멈춰 있는 지점에서 칼끝이 로봇의 조종석 높이(앞 25m, 높이 30~38m)에 와서
@@ -625,7 +631,7 @@ namespace Anseong.EditorTools
             // 달리기: 빠르게 다가올 때(달려들기 16m/s) 앞으로 달리기(GS_run_2), 포를 쏘러 크게 물러날 때(14m/s) 빠른 뒷걸음(GS_run_1). 빠르기는 동작 파일에서 읽는다.
             motion.run = Clip("GS_run_2");
             motion.runBack = Clip("GS_run_1");
-            if (motion.run != null) motion.runSpeed = Mathf.Abs(motion.run.averageSpeed.z);
+            if (motion.run != null) motion.runSpeed = Mathf.Abs(motion.run.averageSpeed.z) * 0.79f;   // 게임 속 보폭(위 걷기와 같이 잰 값)
             if (motion.runBack != null) motion.runBackSpeed = Mathf.Abs(motion.runBack.averageSpeed.z);
             // 제자리 돌기: 도는 쪽과 빠르기는 동작의 루트 회전에서 잰다(BossMotionImport가 이 둘만 도는 것을 자세에 넣지 않는다).
             foreach (var turn in new[] { Clip("GS_turn_1"), Clip("GS_turn_2") })
@@ -1286,6 +1292,8 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_COUNTER") == "1") bossMotion.armCounter = false;
                     // BOSS_NO_STEPS=1(2026-12-11): 동작 속 걸음을 따르지 않고 예전처럼 발을 디딘 자리에 묶어 둔다(견줄 때).
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_STEPS") == "1") bossMotion.stepWindows.Clear();
+                    // BOSS_WALK_LOOSE=1(2026-12-13): 예전처럼 걷는 동안 발을 풀어 둔다(동작 속 보폭을 잴 때, 견줄 때).
+                    if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_WALK_LOOSE") == "1") bossMotion.lockWhileWalking = false;
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
                     BossMotion.ClearLog = System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1";
@@ -1365,7 +1373,7 @@ namespace Anseong.EditorTools
                             if (limbT[i] != null) foreach (var c in new[] { "x", "y", "z", "qx", "qy", "qz", "qw" }) head.Add(limbIds[i] + "." + c);
                         head.AddRange(new[] { "hilt.x", "hilt.y", "hilt.z", "tip.x", "tip.y", "tip.z", "cannon.x", "cannon.y", "cannon.z", "cannonF.x", "cannonF.y", "cannonF.z",
                             "footL.flat", "footL.tilt", "footL.up", "footL.planted", "footL.free", "footR.flat", "footR.tilt", "footR.up", "footR.planted", "footR.free", "mech.x", "mech.z",
-                            "fix.grip", "fix.swordSway", "fix.armSway", "fix.swordClear", "fix.armClear", "fix.freeArm", "fix.swordArm" });
+                            "fix.grip", "fix.swordSway", "fix.armSway", "fix.swordClear", "fix.armClear", "fix.freeArm", "fix.swordArm", "root.x", "root.z", "root.yaw", "rate", "footL.lock", "footL.lifted", "footL.step", "footR.lock", "footR.lifted", "footR.step", "hipShift" });
                         var rows = new List<string> { string.Join(",", head) };
                         var owner = new Dictionary<Transform, int>();
                         for (int i = 0; i < limbT.Length; i++) if (limbT[i] != null) owner[limbT[i]] = i;
@@ -1446,6 +1454,11 @@ namespace Anseong.EditorTools
                         var mech = back * (session.State.mech - root.position); N(mech.x); N(mech.z);
                         // 팔을 고치는 보정들(2026-12-13): 두 손 쥐기, 오른팔·왼팔 관성, 팔 비키기, 빌린 왼팔·오른팔의 몫. 떨림이 어디서 오는지 가린다.
                         N(bossMotion.GripWeight); N(bossMotion.SwordSwayAngle); N(bossMotion.ArmSwayAngle); N(bossMotion.SwordClearNow); N(bossMotion.ArmClearNow); N(bossMotion.FreeArmNow); N(bossMotion.SwordArmNow);
+                        // 보스 자리(땅 좌표 m)와 방향(도), 걷기·돌기 동작을 트는 빠르기(2026-12-13 이동 찍기).
+                        N(root.position.x); N(root.position.z); N(root.eulerAngles.y); N(bossMotion.MoveRate);
+                        // 발 고정의 속(2026-12-13): 발마다 묶인 자리에 맞춘 정도, 동작의 걸음을 따라 들렸나, 스스로 옮겨 딛는 중인가, 골반을 당긴 거리.
+                        foreach (var f in new[] { bossMotion.feet.left, bossMotion.feet.right }) { N(bossMotion.feet.LockOf(f)); N(f.lifted ? 1 : 0); N(f.Stepping ? 1 : 0); }
+                        N(bossMotion.feet.HipShift);
                         rows.Add(sb.ToString());
                     }
                     void Strip(string name, params GruntAttack[] attacks)
@@ -1605,6 +1618,79 @@ namespace Anseong.EditorTools
                         Shot(shot, eye, look, 50f);
                         foreach (var r in hidden) r.enabled = true;
                     }
+                    // 줄 찍기의 한 틱: 사진(BOSS_STRIP_EVERY마다), 틱 진행, 뼈 튐·단계 바뀜 기록, 발·궤적 기록. 이동 찍기(move, fight)도 같이 쓴다.
+                    void StripTick(string name, int tick, ref int frame, List<string> limbRows)
+                    {
+                        if (tick % (every > 0 ? every : 10) == 0)
+                        {
+                            if (frontView) FrontShot($"strips/{name}-front-{frame:000}");
+                            else
+                            {
+                                var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
+                                // 멀어질수록 물러나서 둘 다 화면에 담는다.
+                                float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
+                                var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 10f, 0f);
+                                Pilot(false);
+                                Look(eye, mid);
+                                Hud(SkirmishSeat.Mech, true);
+                                Shot($"strips/{name}-side-{frame:000}", eye, mid, 55f);
+                            }
+                            Look(MechEye(), Center() + Vector3.up * 6f);
+                            Hud(SkirmishSeat.Mech, true);
+                            if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
+                            Shot($"strips/{name}-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
+                            if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
+                            frame++;
+                        }
+                        var stepBefore = session.State.gruntStep;
+                        Tick();
+                        float worst = 0f; string which = "";
+                        for (int i = 0; i < bones.Length; i++)
+                        {
+                            float angle = Quaternion.Angle(before[i], bones[i].localRotation);
+                            if (angle > worst) { worst = angle; which = bones[i].name; }
+                            before[i] = bones[i].localRotation;
+                        }
+                        if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
+                        // 단계가 바뀔 때 보스가 트는 동작과 그 자리(줄 파일이면 일격 사이에도 같은 동작이 이어진다).
+                        if (stepBefore != session.State.gruntStep && bossMotion != null)
+                            jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
+                        FeetTick();
+                        LimbRow(limbRows, tick);
+                        // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)과 빌린 자세의 무게(내밂, 접음, 당김)를 적는다.
+                        if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
+                            jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
+                                      $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");
+                        // 환경 변수 BOSS_CLEAR_LOG=1(2026-12-13): 0.1초마다 오른팔 비키기(헛침·무릎 꿇기에서 칼을 다리에서 비키는 보정)의 값.
+                        if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1")
+                            jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	{bossMotion.ClearDebug}");
+                        // 환경 변수 BOSS_FEET_LOG=1(2026-12-11): 0.1초마다 발 고정의 상태(걸음 따르기, 들림, 묶인 자리와 발의 자리, 보스 기준 오른쪽·위·앞 m)를 적는다.
+                        if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_FEET_LOG") == "1")
+                        {
+                            var root = bossMotion.transform;
+                            string Local(Vector3 p) { var v = Quaternion.Inverse(root.rotation) * (p - root.position); return $"{v.x:0.0},{v.y:0.0},{v.z:0.0}"; }
+                            string Foot(BossFootLock.Foot f, BossFootLock.Follow follow) => f.foot == null ? "-" :
+                                $"따름 {(int)follow} 묶임 {(f.planted ? 1 : 0)} 무게 {f.weight:0.0} 들림 {(f.lifted ? 1 : 0)} 풂 {f.free:0.0} 자리 {Local(f.at)} 발 {Local(f.foot.position)}";
+                            var hipsBone = bossMotion.GetComponentInChildren<Animator>()?.GetBoneTransform(HumanBodyBones.Hips);
+                            // 오른발(차는 발)에서 가장 가까운 로봇 부위(맞음 판정 상자의 볼록 껍질)와 거리.
+                            string robot = "-";
+                            var kickFoot = bossMotion.feet.right.foot;
+                            if (kickFoot != null && bossMotion.RobotHits != null)
+                            {
+                                float best = float.MaxValue;
+                                foreach (var rp in bossMotion.RobotHits.Parts)
+                                    foreach (var rh in rp.hulls)
+                                    {
+                                        if (rh == null || !rh.enabled) continue;
+                                        var cp = rh.ClosestPoint(kickFoot.position);
+                                        float dd = Vector3.Distance(cp, kickFoot.position);
+                                        if (dd < best) { best = dd; robot = $"{rp.name} {dd:0.0}m @{Local(cp)}"; }
+                                    }
+                            }
+                            jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	골반 {(hipsBone != null ? Local(hipsBone.position) : "-")}	" +
+                                      $"왼발 {Foot(bossMotion.feet.left, bossMotion.feet.followLeft)}	오른발 {Foot(bossMotion.feet.right, bossMotion.feet.followRight)}	차는 발→로봇 {robot}");
+                        }
+                    }
                     void LineStrip(string name, bool open, float range, GruntAttack[] pool, params GruntAttack[] line)
                     {
                         Special(pool);
@@ -1632,75 +1718,7 @@ namespace Anseong.EditorTools
                         var limbRows = LimbStart();
                         for (int tick = 0; tick < 1700; tick++)
                         {
-                            if (tick % (every > 0 ? every : 10) == 0)
-                            {
-                                if (frontView) FrontShot($"strips/{name}-front-{frame:000}");
-                                else
-                                {
-                                    var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
-                                    // 멀어질수록 물러나서 둘 다 화면에 담는다.
-                                    float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
-                                    var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 10f, 0f);
-                                    Pilot(false);
-                                    Look(eye, mid);
-                                    Hud(SkirmishSeat.Mech, true);
-                                    Shot($"strips/{name}-side-{frame:000}", eye, mid, 55f);
-                                }
-                                Look(MechEye(), Center() + Vector3.up * 6f);
-                                Hud(SkirmishSeat.Mech, true);
-                                if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
-                                Shot($"strips/{name}-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
-                                if (mechArms != null) { mechArms.SetLocalPilot(false); mechArms.Apply(0f, true); }
-                                frame++;
-                            }
-                            var stepBefore = session.State.gruntStep;
-                            Tick();
-                            float worst = 0f; string which = "";
-                            for (int i = 0; i < bones.Length; i++)
-                            {
-                                float angle = Quaternion.Angle(before[i], bones[i].localRotation);
-                                if (angle > worst) { worst = angle; which = bones[i].name; }
-                                before[i] = bones[i].localRotation;
-                            }
-                            if (worst > 20f) jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
-                            // 단계가 바뀔 때 보스가 트는 동작과 그 자리(줄 파일이면 일격 사이에도 같은 동작이 이어진다).
-                            if (stepBefore != session.State.gruntStep && bossMotion != null)
-                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{session.State.gruntAttack} {session.State.gruntBeat}째	동작 {bossMotion.Shown}");
-                            FeetTick();
-                            LimbRow(limbRows, tick);
-                            // 환경 변수 BOSS_SWAY_LOG=1: 0.1초마다 왼팔 관성(벗어난 각도, 어깨 가속이 민 몫, 동작의 팔 방향이 도는 빠르기)과 빌린 자세의 무게(내밂, 접음, 당김)를 적는다.
-                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
-                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
-                                          $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");
-                            // 환경 변수 BOSS_CLEAR_LOG=1(2026-12-13): 0.1초마다 오른팔 비키기(헛침·무릎 꿇기에서 칼을 다리에서 비키는 보정)의 값.
-                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1")
-                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	{bossMotion.ClearDebug}");
-                            // 환경 변수 BOSS_FEET_LOG=1(2026-12-11): 0.1초마다 발 고정의 상태(걸음 따르기, 들림, 묶인 자리와 발의 자리, 보스 기준 오른쪽·위·앞 m)를 적는다.
-                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_FEET_LOG") == "1")
-                            {
-                                var root = bossMotion.transform;
-                                string Local(Vector3 p) { var v = Quaternion.Inverse(root.rotation) * (p - root.position); return $"{v.x:0.0},{v.y:0.0},{v.z:0.0}"; }
-                                string Foot(BossFootLock.Foot f, BossFootLock.Follow follow) => f.foot == null ? "-" :
-                                    $"따름 {(int)follow} 묶임 {(f.planted ? 1 : 0)} 무게 {f.weight:0.0} 들림 {(f.lifted ? 1 : 0)} 풂 {f.free:0.0} 자리 {Local(f.at)} 발 {Local(f.foot.position)}";
-                                var hipsBone = bossMotion.GetComponentInChildren<Animator>()?.GetBoneTransform(HumanBodyBones.Hips);
-                                // 오른발(차는 발)에서 가장 가까운 로봇 부위(맞음 판정 상자의 볼록 껍질)와 거리.
-                                string robot = "-";
-                                var kickFoot = bossMotion.feet.right.foot;
-                                if (kickFoot != null && bossMotion.RobotHits != null)
-                                {
-                                    float best = float.MaxValue;
-                                    foreach (var rp in bossMotion.RobotHits.Parts)
-                                        foreach (var rh in rp.hulls)
-                                        {
-                                            if (rh == null || !rh.enabled) continue;
-                                            var cp = rh.ClosestPoint(kickFoot.position);
-                                            float dd = Vector3.Distance(cp, kickFoot.position);
-                                            if (dd < best) { best = dd; robot = $"{rp.name} {dd:0.0}m @{Local(cp)}"; }
-                                        }
-                                }
-                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	골반 {(hipsBone != null ? Local(hipsBone.position) : "-")}	" +
-                                          $"왼발 {Foot(bossMotion.feet.left, bossMotion.feet.followLeft)}	오른발 {Foot(bossMotion.feet.right, bossMotion.feet.followRight)}	차는 발→로봇 {robot}");
-                            }
+                            StripTick(name, tick, ref frame, limbRows);
                             // 줄을 다 쳤고(다음 줄을 골랐거나 끊겨서 틈이 났다), 날아가는 것이 없으면 끝.
                             bool flying = session.State.shells.Count > 0;
                             // 반응을 찍을 때(BOSS_GAP_HIT, BOSS_DODGE, BOSS_STRIP_TAIL=1, 2026-12-12)는 마지막 틈을 끝까지 찍는다: 보스가 다음 줄을 고를 때까지.
@@ -1743,6 +1761,52 @@ namespace Anseong.EditorTools
                         LineStrip(which, open, 0f, null);
                         forceLine = null;
                         return true;
+                    }
+                    // 이동(BOSS_STRIP=move, 2026-12-13): 보스는 공격하지 않고 서 있는 단계에 둔 채(쉬는 시간을 계속 채운다) 로봇이 서고, 뒤로, 앞으로, 오른쪽, 왼쪽으로 걷는다.
+                    // 보스가 따라 다가가고, 물러서고, 옆걸음하고, 제자리에서 도는 것과 서기 ↔ 걷기 넘어가기를 본다. 로봇은 막지도 치지도 않는다.
+                    void MoveStrip()
+                    {
+                        Special(null);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "move 시작");
+                        var timer = typeof(GruntDuel).GetProperty("Timer");
+                        var legs = new (Vector3 dir, float seconds)[]
+                        {
+                            // 28.5초: 0.04초마다 찍어도(BOSS_STRIP_EVERY=2) 한 번에 770장 아래(그보다 많으면 d3d12 장치 오류로 멈춘다).
+                            (Vector3.zero, 1f), (Vector3.back, 4f), (Vector3.zero, 1.5f), (Vector3.forward, 3f), (Vector3.zero, 1f),
+                            (Vector3.right, 5f), (Vector3.zero, 1f), (Vector3.left, 5f), (Vector3.zero, 1.5f), (Vector3.back + Vector3.right, 4f), (Vector3.zero, 1.5f),
+                        };
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0, tick = 0;
+                        var limbRows = LimbStart();
+                        foreach (var leg in legs)
+                        {
+                            walkTo = facing * leg.dir.normalized;
+                            jumps.Add($"move\t{tick * 0.02f:0.00}s\t로봇 걸음 {leg.dir} {leg.seconds:0.0}초");
+                            for (int n = Mathf.RoundToInt(leg.seconds / 0.02f); n > 0; n--, tick++)
+                            {
+                                if (session.Boss != null && session.Boss.Step == GruntStep.Idle && timer != null) timer.SetValue(session.Boss, 2f);
+                                StripTick("move", tick, ref frame, limbRows);
+                            }
+                        }
+                        walkTo = null;
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-move.csv", limbRows);
+                        jumps.Add($"move\tframes={frame}");
+                        FeetReport("move");
+                    }
+                    // 실제 싸움(BOSS_STRIP=fight, 2026-12-13): 패턴을 억지로 고르지 않고 게임처럼 보스가 패턴을 고르고, 패턴 사이에 걷고 돈다. 로봇은 자동 조작대로 막고 움직이되 치지 않는다.
+                    // BOSS_FIGHT_SECONDS(기본 60초)만큼. 공격 사이의 발놀림, 포를 쏘러 물러나기, 다가오기, 달리기를 게임의 차례대로 본다.
+                    void FightStrip()
+                    {
+                        Special(null);
+                        Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "fight 시작");
+                        float seconds = float.TryParse(System.Environment.GetEnvironmentVariable("BOSS_FIGHT_SECONDS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fs) ? fs : 60f;
+                        for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
+                        int frame = 0;
+                        var limbRows = LimbStart();
+                        for (int tick = 0; tick < Mathf.RoundToInt(seconds / 0.02f); tick++) StripTick("fight", tick, ref frame, limbRows);
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-fight.csv", limbRows);
+                        jumps.Add($"fight\tframes={frame}\thull={session.State.hull:0}\tbossHp={session.State.gruntHp:0}\tpatterns={session.BossPatterns}");
+                        FeetReport("fight");
                     }
                     // 등장(BOSS_STRIP=intro, 2026-12-09): 준비 장면부터 시작해 보스가 걸어 들어와 로봇 앞에 서고 첫 예고를 시작할 때까지 조종석에서 찍는다.
                     // 다른 찍기와 따로 새 판을 연다(줄 파일의 박자는 이 장면을 만들 때 채운 것을 옮겨 쓴다). 찍고 나면 원래 판으로 돌아간다.
@@ -2195,6 +2259,8 @@ namespace Anseong.EditorTools
                             else if (which == "finale") FinaleStrip();
                             else if (which == "act2") Act2Strip();
                             else if (which == "burst") BurstStrip();
+                            else if (which == "move") MoveStrip();
+                            else if (which == "fight") FightStrip();
                             else if (which == "contacts") ContactSurvey();
                             // quakehit, throwhit: 막지 않고 서서 맞는다.
                             else if (which == "quakehit") { standOpen = true; Strip("quakehit", GruntAttack.Quake); standOpen = false; }

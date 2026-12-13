@@ -907,7 +907,14 @@ namespace Anseong.Skirmish
         public float humanScale = 19.4f;
         [Min(0f), Tooltip("보스가 이보다 느리게 움직이면 서 있는 동작을 쓴다(m/s).")] public float moveThreshold = 1f;
         [Min(0f), Tooltip("서 있다가 이만큼(초) 넘게 움직여야 걷기 동작을 튼다(짧게 자리를 맞추는 것은 걸음이 아니다). walkStartSpeed보다 빠르면 바로.")] public float walkStartSeconds = 0.25f;
-        [Min(0f)] public float walkStartSpeed = 15f;
+        [Min(0f), Tooltip("이보다 빠르게(m/s) 움직이기 시작하면 기다리지 않고 바로 걷는다. 15였을 때 포를 쏘러 초당 14m로 물러나기 시작하는 0.25초 동안 발이 묶인 채 몸만 3.5m 가서 다리가 끌렸다(2026-12-13, 패턴 9).")]
+        public float walkStartSpeed = 10f;
+        [Tooltip("걷고 돌고 달리는 동안에도 발을 묶는다(2026-12-13): 땅을 딛는 발은 박아 두고, 동작이 드는 발만 동작 자리 그대로 따라 옮겨 디딘다. " +
+                 "끄면 예전처럼 걷는 동안 발을 풀어 둔다(땅을 딛는 발이 초당 2~5m, 옆걸음은 14~20m 미끄러졌고 걷기 시작할 때 디딘 발이 3m 끌렸다).")]
+        public bool lockWhileWalking = true;
+        // 동작마다 Foot IK를 켰나(걸음을 넣은 동작), 지금 섞인 것 가운데 켠 것이 있나.
+        bool[] footIk;
+        bool footIkOn;
         public Move slam = new Move(), swing = new Move(), bigSlam = new Move(), thrust = new Move();
         [Tooltip("속임 베기의 예고(대검을 몸 앞에 세움), 헬기를 노림(앞으로 가리킴), 자폭 떼 부르기(들었다가 땅으로 내리침). 받은 동작 파일에서 고른 것이다.")]
         public Move feint = new Move(), aimHeli = new Move(), callSwarm = new Move();
@@ -1215,7 +1222,7 @@ namespace Anseong.Skirmish
             return false;
         }
 
-        void FollowSteps()
+        void FollowSteps(bool held = true)
         {
             var left = BossFootLock.Follow.None; var right = BossFootLock.Follow.None;
             bool pivot = false;
@@ -1231,7 +1238,15 @@ namespace Anseong.Skirmish
                         pivot |= w.pivot;
                     }
             }
+            // 걷기·옆걸음·달리기·제자리 돌기: 두 발 다 동작 자리 그대로 따른다(땅을 딛는 동안은 묶여 있고, 동작이 들면 따라가 동작이 놓은 자리에 디딘다).
+            // 걷기 시작을 기다리는 동안(StepInPlace)도 같은 걷기 동작이라 같다. 돌기는 걸음이 낮아 들리지 않으면 발 고정이 옮겨 디딘다(walking을 켜지 않는다).
+            // 발을 풀어 두는 동안(돌진의 달리는 몫, 쓰러짐)은 따르지 않는다: 들린 발이 걷기의 빠른 섞기로 한 틱에 2.8m 튀었다(패턴 8 돌진 시작).
+            bool gait = held && lockWhileWalking && clip != null && (clip == walk || clip == walkBack || clip == strafeLeft || clip == strafeRight || clip == run || clip == runBack);
+            bool turning = held && lockWhileWalking && clip != null && (clip == turnLeft || clip == turnRight);
+            if ((gait || turning) && left == BossFootLock.Follow.None && right == BossFootLock.Follow.None)
+                left = right = BossFootLock.Follow.Absolute;
             feet.followLeft = left; feet.followRight = right; feet.pivot = pivot;
+            feet.walking = gait;
         }
 
         void LockFeet(float dt)
@@ -1389,6 +1404,8 @@ namespace Anseong.Skirmish
                 graph.Connect(player, 0, mixer, i);
                 players.Add(player);
             }
+            footIk = new bool[clips.Count];
+            for (int i = 0; i < clips.Count; i++) footIk[i] = HasSteps(clips[i]);
             var output = AnimationPlayableOutput.Create(graph, "Boss", animator);
             // 한 손 판: 왼팔(어깨뼈부터 손가락까지)만 다른 동작에서 빌려 오는 층을 위에 얹는다. 무게는 Show에서 정한다(끄면 0).
             hasFreeArm = freeArm != null;
@@ -2053,10 +2070,11 @@ namespace Anseong.Skirmish
             // 마무리의 일격: 쓰러짐 동작으로 섞이는 동안(blendBlow)은 발을 묶어 둔다. 방패에 누르던 내려치기(AN_slam)는 발 IK를 켠 동작이라 섞기가 끝나는 틱에
             // 발 IK가 한 번에 꺼지며 두 발이 한 틱에 6.6m 튀었다(2026-12-13, 일격 순간에 바로 풀어 둔 탓에 보였다). 섞인 뒤에 풀면 그 사이는 발 고정이 잇는다.
             bool blowLoose = finale && st.finale == FinaleStep.Blow && (!deathOnBlow || death == null || deathTime > deathSpeed * blendBlow);
-            bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || blowLoose;
+            // 걷는 동안(lockWhileWalking)은 풀지 않는다: 발 고정이 걷기 동작의 걸음을 따른다(FollowSteps).
+            bool loose = dead || !lockWhileWalking && (MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup) || travels || blowLoose;
             // 발차기는 차는 발만 푼다. 걸음을 따르는 구간이 있으면 풀지 않는다: 땅에 있는 동안은 묶어 두고 들릴 때만 따른다
             // (통째로 풀면 서 있기와 동작의 발 너비가 달라 차기 전에 발이 땅을 3.7m 미끄러졌다, 2026-12-11).
-            FollowSteps();
+            FollowSteps(!loose);
             bool kickFree = attacking && (st.gruntAttack == GruntAttack.Kick || st.gruntAttack == GruntAttack.Quake) && feet.followRight == BossFootLock.Follow.None;
             feet.Want(!loose, !loose && !kickFree);
             // 서 있는 단계(시작 자세를 잡고 버티는 동안, 일격 사이에 서 있기로 돌아가는 동안)와 시작 자세에서 첫 일격으로 넘어가는 동안은
@@ -2116,11 +2134,17 @@ namespace Anseong.Skirmish
                 eased[i] = weights[i] * weights[i] * (3f - 2f * weights[i]);
                 total += eased[i];
             }
+            bool ikNow = false;
             for (int i = 0; i < weights.Length; i++)
             {
-                mixer.SetInputWeight(i, total > 0f ? eased[i] / total : (i == current ? 1f : 0f));
+                float mixWeight = total > 0f ? eased[i] / total : (i == current ? 1f : 0f);
+                mixer.SetInputWeight(i, mixWeight);
                 players[i].SetTime(times[i]);
+                if (mixWeight > 0f && footIk != null && i < footIk.Length && footIk[i]) ikNow = true;
             }
+            // Foot IK는 섞인 동작 가운데 하나라도 켜져 있으면 한 번에 켜지고, 다 빠지면 한 번에 꺼진다. 그 틱에 들린 발이 건너뛰지 않게 발 고정에 알린다(2026-12-13).
+            if (ikNow != footIkOn) feet.Rebase();
+            footIkOn = ikNow;
             if (hasFreeArm)
             {
                 // 한 손 판: 왼팔이 다른 일을 하지 않는 동안만 빌린 왼팔을 튼다.
@@ -2781,6 +2805,7 @@ namespace Anseong.Skirmish
         [Min(0f), Tooltip("아래팔 선과 허벅지 선이 이보다(m) 가까우면 비킨다(두 마디 겉모양 굵기 70%째의 합 4.8m에서 0.5m 겹침까지 봐준다, 12-11 BOSS_LIMB_LOG로 잼).")]
         public float armLegGap = 4.3f;
         [Min(0f), Tooltip("포 선과 허벅지 선이 이보다(m) 가까우면 비킨다.")] public float cannonLegGap = 3.4f;
+        [Min(0f), Tooltip("포 선이 머리 가운데에서 이보다(m) 가까우면 비킨다(머리 굵기 5.9m와 포 1.5m의 합에서 0.5m 겹침까지 봐준다, 2026-12-13).")] public float cannonHeadGap = 6.9f;
         [Min(1f), Tooltip("헛쳐 박힌 대검을 쥐고 주저앉은 동안 오른팔을 비키는 거리의 배(armLegGap에 곱한다).")] public float stuckClearScale = 1.3f;
         [Min(0f), Tooltip("땅에 박거나 짚은 대검(헛침, 무릎 꿇기)의 칼날 선이 다리(허벅지, 정강이)에서 이보다(m) 가까우면 비킨다.")] public float bladeLegGap = 4.2f;
         [Min(1f), Tooltip("비키는 각도가 바뀌는 가장 큰 빠르기(도/초). 팔이 튀지 않게.")] public float armClearRate = 150f;
@@ -2848,6 +2873,14 @@ namespace Anseong.Skirmish
                     }
                     Check(lower.position, hand.position, armLegGap);
                     if (cannonMount != null && !cannonLoose) Check(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, cannonLegGap);
+                    // 머리: 가로 베기·회전 베기를 휘두르는 순간 몸통이 왼쪽으로 돌며 가슴 옆에 접은 왼팔의 포가 머리 옆에 0.7~1.6m 들어갔다(패턴 1·3·5·6·12, 2026-12-13).
+                    var head = animator.GetBoneTransform(HumanBodyBones.Head);
+                    if (head != null && cannonMount != null && !cannonLoose && !throwing)
+                    {
+                        ClosestOnSegments(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, head.position, head.position, out var onCannon, out var onHead);
+                        float deficit = cannonHeadGap - Vector3.Distance(onCannon, onHead);
+                        if (deficit > worst) { worst = deficit; armAt = onCannon; push = onCannon - onHead; }
+                    }
                     var lever = armAt - upper.position;
                     if (worst > 0f && lever.sqrMagnitude > 1f)
                     {
