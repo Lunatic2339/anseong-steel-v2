@@ -567,6 +567,9 @@ namespace Anseong.EditorTools
             // 상단은 머리 둘레로 크게 처음 한 번 휘두르는 것(0~0.15, 200도쯤)을 건너뛰고 start부터 튼다(BossMotion.Stance).
             if (Clip("GS_blocking_1") != null)
                 motion.stanceTwist = new BossMotion.Move { clip = Clip("GS_blocking_1"), ready = 0.95f, holdUntil = 1f, holdSpeed = 0.2f };
+            // 2026-12-13(칼이 몸을 지나가는지 전체 조사): MS_stance_low는 칼끝을 왼쪽 앞 땅에 대면서 칼날이 오른허벅지를 지나갔다. 오른팔을 어깨에서 15도 바깥으로 벌리고
+            // 손목을 세로축으로 -75도 돌려 칼끝을 오른쪽 앞 땅에 댄다(15~21장에 들어가 60~75장에 풀림). AC_stance_high는 머리 위로 칼을 돌리는 동안 칼날이 머리를 지나가
+            // 17~31장은 칼끝을 앞으로 돌리고(세로축 -50도), 25~37장과 35~51장은 칼날을 들었다(40도, 20도). blender-rotate-chain.py, docs/tools/동작-도구.md 4절.
             if (Clip("MS_stance_low") != null)
                 motion.stanceLow = new BossMotion.Move { clip = Clip("MS_stance_low"), start = 0.07f, ready = 0.225f, holdUntil = 0.60f, holdSpeed = 1f };
             if (Clip("AC_stance_high") != null)
@@ -589,6 +592,8 @@ namespace Anseong.EditorTools
             // 반대쪽 가로 베기 = AN_swing2(75장, 팀원 B, 2026-12-10): 두 손으로 천천히 준비해(39번, 0.514) 한 손으로 로봇의 오른쪽에서 들어온다
             // (49번, 0.649: 칼끝이 로봇 자리 앞 24m의 오른쪽을 지난다. Logs/b-blade.txt). 앞 가운데에 왔을 때는 칼끝이 앞 14m까지만 나온다.
             // 없으면 재료 GS_slash_3: 높이 들었다가 몸을 낮추며 로봇의 오른쪽에서 넓게 쓴다(0.52에 칼끝이 앞 45m를 지난다).
+            // 반대쪽 가로 베기를 들고 버티는 자세(AN_swing2 17~43장, ST_5 둘째 48~74장, ST_6 넷째 108~134장)는 오른손이 머리 왼쪽에 있고 칼날이 오른쪽으로 수평으로 뻗어
+            // 1.1초 동안 이마 높이로 머리를 지나갔다(2026-12-13). 손목에서 칼날을 65도 들어 머리 왼쪽에 칼을 세운다. 버틴 뒤 원본도 칼이 위로 섰다가 왼쪽으로 넘어가며 휘두른다.
             motion.backhand = Clip("AN_swing2") != null
                 ? new BossMotion.Move { clip = Clip("AN_swing2"), ready = 0.514f, hit = 0.649f }
                 : new BossMotion.Move { clip = Clip("GS_slash_3"), ready = 0.36f, hit = 0.52f };
@@ -1283,6 +1288,7 @@ namespace Anseong.EditorTools
                     if (bossMotion != null && System.Environment.GetEnvironmentVariable("BOSS_NO_STEPS") == "1") bossMotion.stepWindows.Clear();
                     // 환경 변수 BOSS_FORCE_BLOCK=1: 방패를 들고 있으면 대검이나 발이 로봇의 어디에 닿든 방패로 막은 것으로 친다(막혔을 때의 보스 동작을 보려고, 2026-12-09).
                     BossMotion.ForceGuard = System.Environment.GetEnvironmentVariable("BOSS_FORCE_BLOCK") == "1";
+                    BossMotion.ClearLog = System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1";
                     var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
                     // 환경 변수 BOSS_GUARD_Y=수(2026-12-10): 자동 조작이 막을 때 방패를 드는 높이(어깨 기준, 팔 길이의 비율. 게임 값은 왼쪽 0.15, 오른쪽 0.1).
                     // 가로 베기를 가슴 높이로 낮춘 뒤 자동 조작의 방패가 날 위에 떠 있어서, 방패로 받는 모습을 찍을 때 낮춘다. 찍기에서만 바꾸고 게임 값은 그대로.
@@ -1663,6 +1669,9 @@ namespace Anseong.EditorTools
                             if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_SWAY_LOG") == "1")
                                 jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	관성 {bossMotion.ArmSwayAngle:0}°	어깨 가속 몫 {bossMotion.ArmSwayCarryPush:0.0}	팔 방향 회전 {bossMotion.ArmSwayTargetTurn:0}°/초	" +
                                           $"내밂 {bossMotion.ArmReachWeight:0.00} 접음 {bossMotion.ArmTuckWeight:0.00} 당김 {bossMotion.ArmPullWeight:0.00}");
+                            // 환경 변수 BOSS_CLEAR_LOG=1(2026-12-13): 0.1초마다 오른팔 비키기(헛침·무릎 꿇기에서 칼을 다리에서 비키는 보정)의 값.
+                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1")
+                                jumps.Add($"{name}	{tick * 0.02f:0.00}s	{session.State.gruntStep}	동작 {bossMotion.Shown}	{bossMotion.ClearDebug}");
                             // 환경 변수 BOSS_FEET_LOG=1(2026-12-11): 0.1초마다 발 고정의 상태(걸음 따르기, 들림, 묶인 자리와 발의 자리, 보스 기준 오른쪽·위·앞 m)를 적는다.
                             if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_FEET_LOG") == "1")
                             {

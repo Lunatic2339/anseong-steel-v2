@@ -33,10 +33,10 @@ ModelImporter:
     clipAnimations:
     - serializedVersion: 16
       name: AC_stance_high
-      takeName: stance_high
-      internalID: -4390571027309045059
-      firstFrame: 0
-      lastFrame: 104
+      takeName: Scene
+      internalID: -623603649343465320
+      firstFrame: 1
+      lastFrame: 105
       wrapMode: 0
       orientationOffsetY: 0
       level: 0

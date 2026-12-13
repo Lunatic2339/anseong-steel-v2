@@ -117,7 +117,18 @@ def probe(lo, hi):
             if move.length * per > 0.3: lead = math.degrees(move.angle(edge))
         last = tip
         if n >= lo:
-            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), shoulder=boss(W('mixamorig:RightArm')), blade=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [blade]], edge=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [edge]], lead=round(lead),
+            # 머리에서 대검 선(손 → 끝)까지 거리(m). 게임의 궤적 검사는 머리 굵기를 5.9m로 잰다(2026-12-12, 칼이 머리를 지나가는지 볼 때).
+            head = W('mixamorig:Head')
+            seg = tip - hand
+            k = max(0.0, min(1.0, (head - hand).dot(seg) / max(1e-9, seg.dot(seg))))
+            head_gap = round((head - (hand + seg * k)).length * per, 2)
+            # 대검 선에서 몸 마디(선)까지 가장 가까운 거리(m): 오른허벅지, 오른정강이, 왼아래팔(포).
+            def seg_gap(a, b, steps=24):
+                pa, pb = W(a), W(b)
+                return round(min((hand + seg * (i / steps) - (pa + (pb - pa) * max(0.0, min(1.0, (hand + seg * (i / steps) - pa).dot(pb - pa) / max(1e-9, (pb - pa).dot(pb - pa)))))).length for i in range(steps + 1)) * per, 2)
+            gaps = dict(thigh_r=seg_gap('mixamorig:RightUpLeg', 'mixamorig:RightLeg'), shin_r=seg_gap('mixamorig:RightLeg', 'mixamorig:RightFoot'),
+                        forearm_l=seg_gap('mixamorig:LeftForeArm', 'mixamorig:LeftHand'))
+            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), shoulder=boss(W('mixamorig:RightArm')), head=boss(head), head_gap=head_gap, gaps=gaps, blade=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [blade]], edge=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [edge]], lead=round(lead),
                              hips=boss(W('mixamorig:Hips')), foot_l=boss(W('mixamorig:LeftFoot')), foot_r=boss(W('mixamorig:RightFoot')),
                              knee_l=round(bend('mixamorig:LeftUpLeg', 'mixamorig:LeftLeg', 'mixamorig:LeftFoot')), knee_r=round(bend('mixamorig:RightUpLeg', 'mixamorig:RightLeg', 'mixamorig:RightFoot')),
                              sole_l=round(tilt('mixamorig:LeftFoot')), sole_r=round(tilt('mixamorig:RightFoot'))))
