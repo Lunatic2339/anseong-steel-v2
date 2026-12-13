@@ -22,6 +22,7 @@ namespace Anseong.EditorTools
     ///   shothead 이름 dX dY dZ 화각                    보스 머리를 보고 한 장. 눈 자리는 머리에서 잰 거리
     ///   shot 이름 눈X 눈Y 눈Z 볼곳X 볼곳Y 볼곳Z 화각     지금 상태로 한 장(가로 1920×1080)
     ///   size 가로 세로                                 이 뒤로 찍는 사진의 크기
+    ///   fog on|off                                   안개(지도처럼 아주 높이서 찍을 때 끈다)
     ///   backdrop R G B                               누끼용: 두 로봇(쥔 검과 방패 포함)만 남기고 맵을 끄고, 배경을 단색(0~255)으로.
     ///                                                이 뒤의 shot은 배경이 투명한 판도 함께 저장한다(저장폴더/투명/)
     ///   hide 글자 | unhide                              이름 경로에 그 글자가 든 것(또는 그 종류, 예: ParticleSystemRenderer)을 끈다 / 되돌린다
@@ -403,6 +404,10 @@ namespace Anseong.EditorTools
                             break;
                         case "size":
                             shotW = int.Parse(w[1], inv); shotH = int.Parse(w[2], inv);
+                            break;
+                        case "fog":
+                            // 위에서 내려다보는 지도처럼 멀리서 찍을 때는 안개를 끈다(fog off). fog on 은 되돌린다
+                            RenderSettings.fog = w[1] == "on";
                             break;
                         case "hide":
                         {
