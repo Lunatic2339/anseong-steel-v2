@@ -1846,6 +1846,8 @@ namespace Anseong.EditorTools
                         Until(st => st.finale != FinaleStep.None, "마무리 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0, after = 0;
+                        // BOSS_FRONT=1이면 옆 대신 보스 정면에서 몸 전체를, BOSS_LIMB_LOG=1이면 strips/limbs-finale.csv를 적는다(2026-12-13).
+                        var limbRows = LimbStart();
                         for (int tick = 0; tick < 4000 && after < 200; tick++)
                         {
                             if (tick % (every > 0 ? every : 5) == 0)
@@ -1853,10 +1855,14 @@ namespace Anseong.EditorTools
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
                                 var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
-                                Pilot(false);
-                                Look(eye, mid);
-                                Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/finale-side-{frame:000}", eye, mid, 50f);
+                                if (frontView) FrontShot($"strips/finale-front-{frame:000}");
+                                else
+                                {
+                                    Pilot(false);
+                                    Look(eye, mid);
+                                    Hud(SkirmishSeat.Mech, true);
+                                    Shot($"strips/finale-side-{frame:000}", eye, mid, 50f);
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
@@ -1866,6 +1872,9 @@ namespace Anseong.EditorTools
                             }
                             var stepBefore = session.State.gruntStep; var finaleBefore = session.State.finale;
                             Tick();
+                            LimbRow(limbRows, tick);
+                            if (stepBefore != session.State.gruntStep && bossMotion != null)
+                                jumps.Add($"finale	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	동작 {bossMotion.Shown}");
                             float worst = 0f; string which = "";
                             for (int i = 0; i < bones.Length; i++)
                             {
@@ -1878,6 +1887,7 @@ namespace Anseong.EditorTools
                             if (session.State.gruntStep == GruntStep.Dead) after++;
                         }
                         attack = false;
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-finale.csv", limbRows);
                         jumps.Add($"finale	frames={frame}");
                     }
                     // 막 전환(BOSS_STRIP=act2): 보스 체력을 2막 선 아래로 내려 막 전환을 일으키고, 물러나기 → 포효 → 달려오기 → 내리찍기 → 힘겨루기 → 검이 부러진 뒤 3초까지 찍는다.
@@ -1931,10 +1941,15 @@ namespace Anseong.EditorTools
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
                         int frame = 0, after = 0;
                         byte lastStage = 255;
+                        // BOSS_FRONT=1이면 옆·위·손 대신 보스 정면에서 몸 전체만, BOSS_LIMB_LOG=1이면 strips/limbs-act2.csv를 적는다(2026-12-13).
+                        var limbRows = LimbStart();
                         for (int tick = 0; tick < 3000 && after < 150; tick++)
                         {
                             if (tick % (every > 0 ? every : 5) == 0)
                             {
+                                if (frontView) FrontShot($"strips/act2-front-{frame:000}");
+                                else
+                                {
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
                                 var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
@@ -1963,6 +1978,7 @@ namespace Anseong.EditorTools
                                         Shot($"strips/act2-palm-{frame:000}", palmSide, handAt, 40f);
                                     }
                                 }
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);
                                 if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
@@ -1979,10 +1995,14 @@ namespace Anseong.EditorTools
                                 if (angle > worst) { worst = angle; which = bones[i].name; }
                                 before[i] = bones[i].localRotation;
                             }
+                            LimbRow(limbRows, tick);
+                            if (stepBefore != session.State.gruntStep && bossMotion != null)
+                                jumps.Add($"act2	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	동작 {bossMotion.Shown}");
                             if (session.State.gruntBreaker != lastStage) { jumps.Add($"act2	{tick * 0.02f:0.00}s	단계 {(BreakerStage)session.State.gruntBreaker} ({session.State.gruntStep})"); lastStage = session.State.gruntBreaker; }
                             if (worst > 20f) jumps.Add($"act2	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	{worst:0}°	{which}");
                             if (session.State.swordBroken) after++;
                         }
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-act2.csv", limbRows);
                         jumps.Add($"act2	frames={frame}");
                         // 칼끼리 맞대기: 틱마다 상체를 튼 각도, 두 날이 닿았는지, 대검이 로봇 몸에 들어간 깊이.
                         File.WriteAllLines(folder + "/strips/meet-act2.txt", BossMotion.MeetLog);
@@ -2001,6 +2021,8 @@ namespace Anseong.EditorTools
                         session.ForceBossLine(0f, GruntAttack.Shot, GruntAttack.ChargedShot);
                         standOpen = true;
                         int frame = 0, after = 0;
+                        // BOSS_FRONT=1, BOSS_LIMB_LOG=1(2026-12-13): 정면 사진과 strips/limbs-burst.csv.
+                        var limbRows = LimbStart();
                         for (int tick = 0; tick < 4000 && after < 300; tick++)
                         {
                             if (tick % (every > 0 ? every : 5) == 0)
@@ -2008,20 +2030,29 @@ namespace Anseong.EditorTools
                                 var mid = (session.State.mech + session.State.gruntPosition) * 0.5f + Vector3.up * 17f;
                                 float apart = Vector3.Distance(session.State.mech, session.State.gruntPosition);
                                 var eye = mid + facing * new Vector3(Mathf.Max(62f, apart * 1.45f), 6f, 0f);
-                                Pilot(false);
-                                Look(eye, mid);
-                                Hud(SkirmishSeat.Mech, true);
-                                Shot($"strips/burst-side-{frame:000}", eye, mid, 50f);
+                                if (frontView) FrontShot($"strips/burst-front-{frame:000}");
+                                else
+                                {
+                                    Pilot(false);
+                                    Look(eye, mid);
+                                    Hud(SkirmishSeat.Mech, true);
+                                    Shot($"strips/burst-side-{frame:000}", eye, mid, 50f);
+                                }
                                 Look(MechEye(), Center() + Vector3.up * 6f);
                                 Hud(SkirmishSeat.Mech);
                                 Shot($"strips/burst-p1-{frame:000}", MechEye(), Center() + Vector3.up * 6f, 90f);
                                 frame++;
                             }
+                            var burstStep = session.State.gruntStep;
                             Tick();
+                            LimbRow(limbRows, tick);
+                            if (burstStep != session.State.gruntStep && bossMotion != null)
+                                jumps.Add($"burst	{tick * 0.02f:0.00}s	{burstStep}->{session.State.gruntStep}	동작 {bossMotion.Shown}");
                             if (session.Events.Any(e => e.Kind == SkirmishEventKind.BossCannonBurst)) jumps.Add($"burst	{tick * 0.02f:0.00}s	포가 터짐");
                             if (session.State.gruntCannonBroken) after++;
                         }
                         standOpen = false;
+                        if (limbRows != null) File.WriteAllLines(folder + "/strips/limbs-burst.csv", limbRows);
                         jumps.Add($"burst	frames={frame}");
                     }
                     // 닿음 조사(BOSS_STRIP=contacts): 근접 공격마다 보스의 대검이나 발이 실제로 로봇의 무엇에 닿는지와 그 판정을 적는다. 사진은 찍지 않는다.
