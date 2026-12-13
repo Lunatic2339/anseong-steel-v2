@@ -548,6 +548,11 @@ namespace Anseong.EditorTools
             AddParry("MS_parried_left", new Vector2(-44f, 36f), 0.14f, 0.30f, 0.55f, 0.90f);
             AddParry("MS_parried_up", new Vector2(8f, 20f), 0.12f, 0.20f, 0.225f, 0.225f);
             AddParry("MS_parried_down", new Vector2(-10f, -22f), 0.33f, 0.45f, 0.62f, 0.90f);
+            // 2026-12-12(반응 동작을 찍어 보니): up은 튕긴 뒤가 뒷걸음이라 0.225에서 틈 내내(3초) 굳고, 그 자세에서 오른팔이 머리를 가로질렀다.
+            // 위로 튕긴 뒤(0.20)는 side3의 오른쪽 위로 벌어진 자리(0.22)로 0.45초에 걸쳐 넘어가 거기서 버티다 되돌아온다(BossMotion.Parry.then).
+            // 내려치기는 늘 up이 골라져서, 들어맞는 정도가 비슷한 side3와 번갈아 쓴다(BossMotion.parryNear).
+            int side3At = parries.FindIndex(x => x.clip.name == "MS_parried_side3");
+            foreach (var up in parries) if (up.clip.name == "MS_parried_up") up.then = side3At;
             motion.parries = parries.ToArray();
             // 줄 파일(2026-12-09): 팀원이 줄 1~6을 한 동작으로 이어 만든 ST_1~6과 그 프레임 표(Motions/프레임-표.csv). 있으면 일격마다 그 토막을 튼다(BossMotionChains).
             motion.chains = BossMotionChains.Load(Clip);
@@ -607,7 +612,9 @@ namespace Anseong.EditorTools
                 motion.kneelRise = Clip("AN_break_rise");
                 motion.kneelSpeed = 1f; motion.kneelRiseSpeed = 1f;
             }
-            motion.hitKneel = Clip("GS_impact_4");
+            // 꿇은 채 맞기(GS_impact_4)는 꿇은 자세가 AN_break와 달라 섞을 때 다리가 6m 엇갈리고 칼끝이 한 틱 43m 건너뛰었다(2026-12-12).
+            // AN_break를 쓰면 꿇기 동작의 끝을 거꾸로 틀었다 다시 틀어 맞은 몸이 들렸다 내려앉게 한다(BossMotion.kneelFlinch).
+            motion.hitKneel = motion.kneel != null && motion.kneel.name == "AN_break" ? null : Clip("GS_impact_4");
             // 튕겨나 있는 동안 맞을 때: 배를 맞은 듯 굽혔다 펴기(GS_impact_2), 가슴을 맞은 듯 팔이 벌어지기(GS_impact_3)를 번갈아.
             motion.hitStand = new[] { Clip("GS_impact_2"), Clip("GS_impact_3") }.Where(c => c != null).ToArray();
             // 달리기: 빠르게 다가올 때(달려들기 16m/s) 앞으로 달리기(GS_run_2), 포를 쏘러 크게 물러날 때(14m/s) 빠른 뒷걸음(GS_run_1). 빠르기는 동작 파일에서 읽는다.
@@ -735,7 +742,8 @@ namespace Anseong.EditorTools
             // (골반 관절이 몸 가운데에서 더 멂)에 옮기면 원본에서 박힌 축발이 12m 원을 그렸고, 발 고정으로 축발을 박으면 두 다리가 엇갈렸다(정강이 7m 겹침).
             // 원본 발놀림 그대로 두고 발은 예전처럼 풀어 둔다(BossMotion의 travels).
             if (Clip("MS_ground_strike") != null)
-                motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.95f };
+                motion.whiffStuck = new BossMotion.Move { clip = Clip("MS_ground_strike"), start = 0.35f, ready = 0.56f, holdUntil = 0.65f, end = 0.82f };
+            // 끝을 0.95 → 0.82(2026-12-12): 0.85~0.95에 오른팔꿈치가 거꾸로 꺾이고 아래팔이 178도 비틀렸다. 남은 일어서기는 서 있기로 천천히 섞여 넘어간다(blendRise).
             // 땅 울림(2026-12-05): 발 구르기 MS_stomp(Meshy). 동작 세션이 잰 값: 0.10~0.30에 오른발이 높이 27m에 떠 있고, 0.44에 디디고, 0.50에 가장 낮게 주저앉고, 0.80에 다 일어선다.
             // 발을 다 든 0.20에서 0.30까지는 버티는 동안 천천히 이어 튼다.
             // 2026-12-05 선우: "다리가 너무 많이 올라갔다. 로봇은 육중하니까 적당히만". MS_stomp는 무릎을 엉덩이보다 36cm 위로 치켜드는 스모식 들기라

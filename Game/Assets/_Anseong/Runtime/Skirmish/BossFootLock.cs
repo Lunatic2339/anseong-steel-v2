@@ -58,6 +58,8 @@ namespace Anseong.Skirmish
         /// <summary>서 있는 동안: 제자리에서 너무 벗어난 발을 옮겨 디딘다(<see cref="strayDistance"/>). <see cref="BossMotion"/>이 켠다(2026-12-11).</summary>
         [NonSerialized] public bool tidy;
         [Min(1f), Tooltip("서 있는 동안 발이 제자리(골반 아래, 처음 자세의 발 너비)에서 이만큼(m) 넘게 벗어나 있으면 옮겨 디딘다.")] public float strayDistance = 5f;
+        /// <summary>0보다 크면 strayDistance 대신 쓴다. 쳐내지거나 막혀 밀려나는 동안 <see cref="BossMotion"/>이 줄인다(2026-12-12).</summary>
+        [NonSerialized] public float stray;
         /// <summary>
         /// 몸을 한 바퀴 돌리는 동작에 넣은 걸음을 따르는 중(<see cref="BossMotion"/>이 걸음 구간의 pivot으로 켠다, 2026-12-11).
         /// 도는 동안에도 발을 풀지 않는다. 디딘 발은 자리는 박힌 채 발 방향만 동작을 따라 돈다(축발로 돌기). 발 고정이 스스로 옮겨 디디지 않는다(동작의 걸음이 이끈다).
@@ -78,6 +80,8 @@ namespace Anseong.Skirmish
             [NonSerialized] public Vector3 at, stepFrom, stepTo;
             [NonSerialized] public Quaternion rotation = Quaternion.identity, stepFromRotation = Quaternion.identity, stepToRotation = Quaternion.identity;
             [NonSerialized] public float stepTime = -1f;
+            // 제자리에서 벗어나 옮겨 디디는 걸음(서 있는 동안, 밀려나는 동안): 디딜 자리를 틱마다 다시 잡는다(몸이 걸음 사이에도 움직인다).
+            [NonSerialized] public bool homing;
             // 동작의 걸음을 따라 들려 있다(followLeft·followRight). relative면 옮긴 만큼, 아니면 동작 자리 그대로.
             // free: 들린 정도(0~1, 들고 내릴 때 부드럽게). liftAnim·liftAt: 들린 순간 동작 속 발의 자리와 디뎌 있던 자리.
             [NonSerialized] public bool lifted, relative;
@@ -279,12 +283,24 @@ namespace Anseong.Skirmish
             if (shift.sqrMagnitude > 1e-8f) hips.position += shift;
 
             // 그래도 닿지 않거나 몸이 발에서 너무 돌아갔으면 한 발씩 옮겨 디딘다.
+            // 옮겨 디딜 자리: 지금 골반 아래, 처음 자세의 발 너비로, 몸이 보는 쪽을 향해.
+            var facing = Quaternion.LookRotation(hipForward, Vector3.up);
+            var under = Flat((left.upper.position + right.upper.position) * 0.5f);
+            Vector3 Home(Foot f) => under + facing * new Vector3(f.home.x, 0f, f.home.z - (left.home.z + right.home.z) * 0.5f);
             foreach (var f in new[] { left, right })
             {
                 var other = f == left ? right : left;
                 if (!f.planted) continue;
                 if (f.Stepping)
                 {
+                    // 밀려나는 동안 뗀 걸음은 디딜 자리를 몸을 따라 다시 잡는다. 뗄 때 한 번만 정했더니 걸음 사이 몸이 3m 더 밀려나
+                    // 제자리에 다시 디디고 한 번 더 걸었다(쳐내져 밀려날 때, 2026-12-12).
+                    if (f.homing && tidy)
+                    {
+                        var to = Home(f);
+                        f.stepTo = new Vector3(to.x, root.position.y + f.ankleHeight, to.z);
+                        f.stepToRotation = FlatRotation(f, hipForward);
+                    }
                     f.stepTime += dt / Mathf.Max(0.05f, stepSeconds);
                     float k = Mathf.Clamp01(f.stepTime);
                     float ease = k * k * (3f - 2f * k);
@@ -299,15 +315,13 @@ namespace Anseong.Skirmish
                 bool far = Vector3.Distance(f.upper.position, f.at) > leg * Mathf.Lerp(reach, 1f, 0.5f);
                 var toes = f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward);
                 bool turned = Vector3.Angle(Flat(toes), hipForward) > twist;
-                // 옮겨 디딜 자리: 지금 골반 아래, 처음 자세의 발 너비로, 몸이 보는 쪽을 향해.
-                var facing = Quaternion.LookRotation(hipForward, Vector3.up);
-                var under = Flat((left.upper.position + right.upper.position) * 0.5f);
-                var home = under + facing * new Vector3(f.home.x, 0f, f.home.z - (left.home.z + right.home.z) * 0.5f);
+                var home = Home(f);
                 // 서 있는 동안(tidy) 발이 제자리에서 strayDistance 넘게 벗어나 있으면 옮겨 디딘다. 회전 베기 뒤 두 발이 16m 벌어진 채 남아
                 // 다음 패턴의 첫 내려치기에서 받치는 걸음이 시작될 때 골반이 한 틱에 1.3m 튀었다(2026-12-11).
-                bool stray = tidy && Vector3.Distance(Flat(f.at), home) > strayDistance;
-                if (!far && !turned && !stray) continue;
+                bool strayed = tidy && Vector3.Distance(Flat(f.at), home) > (stray > 0f ? stray : strayDistance);
+                if (!far && !turned && !strayed) continue;
                 f.stepFrom = f.at; f.stepFromRotation = f.rotation;
+                f.homing = strayed && !far && !turned;
                 f.stepTo = new Vector3(home.x, root.position.y + f.ankleHeight, home.z);
                 f.stepToRotation = FlatRotation(f, hipForward);
                 f.stepTime = 0f;

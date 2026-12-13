@@ -69,6 +69,17 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 무너지면_뒤로_밀려나지_않고_그_자리에_꿇는다()
+        {
+            var g = Boss();
+            var at = g.Position;
+            for (int i = 0; i < 6; i++) g.Punch(40f);
+            Run(g, 1.5f);
+            Assert.IsTrue(g.Broken);
+            Assert.AreEqual(0f, Vector3.Distance(at, g.Position), 0.01f, "기획 9절: 뒤로 밀려나지 않는다");
+        }
+
+        [Test]
         public void 예고와_일격은_끊기지_않고_공격을_마친_뒤에_무너진다()
         {
             var g = Boss();

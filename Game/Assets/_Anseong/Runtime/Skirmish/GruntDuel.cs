@@ -955,6 +955,9 @@ namespace Anseong.Skirmish
                 brokeSinceLine = true;
                 Step = GruntStep.Stagger;
                 Timer = Spec.postureStagger;
+                // 기획 9절: 자세가 무너지면 대검을 짚고 앞으로 무릎을 꿇는다(뒤로 밀려나지 않는다). 튕겨날 때의 밀림(recoil)이 무너짐에도 걸려
+                // 무릎 꿇는 0.5초 동안 5m 밀려났고, 땅에 묶인 발 위로 몸만 미끄러져 무릎 꿇은 다리가 앞으로 7m 뻗었다(2026-12-12). 헛침과 같이 밀지 않는다.
+                wasStaggered = true;
                 Emit(GruntEventKind.GuardBroken);
             }
 

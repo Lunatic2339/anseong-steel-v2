@@ -66,6 +66,35 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void ASlamTakesTurnsBetweenUpAndUpRight()
+        {
+            var parries = Four();
+            // 내려치기(칼끝이 아래로, 조금 왼쪽으로): 위(가장 맞음)와 오른쪽 위(비슷함)를 번갈아 쓴다. 비슷한 것이 없으면 늘 가장 맞는 것.
+            var slam = new Vector3(-2.9f, -9.6f, 3.3f);
+            Assert.AreEqual("up", BossMotion.PickParry(parries, slam, 0, 0.15f).clip.name);
+            Assert.AreEqual("right", BossMotion.PickParry(parries, slam, 1, 0.15f).clip.name);
+            Assert.AreEqual("up", BossMotion.PickParry(parries, slam, 2, 0.15f).clip.name);
+            Assert.AreEqual("up", BossMotion.PickParry(parries, slam, 1, 0f).clip.name);
+            // 왼쪽에서 오른쪽으로 베다 막히면 번갈아도 왼쪽뿐이다.
+            Assert.AreEqual("left", BossMotion.PickParry(parries, new Vector3(20f, 4f, -1f), 1, 0.15f).clip.name);
+        }
+
+        [Test]
+        public void AnotherReactionTakesOverFromTheOpenPose()
+        {
+            var p = Four()[0];
+            float len = p.clip.length, total = 2.8f, home = (p.end - p.back) * len;
+            // 벌어진 자리에서 시작해 늘여 버티다가 틈이 끝나는 때에 다 돌아와 있다.
+            Assert.AreEqual(p.open, BossMotion.ParryTailAt(p, 0f, total), 1e-4f);
+            float mid = BossMotion.ParryTailAt(p, (total - home) * 0.5f, total);
+            Assert.Greater(mid, p.open); Assert.Less(mid, p.back);
+            Assert.AreEqual(p.back, BossMotion.ParryTailAt(p, total - home, total), 1e-3f);
+            Assert.AreEqual(p.end, BossMotion.ParryTailAt(p, total, total), 1e-3f);
+            // 짧으면 벌어진 자리에서 끝까지 통째로 줄인다.
+            Assert.AreEqual(Mathf.Lerp(p.open, p.end, 0.5f), BossMotion.ParryTailAt(p, 0.25f, 0.5f), 1e-4f);
+        }
+
+        [Test]
         public void AShortOpeningSqueezesTheWholeReaction()
         {
             var p = Four()[0];
