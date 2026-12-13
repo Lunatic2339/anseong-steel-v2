@@ -255,6 +255,12 @@ def hold(k, op):
     names = [P(n.strip()).name for n in op['BONES'].split(',')]
     sc.frame_set(at + start - 1)
     held = {n: arm.pose.bones[n].matrix_basis.to_quaternion() for n in names}
+    # 원래 자세를 먼저 모든 장에서 재 둔다(키가 몇 장 걸러 하나인 파일은 키를 넣은 뒤 다음 장 값이 끌려간다. 돌리기와 같은 까닭, 2026-12-13).
+    base = {}
+    for f in range(start, end + 1):
+        if (weight(op, f - start + 1) if 'FROM' in op else 1.0) <= 1e-4: continue
+        sc.frame_set(f)
+        base[f] = {name: arm.pose.bones[name].matrix_basis.copy() for name in names}
     for f in range(start, end + 1):
         n = f - start + 1
         w = weight(op, n) if 'FROM' in op else 1.0
@@ -262,7 +268,7 @@ def hold(k, op):
         sc.frame_set(f)
         for name in names:
             pb = arm.pose.bones[name]
-            loc, rot, scale = pb.matrix_basis.decompose()
+            loc, rot, scale = base[f][name].decompose()
             to = held[name].copy()
             if rot.dot(to) < 0.0: to.negate()
             pb.matrix_basis = Matrix.LocRotScale(loc, rot.slerp(to, w), scale)
@@ -519,14 +525,23 @@ for k, op in enumerate(ops):
     angle = float(op.get('ANGLE', 0)); axis_mode = op.get('AXIS', 'pitch')
     move = [float(v) for v in op['MOVE'].split(',')] if 'MOVE' in op else None
     pb = P(bone_name); tip = P(tip_name)
+    # 먼저 모든 장의 원래 자세(이 뼈의 세계 행렬, 방향을 정하는 뼈)를 재 둔다. 원본 키가 몇 장 걸러 하나뿐인 파일(GS_casting_1)은
+    # 한 장에 키를 넣으면 다음 장들의 값이 그 키 쪽으로 끌려가, 그 자세를 다시 돌리면 장마다 돌린 양이 들쭉날쭉해졌다(손이 장마다 2~4m 튐, 2026-12-13).
+    before_pose = {}
+    for f in range(start, end + 1):
+        if weight(op, f - start + 1) <= 1e-4: continue
+        sc.frame_set(f)
+        way0 = None
+        if dir_from:
+            way0 = (arm.matrix_world @ P(dir_to).matrix).translation - (arm.matrix_world @ P(dir_from).matrix).translation
+        before_pose[f] = ((arm.matrix_world @ pb.matrix).copy(), (arm.matrix_world @ tip.matrix).translation.copy(), way0)
     for f in range(start, end + 1):
         n = f - start + 1  # 프레임 표의 번호
         w = weight(op, n)
         if w <= 1e-4: continue
         sc.frame_set(f)
-        world = arm.matrix_world @ pb.matrix
+        world, tip_before, way0 = before_pose[f]
         pivot = world.translation.copy()
-        tip_before = (arm.matrix_world @ tip.matrix).translation.copy()
         if move is not None:
             shift = (right * move[0] + up * move[1] + forward * move[2]) * (w / per)
             pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(shift) @ world)
@@ -534,10 +549,7 @@ for k, op in enumerate(ops):
             pb.keyframe_insert('location', frame=f)
             moved.append([k, n, round(w, 2), round(shift.length * per, 3)])
             continue
-        if dir_from:
-            way = (arm.matrix_world @ P(dir_to).matrix).translation - (arm.matrix_world @ P(dir_from).matrix).translation
-        else:
-            way = tip_before - pivot
+        way = way0 if dir_from else tip_before - pivot
         if axis_mode == 'pitch': axis = way.cross(up)
         elif axis_mode == 'roll': axis = way.copy()
         elif axis_mode == 'right': axis = right.copy()

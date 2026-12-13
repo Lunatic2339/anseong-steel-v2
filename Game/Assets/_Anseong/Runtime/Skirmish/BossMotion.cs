@@ -1131,8 +1131,12 @@ namespace Anseong.Skirmish
             }
             if (t < bounce)
             {
+                // 칼이 방패에 멈췄다가 튕겨 나간다(처음 빠르기 0). 예전에는 닿은 자리에서 가장 빠르게 거꾸로 출발해, 앞으로 휘두르던 칼끝이 한 틱 만에
+                // 10~16m 거꾸로 꺾였다(패턴 1·3·5·6 막힘, 2026-12-13 선우: 팔이 짧은 시간에 양옆으로 막 튄다). 닿은 지점을 지나 있으면 지금 자리에서 출발한다
+                // (닿은 지점으로 한 틱에 되돌리면 그것도 튄다).
                 float u = t / bounce;
-                return Mathf.Lerp(c, b, 1f - (1f - u) * (1f - u));
+                float from = strikeShown >= 0f ? Mathf.Max(c, strikeShown) : c;
+                return Mathf.Lerp(from, b, u * u * (3f - 2f * u));
             }
             float v = Mathf.Clamp01((t - bounce) / Mathf.Max(0.05f, total - bounce));
             return Mathf.Lerp(b, r, v * v * (3f - 2f * v));
@@ -1835,7 +1839,8 @@ namespace Anseong.Skirmish
                     else strikeTime += dt;
                     float byRule = strikeTotal - st.gruntTimer;
                     if (Application.isPlaying) strikeTime = Mathf.Lerp(strikeTime, byRule, 0.08f); else strikeTime = byRule;
-                    float k = Mathf.Clamp01(strikeTime / strikeTotal);
+                    // 첫 틱부터 한 틱만큼 나아간다(시간을 한 틱 당겨 잰다): 0에서 시작하면 버티는 단계의 마지막 자리에 한 틱 멈췄다가 갔다(패턴 1·6, 2026-12-13 멈칫).
+                    float k = Mathf.Clamp01((strikeTime + dt) / (strikeTotal + dt));
                     float from = Mathf.Clamp(strikeStartAt, move.ready, move.hit);
                     // 모아 돌진(2026-12-12 선우: 발도 안 움직이고 칼 쥐는 것도 어색하다): 나아가는 앞 몫(rushRunShare)은 앞으로 달리기를 몸이 가는 빠르기에 맞춰 틀고
                     // (대검은 달리기 동작이 든 대로), 남은 몫에 찌르기 동작의 내디디기(holdUntil)부터 다 내뻗기(hit)까지를 튼다.
@@ -1910,7 +1915,10 @@ namespace Anseong.Skirmish
                             Set(move.clip, move.clip.length * Bounced(recoverTime, bounceFor), false);
                             break;
                         }
-                        start = Bounced(bounceFor, bounceFor); elapsed = recoverTime - bounceFor; recoverLeft = Mathf.Max(0.05f, recoverTotal - bounceFor);
+                        // 튕긴 자리에서 버틴다(다음 일격이나 서 있기로 섞여 넘어간다). 예전에는 그 자리에서 이어 앞으로 휘둘러, 칼이 0.2초 뒤로 갔다가
+                        // 서고 다시 한 틱에 4m씩 같은 자리(방패)를 지나 앞으로 갔다(패턴 5 셋째, 2026-12-13 선우: 양옆으로 막 튄다).
+                        Set(move.clip, move.clip.length * Bounced(bounceFor, bounceFor), false);
+                        break;
                     }
                     float rest = move.clip.length * (until - start);
                     // 줄 파일의 일격: 규칙의 거두는 단계가 줄 파일 속 거두는 움직임의 길이라, 그 시간에 딱 맞춰 튼다(끝이 곧 다음 일격을 드는 움직임의 시작).
@@ -2863,6 +2871,11 @@ namespace Anseong.Skirmish
         }
 
         float swordClearAngle;
+        /// <summary>확인용(찍기의 궤적 기록): 팔을 고치는 보정들의 지금 값. 떨림이 어느 보정에서 오는지 가린다(2026-12-13).</summary>
+        public float SwordClearNow => swordClearAngle;
+        public float ArmClearNow => armClearAngle;
+        public float FreeArmNow => freeArmWeight;
+        public float SwordArmNow => swordArmWeight;
         /// <summary>오른팔 비키기의 마지막 값(확인용, 찍기의 BOSS_CLEAR_LOG).</summary>
         public string ClearDebug { get; private set; } = "";
         /// <summary>켜면 ClearDebug를 적는다(찍기에서만. 게임에서는 틱마다 글자를 만들지 않는다).</summary>

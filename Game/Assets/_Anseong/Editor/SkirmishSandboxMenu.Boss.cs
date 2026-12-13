@@ -1364,7 +1364,8 @@ namespace Anseong.EditorTools
                         for (int i = 0; i < limbIds.Length; i++)
                             if (limbT[i] != null) foreach (var c in new[] { "x", "y", "z", "qx", "qy", "qz", "qw" }) head.Add(limbIds[i] + "." + c);
                         head.AddRange(new[] { "hilt.x", "hilt.y", "hilt.z", "tip.x", "tip.y", "tip.z", "cannon.x", "cannon.y", "cannon.z", "cannonF.x", "cannonF.y", "cannonF.z",
-                            "footL.flat", "footL.tilt", "footL.up", "footL.planted", "footL.free", "footR.flat", "footR.tilt", "footR.up", "footR.planted", "footR.free", "mech.x", "mech.z" });
+                            "footL.flat", "footL.tilt", "footL.up", "footL.planted", "footL.free", "footR.flat", "footR.tilt", "footR.up", "footR.planted", "footR.free", "mech.x", "mech.z",
+                            "fix.grip", "fix.swordSway", "fix.armSway", "fix.swordClear", "fix.armClear", "fix.freeArm", "fix.swordArm" });
                         var rows = new List<string> { string.Join(",", head) };
                         var owner = new Dictionary<Transform, int>();
                         for (int i = 0; i < limbT.Length; i++) if (limbT[i] != null) owner[limbT[i]] = i;
@@ -1443,6 +1444,8 @@ namespace Anseong.EditorTools
                             N(f.planted ? 1 : 0); N(f.free);
                         }
                         var mech = back * (session.State.mech - root.position); N(mech.x); N(mech.z);
+                        // 팔을 고치는 보정들(2026-12-13): 두 손 쥐기, 오른팔·왼팔 관성, 팔 비키기, 빌린 왼팔·오른팔의 몫. 떨림이 어디서 오는지 가린다.
+                        N(bossMotion.GripWeight); N(bossMotion.SwordSwayAngle); N(bossMotion.ArmSwayAngle); N(bossMotion.SwordClearNow); N(bossMotion.ArmClearNow); N(bossMotion.FreeArmNow); N(bossMotion.SwordArmNow);
                         rows.Add(sb.ToString());
                     }
                     void Strip(string name, params GruntAttack[] attacks)
