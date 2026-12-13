@@ -847,6 +847,8 @@ namespace Anseong.Skirmish
         public float kneelFlinch = 0.85f;
         [Min(0.1f)] public float kneelFlinchSeconds = 0.9f;
         [Min(0.01f), Tooltip("헛쳐 대검이 땅에 박힌 자세로 넘어가는 시간(초). 0.1초로는 칼끝이 한 틱 35m 건너뛰었다(2026-12-12).")] public float whiffBlend = 0.35f;
+        [Min(0f), Tooltip("회전 베기를 헛치면 칼이 돌던 힘으로 더 돌아가는 시간(초). 그 뒤 whiffSweepBlend초에 걸쳐 박으며 주저앉는다.")] public float whiffFollow = 0.4f;
+        [Min(0.01f)] public float whiffSweepBlend = 0.5f;
         [Min(0.05f), Tooltip("틈 밖에서 맞아 대검으로 막아 내는 동작을 트는 빠르기. 몸을 63도 트는 동작이라 제 빠르기로는 0.2초에 홱 돌았다(2026-12-12).")] public float blockSpeed = 0.4f;
         [Range(0.1f, 1f), Tooltip("막아 내는 동작을 어디까지(비율) 트는가. 0.6에 몸을 다 튼다(63도). 반쯤만 틀어 받는다.")] public float blockUntil = 0.5f;
         [Min(0.01f), Tooltip("막아 내는 자세로 들어가고 나오는 시간(초).")] public float blockBlend = 0.45f;
@@ -1880,13 +1882,21 @@ namespace Anseong.Skirmish
                     // 헛쳐서 열린 틈: 대검이 땅에 박힌 채 주저앉았다가, 버티며 당기고, 뽑아 일어선다. 맞아도 박힌 대검을 뽑는 동작을 이어 간다.
                     if (whiffed && whiffStuck.Has)
                     {
-                        float u = Mathf.Clamp01(staggerTime / Mathf.Max(0.1f, staggerTotal));
+                        // 회전 베기를 헛치면 돌던 힘으로 칼이 whiffFollow초 더 돌아간 뒤에 박으며 주저앉는다. 앞을 가로지르는 순간 0.35초 만에 주저앉았더니
+                        // 칼이 아래로 꺾여 몸 뒤로 넘어가며 털썩 무너지는 것처럼 보였다(2026-12-12 선우: 돌아치다 잠깐 쓰러질 때 어색하다).
+                        float follow = strikeAttack == GruntAttack.Sweep && strikeClip != null && strikeShown >= 0f ? Mathf.Min(whiffFollow, staggerTotal * 0.3f) : 0f;
+                        if (staggerTime < follow)
+                        {
+                            Set(strikeClip, Mathf.Min(strikeClip.length, strikeClip.length * strikeShown + staggerTime), false);
+                            break;
+                        }
+                        float u = Mathf.Clamp01((staggerTime - follow) / Mathf.Max(0.1f, staggerTotal - follow));
                         float pull = Mathf.Max(whiffStuck.ready, whiffStuck.holdUntil);
                         float at = u < 0.15f ? Mathf.Lerp(whiffStuck.start, whiffStuck.ready, u / 0.15f)
                             : u < 0.6f ? Mathf.Lerp(whiffStuck.ready, pull, (u - 0.15f) / 0.45f)
                             : Mathf.Lerp(pull, whiffStuck.end, Ease((u - 0.6f) / 0.4f));
                         Set(whiffStuck.clip, whiffStuck.clip.length * at, false);
-                        blendOverride = whiffBlend;
+                        blendOverride = follow > 0f ? whiffSweepBlend : whiffBlend;
                         break;
                     }
                     // 튕겨나 있는 동안 검·주먹이 들어가면 서서 맞는 동작을 튼다. 다 틀면 그 끝 자세(선 자세)로 남는다.
@@ -2666,7 +2676,6 @@ namespace Anseong.Skirmish
         public float armLegGap = 4.3f;
         [Min(0f), Tooltip("포 선과 허벅지 선이 이보다(m) 가까우면 비킨다.")] public float cannonLegGap = 3.4f;
         [Min(1f), Tooltip("헛쳐 박힌 대검을 쥐고 주저앉은 동안 오른팔을 비키는 거리의 배(armLegGap에 곱한다).")] public float stuckClearScale = 1.3f;
-        [Min(0f), Tooltip("헛쳐 박힌 대검을 쥐고 주저앉은 동안 대검 선이 다리(허벅지, 정강이)에서 이보다(m) 가까우면 비킨다.")] public float bladeLegGap = 4.2f;
         [Min(1f), Tooltip("비키는 각도가 바뀌는 가장 큰 빠르기(도/초). 팔이 튀지 않게.")] public float armClearRate = 150f;
         float armClearAngle;
         Vector3 armClearAxis = Vector3.forward;
@@ -2784,14 +2793,17 @@ namespace Anseong.Skirmish
                             if (deficit > worst) { worst = deficit; armAt = onArm; push = onArm - onLeg; }
                         }
                     }
-                    // 박힌 대검을 쥔 동안은 더 넓게 비키고(따라 도는 보정이라 목표에 다 못 미친다), 대검 선도 정강이까지 본다(대검이 오른정강이를 4m 지나갔다, 2026-12-12).
+                    // 박힌 대검을 쥔 동안은 더 넓게 비킨다(따라 도는 보정이라 목표에 다 못 미친다). 대검 선까지 보게 했더니 회전 베기를 헛친 뒤에는
+                    // 팔이 허벅지 뒤쪽이라 팔을 뒤로 밀어 박힌 칼이 몸 뒤로 넘어갔다(2026-12-12). 팔뚝만 본다.
                     Check(lower.position, hand.position, stuck ? armLegGap * stuckClearScale : armLegGap, false);
-                    if (stuck) Check(hand.position, hand.position + hand.TransformDirection(bladeAxis).normalized * swordLength, bladeLegGap, true);
                     var lever = armAt - upper.position;
                     if (worst > 0f && lever.sqrMagnitude > 1f)
                     {
                         push.y = 0f;
                         push = (push.sqrMagnitude > 1e-4f ? push.normalized : Vector3.zero) + transform.right * 0.6f;
+                        // 박힌 칼을 쥔 동안은 늘 앞(조금 바깥)으로 민다. 회전 베기를 헛친 뒤에는 오른발이 앞에 디뎌 무릎이 팔 앞에 올라와 있어,
+                        // 다리에서 먼 쪽으로 밀었더니 팔이 뒤로 돌아가 박힌 칼이 몸 뒤로 넘어갔다(2026-12-12). 뛰어 내려찍기를 헛쳤을 때처럼 칼이 몸 앞 땅에 박힌다.
+                        if (stuck) push = transform.forward + transform.right * 0.3f;
                         var axis = Vector3.Cross(lever, push);
                         if (axis.sqrMagnitude > 1e-6f)
                         {
