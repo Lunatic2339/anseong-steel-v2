@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Anseong.Skirmish;
@@ -1842,6 +1842,9 @@ namespace Anseong.EditorTools
                         Special(GruntAttack.Slam);
                         attack = true;
                         Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "마무리 앞");
+                        // 게임에서는 막 전환 때 포를 떨쳐 냈다: 마무리만 찍을 때도 포 없이(2026-12-13. 붙은 채 찍혀 포가 머리와 가슴을 지나갔다).
+                        session.Grunt.BreakCannon();
+                        if (bossMotion != null) bossMotion.DropCannon();
                         session.Grunt.ForceHp(0.5f);
                         Until(st => st.finale != FinaleStep.None, "마무리 시작");
                         for (int i = 0; i < bones.Length; i++) before[i] = bones[i].localRotation;
@@ -1875,6 +1878,8 @@ namespace Anseong.EditorTools
                             LimbRow(limbRows, tick);
                             if (stepBefore != session.State.gruntStep && bossMotion != null)
                                 jumps.Add($"finale	{tick * 0.02f:0.00}s	{stepBefore}->{session.State.gruntStep}	동작 {bossMotion.Shown}");
+                            if (bossMotion != null && tick % 5 == 0 && System.Environment.GetEnvironmentVariable("BOSS_CLEAR_LOG") == "1")
+                                jumps.Add($"finale	{tick * 0.02f:0.00}s	{session.State.finale}	동작 {bossMotion.Shown}	{bossMotion.ClearDebug}");
                             float worst = 0f; string which = "";
                             for (int i = 0; i < bones.Length; i++)
                             {

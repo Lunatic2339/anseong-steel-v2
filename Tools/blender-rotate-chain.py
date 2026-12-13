@@ -106,8 +106,13 @@ def probe(lo, hi):
         if n < lo - 1 or n > hi: continue
         sc.frame_set(f)
         hand = W('mixamorig:RightHand')
-        blade = (W('mixamorig:RightHandMiddle1') - W('mixamorig:RightHandPinky1')).normalized()
-        edge = W('mixamorig:RightHandMiddle1') - hand
+        # Meshy 뼈대(MS_*)는 손가락 뼈가 없다: 날 방향을 아래팔 → 손으로, 날이 서는 쪽은 위로 본다(팔다리 사이 거리를 잴 때 쓴다).
+        try:
+            blade = (W('mixamorig:RightHandMiddle1') - W('mixamorig:RightHandPinky1')).normalized()
+            edge = W('mixamorig:RightHandMiddle1') - hand
+        except KeyError:
+            blade = (hand - W('mixamorig:RightForeArm')).normalized()
+            edge = up.copy()
         edge = (edge - blade * edge.dot(blade)).normalized()
         tip = hand + blade * (20.0 / per)
         lead = -1.0
@@ -127,12 +132,34 @@ def probe(lo, hi):
                 pa, pb = W(a), W(b)
                 return round(min((hand + seg * (i / steps) - (pa + (pb - pa) * max(0.0, min(1.0, (hand + seg * (i / steps) - pa).dot(pb - pa) / max(1e-9, (pb - pa).dot(pb - pa)))))).length for i in range(steps + 1)) * per, 2)
             gaps = dict(thigh_r=seg_gap('mixamorig:RightUpLeg', 'mixamorig:RightLeg'), shin_r=seg_gap('mixamorig:RightLeg', 'mixamorig:RightFoot'),
-                        forearm_l=seg_gap('mixamorig:LeftForeArm', 'mixamorig:LeftHand'))
-            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), shoulder=boss(W('mixamorig:RightArm')), head=boss(head), head_gap=head_gap, gaps=gaps, blade=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [blade]], edge=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [edge]], lead=round(lead),
-                             hips=boss(W('mixamorig:Hips')), foot_l=boss(W('mixamorig:LeftFoot')), foot_r=boss(W('mixamorig:RightFoot')),
+                        forearm_l=seg_gap('mixamorig:LeftForeArm', 'mixamorig:LeftHand'),
+                        thigh_l=seg_gap('mixamorig:LeftUpLeg', 'mixamorig:LeftLeg'), shin_l=seg_gap('mixamorig:LeftLeg', 'mixamorig:LeftFoot'))
+            # 팔과 몸 마디 사이 가장 가까운 거리(m, 선과 선): 아래팔이 허벅지를, 손이 머리를 지나가는지 본다(2026-12-13, 막 전환·마무리).
+            def seg_seg(a, b, c, d, steps=24):
+                pa, pb = W(a), W(b)
+                best = 1e9
+                for i in range(steps + 1):
+                    q = pa + (pb - pa) * (i / steps)
+                    pc, pd = W(c), W(d)
+                    k2 = max(0.0, min(1.0, (q - pc).dot(pd - pc) / max(1e-9, (pd - pc).dot(pd - pc))))
+                    best = min(best, (q - (pc + (pd - pc) * k2)).length)
+                return round(best * per, 2)
+            limbs = dict(rarm_rthigh=seg_seg('mixamorig:RightForeArm', 'mixamorig:RightHand', 'mixamorig:RightUpLeg', 'mixamorig:RightLeg'),
+                         larm_rthigh=seg_seg('mixamorig:LeftForeArm', 'mixamorig:LeftHand', 'mixamorig:RightUpLeg', 'mixamorig:RightLeg'),
+                         larm_lthigh=seg_seg('mixamorig:LeftForeArm', 'mixamorig:LeftHand', 'mixamorig:LeftUpLeg', 'mixamorig:LeftLeg'),
+                         larm_chest=seg_seg('mixamorig:LeftForeArm', 'mixamorig:LeftHand', 'mixamorig:Spine', 'mixamorig:Neck'),
+                         rhand_head=round((W('mixamorig:RightHand') - head).length * per, 2), rarm_head=seg_gap_pt(head, 'mixamorig:RightForeArm', 'mixamorig:RightHand'))
+            rows.append(dict(n=n, tip=boss(tip), hand=boss(hand), shoulder=boss(W('mixamorig:RightArm')), head=boss(head), head_gap=head_gap, gaps=gaps, limbs=limbs, blade=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [blade]], edge=[round(v.dot(ax), 3) for ax in (right, up, forward) for v in [edge]], lead=round(lead),
+                             hips=boss(W('mixamorig:Hips')), pelvis=round(math.degrees(math.atan2(-boss(W('mixamorig:RightUpLeg'))[2] + boss(W('mixamorig:LeftUpLeg'))[2], boss(W('mixamorig:RightUpLeg'))[0] - boss(W('mixamorig:LeftUpLeg'))[0])), 1), foot_l=boss(W('mixamorig:LeftFoot')), foot_r=boss(W('mixamorig:RightFoot')),
                              knee_l=round(bend('mixamorig:LeftUpLeg', 'mixamorig:LeftLeg', 'mixamorig:LeftFoot')), knee_r=round(bend('mixamorig:RightUpLeg', 'mixamorig:RightLeg', 'mixamorig:RightFoot')),
                              sole_l=round(tilt('mixamorig:LeftFoot')), sole_r=round(tilt('mixamorig:RightFoot'))))
     return rows
+
+def seg_gap_pt(p, a, b):
+    """점 p에서 마디(a → b)까지 거리(m)."""
+    pa, pb = W(a), W(b)
+    k = max(0.0, min(1.0, (p - pa).dot(pb - pa) / max(1e-9, (pb - pa).dot(pb - pa))))
+    return round((p - (pa + (pb - pa) * k)).length * per, 2)
 
 def bend(a, b, c):
     """무릎이 굽은 각(도). 0이면 다리가 쭉 펴졌다."""

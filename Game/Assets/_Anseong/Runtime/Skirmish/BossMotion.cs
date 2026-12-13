@@ -103,16 +103,27 @@ namespace Anseong.Skirmish
         [Min(0.05f), Tooltip("무릎 꿇기와 일어서기를 트는 빠르기(1 = 원래 빠르기). 몸이 커서 사람보다 느리다.")] public float kneelSpeed = 0.6f, kneelRiseSpeed = 0.6f;
         [Min(0.05f), Tooltip("꿇은 채 버티는 동작을 트는 빠르기.")] public float kneelHoldSpeed = 0.6f;
         [Min(0.01f), Tooltip("무릎을 꿇기 시작할 때 앞 자세에서 넘어가는 시간(초). 튕겨날 때(blendHit)보다 길어야 내려앉는 것이 보인다.")] public float blendKneel = 0.3f;
+        [Min(0.01f), Tooltip("마무리의 일격을 맞고 쓰러지는 동작으로 넘어가는 시간(초). 대검이 땅에서 머리 위로 치켜들리는 것이 보일 만큼.")] public float blendBlow = 0.35f;
+        [Range(0f, 0.05f), Tooltip("마무리에서 방패에 대검을 누르는 동안 내려친 자리에서 되돌렸다가 다시 누르는 폭(동작 길이의 비율)과 한 번의 시간(초).")] public float finaleStrain = 0.004f;
+        [Min(0.2f)] public float finaleStrainPeriod = 1.3f;
+        float strainTime;
 
         [Header("왼팔 포의 과부하 (열이 쌓이면 포신이 검붉게 달아오르고, 터지면 휘청이고, 막 전환에서 떨쳐 내던진다)")]
         [Tooltip("포가 터져 휘청일 때의 동작.")] public AnimationClip burstHit;
         [Min(0.05f)] public float burstHitSpeed = 0.5f;
+        [Range(0f, 1f), Tooltip("휘청임 동작을 burstHitSpeed로 트는 몫. 그 뒤(다시 서는 몫)는 휘청이는 단계가 끝날 때 다 서도록 늦춘다. " +
+                                "끝까지 0.5배로 틀었더니 4초 휘청임의 마지막 1.2초를 끝 자세로 굳어 있었다(2026-12-13).")] public float burstHitFast = 0.5f;
+        [Min(0.01f), Tooltip("포가 터져 휘청이는 동작으로 넘어가는 시간(초). 맞을 때(blendHit 0.1초)로는 겨누던 포가 한 틱에 5m 튀었다(2026-12-13).")] public float blendBurst = 0.25f;
         [Tooltip("막 전환: 망가진 포를 왼팔로 떨쳐 내던지는 동작(던지기 동작의 한 토막).")] public AnimationClip shed;
-        [Range(0f, 1f), Tooltip("떨쳐 내던지기: 시작, 포가 팔을 떠나는 지점, 끝(동작 길이에 대한 비율).")] public float shedFrom = 0.35f, shedRelease = 0.55f, shedTo = 0.62f;
-        [Min(0.05f)] public float shedSpeed = 0.6f;
+        [Range(0f, 1f), Tooltip("떨쳐 내던지기: 시작, 포가 팔을 떠나는 지점, 던지기 끝(동작 길이에 대한 비율).")] public float shedFrom = 0.35f, shedRelease = 0.55f, shedTo = 0.62f;
+        [Range(0f, 1f), Tooltip("던진 뒤 몸을 정면으로 되돌리는 끝(비율). 던지기 끝(0.62)은 골반이 96도 돌아간 자세라, 거기서 1초 굳었다가 큰 내려베기로 0.4초 만에 정면으로 돌았다(2026-12-13). " +
+                                "동작 속에서 0.95까지 가면 골반이 17도로 돌아온다.")] public float shedEnd = 0.95f;
+        [Min(0.05f), Tooltip("던지기를 트는 빠르기와, 던진 뒤 되돌리는 몫의 빠르기(떨쳐 내던지는 단계 3초에 맞춘 값).")] public float shedSpeed = 0.65f, shedRecoverSpeed = 1.35f;
+        float shedAt, shedRate, burstRate;
+        bool shedPlaying;
         [Tooltip("다 달아올랐을 때 포신의 빛(열).")] public Color heatColor = new Color(1f, 0.28f, 0.06f);
         [Min(0f)] public float heatGlow = 6f;
-        float burstTime, shedTime;
+        float burstTime;
         bool burstHitting, lastCannonBroken, cannonLoose, cannonLanded;
         Transform cannonHome;
         Vector3 cannonLocalPos, cannonVelocity, cannonSpin;
@@ -188,6 +199,29 @@ namespace Anseong.Skirmish
                 cannonMount.rotation = Quaternion.LookRotation(along.normalized, Vector3.up);
                 cannonLanded = true;
             }
+        }
+
+        /// <summary>
+        /// 막 전환을 거치지 않고 마무리로 건너뛰었을 때(찍기 도구가 마무리만 찍을 때): 포를 떨쳐 낸 것으로 보고 보스 왼쪽 땅에 눕혀 둔다.
+        /// 규칙의 포도 망가진 것이어야 한다(GruntDuel.BreakCannon). 아니면 다음 틱에 다시 붙는다.
+        /// </summary>
+        public void DropCannon()
+        {
+            if (!cannonLooked)
+            {
+                cannonLooked = true;
+                foreach (var t in animator.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") cannonMount = t;
+                leftUpperArm = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
+            }
+            ReleaseCannon();
+            if (!cannonLoose) return;
+            var p = transform.position - transform.right * 14f - transform.forward * 4f;
+            p.y = transform.position.y + cannonHalfLength * 0.35f;
+            cannonMount.position = p;
+            var along = Vector3.ProjectOnPlane(cannonMount.forward, Vector3.up);
+            if (along.sqrMagnitude < 1e-4f) along = transform.right;
+            cannonMount.rotation = Quaternion.LookRotation(along.normalized, Vector3.up);
+            cannonLanded = true;
         }
 
         /// <summary>새 판: 떨어져 나간 포를 왼팔에 다시 붙인다.</summary>
@@ -941,6 +975,8 @@ namespace Anseong.Skirmish
         [Min(0.1f), Tooltip("마무리: 받아낸 대검을 방패 위로 내리찍는 시간(초, 실제 시간).")] public float finaleSlam = 1f;
         [Tooltip("마무리의 일격을 맞는 순간부터 쓰러짐 동작을 튼다(맞고 뒤로 밀려 비틀비틀 물러나다 쓰러지는 동작 하나). 끄면 대검을 짚고 주저앉았다가 쓰러진다.")]
         public bool deathOnBlow;
+        [Range(0f, 1f), Tooltip("쓰러짐 동작에서 대검 든 팔을 다리에서 비키는 구간(비율): 맞고 물러나는 동안. 땅에 등이 닿은 뒤에는 동작 그대로.")]
+        public float deathClearFrom = 0.1f, deathClearUntil = 0.66f;
         [Tooltip("쓰러짐 동작이 뒤로 물러나는 거리(사람 크기 m, 동작 시간에 따라. 동작의 루트 이동 RootT.z). 게임은 동작의 이동을 쓰지 않으므로 몸을 이만큼 옮겨 발걸음과 맞춘다.")]
         public AnimationCurve deathTravel = new AnimationCurve();
         /// <summary>쓰러지는 동안 몸을 동작의 이동만큼 옮긴다(화면 쪽은 그동안 보스 자리를 옮기지 않는다).</summary>
@@ -1525,7 +1561,7 @@ namespace Anseong.Skirmish
                 leftUpperArm = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
             }
             if (!st.gruntCannonBroken && cannonLoose) ReattachCannon();
-            if (st.gruntCannonBroken && !lastCannonBroken && step == GruntStep.Stagger) { burstHitting = true; burstTime = 0f; }
+            if (st.gruntCannonBroken && !lastCannonBroken && step == GruntStep.Stagger) { burstHitting = true; burstTime = 0f; burstRate = burstHitSpeed; }
             if (step != GruntStep.Stagger) burstHitting = false;
             PaintCannon(st.gruntCannonHeat, st.gruntCannonBroken);
             FlyCannon(dt);
@@ -1544,6 +1580,10 @@ namespace Anseong.Skirmish
                 move = chainMoves[chainAt][chainBeat];
             else chainAt = -1;
             if ((!striking && step != GruntStep.Idle) || dead || finale || breaker != BreakerStage.None) flowChain = -1;
+            // 막 전환의 큰 내려베기: 예고(드는 단계 + 버티는 단계, 1.4초쯤)가 길어 그동안 머리 위에 버티는 구간의 끝(holdUntil)까지 들어 둔다.
+            // 다 든 자리(ready)에서 멈춰 두었더니 남은 0.35를 내려치는 0.9초에 k²로 몰아 끝에서 원래 빠르기의 3.7배가 되어 칼끝이 한 틱에 25m 튀었다(2026-12-13).
+            bool breakSlamming = breaker == BreakerStage.Slam && breakSlot >= 0 && !dead && move != null && move.Has && move.holdUntil > move.ready;
+            float raiseTo = move != null ? (breakSlamming ? move.holdUntil : move.ready) : 0f;
             // 왼팔 포: 드는 동안, 쏜 뒤, 다음 발 사이까지 한 동작으로 이어 간다(공격 하나하나의 단계로 끊으면 발마다 팔이 내려갔다 올라온다).
             if (!cannonLooked)
             {
@@ -1603,6 +1643,7 @@ namespace Anseong.Skirmish
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             traceAttack = st.gruntAttack;
 #endif
+            shedPlaying = !dead && !cannonUp && breaker == BreakerStage.Roar && shed != null && cannonMount != null;
             if (dead)
             {
                 // 쓰러지는 순간: 무릎 꿇기에서 왔으면 쓰러짐 동작의 무릎 꿇은 지점부터 간다.
@@ -1611,14 +1652,16 @@ namespace Anseong.Skirmish
                 Set(death, deathTime, false);
             }
             else if (cannonUp) { if (cannonSlot >= 0) SetAt(cannonSlot, cannonTime, false); else Set(cannonClipNow != null ? cannonClipNow : cannon.clip, cannonTime, false); }
-            else if (breaker == BreakerStage.Roar && shed != null && cannonMount != null)
+            else if (shedPlaying)
             {
                 // 막 전환: 망가진 포를 왼팔로 떨쳐 내던진다(로봇은 포효하지 않는다, 2026-12-05 선우).
-                if (lastBreaker != BreakerStage.Roar) shedTime = 0f;
-                shedTime += dt * shedSpeed;
-                float at = Mathf.Min(shed.length * shedFrom + shedTime, shed.length * shedTo);
-                if (at >= shed.length * shedRelease) ReleaseCannon();
-                Set(shed, at, false);
+                // 던진 뒤에는 동작 속에서 몸을 정면으로 되돌린다(빠르기를 천천히 바꿔 넘어간다).
+                if (lastBreaker != BreakerStage.Roar) { shedAt = shed.length * shedFrom; shedRate = shedSpeed; }
+                float wantRate = shedAt < shed.length * shedTo ? shedSpeed : shedRecoverSpeed;
+                shedRate = Mathf.MoveTowards(shedRate, wantRate, dt * 2f);
+                shedAt = Mathf.Min(shedAt + dt * shedRate, shed.length * Mathf.Max(shedTo, shedEnd));
+                if (shedAt >= shed.length * shedRelease) ReleaseCannon();
+                Set(shed, shedAt, false);
             }
             else if (breaker == BreakerStage.Roar && roar != null)
             {
@@ -1675,10 +1718,17 @@ namespace Anseong.Skirmish
                     case FinaleStep.Open:
                         // 방패 위로 내리찍는다. 예전에는 0.25초에 내려와 팔과 대검이 한 틱에 84도 돌았다(2026-12-05 기록). 원래 동작과 비슷한 빠르기로.
                         Toward(m, m.hit, dt, finaleSlam);
+                        FinaleStrain(m, dt);
                         break;
                     case FinaleStep.Together:
                         // 로봇이 방패로 대검을 붙들고 있다: 대검이 방패에 눌린 자세를 그대로 둔다(튕겨나는 자세로 바꾸면 땅에 박힌 대검이 한순간에 머리 위로 튀었다).
-                        if (kneel != null) { Toward(m, m.hit, dt, finaleSlam); break; }
+                        // 그대로 두면 1.3초 동안 아무것도 움직이지 않았다(2026-12-13): 힘을 주어 누르듯 내려친 자리에서 조금 되돌렸다가 다시 누른다(동작 속 자세 사이만 오간다).
+                        if (kneel != null)
+                        {
+                            Toward(m, m.hit, dt, finaleSlam);
+                            FinaleStrain(m, dt);
+                            break;
+                        }
                         staggerTime = st.finale != lastFinale ? 0f : staggerTime + dt;
                         Set(stagger, Mathf.Min(staggerTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                         break;
@@ -1709,10 +1759,10 @@ namespace Anseong.Skirmish
             else switch (step)
             {
                 case GruntStep.Approach:
-                    if (!Feet(dt)) Set(walk, loopTime, true);
+                    if (!Feet(dt)) StepInPlace(walk, dt);
                     break;
                 case GruntStep.Regroup:
-                    if (!Feet(dt)) Set(walkBack != null ? walkBack : walk, loopTime, true);
+                    if (!Feet(dt)) StepInPlace(walkBack != null ? walkBack : walk, dt);
                     break;
                 case GruntStep.Rise:
                     if (move == null || !move.Has) { Arms(); break; }
@@ -1737,16 +1787,16 @@ namespace Anseong.Skirmish
                             if (rejoin >= 0f) Rejoin(chainAt, rejoin);
                         }
                     }
-                    Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
-                    heldAt = move.ready;
+                    Toward(move, raiseTo, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
+                    heldAt = raiseTo;
                     break;
                 case GruntStep.Hold:
                     if (move == null || !move.Has) { Arms(); break; }
                     // 아직 다 들지 못했으면 이어서 든다.
                     if (riseClip == SlotOf(move.clip) && riseTime < raiseSeconds)
                     {
-                        Toward(move, move.ready, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
-                        heldAt = move.ready;
+                        Toward(move, raiseTo, dt, Mathf.Max(0.05f, raiseSeconds), chainAt >= 0);
+                        heldAt = raiseTo;
                         holdTime = 0f;
                         break;
                     }
@@ -1764,6 +1814,8 @@ namespace Anseong.Skirmish
                     // 회전 베기: 도는 구간을 버티는 단계가 끝날 때 다 돌게 한다(모자라면 그만큼 빨리 돈다). 남은 것은 마지막 휘두름뿐이라 내려치는 시간에 제 빠르기로 들어간다.
                     if (move == sweep && move.holdUntil > move.ready)
                         heldAt = Mathf.Min(Mathf.Max(heldAt, Mathf.Lerp(move.ready, move.holdUntil, holdTime / Mathf.Max(0.05f, holdTime + st.gruntTimer))), move.holdUntil);
+                    // 막 전환의 큰 내려베기는 드는 동안 이미 버티는 구간 끝까지 들었다: 도로 내려오지 않는다.
+                    if (breakSlamming) heldAt = Mathf.Max(heldAt, raiseTo);
                     Set(move.clip, move.clip.length * heldAt, false);
                     break;
                 case GruntStep.Strike:
@@ -1818,7 +1870,8 @@ namespace Anseong.Skirmish
                     if (bindWatch)
                     {
                         if (lastStep != GruntStep.Strike) { bindCaught = false; bindPrevValid = false; bindHeld = -1f; }
-                        at = Mathf.Lerp(from, Mathf.Max(from, Mathf.Min(move.hit, bindAt)), k * k);
+                        // 버티는 구간 끝에서 내려치므로 거의 고르게(처음 0.7배, 끝 1.3배): 동작 속 내리찍기가 이미 빨라지며 내려온다.
+                        at = Mathf.Lerp(from, Mathf.Max(from, Mathf.Min(move.hit, bindAt)), breakSlamming ? k * (0.7f + 0.3f * k) : k * k);
                         if (bindCaught) at = Mathf.Min(at, bindHeld);
                         bindHeld = at;
                         bindShown = at;
@@ -1878,8 +1931,12 @@ namespace Anseong.Skirmish
                     // 포가 터져 휘청인다: 몸을 꺾고 비틀거리다 다시 선다.
                     if (burstHitting && burstHit != null)
                     {
-                        burstTime += dt * burstHitSpeed;
-                        Set(burstHit, Mathf.Min(burstTime, burstHit.length), false);
+                        // 꺾이고 비틀거리는 몫은 burstHitSpeed로, 다시 서는 몫은 휘청임이 끝날 때 다 서도록(빠르기를 천천히 바꾼다).
+                        float left = Mathf.Max(0.05f, staggerTotal - staggerTime);
+                        float want = burstTime < burstHit.length * burstHitFast ? burstHitSpeed : Mathf.Clamp((burstHit.length - burstTime) / left, 0.15f, burstHitSpeed);
+                        burstRate = Mathf.MoveTowards(burstRate, want, dt * 0.6f);
+                        burstTime = Mathf.Min(burstTime + dt * burstRate, burstHit.length);
+                        Set(burstHit, burstTime, false);
                         break;
                     }
                     // 헛쳐서 열린 틈: 대검이 땅에 박힌 채 주저앉았다가, 버티며 당기고, 뽑아 일어선다. 맞아도 박힌 대검을 뽑는 동작을 이어 간다.
@@ -1985,7 +2042,10 @@ namespace Anseong.Skirmish
             bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.TurnCut)
                            // 모아 돌진: 모으는 동안에는 발을 붙이고, 출발한 뒤(날아오는 동안, 멈춰 서는 동안, 헛찔러 미끄러지는 동안)에는 푼다.
                            || st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover || step == GruntStep.Stagger);
-            bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || (finale && st.finale == FinaleStep.Blow);
+            // 마무리의 일격: 쓰러짐 동작으로 섞이는 동안(blendBlow)은 발을 묶어 둔다. 방패에 누르던 내려치기(AN_slam)는 발 IK를 켠 동작이라 섞기가 끝나는 틱에
+            // 발 IK가 한 번에 꺼지며 두 발이 한 틱에 6.6m 튀었다(2026-12-13, 일격 순간에 바로 풀어 둔 탓에 보였다). 섞인 뒤에 풀면 그 사이는 발 고정이 잇는다.
+            bool blowLoose = finale && st.finale == FinaleStep.Blow && (!deathOnBlow || death == null || deathTime > deathSpeed * blendBlow);
+            bool loose = dead || MoveRate > 0f || step == GruntStep.Approach || step == GruntStep.Regroup || travels || blowLoose;
             // 발차기는 차는 발만 푼다. 걸음을 따르는 구간이 있으면 풀지 않는다: 땅에 있는 동안은 묶어 두고 들릴 때만 따른다
             // (통째로 풀면 서 있기와 동작의 발 너비가 달라 차기 전에 발이 땅을 3.7m 미끄러졌다, 2026-12-11).
             FollowSteps();
@@ -2017,7 +2077,9 @@ namespace Anseong.Skirmish
                 bool kneelInside = kneeling && step == shownStep;
                 blendNow = intoStagger ? (kneeling ? blendKneel : blendHit) : kneelInside ? blendHit : outOfStagger ? blendRise : calm ? blendCalm : blend;
                 // 일격을 맞는 순간은 빨리(펑), 주저앉는 것은 천천히.
-                if (finale && st.finale == FinaleStep.Blow) blendNow = deathOnBlow ? blendHit : kneel != null ? blendKneel : blendNow;
+                // 맞고 쓰러지는 동작은 대검을 땅에서 머리 위로 치켜드는 데서 시작해 blendHit(0.1초)으로는 칼끝이 한 틱에 25m 튀었다(2026-12-13): blendBlow로.
+                if (finale && st.finale == FinaleStep.Blow) blendNow = deathOnBlow ? blendBlow : kneel != null ? blendKneel : blendNow;
+                if (intoStagger && burstHitting) blendNow = blendBurst;
                 if (dead && shownStep != GruntStep.Dead) blendNow = blendFall;
                 if (breaker != lastBreaker && (breaker == BreakerStage.Roar || breaker == BreakerStage.Clash)) blendNow = blendBreaker;
                 // 끝까지 내리치는 것은 무게로 눌러 내리고, 땅에 박은 대검을 뽑아 다음 공격으로 갈 때는 일어서듯 천천히.
@@ -2054,7 +2116,9 @@ namespace Anseong.Skirmish
             if (hasFreeArm)
             {
                 // 한 손 판: 왼팔이 다른 일을 하지 않는 동안만 빌린 왼팔을 튼다.
-                bool free = freeLeftArm && !dead && !finale && breaker == BreakerStage.None && !LeftArmBusy() && (death == null || ShownClip != death);
+                // 막 전환의 물러나기와 달려오기(걷는 동작)도: 빌리지 않으면 걷기 동작의 두 손 자세라 망가진 포가 4초 동안 가슴에 박혀 있었다(2026-12-13).
+                bool walkingStage = breaker == BreakerStage.None || breaker == BreakerStage.Retreat || breaker == BreakerStage.Charge;
+                bool free = freeLeftArm && !dead && !finale && walkingStage && !LeftArmBusy() && (death == null || ShownClip != death);
                 freeArmWeight = Mathf.MoveTowards(freeArmWeight, free ? 1f : 0f, Application.isPlaying || BlendOutsidePlay ? dt / freeArmBlend : 1f);
                 armLayers.SetInputWeight(1, freeArmWeight * freeArmWeight * (3f - 2f * freeArmWeight));
                 float from = freeArm.length * freeArmFrom, to = freeArm.length * Mathf.Max(freeArmFrom, freeArmTo);
@@ -2164,6 +2228,31 @@ namespace Anseong.Skirmish
             movePhase += dt * MoveRate / Mathf.Max(0.01f, clip.length);
             Set(clip, Mathf.Repeat(movePhase, 1f) * clip.length, true);
             return true;
+        }
+
+        /// <summary>
+        /// 걷는 단계인데 아직 걷지 않을 때(걷기 시작을 기다리는 동안, 아주 느릴 때): 걷기 동작을 발의 박자(movePhase)로 가장 느린 빠르기에 이어 튼다.
+        /// 예전에는 loopTime으로 틀어, 걷기 시작하는 틱에 같은 칸의 박자가 발의 박자로 건너뛰었다(같은 칸이라 섞이지도 않는다. 막 전환에서 물러나기 시작할 때
+        /// 두 발이 한 틱에 7m 튀었다, 2026-12-13).
+        /// </summary>
+        void StepInPlace(AnimationClip clip, float dt)
+        {
+            if (clip == null) { Set(idle, loopTime, true); return; }
+            movePhase += dt * 0.25f / Mathf.Max(0.01f, clip.length);
+            Set(clip, Mathf.Repeat(movePhase, 1f) * clip.length, true);
+        }
+
+        /// <summary>
+        /// 마무리에서 방패에 대검을 누르는 동안(내려찍어 닿은 뒤부터 일격 전까지): 내려친 자리에서 조금 되돌렸다가 다시 누른다. Toward로 내려친 자리에 다 온 뒤에만.
+        /// 같은 자리에 두면 0.9~1.3초 동안 아무것도 움직이지 않았다(2026-12-13). 동작 속 자세 사이만 오간다.
+        /// </summary>
+        void FinaleStrain(Move m, float dt)
+        {
+            if (riseTime < finaleSlam) { strainTime = 0f; return; }
+            strainTime += dt;
+            int slot = SlotOf(m.clip);
+            float strain = finaleStrain * 0.5f * (1f - Mathf.Cos(strainTime * Mathf.PI * 2f / Mathf.Max(0.2f, finaleStrainPeriod)));
+            if (slot >= 0 && strain > 0f) Set(m.clip, Mathf.Max(0f, times[slot] - m.clip.length * strain), false);
         }
 
         /// <summary>서 있는 보스가 로봇 쪽으로 빠르게 돌고 있으면 그쪽의 돌기 동작을 돈 빠르기에 맞춰 튼다. 아니면 false.</summary>
@@ -2721,8 +2810,14 @@ namespace Anseong.Skirmish
             var upper = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
             // 구조물 던지기의 집기(몸을 숙여 왼손을 땅에)도 비킨다: 포가 왼허벅지 속으로 3.8m 들어갔다(2026-12-12, 패턴 8).
             bool throwing = hurl.Has && ShownClip == hurl.clip;
+            // 포가 터져 몸을 꺾는 동안(MX_big_stomach_hit)도: 포가 왼허벅지에 0.4초 1.2m 들어갔다(2026-12-13).
+            throwing |= burstHitting && burstHit != null && ShownClip == burstHit;
+            // 막 전환에서 포를 떨쳐 낸 뒤 휘두른 왼팔이 오른허벅지 앞을 지나간다(던지기의 마무리): 허벅지 속으로 0.3초 4.5m 들어갔다(2026-12-13). 포는 이미 떠났다.
+            // 구조물 던지기(패턴 8)도 같은 던지기 동작이라 막 전환 단계일 때만 본다(같이 걸었더니 패턴 8에서 포가 왼허벅지에 더 들어갔다).
+            bool shedding = shedPlaying && shed != null && ShownClip == shed;
+            throwing |= shedding;
             float clearWeight = throwing ? 1f : freeArmWeight;
-            bool active = armClearLegs && upper != null && (hasFreeArm && freeArmWeight > 0.001f || throwing) && !cannonLoose && aimWeight < 0.5f && dt > 0f;
+            bool active = armClearLegs && upper != null && (hasFreeArm && freeArmWeight > 0.001f || throwing) && (!cannonLoose || shedding) && aimWeight < 0.5f && dt > 0f;
             if (active)
             {
                 var lower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
@@ -2744,7 +2839,7 @@ namespace Anseong.Skirmish
                         }
                     }
                     Check(lower.position, hand.position, armLegGap);
-                    if (cannonMount != null) Check(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, cannonLegGap);
+                    if (cannonMount != null && !cannonLoose) Check(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, cannonLegGap);
                     var lever = armAt - upper.position;
                     if (worst > 0f && lever.sqrMagnitude > 1f)
                     {
@@ -2752,6 +2847,8 @@ namespace Anseong.Skirmish
                         // 겹친 곳(아래팔·포, 왼·오른 허벅지)마다 쪽을 새로 정해 바로 썼더니 바뀌는 틱에 팔이 65도 홱 돌았다(12-11).
                         push.y = 0f;
                         push = (push.sqrMagnitude > 1e-4f ? push.normalized : Vector3.zero) - transform.right * 0.6f;
+                        // 떨쳐 낸 뒤 몸 앞을 가로지르는 왼팔은 허벅지 앞으로(덜 휘두르게 뒤로 당기면 던지는 맛이 죽는다).
+                        if (shedding) push = transform.forward - transform.right * 0.3f;
                         var axis = Vector3.Cross(lever, push);
                         if (axis.sqrMagnitude > 1e-6f)
                         {
@@ -2784,8 +2881,14 @@ namespace Anseong.Skirmish
             bool stuck = whiffStuck.Has && ShownClip == whiffStuck.clip;
             // 자세가 무너져 대검을 땅에 짚고 꿇은 동안(AN_break, AN_break_rise)도: 짚은 칼날이 오른정강이에 붙어 2.5초 있었다(2026-12-12).
             bool kneelArm = kneeling && kneel != null && (ShownClip == kneel || ShownClip == kneelRise);
-            float clearWeight = stuck || kneelArm ? 1f : swordArmWeight;
-            if (armClearLegs && upper != null && (hasFreeArm && swordArmWeight > 0.001f || stuck || kneelArm) && dt > 0f)
+            // 마무리의 일격을 맞고 비틀비틀 물러나는 동안(쓰러짐 동작의 앞부분)도: 대검이 오른허리에서 두 다리 앞을 가로질러 땅 가까이 늘어져
+            // 2.7초 동안 허벅지와 정강이를 지나갔다(2026-12-13). 땅에 등이 닿기 전까지만.
+            bool dyingArm = death != null && ShownClip == death && deathTime > death.length * deathClearFrom && deathTime < death.length * deathClearUntil;
+            bool bladeCheck = stuck || kneelArm || dyingArm;
+            // 포가 터져 몸을 꺾는 동안: 대검 든 오른아래팔이 오른허벅지에 0.4초 붙었다(Blender로 팔을 앞으로 내민 뒤에도 1.8m, 2026-12-13). 팔뚝만 본다.
+            bool burstArm = burstHitting && burstHit != null && ShownClip == burstHit;
+            float clearWeight = bladeCheck || burstArm ? 1f : swordArmWeight;
+            if (armClearLegs && upper != null && (hasFreeArm && swordArmWeight > 0.001f || bladeCheck || burstArm) && dt > 0f)
             {
                 var lower = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
                 var hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
@@ -2815,7 +2918,7 @@ namespace Anseong.Skirmish
                     Check(lower.position, hand.position, stuck ? armLegGap * stuckClearScale : armLegGap, false);
                     // 땅에 박거나 짚은 대검은 칼날 선도 다리(허벅지, 정강이)에서 비킨다. 미는 쪽은 아래에서 정해 둔다(다리에서 먼 쪽으로 밀면 무릎을 피해 팔이 뒤로 돌아갔다).
                     // 칼날 방향(bladeAxis)은 대검을 쥔 손(this.hand) 기준이다. 사람형 오른손 뼈 기준으로 그렸더니 칼 선이 엉뚱한 데를 가리켜 다리에 걸린 칼을 못 찾았다.
-                    if ((stuck || kneelArm) && this.hand != null)
+                    if (bladeCheck && this.hand != null)
                         Check(this.hand.position, this.hand.position + this.hand.TransformDirection(bladeAxis).normalized * swordLength, bladeLegGap, true);
                     var lever = armAt - upper.position;
                     if (worst > 0f && lever.sqrMagnitude > 1f)
@@ -2828,6 +2931,8 @@ namespace Anseong.Skirmish
                         if (stuck) push = bladeWorst ? transform.right + transform.forward * 0.5f : transform.forward + transform.right * 0.3f;
                         // 꿇고 짚은 칼은 바깥(오른쪽)으로 조금 앞으로 민다.
                         if (kneelArm) push = transform.right + transform.forward * 0.3f;
+                        // 물러나며 늘어진 대검은 몸 앞으로(조금 바깥) 밀어 다리 앞을 지나게 한다.
+                        if (dyingArm) push = transform.forward + transform.right * 0.3f;
                         var axis = Vector3.Cross(lever, push);
                         if (axis.sqrMagnitude > 1e-6f)
                         {
@@ -2838,7 +2943,7 @@ namespace Anseong.Skirmish
                 }
             }
             swordClearAngle = Mathf.MoveTowards(swordClearAngle, want, armClearRate * Mathf.Max(dt, 0.0001f));
-            if (ClearLog) ClearDebug = $"박힘 {(stuck ? 1 : 0)} 꿇음 {(kneelArm ? 1 : 0)} 목표 {want:0.0}° 지금 {swordClearAngle:0.0}°";
+            if (ClearLog) ClearDebug = $"박힘 {(stuck ? 1 : 0)} 꿇음 {(kneelArm ? 1 : 0)} 쓰러짐 {(dyingArm ? 1 : 0)} 목표 {want:0.0}° 지금 {swordClearAngle:0.0}°";
             if (upper != null && swordClearAngle > 0.01f) upper.rotation = Quaternion.AngleAxis(swordClearAngle, swordClearAxis) * upper.rotation;
         }
 
