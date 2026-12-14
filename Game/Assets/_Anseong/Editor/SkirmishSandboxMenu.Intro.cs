@@ -51,6 +51,7 @@ namespace Anseong.EditorTools
                 var skins = Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
                 var intro = IntroScreen.BuildForPreview(settings);
                 if (intro == null) throw new System.Exception("화면 셰이더를 찾지 못함");
+                intro.HideInView(view.Mech, mechArms != null ? mechArms.transform : null);
 
                 var aim = Vector3.forward;
                 void Tick()
@@ -63,7 +64,7 @@ namespace Anseong.EditorTools
                     view.Show(session, aim, 0f);
                 }
                 Vector3 Eye() => session.State.mech + facing * LastMechEye;
-                void Render(string path, Vector3 eye, Vector3 lookAt, float fov)
+                void Render(string path, Vector3 eye, Vector3 lookAt, float fov, float near = 0f)
                 {
                     localInput.PlaceCockpit(Eye(), true);
                     if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
@@ -86,7 +87,12 @@ namespace Anseong.EditorTools
                         skin.enabled = false;
                         frozen.Add(copy);
                     }
+                    // 마지막 컷 뒤에는 화면에 띄울 게임 그림을 먼저 그린다(굳힌 자세로).
+                    if (intro.isActiveAndEnabled && intro.WantsView) intro.RenderView(camera, Eye());
+                    float nearBefore = camera.nearClipPlane;
+                    if (near > 0f) camera.nearClipPlane = near;
                     camera.Render();
+                    camera.nearClipPlane = nearBefore;
                     foreach (var copy in frozen)
                     {
                         copy.transform.parent.GetComponent<SkinnedMeshRenderer>().enabled = true;
@@ -143,7 +149,12 @@ namespace Anseong.EditorTools
                     if (!matched && videoTime >= settings.introVideoCut)
                     {
                         intro.gameObject.SetActive(false);
-                        Render($"{folder}/match-game.png", new Vector3(100f, 30f, 632f), new Vector3(122f, 25f, 632f), 70f);
+                        var mechShadow = new List<(Renderer, UnityEngine.Rendering.ShadowCastingMode)>();
+                        foreach (var r in view.Mech.GetComponentsInChildren<Renderer>()) { mechShadow.Add((r, r.shadowCastingMode)); r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly; }
+                        Render($"{folder}/match-game.png", new Vector3(100f, 30f, 632f), new Vector3(122f, 25f, 632f), 70f, 4f);
+                        foreach (var (r, mode) in mechShadow) if (r != null) r.shadowCastingMode = mode;
+                        var motion = Object.FindAnyObjectByType<BossMotion>();
+                        Debug.Log($"{LogPrefix} INTRO_MATCH 컷 {videoTime:F3}초 보스 {session.State.gruntStep} 줄 {session.State.gruntLine} 동작 {(motion != null ? motion.Shown : "?")}");
                         intro.gameObject.SetActive(true);
                         matched = true;
                     }

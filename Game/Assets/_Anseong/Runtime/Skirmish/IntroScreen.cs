@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Video;
@@ -10,10 +11,12 @@ namespace Anseong.Skirmish
     /// 보는 사람이 겪는 차례(등장 장면의 시간. 1차 영상 64초 기준):
     /// 1. 0~1초(IntroLead): 세상이 어두워지고 게임 소리가 줄어든다.
     /// 2. 1초~: 어둠 속 정면(보스 쪽, 조금 아래)에 큰 화면(가로 introScreenDegrees)이 켜지고 영상이 나온다. 소리는 영상 소리만 난다.
-    /// 3. 영상의 마지막 컷(introVideoCut, 1차 59.875초): 이 컷은 게임 첫 자리(로봇 눈에서 앞 22의 보스, 스토리보드 15번)를 찍은 장면이다.
-    ///    그 순간 화면 속이 영상이 아니라 실제 세상(같은 자리에 서 있는 보스)이 된다. 틀은 화면과 같은 크기의 창이다.
-    /// 4. 0.7초 뒤부터 창이 가장자리를 녹이며 넓어지고, 둘레의 어둠이 걷혀 조종석과 맵이 다 보인다. 게임 소리가 돌아온다.
-    /// 5. 영상이 끝나고 1초 뒤(IntroTail) 보스전이 시작되어 보스가 움직인다(규칙은 SkirmishSession.Intro).
+    /// 3. 영상의 마지막 컷(introVideoCut, 1차 59.875초): 이 컷은 게임 첫 자리(로봇 눈에서 앞 22의 보스, 스토리보드 15번, 세로 시야 70도)를 찍은 정지 장면이다.
+    ///    그 순간부터 화면에는 영상 대신 지금 게임을 같은 구도로 그린 그림이 나온다(눈 자리에서, 세로 introVideoFov). 서 있는 보스가 살아 있다.
+    ///    영상 끝 장면에는 우리 로봇과 조종석이 없으므로 이 그림에서는 우리 로봇(HideInView, 그림자는 남긴다)과 가까운 것(NearClip 안: 조종석, 화면 표시)을 그리지 않는다.
+    /// 4. 0.5초 뒤 화면이 1.5초에 걸쳐 다가와 커진다. 다 커지면 화면의 시야가 그림의 시야와 같아져, 화면 속 보스와 맵이 뒤의 실제 세상과 정확히 겹친다.
+    /// 5. 그때 화면이 0.5초에 걸쳐 녹아 실제 세상(두 눈, 조종석과 팔)이 드러나고, 둘레의 어둠이 넓어지며 걷힌다. 게임 소리가 돌아온다.
+    /// 6. 영상이 끝나고 1초 뒤(IntroTail) 보스전이 시작되어 보스가 움직인다(규칙은 SkirmishSession.Intro).
     ///
     /// 화면과 창과 어둠은 머리를 둘러싼 공 하나의 안쪽 면에 셰이더(Anseong/IntroScreen)로 그린다. 방향만으로 정하므로 머리를 돌려도 화면은 세상에 붙어 있고,
     /// 게임이 시야를 돌리지 않는다. 깊이를 보지 않고 모든 것 위에 그린다(조종석, 팔, 화면 표시도 가린다).
@@ -23,12 +26,16 @@ namespace Anseong.Skirmish
     {
         const float Radius = 16f;          // 공의 반지름(m). 보스(22m)보다 가깝게 두어, 창 속의 보스가 창틀보다 뒤에 보이게 한다.
         const float LookHeight = 25f;      // 화면 가운데가 보는 보스의 높이(m). 스토리보드 15번 카메라가 본 높이(Tools/storyboard-shots.txt).
+        const float NearClip = 4f;         // 마지막 컷부터 화면에 그리는 그림에서 뺄 가까운 것(조종석, 화면 표시)의 거리(m). 보스의 대검은 우리 쪽으로 15m 안까지 나오므로 거리로 우리 로봇을 빼지 않는다
         const float FadeIn = 0.5f;         // 영상 화면이 켜지는 시간(초)
-        const float Hold = 0.7f;           // 컷 뒤에 창이 화면 크기 그대로인 시간
-        const float Open = 2.4f;           // 창이 넓어지는 시간
-        const float Grow = 6f;             // 창이 넓어지는 배수(탄젠트). 가로 64도 화면이면 반폭이 75도를 넘는다
-        const float ClearFrom = 1.2f;      // 넓어지기 시작하고 이만큼 뒤부터 둘레의 어둠이 걷힌다
-        const float Clear = 1.6f;          // 어둠이 걷히는 시간
+        const float Hold = 0.5f;           // 컷 뒤에 화면이 그 크기 그대로인 시간
+        const float Zoom = 1.5f;           // 화면이 다가와 그림과 세상이 겹치는 크기가 되기까지
+        const float Melt = 0.5f;           // 겹친 뒤 화면이 녹아 실제 세상이 드러나는 시간
+        const float OpenFrom = 0.2f;       // 겹치고 이만큼 뒤부터 둘레의 창이 넓어진다
+        const float Open = 1.6f;           // 창이 넓어지는 시간
+        const float Grow = 4f;             // 창이 넓어지는 배수(탄젠트)
+        const float ClearFrom = 0.7f;      // 겹치고 이만큼 뒤부터 둘레의 어둠이 걷힌다
+        const float Clear = 1.2f;          // 어둠이 걷히는 시간
         const float Leave = 0.5f;          // 등장 장면이 중간에 끝났을 때(운영자가 넘김, 다시 시작) 어둠이 걷히는 시간
         const float Sync = 0.5f;           // 영상이 등장 장면의 시간과 이만큼(초) 어긋나면 맞춘다
 
@@ -41,6 +48,12 @@ namespace Anseong.Skirmish
         AudioSource sound;
         MeshRenderer sphere;
         Material material;
+        Camera view;                // 마지막 컷부터 화면에 그릴 그림을 찍는 카메라(직접 부를 때만 그린다)
+        RenderTexture viewImage;
+        bool wantView;
+        Transform[] hideRoots;      // 마지막 컷의 그림에서 뺄 것(우리 로봇)
+        readonly List<Renderer> hiding = new List<Renderer>();
+        readonly List<UnityEngine.Rendering.ShadowCastingMode> hidingModes = new List<UnityEngine.Rendering.ShadowCastingMode>();
         bool prepared, played, running, ended, cutSeen, ducked;
         float cutAt, aspect = 9f / 16f, frameRate = 24f, leaving;
         Vector4 shownScreen, shownHole;     // 마지막으로 그린 화면과 창(중간에 끝날 때 여기서부터 걷는다)
@@ -48,8 +61,10 @@ namespace Anseong.Skirmish
 
         /// <summary>영상이 열려 있다(길이를 안다).</summary>
         public bool Ready => prepared;
-        /// <summary>마지막 컷을 지나 화면 속이 실제 세상이 되었다.</summary>
+        /// <summary>마지막 컷을 지나 화면에 지금 게임을 그리고 있다.</summary>
         public bool Opened => running && cutSeen;
+        /// <summary>이번 화면에 게임 그림이 필요하다(RenderView를 불러야 한다).</summary>
+        public bool WantsView => wantView;
 
         public static string PathOf(SkirmishSettings s) => Path.Combine(Application.streamingAssetsPath, s.introVideo);
 
@@ -82,13 +97,15 @@ namespace Anseong.Skirmish
             var root = new GameObject("Intro screen");
             var intro = root.AddComponent<IntroScreen>();
             intro.settings = s;
-            // 공 모양만 빌려 온다(충돌체는 없다).
+            // 공 모양만 빌려 온다(충돌체는 없다). 크기는 공에만 준다(아래 카메라는 크기를 받지 않게 따로 둔다).
             var primitive = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            root.AddComponent<MeshFilter>().sharedMesh = primitive.GetComponent<MeshFilter>().sharedMesh;
+            var ball = new GameObject("Sphere");
+            ball.transform.SetParent(root.transform, false);
+            ball.transform.localScale = Vector3.one * (Radius * 2f);
+            ball.AddComponent<MeshFilter>().sharedMesh = primitive.GetComponent<MeshFilter>().sharedMesh;
             Gone(primitive);
-            root.transform.localScale = Vector3.one * (Radius * 2f);
             intro.material = new Material(shader) { name = "Intro screen", hideFlags = HideFlags.DontSave };
-            intro.sphere = root.AddComponent<MeshRenderer>();
+            intro.sphere = ball.AddComponent<MeshRenderer>();
             intro.sphere.sharedMaterial = intro.material;
             intro.sphere.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             intro.sphere.receiveShadows = false;
@@ -96,6 +113,12 @@ namespace Anseong.Skirmish
             intro.sphere.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
             intro.sphere.allowOcclusionWhenDynamic = false;
             intro.sphere.enabled = false;
+            // 마지막 컷의 그림: 영상과 같은 16:9. 스스로 그리지 않고 RenderView에서만 그린다.
+            intro.viewImage = new RenderTexture(2048, 1152, 24) { name = "Intro view", antiAliasing = 2, hideFlags = HideFlags.DontSave };
+            var eye = new GameObject("Intro view");
+            eye.transform.SetParent(root.transform, false);
+            intro.view = eye.AddComponent<Camera>();
+            intro.view.enabled = false;
             return intro;
         }
 
@@ -178,9 +201,10 @@ namespace Anseong.Skirmish
             float videoTime = rolling ? (float)player.time : want;
             Texture frame = player != null && player.isPrepared && rolling ? player.texture : null;
             Draw(clock, videoTime, frame, eye);
+            if (wantView) RenderView(Camera.main, eye);
         }
 
-        /// <summary>사진 찍기: 영상 대신 그림 한 장(frame)을 그 영상 시각(videoTime)의 화면으로 놓고 그린다.</summary>
+        /// <summary>사진 찍기: 영상 대신 그림 한 장(frame)을 그 영상 시각(videoTime)의 화면으로 놓는다. 마지막 컷 뒤면(WantsView) RenderView도 부른다.</summary>
         public void Preview(SkirmishSettings s, Vector3 eye, float videoTime, Texture frame)
         {
             settings = s;
@@ -213,6 +237,7 @@ namespace Anseong.Skirmish
             float halfW = Mathf.Tan(settings.introScreenDegrees * 0.5f * Mathf.Deg2Rad), halfH = halfW * aspect;
             float dark, screenAlpha, listen;
             var hole = new Vector4(-1f, -1f, 0f, 0f);
+            wantView = false;
             if (!cutSeen)
             {
                 dark = Smooth(clock / SkirmishSettings.IntroLead);
@@ -221,17 +246,66 @@ namespace Anseong.Skirmish
             }
             else
             {
+                // 화면에는 지금 게임을 영상 끝 장면과 같은 구도로 그린 그림. 화면이 그 그림의 시야(세로 introVideoFov) 크기까지 커지면 세상과 겹친다.
                 float u = clock - cutAt;
-                float g = Smooth((u - Hold) / Open);
-                float scale = Mathf.Lerp(1f, Grow, g);
-                hole = new Vector4(halfW * scale, halfH * scale, halfW * 0.3f * g, 0f);
-                dark = 1f - Smooth((u - Hold - ClearFrom) / Clear);
-                screenAlpha = 0f;
-                listen = Smooth((u - Hold) / (Open + 0.5f));
+                float fitH = Mathf.Tan(settings.introVideoFov * 0.5f * Mathf.Deg2Rad), fitW = fitH * viewImage.width / viewImage.height;
+                float z = Smooth((u - Hold) / Zoom);
+                halfW = Mathf.Lerp(halfW, fitW, z);
+                halfH = Mathf.Lerp(halfH, fitH, z);
+                float since = u - Hold - Zoom;      // 겹친 뒤
+                screenAlpha = 1f - Smooth(since / Melt);
+                frame = viewImage;
+                wantView = screenAlpha > 0f;
+                if (since >= 0f)
+                {
+                    float g = Smooth((since - OpenFrom) / Open);
+                    float scale = Mathf.Lerp(1f, Grow, g);
+                    hole = new Vector4(fitW * scale, fitH * scale, fitW * 0.3f * g, 0f);
+                }
+                dark = 1f - Smooth((since - ClearFrom) / Clear);
+                listen = Smooth(since / (ClearFrom + Clear));
             }
             hole.w = dark;
             Apply(eye, frame, new Vector4(halfW, halfH, screenAlpha, 0f), hole);
             Listen(listen);
+        }
+
+        /// <summary>마지막 컷의 그림에서 뺄 것(우리 로봇의 뿌리들). 그 아래 그림은 그림자만 남긴다.</summary>
+        public void HideInView(params Transform[] roots) => hideRoots = roots;
+
+        /// <summary>
+        /// 마지막 컷부터 화면에 띄울 그림을 그린다: 지금 눈 자리에서 화면 가운데를 보고, 영상 끝 장면과 같은 세로 시야로.
+        /// like는 게임 카메라(하늘, 안개, 보이는 층을 그대로 따른다). 가까운 것(조종석, 우리 팔, 화면 표시)과 이 화면 자체는 그리지 않는다.
+        /// </summary>
+        public void RenderView(Camera like, Vector3 eye)
+        {
+            if (view == null || viewImage == null) return;
+            if (like != null) view.CopyFrom(like);
+            view.enabled = false;
+            view.targetTexture = viewImage;
+            view.stereoTargetEye = StereoTargetEyeMask.None;
+            view.fieldOfView = settings.introVideoFov;
+            view.aspect = (float)viewImage.width / viewImage.height;
+            view.nearClipPlane = NearClip;
+            view.farClipPlane = Mathf.Max(like != null ? like.farClipPlane : 0f, 3000f);
+            view.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(fwd, up));
+            bool shown = sphere.enabled;
+            sphere.enabled = false;
+            hiding.Clear(); hidingModes.Clear();
+            if (hideRoots != null)
+                foreach (var root in hideRoots)
+                {
+                    if (root == null) continue;
+                    foreach (var r in root.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!r.enabled || hiding.Contains(r)) continue;
+                        hiding.Add(r); hidingModes.Add(r.shadowCastingMode);
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                    }
+                }
+            view.Render();
+            for (int i = 0; i < hiding.Count; i++) if (hiding[i] != null) hiding[i].shadowCastingMode = hidingModes[i];
+            sphere.enabled = shown;
         }
 
         /// <summary>등장 장면이 아닐 때: 하던 중이었으면 남은 어둠과 화면을 걷고 영상을 멈춘다.</summary>
@@ -260,6 +334,7 @@ namespace Anseong.Skirmish
                 player.Prepare();
             }
             if (sound != null) sound.volume = 1f;
+            wantView = false;
             if (sphere != null && sphere.enabled) sphere.enabled = false;
             shownScreen = shownHole = Vector4.zero;
             Listen(1f);
@@ -300,6 +375,7 @@ namespace Anseong.Skirmish
         void OnDestroy()
         {
             if (material != null) Gone(material);
+            if (viewImage != null) { viewImage.Release(); Gone(viewImage); }
         }
     }
 }

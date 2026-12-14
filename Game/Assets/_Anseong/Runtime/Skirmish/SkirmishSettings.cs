@@ -223,8 +223,10 @@ namespace Anseong.Skirmish
         public string introVideo = "intro.mp4";
         [Min(0f), Tooltip("영상의 마지막 컷이 시작되는 시각(초). 이 컷은 게임 첫 자리(로봇 눈에서 앞 22의 보스)를 찍은 장면이라, 이 순간 화면 속을 실제 세상으로 바꾼다. 1차 영상(64초)은 59.875.")]
         public float introVideoCut = 59.875f;
-        [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도). 마지막 컷에서 열리는 창도 처음에는 이 크기다.")]
+        [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도).")]
         public float introScreenDegrees = 64f;
+        [Range(30f, 100f), Tooltip("영상의 마지막 컷을 찍은 카메라의 세로 시야(도). 스토리보드 15번은 70. 마지막 컷부터 화면에 같은 구도로 실제 세상을 그리고, 화면이 이 크기까지 커지면 세상과 겹친다.")]
+        public float introVideoFov = 70f;
         /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
         [System.NonSerialized] public float introVideoSeconds;
         /// <summary>등장 영상 앞에 세상이 어두워지는 시간과, 영상이 끝난 뒤 보스가 움직이기까지 기다리는 시간(초).</summary>

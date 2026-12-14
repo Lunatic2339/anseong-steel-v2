@@ -350,6 +350,8 @@ namespace Anseong.Skirmish
                                 if (!ShellEvent(grunt, st.gruntIndex, e)) OnGruntEvent(e);
                         }
                         CopyGrunt();
+                        // 영상을 보는 동안은 다음 패턴을 보이지 않는다: 보스가 패턴의 시작 자세(숙인 자세) 대신 서 있기 동작(GS_idle_1, 영상 끝 장면을 찍은 동작)을 한다.
+                        st.gruntLine = BossLine.None; st.gruntBeat = 0;
                         if (st.stageTimer >= s.IntroVideoTotal) Stage(SceneStage.Fight);
                     }
                     else if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)

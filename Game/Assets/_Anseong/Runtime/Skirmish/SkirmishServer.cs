@@ -92,6 +92,8 @@ namespace Anseong.Skirmish
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
             // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
             intro = IntroScreen.Begin(settings);
+            // 영상 끝 장면에 이어지는 그림에는 우리 로봇이 없다.
+            if (intro != null && view != null) intro.HideInView(view.Mech, FindAnyObjectByType<SkirmishMechArms>()?.transform);
         }
 
         /// <summary>
