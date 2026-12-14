@@ -45,7 +45,8 @@ namespace Anseong.Skirmish
 
         [Header("자세(헤드셋 없이 볼 때). 어깨 기준, 팔 길이 배수. X = 몸 안쪽(+), Y = 위, Z = 앞")]
         [SerializeField] Vector3 readyPose = new Vector3(0.05f, -0.35f, 0.6f);
-        [SerializeField, Tooltip("왼팔: 왼쪽에서 오는 공격을 막는 자리.")] Vector3 guardLeftPose = new Vector3(-0.1f, 0.15f, 0.75f);
+        [SerializeField, Tooltip("왼팔: 왼쪽에서 오는 공격을 막는 자리.")] Vector3 guardLeftPose = UprightLeftPose;
+        static readonly Vector3 UprightLeftPose = new Vector3(-0.1f, -0.12f, 0.75f);
         [SerializeField, Tooltip("왼팔: 오른쪽에서 오는 공격을 막는 자리.")] Vector3 guardRightPose = new Vector3(0.55f, 0.1f, 0.65f);
         [SerializeField, Tooltip("오른팔: 주먹을 뻗은 자리.")] Vector3 punchPose = new Vector3(0.2f, 0.05f, 0.97f);
         [SerializeField, Min(0.1f), Tooltip("자세가 바뀌는 빠르기(팔 길이/초).")] float poseSpeed = 5f;
@@ -321,6 +322,8 @@ namespace Anseong.Skirmish
         void Prepare()
         {
             if (left.solver != null || body == null) return;
+            // 기존 장면도 왼쪽 가로 베기를 가슴 높이에서 받는다. 별도로 지정한 자세와 추적 중인 손은 그대로 쓴다.
+            if (guardLeftPose == new Vector3(-0.1f, 0.15f, 0.75f)) guardLeftPose = UprightLeftPose;
             Prepare(left, PilotSide.Left);
             Prepare(right, PilotSide.Right);
             if (shield == null) return;
@@ -390,8 +393,42 @@ namespace Anseong.Skirmish
             }
             Solve(left, -1f, handsTracked ? leftHandLocal : default,
                 guarding ? (guardSide == PilotSide.Left ? guardLeftPose : guardRightPose) : readyPose, dt, snap);
+            RollShield(dt, snap);
             if (snap || !right.started || Time.time >= holdRightUntil)
                 Solve(right, 1f, handsTracked ? rightHandLocal : default, punching ? punchPose : readyPose, dt, snap);
+        }
+
+        float guardRoll;
+
+        // 방패의 얇은 축은 로컬 Y, 바깥 면은 -Y. 팔꿈치와 손의 위치는 그대로 두고 둘을 잇는 축으로만 돌린다.
+        // 장착 각도가 직각에서 조금 벗어나 있어 전완 방향으로 남는 성분까지 포함해 수직을 맞춘다.
+        float UprightRoll(Vector3 axis, Vector3 normal)
+        {
+            var side = Vector3.Cross(axis, Vector3.up);
+            float horizontal = side.magnitude;
+            // 전완 자체가 수직이면 어느 쪽으로 돌려도 방패는 서 있다. 이전 각도를 유지해 뒤집힘을 막는다.
+            if (horizontal < 0.08f) return guardRoll;
+            side /= horizontal;
+            var up = Vector3.Cross(side, axis);
+            float along = Vector3.Dot(axis, normal);
+            var radial = normal - axis * along;
+            float radius = radial.magnitude;
+            if (radius < 0.001f) return 0f;
+            float height = Mathf.Clamp(-along * axis.y / horizontal, -radius, radius);
+            var target = side * Mathf.Sqrt(Mathf.Max(0f, radius * radius - height * height)) + up * height;
+            return Mathf.Clamp(Vector3.SignedAngle(radial, target, axis), -115f, 115f);
+        }
+
+        void RollShield(float dt, bool snap)
+        {
+            if (left.solver == null || shieldRenderer == null || !shieldRenderer.transform.IsChildOf(left.fore)) return;
+            if (!guarding && guardRoll == 0f) return;
+            var axis = (left.hand.position - left.fore.position).normalized;
+            float target = guarding && shieldOpen && !shieldBroken && IntroLower <= 0f
+                ? UprightRoll(axis, -shieldRenderer.transform.up) : 0f;
+            guardRoll = snap ? target : Mathf.MoveTowards(guardRoll, target, 600f * Mathf.Max(0f, dt));
+            if (Mathf.Abs(guardRoll) > 0.001f)
+                left.fore.rotation = Quaternion.AngleAxis(guardRoll, axis) * left.fore.rotation;
         }
 
         void Solve(Arm arm, float sideSign, Vector3 handLocal, Vector3 pose, float dt, bool snap)

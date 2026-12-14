@@ -2194,6 +2194,32 @@ namespace Anseong.EditorTools
                         }
                         var tries = new[] { GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Kick, GruntAttack.LowCut, GruntAttack.Backhand, GruntAttack.Slide,
                             GruntAttack.TurnCut, GruntAttack.Sweep, GruntAttack.BigSlam, GruntAttack.JumpSlam, GruntAttack.Thrust, GruntAttack.Rush };
+                        // BOSS_STRIP=contacts BOSS_SHIELD_REVIEW=1이면 막을 때 판의 각도와 실제 닿은 부위를 비교하고 옆에서 찍는다.
+                        bool guardReview = System.Environment.GetEnvironmentVariable("BOSS_SHIELD_REVIEW") == "1";
+                        if (guardReview) tries = new[] { GruntAttack.Swing, GruntAttack.Slide, GruntAttack.LowCut, GruntAttack.Backhand, GruntAttack.TurnCut, GruntAttack.Slam, GruntAttack.Sweep };
+                        var plate = guardReview && mechArms != null ? mechArms.GetComponentsInChildren<MeshRenderer>().FirstOrDefault(r => r.name == "Shield_Common_Center") : null;
+                        if (plate != null && System.Environment.GetEnvironmentVariable("BOSS_SHIELD_ROLL") == "1")
+                        {
+                            // 자동 조작의 대기→막기→대기. 실제 LateUpdate와 같은 방식으로 팔만 움직인다.
+                            Special(GruntAttack.Swing);
+                            surveyMode = "맞기";
+                            Until(st => st.gruntIndex >= 0 && st.gruntStep == GruntStep.Idle, "방패 회전");
+                            surveyMode = null;
+                            Pilot(false);
+                            Hud(SkirmishSeat.Mech, true);
+                            var target = session.State.mech + facing * new Vector3(-5f, 24f, 5f);
+                            var eye = target + facing * new Vector3(-28f, 1f, 14f);
+                            Look(eye, target);
+                            mechArms.SetPose(false, Anseong.Pilot.PilotSide.Left, false);
+                            mechArms.Apply(0f, true);
+                            for (int i = 0; i < 80; i++)
+                            {
+                                mechArms.SetPose(i >= 12 && i < 54, Anseong.Pilot.PilotSide.Left, false);
+                                mechArms.Apply(0.02f, false);
+                                Shot($"strips/contacts/roll-{i:000}", eye, target, 46f);
+                            }
+                            return;
+                        }
                         foreach (var a in tries)
                             foreach (var mode in new[] { "막기", "쳐내기", "맞기" })
                             {
@@ -2233,7 +2259,7 @@ namespace Anseong.EditorTools
                                         {
                                             var c = kick ? bossMotion.LegHitContact : bossMotion.BladeHitContact;
                                             first = $"{c.part.name}({c.part.kind}) {stepBefore} {st.gruntImpactIn:0.00}s 깊이 {c.depth:0.0}";
-                                            if (!kick && bossMotion.SwordRenderer != null)
+                                            if (!guardReview && !kick && bossMotion.SwordRenderer != null)
                                             {
                                                 gapAt = c.point; gaps.Clear();
                                                 float g = MeshGap.Distance(MeshGap.Triangles(new[] { bossMotion.SwordRenderer }, gapAt, 5f), MeshGap.Triangles(robotRenderers, gapAt, 5f));
@@ -2255,6 +2281,17 @@ namespace Anseong.EditorTools
                                         if (gapLeft > 0) gapRow = rows.Count - 1;
                                         gapText = "";
                                         verdicts++; first = null;
+                                        if (plate != null && verdicts == 1 && mode == "막기")
+                                        {
+                                            var target = st.mech + facing * new Vector3(-4f, 23f, 7f);
+                                            var eye = target + facing * new Vector3(-39f, 5f, 20f);
+                                            Pilot(false);
+                                            Look(eye, target);
+                                            Hud(SkirmishSeat.Mech, true);
+                                            Shot($"strips/contacts/{a}-guard", eye, target, 50f);
+                                            var normal = plate.transform.up;
+                                            rows.Add($"판 {a} 지면과 이루는 각도 {Mathf.Acos(Mathf.Clamp01(Mathf.Abs(normal.y))) * Mathf.Rad2Deg:F1}°");
+                                        }
                                         if (shoot)
                                         {
                                             foreach (var hb in Object.FindObjectsByType<HitBody>(FindObjectsSortMode.None)) hb.ShowBoxes = true;

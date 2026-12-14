@@ -13,6 +13,47 @@ namespace Anseong.Tests
         const float Dt = 0.02f;
         static readonly Vector3 Robot = new Vector3(0f, 0f, 65f);
 
+        [TestCase(PilotSide.Left)]
+        [TestCase(PilotSide.Right)]
+        public void 막을_때_전완만_돌려_방패를_세우고_손위치를_유지한다(PilotSide side)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/RobotDelivery_v066/Prefabs/Robot_v066_Shield_35m.prefab");
+            if (prefab == null) Assert.Ignore("방패 로봇이 없는 프로젝트");
+            var robot = Object.Instantiate(prefab);
+            try
+            {
+                var all = robot.GetComponentsInChildren<Transform>(true);
+                Transform Bone(string name) => all.First(t => t.name == "mixamorig:Left" + name);
+                var plate = all.First(t => t.name == "Shield_Common_Center");
+                var shield = robot.GetComponentsInChildren<MonoBehaviour>(true).First(c => c != null && c.GetType().Name == "ShieldController");
+                var left = new SkirmishMechArms.Arm { upper = Bone("Arm"), fore = Bone("ForeArm"), hand = Bone("Hand") };
+                left.fistForwardLocal = left.hand.InverseTransformDirection((left.hand.position - left.fore.position).normalized);
+                left.fistBackLocal = left.hand.InverseTransformDirection(-plate.up);
+                var arms = robot.AddComponent<SkirmishMechArms>();
+                arms.Bind(robot.transform, left, new SkirmishMechArms.Arm(), shield);
+                arms.SetShield(true, false);
+                arms.SetHands(Vector3.zero, Quaternion.identity,
+                    new Vector3(side == PilotSide.Left ? -0.24f : 0.15f, -0.22f, 0.39f), Vector3.zero);
+                arms.Apply(0f, true);
+                var elbow = left.fore.position;
+                var hand = left.hand.position;
+                var start = left.fore.rotation;
+                var grip = left.hand.localRotation;
+                arms.SetPose(true, side, false);
+                arms.Apply(Dt, false);
+                Assert.That(Quaternion.Angle(start, left.fore.rotation), Is.InRange(0.01f, 13f));
+                for (int i = 0; i < 20; i++) arms.Apply(Dt, false);
+                Assert.Less(Mathf.Abs(plate.up.y), 0.01f);
+                Assert.Less(Vector3.Distance(elbow, left.fore.position), 0.001f);
+                Assert.Less(Vector3.Distance(hand, left.hand.position), 0.001f);
+                Assert.Less(Quaternion.Angle(grip, left.hand.localRotation), 0.1f);
+                arms.SetPose(false, side, false);
+                for (int i = 0; i < 20; i++) arms.Apply(Dt, false);
+                Assert.Less(Quaternion.Angle(start, left.fore.rotation), 0.1f);
+            }
+            finally { Object.DestroyImmediate(robot); }
+        }
+
         /// <summary>막기에 성공해 튕겨난 적(가드를 굳히지 않는 설정).</summary>
         static GruntDuel Staggered(GruntSpec spec = null, GruntSettings settings = null)
         {
