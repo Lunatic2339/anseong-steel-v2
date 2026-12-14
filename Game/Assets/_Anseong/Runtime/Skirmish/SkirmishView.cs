@@ -100,6 +100,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("보스의 온몸 동작(받은 동작 파일). 있으면 몸을 통째로 기울이는 임시 표현을 쓰지 않는다.")] BossMotion bossMotion;
         /// <summary>보스의 온몸 동작. 교전 규칙이 여기서 보스 공격의 닿음을 가져간다.</summary>
         public BossMotion BossMotion => bossMotion;
+        IntroBossPose introPose;
         [SerializeField, Tooltip("P2의 스캔이 끝났을 때 보스의 약점 자리에 뜨는 표시.")] Transform weakMarker;
         public void BindWeakMarker(Transform marker) => weakMarker = marker;
 
@@ -173,8 +174,11 @@ namespace Anseong.Skirmish
                 var guard = st.guarding && st.guardDirection.sqrMagnitude > 0f ? st.guardDirection + Vector3.up * 0.2f : new Vector3(0f, -0.6f, 0.8f);
                 mechLeftArm.rotation = Quaternion.LookRotation(guard);
             }
+            bool inMovie = st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
+            float remaining = s.IntroVideoTotal - st.stageTimer;
             if (mechArms != null)
             {
+                mechArms.IntroLower = inMovie ? Mathf.SmoothStep(0f, 1f, remaining / 1.05f) : 0f;
                 mechArms.SetPose(st.guarding, st.guardSide, now < punchUntil);
                 mechArms.SetShield(st.shieldOpen, st.shieldBroken);
                 mechArms.SetSword(!st.swordBroken);
@@ -303,6 +307,14 @@ namespace Anseong.Skirmish
                 // 칼끼리 맞대기: 보스가 로봇의 검이 어디 있는지 본다.
                 if (mechArms != null) bossMotion.SetPlayer(mechArms);
                 bossMotion.Show(st, s, Application.isPlaying ? Time.deltaTime : 0.02f);
+                bool inMovie = st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
+                float remaining = s.IntroVideoTotal - st.stageTimer;
+                if (inMovie && introPose == null)
+                {
+                    introPose = bossMotion.gameObject.AddComponent<IntroBossPose>();
+                    introPose.Bind(bossMotion);
+                }
+                if (introPose != null) introPose.Set(s.mechYaw, inMovie ? Mathf.SmoothStep(0f, 1f, remaining / 1.15f) : 0f);
             }
             if (bossPuppet != null)
             {

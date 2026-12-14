@@ -25,7 +25,7 @@ namespace Anseong.EditorTools
                 float Env(string name, float fallback) =>
                     float.TryParse(System.Environment.GetEnvironmentVariable(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
                 string framesDir = System.Environment.GetEnvironmentVariable("INTRO_FRAMES");
-                float from = Env("INTRO_FROM", 56f), length = Env("INTRO_LENGTH", 63.875f), fps = 24f, after = Env("INTRO_AFTER", 2.5f);
+                float from = Env("INTRO_FROM", 56f), length = Env("INTRO_LENGTH", 1393f / 24f), fps = 24f, after = Env("INTRO_AFTER", 2.5f);
                 string stillPath = System.Environment.GetEnvironmentVariable("INTRO_STILL");
                 float stillTime = Env("INTRO_STILL_TIME", 30f);
 
@@ -38,11 +38,11 @@ namespace Anseong.EditorTools
                 var session = new SkirmishSession(settings) { Solo = true };
                 session.SetReady(true, true);
                 var facing = Quaternion.Euler(0f, settings.mechYaw, 0f);
-                const string folder = "Logs/IntroCapture";
+                string folder = System.Environment.GetEnvironmentVariable("INTRO_OUTPUT") == null
+                    ? "Logs/IntroCapture" : "Logs/Match58/" + Path.GetFileName(System.Environment.GetEnvironmentVariable("INTRO_OUTPUT"));
                 string frameFolder = $"{folder}/frames";
-                if (Directory.Exists(frameFolder)) Directory.Delete(frameFolder, true);
                 Directory.CreateDirectory(frameFolder);
-                const int W = 1920, H = 1080;
+                const int W = 1280, H = 720;
                 var target = new RenderTexture(W, H, 24) { antiAliasing = 4 };
                 var image = new Texture2D(W, H, TextureFormat.RGB24, false);
                 camera.targetTexture = target;
@@ -52,7 +52,8 @@ namespace Anseong.EditorTools
                 var skins = Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
                 var intro = IntroScreen.BuildForPreview(settings);
                 if (intro == null) throw new System.Exception("화면 셰이더를 찾지 못함");
-                intro.HideInView(view.Mech, mechArms != null ? mechArms.transform : null);
+                bool matched = false;
+                intro.BindCockpit(localInput.CockpitRoot);
 
                 var aim = Vector3.forward;
                 void Tick()
@@ -88,8 +89,19 @@ namespace Anseong.EditorTools
                         skin.enabled = false;
                         frozen.Add(copy);
                     }
-                    // 마지막 컷 뒤에는 화면에 띄울 게임 그림을 먼저 그린다(굳힌 자세로).
-                    if (intro.isActiveAndEnabled && intro.WantsView) intro.RenderView(camera, Eye());
+                    // 실제 게임 카메라에서 영상과 검은 여백을 뺀 순수 3D 결과를 따로 남긴다.
+                    if (!matched && intro.Opened)
+                    {
+                        intro.Detach();
+                        camera.fieldOfView = settings.introVideoFov;
+                        camera.Render();
+                        RenderTexture.active = target;
+                        image.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                        image.Apply();
+                        File.WriteAllBytes($"{folder}/match-game.png", image.EncodeToPNG());
+                        camera.fieldOfView = fov;
+                        intro.Preview(settings, Eye(), settings.introVideoCut, null, camera);
+                    }
                     float nearBefore = camera.nearClipPlane;
                     if (near > 0f) camera.nearClipPlane = near;
                     camera.Render();
@@ -118,16 +130,15 @@ namespace Anseong.EditorTools
                 for (int i = 0; i < 4 && session.State.stage != SceneStage.Entrance; i++) session.SkipStage();
                 if (session.State.stage != SceneStage.Entrance) throw new System.Exception($"등장 장면에 닿지 못함: {session.State.stage}");
 
-                // 헤드셋처럼 넓게(가로 110도). 화면 가운데(보스 쪽)를 본다.
-                const float Wide = 77.5f;
-                var screenAt = settings.grunts[0].start + Vector3.up * 25f;
+                // 원본 영상 바깥까지 보이도록 넓게 찍고 비교용 한 장만 촬영 화각으로 남긴다.
+                float Wide = Env("INTRO_WIDE", 100f);
                 var still = Load(stillPath);
                 float lead = SkirmishSettings.IntroLead;
                 if (still != null)
                 {
                     while (session.State.stageTimer < lead + stillTime && session.State.stage == SceneStage.Entrance) Tick();
-                    intro.Preview(settings, Eye(), stillTime, still);
-                    Render($"{folder}/still.png", Eye(), screenAt, Wide);
+                    intro.Preview(settings, Eye(), stillTime, still, camera);
+                    Render($"{folder}/still.png", Eye(), Eye() + settings.IntroDirection * 1000f, Wide);
                 }
                 // 게임처럼 화면 표시도 매 틱 돌린다(등장 장면 첫머리의 자막이 제때 사라지게).
                 while (session.State.stageTimer < lead + from && session.State.stage == SceneStage.Entrance)
@@ -141,7 +152,7 @@ namespace Anseong.EditorTools
                 int count = Mathf.CeilToInt((end - from) * fps);
                 Texture2D frameTex = null;
                 int loaded = -1, written = 0;
-                bool fightLogged = false, matched = false;
+                bool fightLogged = false;
                 for (int k = 0; k < count; k++)
                 {
                     float videoTime = from + k / fps;
@@ -158,30 +169,42 @@ namespace Anseong.EditorTools
                         var next = Load($"{framesDir}/f_{index:0000}.png");
                         if (next != null) { if (frameTex != null) Object.DestroyImmediate(frameTex); frameTex = next; loaded = index; }
                     }
-                    if (session.State.stage == SceneStage.Entrance) intro.Preview(settings, Eye(), videoTime, videoTime < length ? frameTex : null);
+                    if (session.State.stage == SceneStage.Entrance) intro.Preview(settings, Eye(), videoTime, videoTime < length ? frameTex : null, camera);
                     else intro.gameObject.SetActive(false);
-                    Render($"{frameFolder}/f_{k + 1:0000}.png", Eye(), screenAt, Wide);
+                    Render($"{frameFolder}/f_{k + 1:0000}.png", Eye(), Eye() + settings.IntroDirection * 1000f, Wide);
                     written++;
                     // 넘기는 순간: 화면에 띄운 게임 그림을 남긴다.
-                    if (!matched && intro.WantsView)
+                    if (!matched && intro.Opened)
                     {
-                        var shot = intro.ViewImage;
-                        var grab = new Texture2D(shot.width, shot.height, TextureFormat.RGB24, false);
-                        RenderTexture.active = shot;
-                        grab.ReadPixels(new Rect(0, 0, shot.width, shot.height), 0, 0);
-                        grab.Apply();
-                        File.WriteAllBytes($"{folder}/match-game.png", grab.EncodeToPNG());
-                        Object.DestroyImmediate(grab);
                         var motion = Object.FindAnyObjectByType<BossMotion>();
+                        var rig = motion != null ? motion.GetComponentInChildren<Animator>() : null;
+                        if (rig != null && rig.isHuman)
+                        {
+                            var inverse = Quaternion.Inverse(facing);
+                            Vector3 Relative(Vector3 p) => inverse * (p - session.State.gruntPosition);
+                            for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                            {
+                                if (i >= (int)HumanBodyBones.LeftThumbProximal && i <= (int)HumanBodyBones.RightLittleDistal) continue;
+                                var bone = rig.GetBoneTransform((HumanBodyBones)i);
+                                if (!bone) continue;
+                                Debug.Log($"CUT58 {(HumanBodyBones)i} {Relative(bone.position):F3} rot {(inverse * bone.rotation):F4} screen {camera.WorldToViewportPoint(bone.position):F4}");
+                            }
+                            motion.BladeNow(out var hilt, out var tip);
+                            Debug.Log($"CUT58 eye {Relative(Eye())} sword {Relative(hilt)} -> {Relative(tip)}");
+                        }
                         Debug.Log($"{LogPrefix} INTRO_MATCH 넘김 {videoTime:F3}초 보스 {session.State.gruntStep} 보이는 거리 {Vector3.Distance(session.State.gruntPosition, session.State.mech):F1} 동작 {(motion != null ? motion.Shown : "?")}");
                         matched = true;
                     }
                 }
-                intro.gameObject.SetActive(false);
+                intro.Close();
+                Object.DestroyImmediate(intro.gameObject);
                 Debug.Log($"{LogPrefix} INTRO_FRAMES {written}장 영상 {from:F2}초부터, 보스 {session.State.gruntStep} 단계 {session.State.stage}");
 
                 RenderTexture.active = null;
                 camera.targetTexture = null;
+                target.Release();
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(image);
                 Debug.Log($"{LogPrefix} INTRO_CAPTURE_OK {folder}");
                 EditorApplication.Exit(0);
             }

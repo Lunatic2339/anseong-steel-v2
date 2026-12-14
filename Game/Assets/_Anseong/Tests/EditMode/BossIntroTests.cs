@@ -14,6 +14,61 @@ namespace Anseong.Tests
     {
         const float Dt = 0.02f;
 
+        [Test]
+        public void 영상_마지막_장의_크기는_창이_열릴_때_고정되고_여백은_완전히_걷힌다()
+        {
+            var s = new SkirmishSettings { introVideoSeconds = 1393f / 24f };
+            Assert.AreEqual(58f, s.IntroHandoff - SkirmishSettings.IntroLead, 0.0001f);
+            const float aspect = 9f / 16f;
+            float fit = Mathf.Tan(s.introVideoFov * Mathf.Deg2Rad * 0.5f);
+            IntroScreen.Aperture(s, aspect, 0f, out var first, out var hole);
+            IntroScreen.Aperture(s, aspect, 0.35f, out var held, out _);
+            Assert.AreEqual(first, held);
+            Assert.AreEqual(1f, first.z);
+            Assert.AreEqual(1f, hole.w);
+            float prev = 0f;
+            for (int i = 0; i <= 200; i++)
+            {
+                IntroScreen.Aperture(s, aspect, i / 50f, out var screen, out hole);
+                Assert.GreaterOrEqual(hole.y, prev);
+                Assert.GreaterOrEqual(hole.y + 0.0001f, screen.y);
+                Assert.AreEqual(screen.x * aspect, screen.y, 0.0001f);
+                if (screen.z < 1f) Assert.AreEqual(fit, screen.y, 0.0001f);
+                prev = hole.y;
+            }
+            Assert.Greater(hole.y, fit * 2f);
+            Assert.AreEqual(0f, hole.w, 0.0001f);
+            IntroScreen.Aperture(s, aspect, SkirmishSettings.IntroOpen, out var end, out _);
+            Assert.AreEqual(0f, end.z);
+        }
+
+        [Test]
+        public void 영상_재생_중_스틱과_대시를_눌러도_시작_구도가_흐트러지지_않는다()
+        {
+            var settings = SkirmishSettings.BossAct1OnMap();
+            settings.intro = true;
+            settings.introVideoSeconds = 1393f / 24f;
+            var s = new SkirmishSession(settings) { Solo = true };
+            s.SetReady(true, true);
+            s.Tick(Dt);
+            for (int i = 0; i < 4 && s.State.stage != SceneStage.Entrance; i++) s.SkipStage();
+            for (int i = 0; i < 3100; i++)
+            {
+                s.SetMech(new MechInput { move = Vector3.right, dash = i % 2 == 0 });
+                s.Tick(Dt);
+                if (s.State.stageTimer < SkirmishSettings.IntroLead + Dt) continue;
+                Assert.AreEqual(SceneStage.Entrance, s.State.stage);
+                Assert.AreEqual(settings.IntroSeat, s.State.mech);
+                Assert.AreEqual(0f, s.State.dashCool);
+                Assert.AreEqual(SkirmishSettings.IntroBossDistance, Vector3.Distance(s.State.mech, s.State.gruntPosition), 0.01f);
+            }
+            Run(s, 1.6f, null, false);
+            Assert.AreEqual(SceneStage.Fight, s.State.stage);
+            s.SetMech(new MechInput { move = Vector3.right });
+            s.Tick(Dt);
+            Assert.Greater(Vector3.Distance(s.State.mech, settings.IntroSeat), 0f);
+        }
+
         /// <param name="two">헬기와 P2가 있는 판.</param>
         static SkirmishSession Start(bool two = false)
         {

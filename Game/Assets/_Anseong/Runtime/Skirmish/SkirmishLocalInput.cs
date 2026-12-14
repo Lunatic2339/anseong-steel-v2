@@ -225,6 +225,7 @@ namespace Anseong.Skirmish
             list.AddCheck(Hud, "sk.cockpitView", "조종석 틀이 적과 앞을 가리지 않는다");
         }
 
+        public Transform CockpitRoot => cockpit;
         public void BindCockpit(Transform cockpitRoot, Renderer[] hidden)
         {
             cockpit = cockpitRoot; hideForPilot = hidden ?? new Renderer[0];

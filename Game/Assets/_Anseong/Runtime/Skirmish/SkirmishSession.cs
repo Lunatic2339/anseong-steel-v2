@@ -336,8 +336,7 @@ namespace Anseong.Skirmish
                         if (grunt == null)
                         {
                             var wave = s.grunts[0];
-                            var toward = SkirmishMath.Flat(wave.start - home);
-                            var at = toward.sqrMagnitude > 0.01f ? home + toward.normalized * SkirmishSettings.IntroBossDistance : wave.start;
+                            var at = s.IntroSeat + Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward * SkirmishSettings.IntroBossDistance;
                             at.y = wave.start.y;
                             grunt = new GruntDuel(at, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
                             st.gruntIndex = 0;
@@ -427,6 +426,23 @@ namespace Anseong.Skirmish
         void MoveMech(float dt)
         {
             var st = State; var s = Settings;
+            // 영상 속에서 걸음·대시가 누적되면 창이 열릴 때 보스가 옆으로 밀린다.
+            // 화면이 완전히 가려진 뒤에만 출발 위치를 잡는다. 머리 추적에는 관여하지 않는다.
+            if (st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f)
+            {
+                dashLeft = dashCool = st.dashCool = 0f;
+                dashWas = mech.dash;
+                mechVelocity = Vector3.zero;
+                stepTime = -1f;
+                if (st.stageTimer >= SkirmishSettings.IntroLead)
+                {
+                    st.mechTurn = 0f;
+                    turning = st.guarding = false;
+                    st.sideStep = 0f;
+                    st.mech = home = s.IntroSeat;
+                }
+                return;
+            }
             var move = new Vector3(mech.move.x, 0f, mech.move.z);
             // 뒤로 빠지기: 버튼을 누르는 순간 한 번. 스틱을 밀고 있으면 그쪽으로, 아니면 보스에게서 멀어지는 쪽(보스가 없으면 로봇의 뒤)으로.
             dashCool = Mathf.Max(0f, dashCool - dt);

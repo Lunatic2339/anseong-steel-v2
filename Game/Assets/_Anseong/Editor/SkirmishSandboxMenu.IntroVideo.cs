@@ -19,7 +19,9 @@ namespace Anseong.EditorTools
                 System.Globalization.CultureInfo.InvariantCulture, out var c) ? c : new Anseong.Skirmish.SkirmishSettings().introVideoCut;
             string path = Path.Combine(Application.streamingAssetsPath, new Anseong.Skirmish.SkirmishSettings().introVideo);
             if (!File.Exists(path)) { Debug.LogError($"{LogPrefix} INTRO_VIDEO 파일 없음 {path}"); EditorApplication.Exit(1); return; }
-            Directory.CreateDirectory("Logs/IntroCapture");
+            string folder = System.Environment.GetEnvironmentVariable("INTRO_OUTPUT") == null
+                ? "Logs/IntroCapture" : "Logs/Match58/" + Path.GetFileName(System.Environment.GetEnvironmentVariable("INTRO_OUTPUT"));
+            Directory.CreateDirectory(folder);
             var go = new GameObject("Intro video check");
             var player = go.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
@@ -42,7 +44,7 @@ namespace Anseong.EditorTools
                 image.Apply();
                 RenderTexture.active = null;
                 RenderTexture.ReleaseTemporary(rt);
-                File.WriteAllBytes($"Logs/IntroCapture/{name}.png", image.EncodeToPNG());
+                File.WriteAllBytes($"{folder}/{name}.png", image.EncodeToPNG());
                 Object.DestroyImmediate(image);
             }
             player.errorReceived += (p, message) => { Debug.LogError($"{LogPrefix} INTRO_VIDEO 오류 {message}"); EditorApplication.Exit(1); };
@@ -68,6 +70,8 @@ namespace Anseong.EditorTools
             };
             EditorApplication.update += () =>
             {
+                // 배치 편집기는 가만히 두면 플레이어 루프가 돌지 않아 영상 준비가 끝나지 않을 수 있다.
+                EditorApplication.QueuePlayerLoopUpdate();
                 if (EditorApplication.timeSinceStartup - started > 60.0)
                 {
                     Debug.LogWarning($"{LogPrefix} INTRO_VIDEO 60초 안에 장면을 받지 못함(창 없는 Unity에서는 영상이 돌지 않을 수 있다). 준비됨 {player.isPrepared}, 재생 {player.isPlaying}, 장 {player.frame}");

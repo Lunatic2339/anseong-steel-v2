@@ -92,6 +92,7 @@ namespace Anseong.Skirmish
 
         /// <summary>이 PC의 사람이 P1으로 직접 조종하는지. 아니면 차폐판 버튼을 받지 않고 펴 둔다.</summary>
         public void SetLocalPilot(bool value) => localPilot = value;
+        public float IntroLower { get; set; }
 
         bool pilotView;
         /// <summary>
@@ -412,6 +413,8 @@ namespace Anseong.Skirmish
                 var goal = new Vector3(-sideSign * pose.x, pose.y, pose.z) * length;
                 target = arm.started && !snap ? Vector3.MoveTowards(arm.local, goal, poseSpeed * length * dt) : goal;
             }
+            if (IntroLower > 0f)
+                target = Vector3.Lerp(target, new Vector3(sideSign * 0.35f, -0.9f, 0.12f) * length, IntroLower);
             if (snap || !arm.started) arm.solver.Reset();
             arm.local = target;
             arm.started = true;

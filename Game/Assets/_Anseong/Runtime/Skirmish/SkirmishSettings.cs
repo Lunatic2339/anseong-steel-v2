@@ -221,18 +221,24 @@ namespace Anseong.Skirmish
         [Tooltip("등장 영상(윤주, 2026-12-14). StreamingAssets 안의 파일 이름. 있으면 등장 장면에서 보스가 걸어오는 대신, 어두운 곳의 큰 화면으로 영상을 보고 " +
                  "영상의 마지막 컷에서 화면 속이 실제 세상이 되어 넓어진다(IntroScreen). 보스는 그동안 보스전 자리에 서 있다. 비우거나 파일이 없으면 걸어오는 등장.")]
         public string introVideo = "intro.mp4";
-        [Min(0f), Tooltip("영상에서 게임으로 넘기는 시각(초). 이 뒤의 영상은 보여 주지 않는다(소리만 잠깐 줄여 끝낸다). 1차 영상(64초)은 58초: 조종석 창틀 너머로 보스가 걸어오는 장면(2026-12-14 선우).")]
+        [Min(0f), Tooltip("화면과 소리를 멈추는 시각(초). 58초에서 intro.58.png를 고정하고 조종석을 연다.")]
         public float introVideoCut = 58f;
         [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도).")]
         public float introScreenDegrees = 64f;
-        [Range(30f, 100f), Tooltip("넘기는 장면의 세로 시야(도). 1차 영상의 조종석 장면은 조종석 확인 사진처럼 가로 약 110도(세로 77.5). 넘길 때 화면에 같은 구도로 지금 게임을 그리고, 화면이 이 크기까지 커지면 세상과 겹친다.")]
-        public float introVideoFov = 77.5f;
+        [Range(30f, 100f), Tooltip("영상 속 앞유리와 실제 조종석의 크기가 겹치는 세로 화각(도). 헤드셋의 투영은 바꾸지 않는다.")]
+        public float introVideoFov = 76.1f;
         /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
         [System.NonSerialized] public float introVideoSeconds;
         /// <summary>등장 영상 앞에 세상이 어두워지는 시간, 넘긴 뒤 화면이 세상으로 열리기까지, 열린 뒤 보스전까지 기다리는 시간(초).</summary>
         public const float IntroLead = 1f, IntroOpen = 4f, IntroTail = 0.5f;
         /// <summary>영상으로 하는 등장에서 보스가 서 있는 거리(m). 1차 영상 58초 장면의 보스 크기에서 잰 값. 보스전이 시작되면 보스전 자리(22)까지 달려든다.</summary>
         public const float IntroBossDistance = 32f;
+        // 사진에서 오른쪽 기둥의 밑면과 왼쪽 창고 벽이 보이는 지점. 맵 위의 영상 등장에만 쓴다.
+        [Min(0f), Tooltip("영상의 창고와 크레인 위치를 맞추기 위해 어두워진 뒤 두 기체가 물러날 거리(m).")]
+        public float introSetback = 10f;
+        public Vector3 IntroSeat => mechZones != null && mechZones.Length > 0
+            ? mechStart + Quaternion.Euler(0f, mechYaw, 0f) * Vector3.back * introSetback : mechStart;
+        public Vector3 IntroDirection => Quaternion.Euler(15.32f, mechYaw, 0f) * Vector3.forward;
         /// <summary>등장 장면에서 영상을 게임으로 넘기는 시각(등장 장면의 초). 영상이 없으면 0.</summary>
         public float IntroHandoff => introVideoSeconds > 0f ? IntroLead + Mathf.Min(introVideoCut, introVideoSeconds) : 0f;
         /// <summary>영상으로 하는 등장 장면의 전체 길이(초). 영상이 없으면 0.</summary>
