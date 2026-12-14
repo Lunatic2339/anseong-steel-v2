@@ -79,15 +79,15 @@ Shader "Anseong/TitleHangar"
                     {
                         float2 edge = abs(uv-float2(.5,.139)) - float2(lerp(.211,.325,_Returning),.091);
                         float box = max(edge.x,edge.y);
-                        float line = 1-smoothstep(.001,.005,abs(box));
+                        float outline = 1-smoothstep(.001,.005,abs(box));
                         float fill = .78*(1-smoothstep(0,.004,box));
-                        float3 base = lerp(float3(.007,.011,.016),float3(.93,.43,.13),line);
-                        return float4(lerp(base,letter.rgb,letter.a),max(max(line,fill),letter.a));
+                        float3 buttonColor = lerp(float3(.007,.011,.016),float3(.93,.43,.13),outline);
+                        return float4(lerp(buttonColor,letter.rgb,letter.a),max(max(outline,fill),letter.a));
                     }
                     return float4(letter.rgb*letter.a,max(letter.a,shadow*.75));
                 }
                 if (layer > 5.5)
-                    return float4(1,.52,.18,1);
+                    return float4(1,.38+.33*sin(uv.x*3.14159),.11+.22*sin(uv.x*3.14159),1);
                 if (layer > 4.5)
                 {
                     float damp = noise(p.xz*2.3) * .68 + noise(p.xz*10)*.32;
@@ -98,12 +98,13 @@ Shader "Anseong/TitleHangar"
                     float paint = 1-smoothstep(.029,.034,abs(abs(p.x)-2.52));
                     float3 concrete = lerp(float3(.016,.021,.029),float3(.28,.123,.021),paint);
                     concrete *= (.55+damp+ripple*.38)*(.34+.66*smoothstep(.002,.009,min(seam.x,seam.y)));
-                    return float4((concrete+wet*(.09+.5*smoothstep(.32,.66,damp)))*(.18+.82*smoothstep(-2,2.8,p.z)),1);
+                    float light = (.08+.92*smoothstep(-2,2.8,p.z))*(1-.7*smoothstep(2.5,3.34,abs(p.x)));
+                    return float4((concrete+wet*(.05+.42*smoothstep(.32,.66,damp)))*light,1);
                 }
-                float2 coord = abs(p.x)>3.37 ? p.zy : (p.y>1.98 ? p.xz : p.xy);
-                float3 steel = float3(.014,.021,.032);
+                float2 coord = layer > 3.5 || p.y > 1.98 ? p.xz : (layer > 2.5 || abs(p.x) > 3.37 ? p.zy : p.xy);
+                float3 steel = float3(.009,.014,.021);
                 float edge = min(min(uv.x,1-uv.x),min(uv.y,1-uv.y));
-                float brushed = .63+.48*noise(coord*float2(48,4))+.19*noise(coord*138);
+                float brushed = .55+.49*noise(coord*float2(21,7))+.22*noise(coord*95);
                 if (layer < 1.5)
                 {
                     float ribs = smoothstep(.28,.87,abs(frac(coord.x*6)-.5)*2);
@@ -112,8 +113,8 @@ Shader "Anseong/TitleHangar"
                 else steel *= (layer<2.5 ? .58 : 1.28) + 1.9*(1-smoothstep(0,.033,edge));
                 float lamp = length(float2(abs(p.x)-2.86,max(abs(p.y-.35)-.31,0)));
                 lamp += abs(frac((p.z-2.63)/2.14+.5)-.5)*1.85;
-                float3 glow = float3(.32,.087,.014)*exp(-lamp*4.6);
-                glow += float3(.12,.025,.006)*exp(-4*length(float2(max(abs(abs(p.x)-1.78)-.62,0),p.y-1.16)))*step(p.z,-3.75);
+                float3 glow = float3(.32,.079,.013)*exp(-lamp*4.6);
+                glow += float3(.12,.025,.006)*exp(-4*length(float2(max(abs(abs(p.x)-1.36)-.62,0),p.y-1.16)))*step(p.z,-3.75);
                 return float4((steel*(.3+.95*smoothstep(-3,3,p.z))+glow)*brushed,1);
             }
             ENDCG

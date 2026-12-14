@@ -135,14 +135,19 @@ namespace Anseong.Skirmish
                     Beam(2.88f * side,1.49f,z,0.14f,1.22f,0.19f,43 * side);
                     Beam(3.12f * side,-1.21f,z,0.54f,0.82f,0.5f);
                     Beam(3.11f * side,-0.8f,z,0.60f,0.07f,0.55f);
-                    Panel(new Vector3(2.84f * side,0.35f,z),Vector3.forward * 0.08f, Vector3.up * 0.58f,6);
+                    // 벽 쪽 등받이와 보호대. 문 바깥으로 등이 떠 보이지 않게 고정한다.
+                    Beam(2.98f * side,0.35f,z,0.21f,0.71f,0.145f);
+                    Panel(new Vector3(2.87f * side,0.35f,z),Vector3.forward * 0.064f, Vector3.up * 0.57f,6);
+                    for (int k = -1; k <= 1; k++)
+                        Beam(2.86f * side,0.35f + k * 0.187f,z,0.026f,0.015f,0.145f);
                     if (side > 0) Beam(0,1.84f,z,6.7f,0.27f,0.26f);
                 }
                 for (int j = 0; j < 3; j++)
                     Beam(2.82f * side,1.29f + 0.115f * j,-0.67f,0.085f,0.085f,6.66f);
                 Beam(side * 2.83f,-0.74f,-0.7f,0.075f,0.07f,6.6f);
                 Beam(side * 2.2f,0,-3.89f,0.23f,4,0.2f);
-                Panel(new Vector3(1.78f * side,1.16f,-3.85f), Vector3.right * 1.25f, Vector3.up * 0.045f, 6);
+                Beam(1.36f * side,1.16f,-3.91f,1.38f,0.15f,0.15f);
+                Panel(new Vector3(1.36f * side,1.16f,-3.825f), Vector3.right * 1.25f, Vector3.up * 0.045f, 6);
             }
             Beam(0,1.69f,2.5f,6.6f,0.09f,0.35f);
             Beam(0,-1.6f,2.67f,6.77f,0.05f,0.16f);
