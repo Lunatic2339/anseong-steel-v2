@@ -5,12 +5,9 @@ using UnityEngine.UI;
 namespace Anseong.Skirmish
 {
     /// <summary>
-    /// 보스전 화면 표시. 숫자는 쓰지 않는다. 색은 넷: 붉은색 = 막아라·위험, 노란색 = 피해라, 초록색 = 기회(때릴 틈), 흰색 = 상태.
-    /// 2026-12-09 선우가 고른 시안(B 조종석에 붙임 + C 보스에 붙임, docs/planning/hud):
-    /// - 보스 체력 줄과 자세·때릴 틈 줄: 보스 머리 위에 뜬다(세상에 고정, 거리가 달라도 같은 크기, 대검에 가리지 않음).
-    /// - 막을 쪽: 시연에서는 해당 기둥의 표시등만 주황색(일반) 또는 붉은색(강공격)으로 켠다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
-    /// - 뒤로 빠지기 준비: 앞 낮은 벽 안쪽 면의 등 셋.
-    /// - 로봇 상태판(왼쪽 아래)과 자막(아래 가운데), 큰 지시와 결과: 앞 유리 바로 안쪽의 판(헤드셋에서 조종석에 붙음).
+    /// 보스전 화면 표시. 조종사 전투에서는 SteelGlassHud가 네 장의 유리에 계기를 그린다.
+    /// 유리 계기가 꺼져 있으면 기존 보스 머리 위 체력 표시, 상태판, 후퇴 준비등을 사용한다.
+    /// 막을 쪽 기둥의 표시등은 일반 공격이면 주황색, 강공격이면 붉은색이다.
     /// P2(2인 기획 때)의 조준점·약점·헬기 경고도 아직 남아 있다(1인 게임에서는 안 나온다).
     /// 화면은 시작할 때 코드로 만든다. 얼굴에 붙어 따라오는 것은 없다(헤드셋).
     /// </summary>
@@ -83,6 +80,11 @@ namespace Anseong.Skirmish
         }
 
         RectTransform bossTag;
+        [SerializeField, Tooltip("조종사 전투 중 유리창에 A안 계기를 표시한다.")] bool glassInstruments = true;
+        SteelGlassHud glass;
+        bool glassUnavailable;
+
+        void OnDestroy() => glass?.Dispose();
         CanvasGroup tagGroup;
         static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         static readonly Color GuardAmber = new Color(1.5f, 0.39f, 0.015f);
@@ -111,6 +113,7 @@ namespace Anseong.Skirmish
 
         void OnDisable()
         {
+            glass?.Hide();
             PostGlow(ref leftGlow, leftPost, null);
             PostGlow(ref rightGlow, rightPost, null);
         }
@@ -498,6 +501,9 @@ namespace Anseong.Skirmish
             subtitleBack = Box("Subtitle back", root, new Vector2(0f, subtitleY), new Vector2(100f, 52f), new Color(0f, 0f, 0f, 0.62f));
             subtitleBack.enabled = false;
             subtitle = Label("Subtitle", root, new Vector2(0f, subtitleY), new Vector2(1200f, 48f), font, 32, TextAnchor.MiddleCenter);
+            var outline = subtitle.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.78f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
             message = Label("Message", root, new Vector2(0f, 150f), new Vector2(1100f, 60f), font, 30, TextAnchor.MiddleCenter);
 
             // 마무리의 지시: 큰 글씨 한 줄, 작은 글씨 한 줄, 차오르는 줄, "같이 끝내기"의 두 칸(기체, 지원).
@@ -837,6 +843,7 @@ namespace Anseong.Skirmish
             Active(canvas.gameObject, !hide);
             if (hide)
             {
+                glass?.Hide();
                 Active(bossTag.gameObject, false);
                 PostGlow(ref leftGlow, leftPost, null);
                 PostGlow(ref rightGlow, rightPost, null);
@@ -845,6 +852,15 @@ namespace Anseong.Skirmish
             Place(seat, vr, s);
             group.alpha = opacity;
             bool mech = seat == SkirmishSeat.Mech;
+            bool useGlass = glassInstruments && mech && cockpit && cockpit.gameObject.activeInHierarchy
+                && st.phase == SkirmishPhase.Fighting && (!s.intro || st.stage == SceneStage.Fight) && !glassUnavailable;
+            if (useGlass && glass == null)
+            {
+                glass = SteelGlassHud.Create(cockpit);
+                glassUnavailable = glass == null;
+                useGlass = !glassUnavailable;
+            }
+            if (!useGlass) glass?.Hide();
             float now = Time.unscaledTime;
 
             if (st.epoch != epoch)
@@ -942,7 +958,7 @@ namespace Anseong.Skirmish
             // P1: 뒤로 빠지기 준비등. 다 차면 청록(차는 순간 희게 번쩍), 다시 차는 동안은 찬 만큼 하나씩 희게.
             if (dashLamps != null)
             {
-                bool lampsOn = !exhibition && mech && s.dashDistance > 0f && st.phase == SkirmishPhase.Fighting;
+                bool lampsOn = !useGlass && !exhibition && mech && s.dashDistance > 0f && st.phase == SkirmishPhase.Fighting;
                 Active(dashLamps[0].transform.parent.gameObject, lampsOn);
                 if (lampsOn)
                 {
@@ -972,7 +988,11 @@ namespace Anseong.Skirmish
             { saidDown = true; Say("적 기체 정지. 고로는 무사하다. 수고했다.", 5f); }
 
             // P1: 로봇 상태판. 선 색이 내구도다.
-            Active(statusPanel, mech);
+            Active(statusPanel, mech && !useGlass);
+            if (useGlass)
+                glass.Show(st, s, head, vr, dt, lastFraction, open ? openFill.fillAmount : 0f,
+                    guardLeft && !thrust, guardRight && !thrust, flash[(int)Part.Body] > 0,
+                    flash[(int)Part.LeftArm] > 0, flash[(int)Part.RightArm] > 0);
             if (mech)
             {
                 float hull = st.hull / Mathf.Max(1f, s.mechHull);
@@ -1034,6 +1054,7 @@ namespace Anseong.Skirmish
                     {
                         has = true;
                         target = SkirmishSession.GruntCenter(st, s);
+                        if (useGlass) target += Vector3.up * (s.gruntHeight * .34f);
                     }
                 }
                 else
@@ -1049,7 +1070,7 @@ namespace Anseong.Skirmish
                 // 보이는가: 모니터는 판이 머리를 따라오니 판의 가운데 칸 안이면 보인다.
                 // 헤드셋은 판이 조종석에 고정돼 있어서 판으로 재면 안 된다(가까운 보스는 눈높이보다 아래라 판 밖으로 나가 늘 화살표가 떴다).
                 // 시선에서 seenAngle 안이면 보인다.
-                bool Seen(Vector3 at) => vr
+                bool Seen(Vector3 at) => vr || useGlass
                     ? Vector3.Angle(head.forward, at - head.position) < seenAngle
                     : OnCanvas(at - head.position, out var where) && Mathf.Abs(where.x) < 520f && Mathf.Abs(where.y) < 280f;
                 if (has)
@@ -1086,7 +1107,7 @@ namespace Anseong.Skirmish
             // 멈춰 있는 동안(dt 0)에도 자막의 시간은 가지 않는다.
             subtitleLeft -= dt;
             subtitle.text = subtitleLeft > 0f ? pendingLine : "";
-            subtitleBack.enabled = subtitle.text.Length > 0;
+            subtitleBack.enabled = !useGlass && subtitle.text.Length > 0;
             if (subtitleBack.enabled)
             {
                 subtitleBack.rectTransform.anchoredPosition = subtitle.rectTransform.anchoredPosition;
@@ -1100,7 +1121,7 @@ namespace Anseong.Skirmish
 
             // 보스 머리 위 표시: 보스 키보다 bossTagRaise 위에서 눈 쪽을 본다. 거리에 맞춰 키워서 늘 같은 각도로 보인다.
             // 등장 영상의 어둠 동안은 숨긴다. 영상으로 하는 등장(IntroScreen)에서는 보스전이 시작될 때 뜬다(영상 끝 장면에 이어지는 그림에 끼지 않게).
-            bool tagOn = boss && head != null && dark < 1f && !videoEntrance;
+            bool tagOn = !useGlass && boss && head != null && dark < 1f && !videoEntrance;
             Active(bossTag.gameObject, tagOn);
             if (tagOn)
             {

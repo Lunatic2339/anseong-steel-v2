@@ -82,6 +82,17 @@ namespace Anseong.Skirmish
 
         /// <summary>차폐판으로 막을 수 있는 상태(다 펴짐). 차폐판이 없는 로봇이면 늘 참.</summary>
         public bool ShieldReady => shield == null || shieldProgress == null || (float)shieldProgress.GetValue(shield) >= 0.99f;
+
+        // 유리창 양옆의 도식에는 물리 판정점 대신 실제로 보이는 두 뼈의 방향을 쓴다.
+        internal bool ReadArmPose(bool isRight, out Vector3 upper, out Vector3 fore)
+        {
+            var arm = isRight ? right : left;
+            upper = fore = Vector3.down;
+            if (arm == null || !arm.upper || !arm.fore || !arm.hand) return false;
+            upper = (arm.fore.position - arm.upper.position).normalized;
+            fore = (arm.hand.position - arm.fore.position).normalized;
+            return true;
+        }
         /// <summary>방패가 반 넘게 펴져 있고 부서지지 않았다(판정 상자를 켤 때). 방패는 블렌드 셰이프로 펴고 접어서 렌더러 범위로는 알 수 없다.</summary>
         public bool ShieldUp => shield != null && !shieldBroken && (shieldRenderer == null || shieldRenderer.enabled)
                                 && (shieldProgress == null || (float)shieldProgress.GetValue(shield) >= 0.5f);
