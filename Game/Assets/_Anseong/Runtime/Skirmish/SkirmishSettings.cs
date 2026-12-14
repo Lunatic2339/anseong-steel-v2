@@ -74,6 +74,8 @@ namespace Anseong.Skirmish
         public float swordReach = 14.5f;
         [Min(0f), Tooltip("맨주먹이 주먹 뼈 앞으로 더 닿는 길이(m).")]
         public float fistReach = 2f;
+        [Min(0f), Tooltip("검이 부러진 뒤 근접 공격을 쳐냈을 때 보스가 앞으로 쏠려 멈출 거리(m). 0은 기존 반동.")]
+        public float fistCounterDistance = 18f;
         [Min(0f), Tooltip("강한 탄 한 발이 다시 차는 시간(초). 0 = 다시 차지 않는다(한 판에 missiles발뿐).")]
         public float missileRecharge;
         [Tooltip("미사일 잠금에 걸리는 시간(초).")]

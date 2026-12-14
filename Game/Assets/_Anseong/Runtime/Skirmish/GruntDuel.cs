@@ -533,6 +533,8 @@ namespace Anseong.Skirmish
         public readonly GruntSpec Spec;
         /// <summary>true면 가드가 guardSecondsSolo 뒤에 스스로 풀린다(P2가 없을 때).</summary>
         public bool Solo;
+        /// <summary>2막 주먹 반격 거리. 검을 쓰는 동안은 0.</summary>
+        public float FistCounterDistance { get; set; }
 
         public GruntStep Step { get; private set; }
         public Vector3 Position { get; private set; }
@@ -909,6 +911,11 @@ namespace Anseong.Skirmish
         /// </summary>
         public static PilotSide IncomingSide(GruntAttack attack) => attack == GruntAttack.Swing || attack == GruntAttack.LowCut || attack == GruntAttack.Slide || attack == GruntAttack.Sweep ? PilotSide.Left : PilotSide.Right;
 
+        /// <summary>조종석의 방향 안내와 방패 자세 보정이 같은 일격에만 적용된다.</summary>
+        public static bool DirectionalCut(GruntAttack attack) =>
+            attack == GruntAttack.Slam || attack == GruntAttack.Swing || attack == GruntAttack.Backhand
+            || attack == GruntAttack.TurnCut || attack == GruntAttack.LowCut || attack == GruntAttack.Slide;
+
         /// <summary>이 상태에서 주먹이 들어가는 비율. 0이면 닿지 않거나 튕긴다.</summary>
         public float PunchMultiplier()
         {
@@ -1058,20 +1065,28 @@ namespace Anseong.Skirmish
                 Position = Vector3.Lerp(leapFrom, leapTo, k);
             }
 
-            // 튕겨난 순간부터 뒤로 밀려난다(로봇의 조종석 앞으로 고꾸라지지 않게, 틈이 난 몸이 P2에게 보이게).
+            // 검을 잃은 뒤에는 막아 낸 상대를 뒤로 밀지 않는다. 쳐낸 순간에만 앞으로 쏠린다.
             bool staggered = Step == GruntStep.Stagger && !passed;
-            if (staggered && !wasStaggered && Spec.recoil > 0f)
+            if (staggered && !wasStaggered && Spec.recoil > 0f && FistCounterDistance <= 0f)
             {
                 recoilDirection = SkirmishMath.Flat(Position - robot);
                 recoilDistance = Spec.recoil;
                 recoilLeft = recoilTotal = recoilDirection == Vector3.zero ? 0f : Spec.recoilSeconds;
             }
             wasStaggered = staggered;
+            if (Step != GruntStep.Stagger) recoilLeft = 0f;
             if (recoilLeft > 0f)
             {
                 float step = Mathf.Min(dt, recoilLeft);
                 float speed = 2f * recoilDistance / recoilTotal * ((recoilLeft - step * 0.5f) / recoilTotal);
-                Position += recoilDirection * speed * step;
+                float travel = speed * step;
+                if (staggered && FistCounterDistance > 0f)
+                {
+                    // 방향과 이동량은 쳐낸 순간에 고정한다. 플레이어가 먼저 다가오면 일찍 멈춘다.
+                    float room = Vector3.Dot(robot - Position, recoilDirection) - FistCounterDistance;
+                    if (room <= travel) { travel = Mathf.Max(0f, room); recoilLeft = step; }
+                }
+                Position += recoilDirection * travel;
                 recoilLeft -= dt;
             }
 
@@ -2265,6 +2280,13 @@ namespace Anseong.Skirmish
 
         void Emit(GruntEventKind kind, float amount = 0f)
         {
+            if (kind == GruntEventKind.PerfectBlocked && FistCounterDistance > 0f && Step == GruntStep.Stagger)
+            {
+                recoilDirection = SkirmishMath.Flat(lastRobot - Position);
+                recoilDistance = Mathf.Max(0f, Vector3.Dot(lastRobot - Position, recoilDirection) - FistCounterDistance);
+                // 멀리서 멈춘 돌진도 순간 이동하지 않도록 이동 시간에 보폭을 반영한다.
+                recoilLeft = recoilTotal = Mathf.Max(Spec.recoilSeconds, recoilDistance / Mathf.Max(1f, Spec.footSpeed));
+            }
             if (kind == GruntEventKind.RobotHit)
             {
                 if (Spec.comboMercy > 0f && sinceHit < Spec.comboMercy) amount *= 0.5f;

@@ -119,7 +119,7 @@ namespace Anseong.Skirmish
             if (calibrationStep >= 2) exo?.StartAuto(now);
         }
         float swingPeak, punchPower = 1f;
-        bool hasTarget;
+        bool hasTarget, requireContact;
         Vector3 targetBottom, targetTop;
         float targetRadius, targetReach;
 
@@ -127,21 +127,22 @@ namespace Anseong.Skirmish
         /// 칠 수 있는 적의 몸통(아래 끝, 위 끝, 반지름)과 주먹 앞으로 더 닿는 길이(검이면 검 길이). 매 프레임 진행 쪽이 넣는다.
         /// 적이 없으면 has = false.
         /// </summary>
-        public void SetStrikeTarget(bool has, Vector3 bottom, Vector3 top, float radius, float reach)
+        public void SetStrikeTarget(bool has, Vector3 bottom, Vector3 top, float radius, float reach, bool requireContact = false)
         {
             hasTarget = has; targetBottom = bottom; targetTop = top; targetRadius = radius; targetReach = reach;
+            this.requireContact = requireContact;
         }
 
         /// <summary>
-        /// 헤드셋의 휘두르기 한 프레임. 주먹이나 검이 닿을 수 있는 거리면 실제로 닿았을 때만 맞고,
-        /// 팔을 다 뻗어도 안 닿는 거리(또는 로봇 팔이 없는 장면)에서는 예전처럼 빠르게 내밀면 맞는다.
+        /// 보스전에서는 멀어도 휘두르기를 추적한다. 날아온 구조물은 쳐도 보스 몸에 닿지 않으면 명중하지 않는다.
+        /// 마무리 등 동작 입력을 받는 장면은 종전의 거리 보조를 유지한다.
         /// </summary>
         bool Swing(bool held, float forwardSpeed, float dt)
         {
             Vector3 fist = default, forward = default, shoulder = default; float arm = 0f;
             bool byContact = contactHit && hasTarget && mechArms != null && mechArms.RightFist(out fist, out forward, out shoulder, out arm);
             float radius = targetRadius + contactMargin;
-            if (byContact)
+            if (byContact && !requireContact)
             {
                 float gap = PunchContact.Distance(shoulder, shoulder, targetBottom, targetTop, out _) - radius;
                 byContact = gap <= arm + targetReach;

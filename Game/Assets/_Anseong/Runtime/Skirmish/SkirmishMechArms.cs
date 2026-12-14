@@ -322,10 +322,30 @@ namespace Anseong.Skirmish
             return true;
         }
 
-        /// <summary>교전 상태에서 온 자세.</summary>
-        public void SetPose(bool isGuarding, PilotSide side, bool isPunching)
+        GruntAttack? incomingCut;
+        // 자동 조작이 쉬고 있을 때 펴진 판이 가로 베기를 대신 받지 않도록 왼팔을 옆으로 내린다.
+        static readonly Vector3 IdleShield = new Vector3(0.16f, -0.74f, 0.04f);
+        bool restShield;
+
+        public void SetPose(bool isGuarding, PilotSide side, bool isPunching, GruntAttack? incoming = null, bool lowerShield = false)
         {
             guarding = isGuarding; guardSide = side; punching = isPunching;
+            incomingCut = isGuarding && incoming.HasValue && GruntDuel.DirectionalCut(incoming.Value) ? incoming : null;
+            restShield = lowerShield;
+        }
+
+        // 같은 오른쪽에서도 내려치기는 머리 위에서, 반대쪽 가로 베기는 오른팔 아래에서 들어온다.
+        // 방패가 대검을 먼저 받는 자세를 쓴다. 명중 판정 자체는 실제 접촉이 정한다.
+        public static Vector3 GuardTarget(GruntAttack? attack, PilotSide side, Vector3 fallback)
+        {
+            if (side != PilotSide.Right) return fallback;
+            switch (attack)
+            {
+                case GruntAttack.Slam: return new Vector3(0.48f, 0.36f, 0.75f);
+                case GruntAttack.Backhand: return new Vector3(0.68f, -0.42f, 0.55f);
+                case GruntAttack.TurnCut: return new Vector3(0.68f, 0f, 0.55f);
+                default: return fallback;
+            }
         }
 
         void Awake() => Prepare();
@@ -402,8 +422,9 @@ namespace Anseong.Skirmish
                     shieldGhosted = ghost;
                 }
             }
+            var guard = guardSide == PilotSide.Left ? guardLeftPose : guardRightPose;
             Solve(left, -1f, handsTracked ? leftHandLocal : default,
-                guarding ? (guardSide == PilotSide.Left ? guardLeftPose : guardRightPose) : readyPose, dt, snap);
+                guarding ? GuardTarget(incomingCut, guardSide, guard) : restShield ? IdleShield : readyPose, dt, snap);
             RollShield(dt, snap);
             if (snap || !right.started || Time.time >= holdRightUntil)
                 Solve(right, 1f, handsTracked ? rightHandLocal : default, punching ? punchPose : readyPose, dt, snap);
@@ -459,7 +480,16 @@ namespace Anseong.Skirmish
             {
                 // 자세의 X는 몸 안쪽이 +이므로 왼팔은 +X, 오른팔은 −X가 안쪽이다.
                 var goal = new Vector3(-sideSign * pose.x, pose.y, pose.z) * length;
-                target = arm.started && !snap ? Vector3.MoveTowards(arm.local, goal, poseSpeed * length * dt) : goal;
+                // 내려치기는 옆구리에서 머리 위까지 올린다. 닿기 0.25초 전부터 들어도 늦지 않게 한다.
+                float speed = sideSign < 0f && incomingCut == GruntAttack.Slam ? Mathf.Max(13f, poseSpeed) : poseSpeed;
+                target = arm.started && !snap ? Vector3.MoveTowards(arm.local, goal, speed * length * dt) : goal;
+            }
+            if (handsTracked && sideSign < 0f && incomingCut.HasValue && shieldOpen && !shieldBroken)
+            {
+                // 추적 손은 맞는 방향으로 방패를 들었을 때만, 이미 가까운 자세를 조금 보정한다.
+                float error = Vector3.Distance(target, pose * length) / length;
+                float assist = 0.18f * Mathf.InverseLerp(0.55f, 0.30f, error);
+                target = Vector3.MoveTowards(target, pose * length, assist * length);
             }
             if (IntroLower > 0f)
                 target = Vector3.Lerp(target, new Vector3(sideSign * 0.35f, -0.9f, 0.12f) * length, IntroLower);

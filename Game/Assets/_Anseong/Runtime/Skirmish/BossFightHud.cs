@@ -153,9 +153,9 @@ namespace Anseong.Skirmish
         {
             if (st.phase != SkirmishPhase.Fighting) return;
             if (!saidGuard && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Rise)
-            { saidGuard = true; Say("기체, 막아라. 칼이 올라가는 쪽이다. 왼쪽, 오른쪽."); }
+            { saidGuard = true; Say(st.gruntAttack == GruntAttack.Slam ? "내려친다! 방패를 머리 위로!" : "칼이 오는 쪽으로 방패를 들어라!"); }
             if (!saidOpen && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Stagger)
-            { saidOpen = true; Say(single ? "열렸다. 지금 베어라!" : "열렸다. 지원, 지금이다! 기체, 베어라!"); }
+            { saidOpen = true; Say(st.swordBroken ? "열렸다. 오른 주먹으로 쳐라!" : single ? "열렸다. 지금 베어라!" : "열렸다. 지원, 지금이다! 기체, 베어라!"); }
             if (!saidDrone)
                 foreach (var shell in st.shells)
                     if (shell.kind == ShellKind.BigShell) { saidDrone = true; Say(single ? "동쪽에서 자폭 드론. 그쪽으로 방패를 들어라." : "동쪽에서 자폭 드론. 지원, 쏴서 떨어뜨려라."); break; }
@@ -184,7 +184,7 @@ namespace Anseong.Skirmish
                     case GruntAttack.Kick: Say("발이 온다. 어느 쪽이든 막아라!", 3f); break;
                     case GruntAttack.Sweep: Say("크게 쓸어 온다. 막아도 들어온다. 뒤로 빠져라!", 4f); break;
                     case GruntAttack.JumpSlam: Say("뛴다. 서 있던 자리를 벗어나라!", 4f); break;
-                    case GruntAttack.Slide: Say("쫓아 들어온다. 왼쪽으로 막아라!", 4f); break;
+                    case GruntAttack.Slide: Say(st.gruntSide == Anseong.Pilot.PilotSide.Left ? "쫓아 들어온다. 왼쪽으로 막아라!" : "쫓아 들어온다. 오른쪽으로 막아라!", 4f); break;
                     case GruntAttack.Shot: Say("포를 겨눈다. 방패를 들어라. 계속 걸으면 빗나간다!", 4f); break;
                     case GruntAttack.ChargedShot: Say("모아 쏜다. 닿는 순간에 방패를 들어 되돌려 보내라!", 4f); break;
                     case GruntAttack.AimHeli: Say("지원이 노려진다. 기체, 오른쪽으로 막아 줘라!", 4f); break;
@@ -193,7 +193,8 @@ namespace Anseong.Skirmish
                     case GruntAttack.Thrust: Say(single ? "저건 못 막는다. 옆으로 비켜라!" : "저건 못 막는다. 기체, 옆으로 비켜라!", 4f); break;
                     case GruntAttack.Quake: Say("발을 구른다. 땅을 타고 온다. 걸어도 못 피한다. 방패를 들어 버텨라!", 4f); break;
                     case GruntAttack.Throw: Say("구조물을 던진다. 떨어지는 자리에서 벗어나라. 가까이 오면 쳐서 떨어뜨려도 된다!", 5f); break;
-                    case GruntAttack.Rush: Say("추진기를 모은다. 곧게 들어온다. 지금부터 옆으로 걸어라. 멈추지 마라!", 5f); break;
+                    case GruntAttack.Rush: Say("돌진이다! 옆으로 걸어라. 화살표가 뜨면 쳐낼 수 없다!", 5f); break;
+                    case GruntAttack.Backhand: Say("반대쪽에서 온다! 방패를 낮춰라!", 2f); break;
                 }
             }
             // 앞 장면의 대사(대사 표 0-1 ~ 2-1)와 끝의 대사(4-1).
@@ -213,9 +214,9 @@ namespace Anseong.Skirmish
             if (st.cannonBounced && !saidBounce && st.act == 0) Say("포가 튕긴다. 열릴 때까지 기다려라.");
             saidBounce = st.cannonBounced;
             bool back = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Thrust && st.gruntStep == GruntStep.Stagger;
-            if (back && !saidBack) { saidBack = true; Say(single ? "등을 보였다. 지금 베어라!" : "등을 보였다. 지금 쏴라!"); }
-            bool overran = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Rush && st.gruntStep == GruntStep.Stagger;
-            if (overran && !saidOverran) { saidOverran = true; Say("헛찔렀다. 붙어서 베어라!"); }
+            if (back && !saidBack) { saidBack = true; Say(st.swordBroken ? "등을 보였다. 주먹으로 쳐라!" : single ? "등을 보였다. 지금 베어라!" : "등을 보였다. 지금 쏴라!"); }
+            bool rushOpening = st.gruntIndex >= 0 && st.gruntAttack == GruntAttack.Rush && st.gruntStep == GruntStep.Stagger;
+            if (rushOpening && !saidOverran) { saidOverran = true; Say(st.swordBroken ? "붙어서 오른 주먹으로 쳐라!" : "붙어서 베어라!"); }
             // 말이 안 통할 때(5-1 ~ 5-4): 같은 특별한 공격을 두 번 연속 놓쳤으면 이번에는 사령관이 답을 말한다. 예고 한 번에 한 번만.
             bool winding = st.gruntIndex >= 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             if (!winding) helped = false;
@@ -239,7 +240,7 @@ namespace Anseong.Skirmish
                 else if (st.finale == FinaleStep.Blow) Say("들어갔다!", 3f);
                 saidFinale = st.finale;
             }
-            if (st.swordBroken && !saidBroken) Say("검과 방패가 나갔다. 기체, 팔로 막아라. 주먹으로 끝낸다.", 4f);
+            if (st.swordBroken && !saidBroken) Say(st.shieldBroken ? "검과 방패가 나갔다. 주먹으로 끝내라!" : "검이 부러졌다! 방패로 쳐내고 오른 주먹으로 쳐라!", 4f);
             saidBroken = st.swordBroken;
         }
 
@@ -873,13 +874,13 @@ namespace Anseong.Skirmish
             // 1막에서만 보여 준다: 1막은 가르치는 막, 2막은 시험하는 막이다(기획 문서 7절). 2막에서는 보스의 몸짓을 보고 막는다.
             bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             // 쪽은 보스가 정한 막는 쪽(GruntDuel.Side)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽). 줄 파일의 일격은 동작에 맞춘 쪽.
-            bool cut = st.gruntAttack == GruntAttack.Slam || st.gruntAttack == GruntAttack.Swing;
+            bool cut = GruntDuel.DirectionalCut(st.gruntAttack);
             bool guardLeft = telegraph && cut && st.gruntSide == Anseong.Pilot.PilotSide.Left;
             bool guardRight = telegraph && cut && st.gruntSide == Anseong.Pilot.PilotSide.Right;
 
             // 특별한 공격의 표시: P1의 돌진(양쪽 기둥이 노랗게 + 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
             bool winding = boss && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
-            bool thrust = mech && winding && st.gruntAttack == GruntAttack.Thrust;
+            bool thrust = mech && winding && (st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.Rush && st.gruntRed);
             Active(stepArrows, thrust);
             Active(heliWarn, !mech && winding && st.gruntAttack == GruntAttack.AimHeli);
             float beat = 0.5f + 0.5f * Mathf.Sin(now * 10f);

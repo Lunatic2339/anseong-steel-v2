@@ -70,6 +70,10 @@ namespace Anseong.Skirmish
         }
 
         public void BindMechArms(SkirmishMechArms arms) => mechArms = arms;
+#if UNITY_EDITOR
+        // 접촉 시험에서 팔이 올라오는 시간도 재려면 규칙과 같은 간격으로 움직인다.
+        public bool StepPreviewArms { get; set; }
+#endif
 
         public void BindGruntBack(Transform root) => gruntBack = root;
         Renderer[] backRenderers;
@@ -179,11 +183,16 @@ namespace Anseong.Skirmish
             if (mechArms != null)
             {
                 mechArms.IntroLower = inMovie ? Mathf.SmoothStep(0f, 1f, remaining / 1.05f) : 0f;
-                mechArms.SetPose(st.guarding, st.guardSide, now < punchUntil);
+                bool duel = !inMovie && st.finale == FinaleStep.None && st.gruntBreaker == 0 && SkirmishSettings.IsBoss(s, st.gruntIndex);
+                bool incoming = duel && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
+                mechArms.SetPose(st.guarding, st.guardSide, now < punchUntil,
+                    incoming && st.guardSide == st.gruntSide ? st.gruntAttack : (GruntAttack?)null, lowerShield: duel);
                 mechArms.SetShield(st.shieldOpen, st.shieldBroken);
                 mechArms.SetSword(!st.swordBroken);
-                // 에디터에서 화면을 찍을 때는 LateUpdate가 돌지 않으므로 여기서 바로 자세를 잡는다.
-                if (!Application.isPlaying) mechArms.Apply(0f, true);
+#if UNITY_EDITOR
+                // 에디터에서 화면을 찍을 때는 LateUpdate가 돌지 않는다. 접촉 시험도 접힌 방패는 처음에 펴 둔다.
+                if (!Application.isPlaying) mechArms.Apply(StepPreviewArms ? 0.02f : 0f, !StepPreviewArms || !mechArms.ShieldReady);
+#endif
             }
             if (gunnerRig != null)
             {

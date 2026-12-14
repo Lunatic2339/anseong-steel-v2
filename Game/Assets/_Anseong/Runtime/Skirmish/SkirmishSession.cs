@@ -640,6 +640,7 @@ namespace Anseong.Skirmish
             // 적은 로봇이 옆으로 비킨 것을 따라오지 않는다(비키기 전의 자리를 보고 선다).
             grunt.Dodge = Mathf.Abs(st.sideStep);
             grunt.RobotSwinging = mech.swinging;
+            grunt.FistCounterDistance = One && st.swordBroken ? s.fistCounterDistance : 0f;
             grunt.Bounds = Settings.arenaZones != null && Settings.arenaZones.Length > 0 ? Confine : (System.Func<Vector3, Vector3>)null;
             grunt.ContactRules = ContactRules;
             grunt.Touch(bossTouch);

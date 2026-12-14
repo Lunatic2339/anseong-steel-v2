@@ -198,6 +198,45 @@ namespace Anseong.Tests
             Assert.AreEqual(spec.recoil, far - near, 1f);
         }
 
+        static GruntDuel FistOpening(bool perfect)
+        {
+            var spec = BossSpec();
+            spec.recoil = 6f;
+            var g = Boss(spec, true);
+            g.FistCounterDistance = SkirmishSettings.BossAct1().fistCounterDistance;
+            g.ContactRules = true;
+            RunUntil(g, x => x.Step == GruntStep.Strike, !perfect);
+            g.Touch(new BossTouch { blade = TouchKind.Shield });
+            g.Tick(Dt, Robot, true, g.Side);
+            Assert.IsTrue(Has(g, perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked));
+            Assert.AreEqual(GruntStep.Stagger, g.Step);
+            return g;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void 주먹_반격은_쳐냈을_때만_가까워지고_일반_막기는_그_자리에_남는다(bool perfect)
+        {
+            var g = FistOpening(perfect);
+            float start = Vector3.Distance(g.Position, Robot);
+            float end = perfect ? g.FistCounterDistance : start;
+            g.Tick(Dt, Robot, false, g.Side);
+            if (perfect) Assert.That(Vector3.Distance(g.Position, Robot), Is.InRange(end + 0.01f, start - 0.01f));
+            for (int i = 0; i < 50; i++) g.Tick(Dt, Robot, false, g.Side);
+            Assert.AreEqual(end, Vector3.Distance(g.Position, Robot), 0.01f);
+            Assert.AreEqual(PunchResult.Hit, g.Punch(25f));
+        }
+
+        [TestCase(-5f)]
+        [TestCase(3f)]
+        public void 쳐낸_뒤_보스는_물러나는_플레이어를_쫓지_않고_접근하면_일찍_멈춘다(float move)
+        {
+            var g = FistOpening(true);
+            var moved = Robot + Vector3.forward * move;
+            for (int i = 0; i < 50; i++) g.Tick(Dt, moved, false, g.Side);
+            Assert.AreEqual(g.FistCounterDistance + Mathf.Max(0f, -move), Vector3.Distance(g.Position, moved), 0.01f);
+        }
+
         // ── 1인 보스의 공격(2026-12-04) ──
 
         static GruntDuel One(GruntAttack attack, float away = 22f)

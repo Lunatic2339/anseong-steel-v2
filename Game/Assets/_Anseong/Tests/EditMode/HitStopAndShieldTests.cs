@@ -13,6 +13,44 @@ namespace Anseong.Tests
         const float Dt = 0.02f;
         static readonly Vector3 Robot = new Vector3(0f, 0f, 65f);
 
+        [Test]
+        public void 오른쪽_막기는_공격_높이를_따르고_다른_방향과_평소_자세는_유지한다()
+        {
+            var ready = new Vector3(0.55f, 0.1f, 0.65f);
+            Assert.Greater(SkirmishMechArms.GuardTarget(GruntAttack.Slam, PilotSide.Right, ready).y, ready.y);
+            Assert.Less(SkirmishMechArms.GuardTarget(GruntAttack.Backhand, PilotSide.Right, ready).y, ready.y);
+            Assert.AreEqual(ready, SkirmishMechArms.GuardTarget(null, PilotSide.Right, ready));
+            Assert.AreEqual(ready, SkirmishMechArms.GuardTarget(GruntAttack.Slam, PilotSide.Left, ready));
+        }
+
+        [Test]
+        public void 이막_반격_거리에서_실제_로봇_주먹이_닿고_멀리서는_닿지_않는다()
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/RobotDelivery_v066/Prefabs/Robot_v066_Shield_35m.prefab");
+            if (prefab == null) Assert.Ignore("방패 로봇이 없는 프로젝트");
+            var robot = Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
+            try
+            {
+                // 맵 생성기의 ROBOT_FIT 실측값. 프리팹 원본 높이는 이름과 달리 50.73m다.
+                robot.transform.localScale = Vector3.one * (35f / 50.73f);
+                var all = robot.GetComponentsInChildren<Transform>(true);
+                Transform Bone(string name) => all.First(t => t.name == "mixamorig:Right" + name);
+                var right = new SkirmishMechArms.Arm { upper = Bone("Arm"), fore = Bone("ForeArm"), hand = Bone("Hand") };
+                right.fistForwardLocal = right.hand.InverseTransformDirection((right.hand.position - right.fore.position).normalized);
+                var arms = robot.AddComponent<SkirmishMechArms>();
+                arms.Bind(robot.transform, new SkirmishMechArms.Arm(), right, null);
+                arms.SetPose(false, PilotSide.Left, true);
+                arms.Apply(0f, true);
+                Assert.IsTrue(arms.RightFist(out var fist, out var forward, out _, out _));
+                var s = SkirmishSettings.BossAct1();
+                bool Touches(float gap) => PunchContact.Touches(fist, forward, s.fistReach, Vector3.forward * gap,
+                    Vector3.forward * gap + Vector3.up * s.gruntHeight, s.gruntRadius + 3f, out _);
+                Assert.IsTrue(Touches(s.fistCounterDistance), $"반격 거리 {s.fistCounterDistance}m, 주먹 {fist}");
+                Assert.IsFalse(Touches(s.grunts[0].spec.shotDistance));
+            }
+            finally { Object.DestroyImmediate(robot); }
+        }
+
         [TestCase(PilotSide.Left)]
         [TestCase(PilotSide.Right)]
         public void 막을_때_전완만_돌려_방패를_세우고_손위치를_유지한다(PilotSide side)
@@ -50,6 +88,21 @@ namespace Anseong.Tests
                 arms.SetPose(false, side, false);
                 for (int i = 0; i < 20; i++) arms.Apply(Dt, false);
                 Assert.Less(Quaternion.Angle(start, left.fore.rotation), 0.1f);
+
+                // 추적 손이 내려치기를 막는 위치에서 조금 벗어난 경우에만 목표를 보정한다.
+                var high = SkirmishMechArms.GuardTarget(GruntAttack.Slam, PilotSide.Right, Vector3.zero);
+                var shoulder = new Vector3(-0.18f, -0.22f, -0.05f);
+                Vector3 Tracked(Vector3 offset)
+                {
+                    arms.SetHands(Vector3.zero, Quaternion.identity, shoulder + offset * 0.6f, Vector3.zero);
+                    arms.SetPose(true, side, false, GruntAttack.Slam);
+                    arms.Apply(Dt, true);
+                    return left.local / left.solver.Bind.Total;
+                }
+                var near = high - Vector3.up * 0.1f;
+                Assert.Less(Vector3.Distance(Tracked(near), side == PilotSide.Right ? high : near), 0.001f);
+                var low = high - Vector3.up * 0.7f;
+                Assert.Less(Vector3.Distance(Tracked(low), low), 0.001f, "내린 팔은 자동으로 들어 주지 않는다");
             }
             finally { Object.DestroyImmediate(robot); }
         }

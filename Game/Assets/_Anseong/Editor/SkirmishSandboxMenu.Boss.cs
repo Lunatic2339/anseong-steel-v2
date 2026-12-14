@@ -2220,6 +2220,7 @@ namespace Anseong.EditorTools
                             }
                             return;
                         }
+                        view.StepPreviewArms = System.Environment.GetEnvironmentVariable("BOSS_STEP_ARMS") == "1";
                         foreach (var a in tries)
                             foreach (var mode in new[] { "막기", "쳐내기", "맞기" })
                             {
@@ -2308,6 +2309,8 @@ namespace Anseong.EditorTools
                                 if (verdicts == 0) rows.Add($"{a}	{mode}	판정이 안 남");
                                 surveyMode = null;
                             }
+                        if (view.StepPreviewArms) rows[0] += " / 팔 이동 0.02초 간격";
+                        view.StepPreviewArms = false;
                         File.WriteAllLines(folder + "/strips/contacts" + (touchRules ? "" : "-timer") + ".txt", rows);
                     }
                     // 환경 변수 BOSS_STRIP=cannon 이면 포격만 찍는다.
