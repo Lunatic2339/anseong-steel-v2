@@ -16,6 +16,7 @@ namespace Anseong.EditorTools
         /// 영상은 틀 수 없으니 ffmpeg로 뽑은 장면 그림을 화면에 넣는다: INTRO_FRAMES 폴더의 f_0001.png부터(INTRO_FROM초부터 1초 24장).
         /// INTRO_LENGTH는 영상 길이(초). INTRO_STILL에 그림 하나와 INTRO_STILL_TIME을 주면 영상을 보는 중의 사진(still.png)도 찍는다.
         /// 넘기는 순간 화면에 띄운 게임 그림을 match-game.png로 남긴다(영상의 같은 시각 장면과 견줘 본다).
+        /// INTRO_STEREO=1이면 렌즈 두 개를 나란히 찍는다. 실제 기기 보정과 별개인 검토용 영상이다.
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureIntroTransition
         /// </summary>
         public static void CaptureIntroTransition()
@@ -42,10 +43,20 @@ namespace Anseong.EditorTools
                     ? "Logs/IntroCapture" : "Logs/Match58/" + Path.GetFileName(System.Environment.GetEnvironmentVariable("INTRO_OUTPUT"));
                 string frameFolder = $"{folder}/frames";
                 Directory.CreateDirectory(frameFolder);
-                const int W = 1280, H = 720;
+                bool stereo = System.Environment.GetEnvironmentVariable("INTRO_STEREO") == "1";
+                const int lensSize = 960;
+                int W = stereo ? 1440 : 1280, H = stereo ? 1440 : 720;
                 var target = new RenderTexture(W, H, 24) { antiAliasing = 4 };
-                var image = new Texture2D(W, H, TextureFormat.RGB24, false);
+                var image = new Texture2D(stereo ? lensSize * 2 : W, stereo ? lensSize : H, TextureFormat.RGB24, false);
                 camera.targetTexture = target;
+                Material lens = null;
+                RenderTexture warped = null;
+                if (stereo)
+                {
+                    camera.aspect = 1f;
+                    lens = new Material(AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Editor/IntroLensPreview.shader"));
+                    warped = new RenderTexture(lensSize, lensSize, 0);
+                }
                 var localInput = Object.FindAnyObjectByType<SkirmishLocalInput>();
                 var bossHud = Object.FindAnyObjectByType<BossFightHud>();
                 var mechArms = Object.FindAnyObjectByType<SkirmishMechArms>();
@@ -66,7 +77,7 @@ namespace Anseong.EditorTools
                     view.Show(session, aim, 0f);
                 }
                 Vector3 Eye() => session.State.mech + facing * LastMechEye;
-                void Render(string path, Vector3 eye, Vector3 lookAt, float fov, float near = 0f)
+                void Render(string path, Vector3 eye, Vector3 lookAt, float fov, bool filmOnly = false)
                 {
                     localInput.PlaceCockpit(Eye(), true);
                     if (mechArms != null) { mechArms.SetLocalPilot(true); mechArms.Apply(0f, true); }
@@ -77,6 +88,7 @@ namespace Anseong.EditorTools
                     var frozen = new List<GameObject>();
                     foreach (var skin in skins)
                     {
+                        if (filmOnly) break;
                         if (skin == null || !skin.enabled || !skin.gameObject.activeInHierarchy || skin.sharedMesh == null) continue;
                         var mesh = new Mesh();
                         skin.BakeMesh(mesh, true);
@@ -90,7 +102,7 @@ namespace Anseong.EditorTools
                         frozen.Add(copy);
                     }
                     // 실제 게임 카메라에서 영상과 검은 여백을 뺀 순수 3D 결과를 따로 남긴다.
-                    if (!matched && intro.Opened)
+                    if (!stereo && !matched && intro.Opened)
                     {
                         intro.Detach();
                         camera.fieldOfView = settings.introVideoFov;
@@ -102,19 +114,35 @@ namespace Anseong.EditorTools
                         camera.fieldOfView = fov;
                         intro.Preview(settings, Eye(), settings.introVideoCut, null, camera);
                     }
-                    float nearBefore = camera.nearClipPlane;
-                    if (near > 0f) camera.nearClipPlane = near;
-                    camera.Render();
-                    camera.nearClipPlane = nearBefore;
+                    int originalMask = camera.cullingMask;
+                    // 영상만 보이는 동안은 두 눈의 방향이 같아 한 번만 그린다. 창이 열리기 전부터 양안 시점을 분리한다.
+                    if (filmOnly) camera.cullingMask = 0;
+                    for (int side = 0; side < (stereo ? 2 : 1); side++)
+                    {
+                        if (side == 0 || !filmOnly)
+                        {
+                            if (stereo && !filmOnly)
+                                camera.transform.position = eye + camera.transform.right * (side == 0 ? -0.032f : 0.032f);
+                            camera.Render();
+                            if (stereo)
+                            {
+                                bool previous = GL.sRGBWrite;
+                                GL.sRGBWrite = warped.sRGB;
+                                Graphics.Blit(target, warped, lens);
+                                GL.sRGBWrite = previous;
+                            }
+                        }
+                        RenderTexture.active = stereo ? warped : target;
+                        image.ReadPixels(new Rect(0, 0, RenderTexture.active.width, RenderTexture.active.height), side * lensSize, 0, false);
+                    }
+                    camera.transform.position = eye;
+                    camera.cullingMask = originalMask;
                     foreach (var copy in frozen)
                     {
                         copy.transform.parent.GetComponent<SkinnedMeshRenderer>().enabled = true;
                         Object.DestroyImmediate(copy.GetComponent<MeshFilter>().sharedMesh);
                         Object.DestroyImmediate(copy);
                     }
-                    RenderTexture.active = target;
-                    image.ReadPixels(new Rect(0, 0, W, H), 0, 0);
-                    image.Apply();
                     File.WriteAllBytes(path, image.EncodeToPNG());
                 }
                 Texture2D Load(string path)
@@ -131,7 +159,7 @@ namespace Anseong.EditorTools
                 if (session.State.stage != SceneStage.Entrance) throw new System.Exception($"등장 장면에 닿지 못함: {session.State.stage}");
 
                 // 원본 영상 바깥까지 보이도록 넓게 찍고 비교용 한 장만 촬영 화각으로 남긴다.
-                float Wide = Env("INTRO_WIDE", 100f);
+                float Wide = Env("INTRO_WIDE", stereo ? 116f : 100f);
                 var still = Load(stillPath);
                 float lead = SkirmishSettings.IntroLead;
                 if (still != null)
@@ -171,7 +199,8 @@ namespace Anseong.EditorTools
                     }
                     if (session.State.stage == SceneStage.Entrance) intro.Preview(settings, Eye(), videoTime, videoTime < length ? frameTex : null, camera);
                     else intro.gameObject.SetActive(false);
-                    Render($"{frameFolder}/f_{k + 1:0000}.png", Eye(), Eye() + settings.IntroDirection * 1000f, Wide);
+                    Render($"{frameFolder}/f_{k + 1:0000}.png", Eye(), Eye() + settings.IntroDirection * 1000f, Wide,
+                        stereo && videoTime < settings.introVideoCut);
                     written++;
                     // 넘기는 순간: 화면에 띄운 게임 그림을 남긴다.
                     if (!matched && intro.Opened)
@@ -204,6 +233,9 @@ namespace Anseong.EditorTools
                 camera.targetTexture = null;
                 target.Release();
                 Object.DestroyImmediate(target);
+                if (warped != null) { warped.Release(); Object.DestroyImmediate(warped); }
+                if (lens != null) Object.DestroyImmediate(lens);
+                if (frameTex != null) Object.DestroyImmediate(frameTex);
                 Object.DestroyImmediate(image);
                 Debug.Log($"{LogPrefix} INTRO_CAPTURE_OK {folder}");
                 EditorApplication.Exit(0);
