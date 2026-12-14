@@ -77,7 +77,6 @@ namespace Anseong.Skirmish
             {
                 epoch = epoch,
                 mech = s.mechStart,
-                practiceForward = s.Exhibition ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward : Vector3.zero,
                 hull = s.mechHull,
                 missiles = s.missiles,
                 furnace = s.furnaceHits,
@@ -113,7 +112,7 @@ namespace Anseong.Skirmish
             waveShellDone = false;
             actEnded = false;
             introLaunched = 0; introGap = 0f; introRetried = false;
-            tallyHull = -1f; setupDone = 0f;
+            tallyHull = -1f; setupDone = 0f; calibrated = false;
             finaleTimer = finaleWait = finaleWind = fightSeconds = 0f;
             finaleComing = false;
             droneTimer = 0f;
@@ -250,6 +249,13 @@ namespace Anseong.Skirmish
         }
 
         float tallyHull = -1f;
+        bool calibrated;
+        // 새 판에서 보정을 시작한 뒤 받은 완료 신호만 인정한다.
+        public void CompleteCalibration()
+        {
+            if (Settings.Exhibition && State.stage == SceneStage.Setup) calibrated = true;
+        }
+
         float setupDone;        // 준비 장면에서 해 볼 것을 다 한 뒤 흐른 초
         /// <summary>1인 게임인가(헬기와 P2가 없다). 앞 장면과 마무리를 P1 혼자 하는 것으로 돌린다.</summary>
         bool One => Solo || Settings.singlePlayer;
@@ -297,7 +303,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>
-        /// 1인 시연은 방패와 검 연습 → 등장 → 보스전. 예전 2인 장면만 드론을 쓴다.
+        /// 1인 시연은 팔 보정 → 등장 → 보스전. 예전 2인 장면만 드론을 쓴다.
         /// 1인 게임에서는 헬기의 이륙과 P2의 몫(폐차 쏘기)이 없다. 아직 보스전이 아니면 true(보스의 싸움 규칙을 돌리지 않는다).
         /// </summary>
         bool Intro(bool punched, float dt)
@@ -315,6 +321,11 @@ namespace Anseong.Skirmish
             switch (st.stage)
             {
                 case SceneStage.Setup:
+                    if (s.Exhibition)
+                    {
+                        if (calibrated) Stage(SceneStage.Entrance);
+                        break;
+                    }
                     // 헬기가 없는 판에서는 떠오르기를 기다리지 않는다.
                     st.lift = s.liftSeconds > 0f && !One ? Mathf.Clamp01(st.stageTimer / s.liftSeconds) : 1f;
                     if (st.guarding) st.tried |= st.guardSide == Anseong.Pilot.PilotSide.Left ? SkirmishState.TryLeft : SkirmishState.TryRight;
@@ -328,8 +339,7 @@ namespace Anseong.Skirmish
                     foreach (var e in Events) if (e.Kind == SkirmishEventKind.MechDashed) st.tried |= SkirmishState.TryDash;
                     if (!One || s.dashDistance <= 0f) st.tried |= SkirmishState.TryDash;
                     const byte Everything = SkirmishState.TryAll | SkirmishState.TryDash;
-                    int required = s.Exhibition ? SkirmishState.TryLeft | SkirmishState.TryRight | SkirmishState.TrySwing : Everything;
-                    bool all = (st.tried & required) == required && st.lift >= 1f;
+                    bool all = (st.tried & Everything) == Everything && st.lift >= 1f;
                     // 다 해 봤으면 한 숨 돌리고 넘어간다("좋다. 곧 시작한다"가 읽히게).
                     setupDone = all ? setupDone + real : 0f;
                     if (all && setupDone >= s.setupDoneHold || s.setupSeconds > 0f && st.stageTimer >= s.setupSeconds) Stage(AfterSetup);
@@ -444,6 +454,7 @@ namespace Anseong.Skirmish
         void MoveMech(float dt)
         {
             var st = State; var s = Settings;
+            if (s.Exhibition && (st.stage == SceneStage.None || st.stage == SceneStage.Setup)) return;
             // 영상 속에서 걸음·대시가 누적되면 창이 열릴 때 보스가 옆으로 밀린다.
             // 화면이 완전히 가려진 뒤에만 출발 위치를 잡는다. 머리 추적에는 관여하지 않는다.
             if (st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f)

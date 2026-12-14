@@ -85,12 +85,16 @@ namespace Anseong.Skirmish
         public void BindEffects(SkirmishEffects value) => effects = value;
         IntroScreen intro;      // 등장 영상 화면(영상 파일이 있을 때만)
 
+        TitleHangar title;
+        float videoWait;
+
         void Awake()
         {
             // 두 번째 창이 뒤에 있어도 멈추지 않게(한 PC에서 두 개를 띄워 확인할 때).
             Application.runInBackground = true;
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
             // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
+            if (settings.Exhibition) title = TitleHangar.Create(transform);
             intro = IntroScreen.Begin(settings);
             if (intro && local) intro.BindCockpit(local.CockpitRoot);
         }
@@ -158,6 +162,7 @@ namespace Anseong.Skirmish
                 NetworkManager.OnClientConnectedCallback -= OnClientConnected;
                 NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             }
+            if (title) title.Hide();
             watching = false;
             session = null;
         }
@@ -233,7 +238,11 @@ namespace Anseong.Skirmish
                 if (keyboard.gKey.wasPressedThisFrame && Solo && !settings.singlePlayer) soloAsGunner = !soloAsGunner;
                 if (keyboard.kKey.wasPressedThisFrame) session.BreakShield();
                 // 운영자가 지금 장면을 넘긴다(준비, 등장 영상, 각 막).
-                if (keyboard.nKey.wasPressedThisFrame) session.SkipStage();
+                if (keyboard.nKey.wasPressedThisFrame)
+                {
+                    if (settings.Exhibition && st.stage == SceneStage.Setup) local.SkipCalibration();
+                    session.SkipStage();
+                }
                 // 운영자가 P1의 팔 보정을 건너뛴다.
                 if (keyboard.vKey.wasPressedThisFrame) local.SkipCalibration();
             }
@@ -241,7 +250,7 @@ namespace Anseong.Skirmish
             var seat = Solo && soloAsGunner ? SkirmishSeat.Gunner : SkirmishSeat.Mech;
             local.SetSeat(seat);
             // 새 판의 준비 장면에 들어서면 P1의 팔 보정부터 받는다(앞사람의 보정은 지운다).
-            if (st.stage == SceneStage.Setup && stageBefore != SceneStage.Setup) local.BeginCalibration();
+            if (!settings.Exhibition && st.stage == SceneStage.Setup && stageBefore != SceneStage.Setup) local.BeginCalibration();
             stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
             // 주먹이나 검이 실제로 닿았는지 보려면 입력 쪽이 보스의 몸통을 알아야 한다. 검이 있으면 검 길이만큼 더 닿는다.
@@ -261,9 +270,21 @@ namespace Anseong.Skirmish
                 forcedStart = false;
                 afterGameFor = -1f;
                 headsetIgnored = false;
+                if (settings.Exhibition)
+                {
+                    local.BeginCalibration();
+                    videoWait = 0f;
+                }
                 session.SetReady(true, true);
             }
             UpdatePause(session.State);
+            // 첫 틱에서 Setup에 들어간 뒤, 새 착용자의 입력을 실제로 읽은 프레임부터 진행한다.
+            if (settings.Exhibition && st.stage == SceneStage.Setup && !Paused &&
+                (SkirmishLocalInput.CalibrationStep >= 2 || AutoRunning))
+            {
+                videoWait += Time.unscaledDeltaTime;
+                if (!intro || !intro.Preparing || videoWait >= 8f) session.CompleteCalibration();
+            }
             // 자동 확인은 보스전부터 잰다(-autoIntro를 주면 준비 장면부터 그대로 돈다).
             if (AutoRunning && !autoIntro) while (session.State.phase == SkirmishPhase.Fighting && session.State.stage != SceneStage.None && session.State.stage != SceneStage.Fight) session.SkipStage();
 
@@ -378,6 +399,7 @@ namespace Anseong.Skirmish
 
         void OnDisable()
         {
+            if (title) title.Hide();
             // 멈춘 채로 장면이 닫혀도 다음 장면까지 멈춰 있지 않게.
             if (Time.timeScale == 0f) Time.timeScale = 1f;
             AudioListener.pause = false;
@@ -423,7 +445,7 @@ namespace Anseong.Skirmish
             string where;
             if (st.phase == SkirmishPhase.Rebooting) where = "기체 재기동 중";
             else if (st.stage == SceneStage.Setup)
-                where = SkirmishLocalInput.CalibrationStep < 2 ? $"준비: 팔 보정 {SkirmishLocalInput.CalibrationStep + 1}/2 (V 건너뛰기)" : "준비: 조작을 한 번씩 해 보는 중";
+                where = SkirmishLocalInput.CalibrationStep < 2 ? $"준비: 팔 보정 {SkirmishLocalInput.CalibrationStep + 1}/2 (V 건너뛰기)" : settings.Exhibition ? "등장 영상 준비 중" : "준비: 조작을 한 번씩 해 보는 중";
             else if (st.stage == SceneStage.Drones) where = "자폭 드론 (막기 연습)";
             else if (st.stage == SceneStage.Entrance) where = "보스 등장";
             else if (st.finale != FinaleStep.None)
@@ -449,6 +471,7 @@ namespace Anseong.Skirmish
         void ResetSession()
         {
             session.Reset();
+            stageBefore = SceneStage.None;
             mechBefore = session.State.mech;
             forcedStart = false;
             pausedByKey = pausedByHeadset = false;
@@ -493,6 +516,9 @@ namespace Anseong.Skirmish
                 var eye = Camera.main != null ? Camera.main.transform.position : st.mech;
                 intro.Show(st, settings, eye, seat == SkirmishSeat.Mech, Paused);
             }
+            bool titleVisible = title && seat == SkirmishSeat.Mech && st.phase == SkirmishPhase.Waiting && !local.MenuOpen;
+            if (titleVisible) title.Show(Camera.main, st.mech + local.MechEyeWorld, settings.mechYaw, afterGameFor >= 0f);
+            else if (title) title.Hide();
             if (hud != null)
             {
                 hud.HideForMenu = local.MenuOpen;

@@ -8,3 +8,4 @@ docs/validation/**/*.log -whitespace
 *.asset -whitespace
 *.unity -whitespace
 *.mat -whitespace
+Game/Assets/StreamingAssets/intro.mp4 filter=lfs diff=lfs merge=lfs -text

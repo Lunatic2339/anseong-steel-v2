@@ -28,6 +28,7 @@ namespace Anseong.Skirmish
         Vector3 fwd, right, up;
 
         public bool Ready => prepared;
+        public bool Preparing { get; private set; }
         public bool Opened => running && cutSeen;
 
         public static string PathOf(SkirmishSettings s) => Path.Combine(Application.streamingAssetsPath, s.introVideo);
@@ -109,11 +110,13 @@ namespace Anseong.Skirmish
             player.prepareCompleted += OnPrepared;
             player.errorReceived += OnError;
             player.loopPointReached += _ => ended = true;
+            Preparing = true;
             player.Prepare();
         }
 
         void OnPrepared(VideoPlayer p)
         {
+            Preparing = false;
             prepared = true;
             float frameRate = p.frameRate > 0f ? p.frameRate : 24f;
             if (p.width > 0 && p.height > 0) aspect = (float)p.height / p.width;
@@ -128,6 +131,7 @@ namespace Anseong.Skirmish
 
         void OnError(VideoPlayer p, string message)
         {
+            Preparing = false;
             Debug.LogWarning($"[Intro] 등장 영상을 틀지 못했다: {message}");
             // 아직 등장 장면이 시작되지 않았으면 보스가 걸어오는 등장으로 돌린다.
             if (!running) settings.introVideoSeconds = 0f;
@@ -324,6 +328,7 @@ namespace Anseong.Skirmish
                 player.Stop();
                 played = ended = prepared = false;
                 // 다음 판을 위해 처음으로 되감아 다시 열어 둔다.
+                Preparing = true;
                 player.Prepare();
             }
             if (sound != null) sound.volume = 1f;

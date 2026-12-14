@@ -225,11 +225,11 @@ namespace Anseong.Skirmish
             // 앞 장면의 대사(대사 표 0-1 ~ 2-1)와 끝의 대사(4-1).
             if (st.stage != saidStage)
             {
-                if (st.stage == SceneStage.Setup) Say("안성제철 비상 방어. 고로는 넘겨줄 수 없다. 여기서 막는다.", 4f);
+                if (!exhibition && st.stage == SceneStage.Setup) Say("안성제철 비상 방어. 고로는 넘겨줄 수 없다. 여기서 막는다.", 4f);
                 else if (st.stage == SceneStage.Entrance) Say("정면, 큰 놈이다. 적 기체다.", 4f);
                 saidStage = st.stage;
             }
-            if (st.stage == SceneStage.Setup && subtitleLeft <= 0f && st.stageTimer > 4f && st.stageTimer < 4.5f)
+            if (!exhibition && st.stage == SceneStage.Setup && subtitleLeft <= 0f && st.stageTimer > 4f && st.stageTimer < 4.5f)
                 Say(single ? "방패를 들어 봐라. 왼쪽, 오른쪽. 검을 휘둘러 봐라." : "지원, 떠올라라. 자리에 닿으면 포를 잡아라. 기체, 방패를 들어 봐라. 왼쪽, 오른쪽. 검을 휘둘러 봐라.", 6f);
             if (!saidFast && st.stage == SceneStage.Drones)
                 foreach (var shell in st.shells)
@@ -637,13 +637,11 @@ namespace Anseong.Skirmish
                 return SkirmishLocalInput.CalibrationRetry ? "어깨 높이로 곧게 뻗고 다시 당겨라" : "두 팔을 앞으로 쭉 뻗고 양손 트리거";
             if (SkirmishLocalInput.CalibrationStep == 1)
                 return SkirmishLocalInput.CalibrationRetry ? "손을 더 몸 쪽으로 당기고 다시" : "두 손을 얼굴 앞에 모으고 양손 트리거";
+            if (exhibition) return "팔 보정 완료";
             if (!st.shieldOpen && !st.shieldBroken) return vr ? "오른손 A 버튼으로 방패를 펴라" : "F8로 방패를 펴라";
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
-            if (exhibition && (st.tried & SkirmishState.TrySwing) == 0 && st.practiceReady)
-                return vr ? "오른손 트리거를 쥐고 앞의 건물을 베어라" : "마우스 왼쪽 버튼으로 앞의 건물을 베어라";
             if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
-            if (exhibition) return "준비 완료";
             if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라" : "W A S D로 걸어 봐라";
             if ((st.tried & SkirmishState.TryDash) == 0) return vr ? "오른손 B 버튼으로 뒤로 확 빠져 봐라" : "스페이스로 뒤로 확 빠져 봐라";
             return "좋다. 곧 시작한다";
@@ -661,9 +659,11 @@ namespace Anseong.Skirmish
             if (mech)
             {
                 promptText.text = HowTo(st);
-                promptSub.text = Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
-                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + (exhibition ? "" : "    " + Mark(st, SkirmishState.TryStep, "걷기")
-                                 + "    " + Mark(st, SkirmishState.TryDash, "뒤로 빠지기"));
+                promptSub.text = exhibition
+                    ? (SkirmishLocalInput.CalibrationStep < 2 ? $"팔 보정  {SkirmishLocalInput.CalibrationStep + 1} / 2" : "등장 영상 준비 중")
+                    : Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
+                    + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "걷기")
+                    + "    " + Mark(st, SkirmishState.TryDash, "뒤로 빠지기");
             }
             else if (st.lift < 1f)
             {

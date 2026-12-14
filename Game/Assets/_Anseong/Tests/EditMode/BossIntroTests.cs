@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Anseong.Tests
 {
     /// <summary>
-    /// 1인 시연은 방패와 검 연습을 마치면 바로 등장으로 넘어간다.
+    /// 1인 시연은 팔 보정을 마치면 바로 등장으로 넘어간다.
     /// 1인 게임(2026-12-05)에는 헬기의 이륙과 P2의 몫이 없다. 2인 갈래는 꺼 둔 채로 남아 있다.
     /// </summary>
     public class BossIntroTests
@@ -108,35 +108,38 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 일인_준비_장면은_헬기를_기다리지_않고_세_가지를_해_보면_넘어간다()
+        public void 보정이_끝나면_연습_없이_다음_틱에_영상으로_간다()
         {
             var s = Start();
+            s.Settings.introVideoSeconds = 58f;
+            s.Settings.introDrones = 4;
             s.Tick(Dt);
             Assert.AreEqual(SceneStage.Setup, s.State.stage);
-            Assert.AreEqual(1f, s.State.lift, "헬기가 없으니 떠오르기를 기다리지 않는다");
-            Assert.AreEqual(-1, s.State.gruntIndex, "보스는 아직 없다");
-            Run(s, 20f, st => st.stage == SceneStage.Entrance);
+            Assert.AreEqual(1f, s.State.lift);
+            Assert.AreEqual(-1, s.State.gruntIndex);
+            s.CompleteCalibration();
+            s.Tick(Dt);
             Assert.AreEqual(SceneStage.Entrance, s.State.stage);
-            Assert.Less(s.State.elapsed, 10f, "자동 조작은 5초 남짓에 다 해 본다. 그 뒤 한 숨 돌리고 넘어간다");
+            Assert.Zero(s.State.stageTimer);
+            Assert.Zero(s.State.tried);
+            Assert.IsTrue(s.Events.Any(e => e.Kind == SkirmishEventKind.StageChanged && e.Id == (int)SceneStage.Entrance));
+            s.Reset();
+            s.SetReady(true, true);
+            s.Tick(Dt);
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
         }
 
         [Test]
-        public void 일인_방패와_검만으로_준비를_마치고_기존_씬의_드론_설정도_무시한다()
+        public void 조작과_시간만으로_팔_보정을_건너뛸_수_없다()
         {
             var s = Start();
-            s.Settings.introDrones = 4;
-            s.SetMech(new MechInput { punchSeq = 77, punchDamage = 25f });
-            s.Tick(Dt);
-            Assert.AreEqual(0, s.State.tried & SkirmishState.TrySwing, "이전 판의 마지막 입력은 검 연습으로 세지 않는다");
-            s.SetMech(new MechInput { guard = true, guardSide = Anseong.Pilot.PilotSide.Left });
-            s.Tick(Dt);
-            s.SetMech(new MechInput { guard = true, guardSide = Anseong.Pilot.PilotSide.Right });
-            s.Tick(Dt);
-            s.SetMech(new MechInput { punchSeq = 1, punchDamage = 25f });
-            s.Tick(Dt);
-            Run(s, 3f, st => st.stage == SceneStage.Entrance, bots: false);
-            Assert.AreEqual(SceneStage.Entrance, s.State.stage);
-            Assert.AreEqual(0, s.State.tried & (SkirmishState.TryStep | SkirmishState.TryDash));
+            s.Settings.setupSeconds = 1f;
+            s.CompleteCalibration();
+            Run(s, 12f, null);
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
+            Assert.AreEqual(s.Settings.mechStart, s.State.mech);
+            Assert.Zero(s.State.tried);
+            Assert.AreEqual(Vector3.zero, s.State.practiceForward);
         }
 
         [Test]
@@ -192,12 +195,12 @@ namespace Anseong.Tests
             Assert.AreEqual(SceneStage.Entrance, s.State.stage);
 
             // 길이를 정해 둔 장면에서는 그 시간이 지나면 넘어간다.
-            var timed = Start();
+            var timed = Start(two: true);
             timed.Settings.setupSeconds = 45f;
             Run(timed, 44f, null, bots: false);
             Assert.AreEqual(SceneStage.Setup, timed.State.stage);
             Run(timed, 2f, null, bots: false);
-            Assert.AreEqual(SceneStage.Entrance, timed.State.stage);
+            Assert.AreEqual(SceneStage.Drones, timed.State.stage);
         }
 
         [Test]
@@ -392,6 +395,9 @@ namespace Anseong.Tests
         public void 일인_자동_조작이_처음부터_끝까지_간다()
         {
             var s = Start();
+            s.Tick(Dt);
+            Assert.AreEqual(SceneStage.Setup, s.State.stage);
+            s.CompleteCalibration(); // 실제 서버에서 자동 조작일 때 주는 신호
             Run(s, 900f, st => st.phase != SkirmishPhase.Fighting);
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
         }

@@ -100,7 +100,10 @@ namespace Anseong.Skirmish
         /// <summary>새 판의 준비 장면이 시작될 때: 앞사람의 보정을 지우고 처음부터 받는다. 장치도 다 끄고 새로 보정한다.</summary>
         public void BeginCalibration()
         {
-            calibrationStep = 0; calibrationHeld = true; CalibrationRetry = false; exoCalibrating = false;
+            // 보정 도중 추적이 끊겨도 완료로 처리하지 않는다. PC 시연은 처음부터 보정이 없다.
+            calibrationStep = VrActive && Seat == SkirmishSeat.Mech && mechArms != null && !useBot ? 0 : 2;
+            CalibrationStep = calibrationStep; CalibrationDeviceWait = false;
+            calibrationHeld = true; CalibrationRetry = false; exoCalibrating = false;
             if (mechArms != null) mechArms.ClearCalibration();
             if (!useBot) exo?.StopAll(Time.realtimeSinceStartupAsDouble);
         }
@@ -108,7 +111,7 @@ namespace Anseong.Skirmish
         /// <summary>운영자가 보정을 건너뛴다(팔 길이는 어림값으로). 장치는 전에 한 보정이 남아 있으면 그것으로 따라간다.</summary>
         public void SkipCalibration()
         {
-            calibrationStep = 2; CalibrationRetry = false; exoCalibrating = false;
+            CalibrationStep = calibrationStep = 2; CalibrationDeviceWait = false; CalibrationRetry = false; exoCalibrating = false;
             if (!useBot) exo?.StartAuto(Time.realtimeSinceStartupAsDouble);
         }
 
@@ -270,7 +273,7 @@ namespace Anseong.Skirmish
         [SerializeField, HideInInspector] float mechYaw;
         float SeatYaw => Seat == SkirmishSeat.Gunner ? GunnerYaw : mechYaw;
         /// <summary>로봇 발밑에서 조종사 눈까지(로봇 방향을 반영한 월드 벡터).</summary>
-        Vector3 MechEyeWorld => Quaternion.Euler(0f, mechYaw, 0f) * mechEye;
+        public Vector3 MechEyeWorld => Quaternion.Euler(0f, mechYaw, 0f) * mechEye;
 
         /// <summary>운영자가 착용자 정면을 다시 맞출 때.</summary>
         public void Recenter() => recentered = false;
@@ -461,7 +464,7 @@ namespace Anseong.Skirmish
                 Hide(rightHandMarker); Hide(leftHandMarker);
                 if (mechArms != null) mechArms.ClearHands();
             }
-            CalibrationStep = VrActive && Seat == SkirmishSeat.Mech && mechArms != null && !useBot ? calibrationStep : 2;
+            CalibrationStep = calibrationStep;
             CalibrationDeviceWait = CalibrationStep < 2 && exoCalibrating;
             // 조절 메뉴가 열려 있으면 스틱과 버튼은 메뉴 것이다.
             bool menuOpen = MenuOpen;
