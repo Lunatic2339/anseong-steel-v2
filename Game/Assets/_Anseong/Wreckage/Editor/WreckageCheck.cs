@@ -113,8 +113,8 @@ namespace Anseong.EditorTools
             }
         }
 
-        // 1인 시연의 첫 휘두르기. 맵, 자산, 원래 파괴 시험의 출력은 저장하거나 덮어쓰지 않는다.
-        public static void CheckPractice()
+        // 기존 고로 쪽으로 밀었을 때와 원래 출발점에서의 두 경로를 비교한다. 맵, 자산, 원래 파괴 시험의 출력은 저장하거나 덮어쓰지 않는다.
+        public static void CheckWeight()
         {
             if (!Application.isBatchMode || Application.isPlaying) throw new System.InvalidOperationException("Edit mode batch only");
             var scene = EditorSceneManager.OpenScene(MapPath, OpenSceneMode.Single);
@@ -127,16 +127,7 @@ namespace Anseong.EditorTools
             EditorSceneManager.CloseScene(play, true);
             if (!settings.Exhibition || settings.demoBossHealth <= 0f || settings.demoDamageTaken <= 0f)
                 throw new System.Exception("1인 시연 설정 누락");
-            Debug.Log($"[Practice] Boss HP x{settings.demoBossHealth}, damage taken x{settings.demoDamageTaken}");
-            var session = new SkirmishSession(settings) { Solo = true };
-            session.SetReady(true, true);
-            session.Tick(0.02f);
-            var st = session.State;
-            ArenaWreck.Present(st, null);
-            var practice = arena.GetComponentsInChildren<IndustrialDestruction>().Single(b => !arena.Buildings.Contains(b));
-            AwakeMethod.Invoke(practice, null);
-            var camera = new GameObject("Practice check").AddComponent<Camera>();
-            camera.transform.SetPositionAndRotation(st.mech + Vector3.up * 30f, Quaternion.Euler(12f, settings.mechYaw, 0f));
+            var camera = new GameObject("Weight check").AddComponent<Camera>();
             camera.fieldOfView = 70f;
             camera.farClipPlane = 4000f;
             var target = new RenderTexture(W, H, 24);
@@ -148,37 +139,81 @@ namespace Anseong.EditorTools
                 RenderTexture.active = target;
                 image.ReadPixels(new Rect(0, 0, W, H), 0, 0);
                 image.Apply();
-                File.WriteAllBytes($"Logs/Practice-{name}.png", image.EncodeToPNG());
+                File.WriteAllBytes($"Logs/Weight-{name}.png", image.EncodeToPNG());
                 RenderTexture.active = null;
             }
             var mode = Physics.simulationMode;
             try
             {
                 Physics.simulationMode = SimulationMode.Script;
-                Physics.SyncTransforms();
-                Save("before");
-                if (!st.practiceReady || practice.FailedCount != 0) throw new System.Exception("준비 전 건물 오류");
-                session.SetMech(new MechInput { punchSeq = 1, punchDamage = 25f });
-                session.Tick(0.02f);
-                ArenaWreck.Present(st, null);
-                if (practice.FailedCount == 0 || st.practiceReady) throw new System.Exception("검 연습 파괴 실패");
-                for (int i = 0; i < 73; i++)
+                var start = settings.mechStart;
+                var yaw = settings.mechYaw;
+                var boss = settings.grunts[0].start;
+                foreach (string route in new[] { "furnace", "stationary", "pursuit" })
                 {
-                    FixedMethod.Invoke(practice, null);
-                    Physics.Simulate(Time.fixedDeltaTime);
-                    if (i == 21) Save("cut");
+                    // 첫 경우만 고로를 보는 위치에서 시작하는 시험이다. 실제 게임의 출발 위치와 건물은 손대지 않는다.
+                    bool follow = route == "pursuit";
+                    bool furnace = route == "furnace";
+                    settings.mechStart = furnace ? new Vector3(99f, 0f, 640f) : start;
+                    settings.mechYaw = furnace ? 0f : yaw;
+                    settings.grunts[0].start = furnace ? settings.mechStart + Vector3.forward * 22f : boss;
+                    var session = new SkirmishSession(settings) { Solo = true, Headset = true };
+                    session.SetReady(true, true);
+                    session.Tick(0.02f);
+                    var st = session.State;
+                    ArenaWreck.Present(st, null);
+                    session.SkipStage();
+                    ArenaWreck.Present(st, null);
+                    if (furnace) foreach (var b in arena.Buildings) AwakeMethod.Invoke(b, null);
+                    Physics.SyncTransforms();
+                    if (arena.Buildings.Count != Shots.Length || arena.GetComponentsInChildren<IndustrialDestruction>(true).Length != Shots.Length ||
+                        arena.Buildings.Any(b => b.FailedCount != 0))
+                        throw new System.Exception("기존 맵 외 구조물이 생겼거나 새 판 복구 실패");
+                    session.SkipStage();
+                    session.Tick(0.02f);
+                    if (furnace)
+                    {
+                        for (int j = 0; j < 150 && st.gruntStep == GruntStep.Approach; j++) session.Tick(0.02f);
+                        session.SkipStage();
+                    }
+                    int seq = 0;
+                    float wait = 0f;
+                    bool collided = false, braced = false;
+                    for (int i = 0; i < 15000 && st.phase == SkirmishPhase.Fighting; i++)
+                    {
+                        bool opening = st.gruntStep == GruntStep.Stagger && !st.bossDriven;
+                        if (!opening) wait = 0f;
+                        else if ((wait += 0.02f) > 0.68f) { seq++; wait = 0f; }
+                        var to = st.gruntPosition - st.mech;
+                        session.SetMech(new MechInput { guard = !opening, guardSide = st.gruntSide, guardDirection = to,
+                            move = follow && st.pursuit != 0 ? to.normalized : Vector3.zero, punchSeq = seq, punchDamage = 25f });
+                        session.Tick(0.02f);
+                        foreach (var e in session.Events)
+                        {
+                            if (e.Kind != SkirmishEventKind.BossBraced) continue;
+                            braced = true;
+                            Debug.Log($"[Weight] {route}, 기체 {st.mech}, 충돌 {e.Id}, {e.From} → {e.To}");
+                            if (e.Id == 0) continue;
+                            camera.transform.position = st.mech + Vector3.up * 30f;
+                            camera.transform.LookAt(e.To);
+                            Save($"{route}-before");
+                            collided = true;
+                        }
+                        int before = arena.Buildings.Sum(b => b.FailedCount);
+                        ArenaWreck.Present(st, session.Events);
+                        if (!collided) continue;
+                        if (arena.Buildings.Sum(b => b.FailedCount) <= before) throw new System.Exception("몸통 충돌에 떨어진 조각 없음");
+                        for (int frame = 0; frame < 72; frame++)
+                        {
+                            foreach (var b in arena.Buildings) if (b.FailedCount > 0) FixedMethod.Invoke(b, null);
+                            Physics.Simulate(Time.fixedDeltaTime);
+                        }
+                        Save($"{route}-after");
+                        break;
+                    }
+                    if (!braced || (furnace && !collided)) throw new System.Exception($"{route} 강타 검증 실패");
                 }
-                Save("after");
-                Debug.Log($"[Practice] {practice.FailedCount}/{practice.TotalCount}, active {practice.ActiveBodies}");
-                session.SkipStage();
-                ArenaWreck.Present(st, null);
-                if (practice.gameObject.activeSelf || arena.Buildings.Any(b => b.FailedCount > 0)) throw new System.Exception("등장 장면 정리 실패");
-                session.Reset();
-                session.SetReady(true, true);
-                session.Tick(0.02f);
-                ArenaWreck.Present(session.State, null);
-                if (!session.State.practiceReady || practice.FailedCount != 0) throw new System.Exception("새 판 복구 실패");
-                Debug.Log("[Practice] PASS");
+                Debug.Log("[Weight] PASS");
             }
             finally
             {

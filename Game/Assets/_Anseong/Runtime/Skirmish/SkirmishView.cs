@@ -169,7 +169,7 @@ namespace Anseong.Skirmish
                 if (events[i].Kind == SkirmishEventKind.GruntWhiffed && bossMotion != null) bossMotion.Whiffed();
                 // 타격 멈춤: 꽂힌 순간 적(규칙 쪽)과 함께 로봇 오른팔도 선다. 튕길 때는 서지 않는다.
                 if (events[i].Kind == SkirmishEventKind.PunchHit && mechArms != null)
-                    mechArms.HoldRight(st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds);
+                    mechArms.HoldRight(st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds * (st.heavyHit ? 1.5f : 1f));
             }
             // 임시 표현: 주먹을 낸 순간 오른팔이 앞으로 늘어난다.
             if (mechRightArm != null) mechRightArm.localScale = new Vector3(1f, 1f, now < punchUntil ? 1.6f : 1f);
@@ -343,7 +343,7 @@ namespace Anseong.Skirmish
             Color warning = s.Exhibition && !st.gruntRed && !finale ? Color.white : gruntRimTelegraph;
             Color opening = s.Exhibition ? new Color(0.2f, 1.1f, 0.55f) : gruntRimStagger;
             rimBlock.SetColor(RimColorId, dead ? Color.black : telegraph ? warning
-                : exposed || st.gruntStep == GruntStep.Stagger || st.gruntStep == GruntStep.Frozen ? opening
+                : exposed || st.gruntStep == GruntStep.Stagger && !st.bossDriven || st.gruntStep == GruntStep.Frozen ? opening
                 : st.gruntStep == GruntStep.Guard ? gruntRimGuard : gruntRim);
             foreach (var r in gruntRenderers) r.SetPropertyBlock(rimBlock);
             // 등 뒤의 불은 자기 색을 쓴다(위의 테두리 색을 덮어쓴다).

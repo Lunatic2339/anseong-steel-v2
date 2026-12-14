@@ -214,6 +214,8 @@ namespace Anseong.Skirmish
             list.AddCheck(Fist, "sk.guardTime", "예고를 보고 막을 시간이 충분하다");
 
             list.Describe(Cam, "스틱으로 걷고, 한 대 맞아 보고, 한 번 막아 본다.\n어지러우면 걸음·충격 반응을 줄이거나 끈다.");
+            list.AddToggle(Cam, "sk.cam.shakes", "조종석 잔진동", () => cameraFeel.shakes, v => cameraFeel.shakes = v);
+            list.AddFloat(Cam, "sk.cam.weight", "조종석 반응 최대 거리 (0은 고정)", () => cameraFeel.maxOffset, v => cameraFeel.maxOffset = v, 0f, 0.12f, 0.005f, 3);
             list.AddToggle(Cam, "sk.cam.steps", "걸음마다 내려앉기", () => cameraFeel.steps, v => cameraFeel.steps = v);
             list.AddFloat(Cam, "sk.cam.stepDip", "걸음에 내려앉는 깊이(m)", () => cameraFeel.stepDip, v => cameraFeel.stepDip = v, 0f, 0.08f, 0.005f, 3);
             list.AddToggle(Cam, "sk.cam.impacts", "맞거나 막을 때 밀림", () => cameraFeel.impacts, v => cameraFeel.impacts = v);
@@ -253,6 +255,7 @@ namespace Anseong.Skirmish
         /// <summary>자리가 바뀌면 다음 프레임에 정면을 다시 맞춘다.</summary>
         public void SetSeat(SkirmishSeat seat)
         {
+            if (Mathf.Approximately(cameraFeel.shakeRate, 19f)) cameraFeel.shakeRate = 11f;
             if (seat == Seat && recentered) return;
             Seat = seat;
             recentered = false;
@@ -509,15 +512,16 @@ namespace Anseong.Skirmish
         /// 이번 프레임의 로봇 위치(틱 사이를 이은 값)로 P1의 눈을 다시 놓는다. 규칙을 돌린 뒤, 화면을 그리기 전에 부른다.
         /// 걸음·충격 반응은 여기서만 더한다(위치만, 회전 없음). 헤드셋에서는 눈이 아니라 조종석 틀에만 더한다.
         /// </summary>
-        public void FollowMech(Vector3 mechPosition, float dt)
+        public void FollowMech(Vector3 mechPosition, float dt, bool sliding = false)
         {
             if (rig == null || Seat != SkirmishSeat.Mech) { feel.Reset(); return; }
-            feel.Tick(mechPosition, dt, cameraFeel);
+            bool headset = VrActive || XRSettings.isDeviceActive;
+            feel.Tick(mechPosition, dt, cameraFeel, sliding, headset);
             var eye = mechPosition + MechEyeWorld;
             var anchor = eye + feel.Offset;
             // 헤드셋: 시야는 게임이 움직이지 않는다(멀미, 선우 2026-11-27). 걸음·충격에는 조종석 틀만 움직인다.
             // 모니터: 고개가 없으니 눈과 조종석이 같이 움직인다.
-            rig.position = VrActive ? eye + rigOffset : anchor;
+            rig.position = headset ? eye + rigOffset : anchor;
             PlaceCockpit(anchor, !MenuOpen);
             // 발을 디딜 때마다 두 손에 묵직한 진동(짧은 떨림이 아니라 0.12초).
             if (feel.Stepped) Rumble(stepHaptic * feel.LastStepStrength, 0.12f);
@@ -557,8 +561,17 @@ namespace Anseong.Skirmish
                 // 확 빠졌다가 멈춰 설 때: 쿵 하고 내려앉는다.
                 if (e.Kind == SkirmishEventKind.MechLanded) { feel.Impact(Vector3.down + Vector3.forward * 0.01f, 0f); Rumble(hitHaptic * 0.8f, 0.14f); continue; }
                 if (e.Kind == SkirmishEventKind.MechDashed) { Rumble(blockHaptic, 0.2f); continue; }
+                if (e.Kind == SkirmishEventKind.PunchHit)
+                {
+                    // 오른팔이 실제로 맞힌 순간에만 어깨를 통해 반동이 온다.
+                    feel.Impact(e.From - e.To + Vector3.Cross(Vector3.up, e.To - e.From) * 0.25f, cameraFeel.blockPush * 0.6f);
+                    continue;
+                }
                 if (!hit && !blocked) continue;
-                feel.Impact(e.To - e.From, hit ? cameraFeel.hitPush : cameraFeel.blockPush);
+                float shove = hit ? cameraFeel.hitPush : cameraFeel.blockPush;
+                if (e.Kind == SkirmishEventKind.GruntPerfectBlock) shove *= 0.35f;
+                else if (e.Kind == SkirmishEventKind.GruntBlocked && MechSlide.Metres((GruntAttack)e.Id, true) > 0f) shove *= 1.6f;
+                feel.Impact(e.To - e.From, shove);
                 Rumble(hit ? hitHaptic : blockHaptic, hit ? 0.15f : 0.08f);
             }
         }

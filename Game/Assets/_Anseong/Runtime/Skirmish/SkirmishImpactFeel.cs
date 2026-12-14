@@ -52,18 +52,26 @@ namespace Anseong.Skirmish
                 // 대검이 방패에 걸렸다: 짧게 서고, 조종석이 떤다. 큰 내려베기는 더 세다.
                 case SkirmishEventKind.GruntBlocked:
                 {
-                    bool big = e.Id == (int)GruntAttack.BigSlam || e.Id == (int)GruntAttack.JumpSlam;
+                    bool big = MechSlide.Metres((GruntAttack)e.Id, true) >= 3f;
                     return Make(big ? 0.7f : 0.45f, big ? 0.4f : 0.28f, big ? 0.6f : 0.3f, stop: big ? 0.07f : 0.05f);
                 }
                 // 딱 맞춰 막으면 규칙이 시간을 느리게 하므로 여기서 또 세우지 않는다.
-                case SkirmishEventKind.GruntPerfectBlock:
+                case SkirmishEventKind.GruntPerfectBlock: return Make(0.55f, 0.17f, 0.18f);
                 case SkirmishEventKind.FinaleCaught: return Make(0.6f, 0.35f, 0.4f);
                 case SkirmishEventKind.ShellBlocked: return Make(0.5f, 0.3f, 0.2f, stop: 0.04f);
                 // 맞았다: 가장 세다.
                 case SkirmishEventKind.MechHit: return Make(1f, 0.5f, 0.8f, stop: 0.09f);
                 // 내 검(주먹)이 들어갔다: 오른손에 온다. 멈춤은 규칙이 보스와 오른팔을 세운다.
                 case SkirmishEventKind.PunchHit:
-                    return st.swordBroken ? Make(0.4f, 0.2f, 0f, 0.9f, 0.14f, 0f, true) : Make(0.3f, 0.18f, 0f, 0.7f, 0.1f, 0f, true);
+                    if (st.heavyHit) return Make(0.7f, 0.32f, 0.45f, 1f, 0.2f, 0f, true);
+                    float strength = Mathf.Clamp01((st.fistChain - 1) / 2f);
+                    return st.swordBroken ? Make(0.32f + 0.2f * strength, 0.2f, 0f, 0.75f + 0.2f * strength, 0.14f, 0f, true)
+                        : Make(0.3f, 0.18f, 0f, 0.7f, 0.1f, 0f, true);
+                case SkirmishEventKind.MechSliding: return Make(0.25f, 0.55f, 0f, 0.3f, 0.24f);
+                case SkirmishEventKind.MechBraced: return Make(0.38f, 0.32f, 0.9f, 0.65f, 0.16f);
+                case SkirmishEventKind.BossBraced:
+                    near = Near(e.To, st.mech);
+                    return Make((e.Id == 1 ? 0.7f : 0.35f) * near, 0.5f, 0.65f * near, 0.45f * near, 0.16f);
                 case SkirmishEventKind.PunchBounced:
                 case SkirmishEventKind.GuardClosed: return Make(0.15f, 0.12f, 0f, 0.4f, 0.06f, 0f, true);
                 // 대검이 땅을 쳤다: 가까울수록 크게 내려앉는다.

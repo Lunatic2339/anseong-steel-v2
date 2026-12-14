@@ -243,6 +243,7 @@ namespace Anseong.Skirmish
         Thrown,
         /// <summary>왼팔 포가 과부하로 터짐. 보스가 크게 휘청이고, 그 뒤로 포를 쓰지 않는다.</summary>
         CannonBurst,
+        Driven, Braced,
     }
 
     public struct GruntEvent
@@ -784,6 +785,9 @@ namespace Anseong.Skirmish
             Attack = GruntAttack.BigSlam;
             BreakerAt = BreakerStage.Retreat;
             Step = GruntStep.Regroup;
+            drive = default;
+            Pursuit = 0;
+            PickDestination(2);
             breakerLeft = Spec.breakerBackMax;
             Timer = 0f;
         }
@@ -805,7 +809,13 @@ namespace Anseong.Skirmish
                 {
                     breakerLeft -= dt;
                     float want = s.engageDistance + Spec.breakerBack;
-                    if (gap < want - 0.5f && breakerLeft > 0f)
+                    if (Pursuit == 2 && breakerLeft > 0f && Vector3.Distance(Position, fallbackPoint) > 0.5f)
+                    {
+                        Position = Vector3.MoveTowards(Position, fallbackPoint, Spec.breakerBackSpeed * dt);
+                        if (Bounds != null) Position = Bounds(Position);
+                        return true;
+                    }
+                    if (Pursuit == 0 && gap < want - 0.5f && breakerLeft > 0f)
                     {
                         var next = Position + away * Mathf.Min(Spec.breakerBackSpeed * dt, want - gap);
                         Position = Bounds != null ? Bounds(next) : next;
@@ -819,6 +829,7 @@ namespace Anseong.Skirmish
                 case BreakerStage.Roar:
                     breakerLeft -= dt;
                     if (breakerLeft > 0f) return true;
+                    Pursuit = 0;
                     BreakerAt = BreakerStage.Charge;
                     Step = GruntStep.Approach;
                     breakerLeft = Spec.breakerChargeMax;
@@ -1028,6 +1039,8 @@ namespace Anseong.Skirmish
                 if (Finishing) { Finish(); return; }
             }
 
+            if (AdvanceDrive(dt)) return;
+            if (Step != GruntStep.Stagger) droveThisOpening = false;
             if (Breaker && BreakerAt != BreakerStage.Slam && BreakerAt != BreakerStage.None && TickBreaker(dt, robot, guarding)) return;
 
             if (Step == GruntStep.Approach)
@@ -1151,7 +1164,7 @@ namespace Anseong.Skirmish
         /// <summary>P1의 주먹이 몸통에 닿았을 때. damage는 잽 25, 훅 35 같은 원래 피해.</summary>
         public PunchResult Punch(float damage)
         {
-            if (Step == GruntStep.Approach || Step == GruntStep.Waiting || Step == GruntStep.Dead || Finishing) return PunchResult.OutOfReach;
+            if (Driven || Step == GruntStep.Approach || Step == GruntStep.Waiting || Step == GruntStep.Dead || Finishing) return PunchResult.OutOfReach;
             // 피하는 중에는 닿지 않는다.
             if (EvadeLeft > 0f) return PunchResult.OutOfReach;
             if (Step == GruntStep.Guard || PunchMultiplier() <= 0f)
@@ -1187,6 +1200,7 @@ namespace Anseong.Skirmish
             }
             float applied = Lose(damage * PunchMultiplier(), 0f);
             Emit(GruntEventKind.PunchHit, applied);
+            if (applied > 0f) DriveBack();
             if (Hp <= 0f)
             {
                 Hp = 0f;
@@ -1364,6 +1378,7 @@ namespace Anseong.Skirmish
 
         Vector3 StandPoint(Vector3 robot)
         {
+            if (Pursuit == 1 && Ranging) return fallbackPoint;
             var away = SkirmishMath.Flat(Position - robot);
             if (away == Vector3.zero) away = Vector3.forward;
             float distance = Held ? Settings.waitDistance : Settings.engageDistance + (Step == GruntStep.Regroup ? Settings.regroupBack : 0f)
@@ -1849,6 +1864,8 @@ namespace Anseong.Skirmish
                 if (near.magnitude < Settings.engageDistance + Spec.shotCloseIn)
                     while (planned.Count > 0 && IsShot(planned.Peek())) planned.Dequeue();
             }
+            if (Pursuit == 1 && !Ranging) Pursuit = 0;
+            if (planned.Count == 0 && StartPursuit()) return 0.3f;
             if (planned.Count > 0)
             {
                 circleLeft = 0f; retreatFor = 0f;

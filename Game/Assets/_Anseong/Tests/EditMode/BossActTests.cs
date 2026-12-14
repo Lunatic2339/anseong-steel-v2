@@ -246,15 +246,28 @@ namespace Anseong.Tests
         {
             var g = FistOpening(true);
             g.BeginExhibition(SkirmishSettings.BossAct1());
-            foreach (float expected in new[] { 25f, 30f, 40f, 60f, 25f, 30f })
+            foreach (float expected in new[] { 25f, 30f, 40f, 60f })
             {
                 float hp = g.Hp;
                 g.Punch(25f);
                 Assert.AreEqual(expected, hp - g.Hp, 0.01f);
                 Assert.AreEqual(expected == 60f, g.HeavyHit);
             }
+            Assert.IsTrue(g.Driven);
+            Assert.AreEqual(PunchResult.OutOfReach, g.Punch(25f));
+            for (int i = 0; i < 120; i++) g.Tick(Dt, Robot, false, g.Side);
+            Assert.IsFalse(g.Driven);
+            Assert.AreEqual(0, g.FistChain);
+
+            g = FistOpening(true);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            g.Punch(25f);
+            g.Punch(25f);
             for (int i = 0; i < 80; i++) g.Tick(Dt, Robot, false, g.Side);
             Assert.AreEqual(0, g.FistChain);
+            float before = g.Hp;
+            g.Punch(25f);
+            Assert.AreEqual(25f, before - g.Hp, 0.01f);
         }
 
         static GruntDuel FistOpening(bool perfect)

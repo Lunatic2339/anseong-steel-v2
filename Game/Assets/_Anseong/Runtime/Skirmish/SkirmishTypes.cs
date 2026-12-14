@@ -139,6 +139,7 @@ namespace Anseong.Skirmish
         WreckThrown,
         /// <summary>보스의 왼팔 포가 과부하로 터짐. From이 포구.</summary>
         BossCannonBurst,
+        MechSliding, MechBraced, BossDriven, BossBraced,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -267,11 +268,11 @@ namespace Anseong.Skirmish
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
         public float gruntPosture;
         // 1인 시연의 로컬 연출용. 네트워크 판에는 전달하지 않는다.
-        public Vector3 practiceForward;
-        public bool practiceReady;
         public float guardEnergy = 1f;
         public int fistChain;
         public bool heavyHit;
+        public bool sliding, bossDriven;
+        public int pursuit;
         public float bossDamage;
         /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
         public bool gruntBroken;

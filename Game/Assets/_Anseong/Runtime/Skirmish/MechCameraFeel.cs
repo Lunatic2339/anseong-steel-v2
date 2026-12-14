@@ -34,7 +34,7 @@ namespace Anseong.Skirmish
         [Range(0f, 0.06f), Tooltip("가장 센 충격(대검에 맞음)에서 떨리는 폭(m). 약한 충격은 이보다 작다.")]
         public float shakeSize = 0.03f;
         [Range(8f, 40f), Tooltip("떨림의 빠르기(1초에 몇 번). 낮을수록 무겁게 출렁이고, 높을수록 잘게 떤다.")]
-        public float shakeRate = 19f;
+        public float shakeRate = 11f;
         [Range(0f, 0.1f), Tooltip("바깥의 큰 것이 땅을 칠 때(보스의 발, 땅을 친 대검, 쓰러짐) 조종석이 내려앉는 깊이(m).")]
         public float thudDip = 0.05f;
     }
@@ -50,6 +50,8 @@ namespace Anseong.Skirmish
         float travelled, weight, pushSize, pushAge = float.MaxValue, stepAge = float.MaxValue, stepStrength;
         float shakeStrength, shakeSeconds, shakeAge = float.MaxValue, shakeClock, thudStrength, thudAge = float.MaxValue;
         bool wasMoving;
+        Vector3 lastVelocity, inertia;
+        float stopWeight;
 
         /// <summary>눈 위치에 더할 값(m, 월드).</summary>
         public Vector3 Offset { get; private set; }
@@ -70,6 +72,8 @@ namespace Anseong.Skirmish
             travelled = weight = 0f;
             pushAge = stepAge = shakeAge = thudAge = float.MaxValue;
             wasMoving = false;
+            lastVelocity = inertia = Vector3.zero;
+            stopWeight = 0f;
             Offset = Vector3.zero;
             Stepped = false;
         }
@@ -127,30 +131,48 @@ namespace Anseong.Skirmish
             stepAge = 0f;
         }
 
-        public void Tick(Vector3 mech, float dt, CameraFeelSettings s)
+        public void Tick(Vector3 mech, float dt, CameraFeelSettings s, bool sliding = false, bool headset = false)
         {
             Stepped = false;
             if (dt <= 0f) return;
             float moved = 0f;
+            Vector3 velocity = Vector3.zero;
             if (hasLast)
             {
                 var delta = mech - last;
                 delta.y = 0f;
                 moved = delta.magnitude;
                 // 재시작처럼 순간 이동한 것은 걸음으로 치지 않는다.
-                if (moved > s.fullSpeed * 3f * dt + 1f) moved = 0f;
+                if (moved > s.fullSpeed * 3f * dt + 1f)
+                {
+                    moved = 0f;
+                    wasMoving = false;
+                    lastVelocity = inertia = Vector3.zero;
+                }
+                else if (!sliding) velocity = delta / dt;
             }
             last = mech;
             hasLast = true;
 
+            // 가속할 때 뒤로, 제동할 때 앞으로 눌린다. 스틱을 놓으면 잔동작 없이 복귀한다.
+            if (headset && s.steps && !sliding)
+            {
+                var force = Vector3.ClampMagnitude((lastVelocity - velocity) / dt, 12f);
+                inertia = Vector3.Lerp(inertia, force * 0.0012f, 1f - Mathf.Exp(-dt * 7f));
+            }
+            else inertia = Vector3.zero;
+            lastVelocity = velocity;
+            if (sliding) { moved = 0f; wasMoving = false; travelled = 0f; }
             float target = s.steps ? Mathf.Clamp01(moved / dt / s.fullSpeed) : 0f;
             weight = Mathf.MoveTowards(weight, target, 4f * dt);
             // 무거운 걸음: 출발하면 곧(0.4걸음 뒤) 첫발을 디디고, 그 뒤로 한 걸음 거리마다 디딘다. 멈추면 마지막 발을 한 번 더 디딘다.
             bool moving = s.steps && moved / dt > 0.1f * s.fullSpeed;
-            if (moving && !wasMoving) { travelled = s.stepLength * 0.6f; Starts++; }
+            if (moving && !wasMoving) { travelled = s.stepLength * 0.6f; Starts++; stopWeight = 0f; }
+            if (moving) stopWeight = Mathf.Max(stopWeight, weight);
             travelled += moved;
             if (moving && travelled >= s.stepLength) { travelled -= s.stepLength; Foot(Mathf.Max(weight, 0.35f)); }
-            else if (!moving && wasMoving && s.steps && travelled > s.stepLength * 0.25f) { travelled = 0f; Foot(0.6f); }
+            else if (!moving && wasMoving && s.steps && (travelled > s.stepLength * 0.25f || stopWeight > 0.45f && stepAge >= 0.32f))
+            { travelled = 0f; Foot(Mathf.Clamp(stopWeight, 0.45f, 0.8f)); }
             wasMoving = moving;
             // 디딘 직후 툭 내려앉고(stepPeak초에 가장 깊다) 천천히 돌아온다. 위아래로 부드럽게 출렁이는 것이 아니라 발마다 한 번씩 떨어진다.
             float dip = 0f;
@@ -162,10 +184,11 @@ namespace Anseong.Skirmish
             }
 
             var push = Vector3.zero;
-            if (s.impacts && pushAge < s.impactPeak * 12f)
+            float peak = headset ? Mathf.Max(0.085f, s.impactPeak) : s.impactPeak;
+            if (s.impacts && pushAge < peak * 12f)
             {
                 pushAge += dt;
-                float k = pushAge / s.impactPeak;
+                float k = pushAge / peak;
                 push = pushDirection * (pushSize * k * Mathf.Exp(1f - k));
             }
             // 바깥의 충격에 내려앉기: 걸음보다 조금 느리게 떨어지고 느리게 돌아온다.
@@ -182,10 +205,12 @@ namespace Anseong.Skirmish
             {
                 shakeAge += dt;
                 shakeClock += dt;
-                float a = s.shakeSize * ShakeNow, w = shakeClock * s.shakeRate * 2f * Mathf.PI;
+                float a = s.shakeSize * ShakeNow * (headset ? 0.35f : 1f);
+                float w = shakeClock * (headset ? Mathf.Min(11f, s.shakeRate) : s.shakeRate) * 2f * Mathf.PI;
                 shake = new Vector3(Mathf.Sin(w * 1.31f + 1.7f) * 0.7f, Mathf.Sin(w), Mathf.Sin(w * 0.83f + 0.6f) * 0.4f) * a;
             }
-            Offset = Vector3.ClampMagnitude(push + shake + Vector3.down * dip, s.maxOffset);
+            float limit = headset ? Mathf.Min(0.055f, s.maxOffset) : s.maxOffset;
+            Offset = Vector3.ClampMagnitude(inertia + push + shake + Vector3.down * dip, limit);
         }
     }
 }

@@ -10,7 +10,7 @@ namespace Anseong.Skirmish
     /// 공중포대는 기관포로 직접 쏘거나 큰 탄을 요격하고, 미사일을 누구에게 쓸지 고른다.
     /// 같은 입력을 같은 순서로 넣으면 항상 같은 결과가 나온다(난수 없음).
     /// </summary>
-    public sealed class SkirmishSession
+    public sealed partial class SkirmishSession
     {
         public const int G3 = 0, G4 = 1;
         /// <summary>강한 탄(미사일)이 맞붙은 적(보스)을 잠갔을 때의 표적 번호.</summary>
@@ -32,7 +32,8 @@ namespace Anseong.Skirmish
         float gruntWait;
         int lastPunchSeq;
         Vector3 mechVelocity, dashDirection;
-        float dashLeft, dashCool;
+        float dashLeft, dashCool, dashDuration, dashMetres;
+        bool smoothDash;
         bool dashWas, turning;
         bool shieldBreakPending;
         GruntDuel back;         // 뒤에서 기다리는 돌격형
@@ -62,6 +63,12 @@ namespace Anseong.Skirmish
         public SkirmishSession(SkirmishSettings settings = null)
         {
             Settings = settings ?? new SkirmishSettings();
+            // 이전에 저장한 씬의 출발·제동 기본값도 새 시연에 맞춘다.
+            if (Settings.Exhibition)
+            {
+                if (Mathf.Approximately(Settings.mechAccelSeconds, 0.7f)) Settings.mechAccelSeconds = 1f;
+                if (Mathf.Approximately(Settings.mechStopSeconds, 0.45f)) Settings.mechStopSeconds = 0.8f;
+            }
             // 헬기의 처음 자리를 적어 두고, 새 판은 늘 거기서 시작한다.
             if (!Settings.gunnerHomeSet) { Settings.gunnerHome = Settings.gunnerPost; Settings.gunnerHomeSet = true; }
             Settings.gunnerPost = Settings.gunnerHome;
@@ -103,6 +110,9 @@ namespace Anseong.Skirmish
             lastPunchSeq = 0;
             bossTouch = default;
             dashLeft = dashCool = 0f;
+            slide = default;
+            pushedInLine = false;
+            braceLeft = 0f;
             dashWas = turning = false;
             lastStrikeSeq = 0;
             mechVelocity = Vector3.zero;
@@ -473,16 +483,20 @@ namespace Anseong.Skirmish
                 return;
             }
             var move = new Vector3(mech.move.x, 0f, mech.move.z);
+            if (s.Exhibition && SkirmishMath.Finite(move)) move = Pursue(move);
             // 뒤로 빠지기: 버튼을 누르는 순간 한 번. 스틱을 밀고 있으면 그쪽으로, 아니면 보스에게서 멀어지는 쪽(보스가 없으면 로봇의 뒤)으로.
             dashCool = Mathf.Max(0f, dashCool - dt);
-            if (s.dashDistance > 0f && mech.dash && !dashWas && dashCool <= 0f && dashLeft <= 0f && st.phase == SkirmishPhase.Fighting)
+            if (!slide.Active && s.dashDistance > 0f && mech.dash && !dashWas && dashCool <= 0f && dashLeft <= 0f && st.phase == SkirmishPhase.Fighting)
             {
                 var away = grunt != null && grunt.Alive ? SkirmishMath.Flat(home - grunt.Position) : Vector3.zero;
                 dashDirection = SkirmishMath.Finite(move) && move.sqrMagnitude > 0.25f ? move.normalized
                     : away != Vector3.zero ? away : Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.back;
-                dashLeft = s.dashSeconds;
+                smoothDash = Headset && s.Exhibition;
+                dashDuration = smoothDash ? Mathf.Max(0.9f, s.dashSeconds) : s.dashSeconds;
+                dashMetres = smoothDash ? Mathf.Min(3f, s.dashDistance) : s.dashDistance;
+                dashLeft = dashDuration;
                 dashCool = s.dashCooldown;
-                Emit(SkirmishEventKind.MechDashed, 0, home, home + dashDirection * s.dashDistance);
+                Emit(SkirmishEventKind.MechDashed, 0, home, home + dashDirection * dashMetres);
             }
             dashWas = mech.dash;
             st.dashCool = dashCool;
@@ -490,8 +504,15 @@ namespace Anseong.Skirmish
             {
                 // 처음에 빠르고 끝에 느려진다: 속도가 곧게 줄어 dashSeconds에 dashDistance를 간다.
                 float step = Mathf.Min(dt, dashLeft);
-                float speed = 2f * s.dashDistance / s.dashSeconds * ((dashLeft - step * 0.5f) / s.dashSeconds);
-                var p = home + dashDirection * speed * step;
+                float travel;
+                if (smoothDash)
+                {
+                    float duration = dashDuration;
+                    float d = dashMetres;
+                    travel = Mathf.SmoothStep(0f, d, dashLeft / duration) - Mathf.SmoothStep(0f, d, (dashLeft - step) / duration);
+                }
+                else travel = 2f * dashMetres / dashDuration * ((dashLeft - step * 0.5f) / dashDuration) * step;
+                var p = home + dashDirection * travel;
                 Inside(s, p, out float x, out float z);
                 home = new Vector3(x, p.y, z);
                 mechVelocity = Vector3.zero;
@@ -512,6 +533,7 @@ namespace Anseong.Skirmish
                 if (z != p.z) mechVelocity.z = 0f;
                 home = new Vector3(x, p.y, z);
             }
+            if (s.Exhibition) SlideStep(dt);
             // 몸 돌리기: 보스가 정면에서 벗어나면 느릿하게 따라 돈다. 다 돌 때까지는 멈추지 않고, 끝에서 느려진다.
             if (s.mechTurnSpeed > 0f && grunt != null && grunt.Alive && st.phase == SkirmishPhase.Fighting)
             {
@@ -676,7 +698,10 @@ namespace Anseong.Skirmish
             grunt.ContactRules = ContactRules;
             grunt.Touch(bossTouch);
             bossTouch = default;
+            var previousBreaker = grunt.BreakerAt;
             grunt.Tick(dt, home, st.guarding, st.guardSide);
+            if (s.Exhibition && previousBreaker != BreakerStage.Clash && grunt.BreakerAt == BreakerStage.Clash)
+                Push(home - grunt.Position, st.guarding ? 3f : 6f, true);
             FollowWithHeli(dt);
             if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));
             TickDrones(dt);
@@ -864,6 +889,10 @@ namespace Anseong.Skirmish
                     return false;
                 }
                 finaleComing = false;
+                slide = default;
+                st.sliding = false;
+                st.pursuit = 0;
+                st.bossDriven = false;
                 grunt.Halt();
                 st.heavyHit = false;
                 st.fistChain = 0;
@@ -1237,6 +1266,8 @@ namespace Anseong.Skirmish
         void CopyGrunt()
         {
             var st = State;
+            st.pursuit = grunt.Pursuit;
+            st.bossDriven = grunt.Driven;
             st.guardEnergy = grunt.GuardEnergy;
             st.fistChain = grunt.FistChain;
             st.heavyHit = grunt.HeavyHit;
@@ -1276,9 +1307,24 @@ namespace Anseong.Skirmish
             var struckAt = grunt.TouchedNow ? grunt.LastTouchPoint : MechChest;
             switch (e.Kind)
             {
+                case GruntEventKind.Driven:
+                    Emit(SkirmishEventKind.BossDriven, 0, MechChest, center);
+                    break;
+                case GruntEventKind.Braced:
+                    bool wall = e.Amount > 0f;
+                    Emit(SkirmishEventKind.BossBraced, wall ? 1 : 0, grunt.DriveOrigin + Vector3.up * (wall ? grunt.WallPoint.y : 0f),
+                        wall ? grunt.WallPoint : grunt.Position);
+                    break;
                 case GruntEventKind.Arrived: Emit(SkirmishEventKind.GruntArrived, st.gruntIndex, center, MechChest); break;
-                case GruntEventKind.TelegraphStarted: Emit(SkirmishEventKind.GruntTelegraph, (int)e.Attack, center, MechChest); break;
-                case GruntEventKind.Blocked: Missed(e.Attack, false); Emit(SkirmishEventKind.GruntBlocked, (int)e.Attack, center, struckAt); break;
+                case GruntEventKind.TelegraphStarted:
+                    if (grunt.BeatIndex <= 1) pushedInLine = false;
+                    Emit(SkirmishEventKind.GruntTelegraph, (int)e.Attack, center, MechChest);
+                    break;
+                case GruntEventKind.Blocked:
+                    Missed(e.Attack, false);
+                    MeleePush(e.Attack, true);
+                    Emit(SkirmishEventKind.GruntBlocked, (int)e.Attack, center, struckAt);
+                    break;
                 case GruntEventKind.PerfectBlocked:
                     Missed(e.Attack, false);
                     st.slowMotion = Settings.perfectSlowSeconds;
@@ -1287,6 +1333,7 @@ namespace Anseong.Skirmish
                 case GruntEventKind.RobotHit:
                     Missed(e.Attack, true);
                     DamageMech(e.Amount);
+                    MeleePush(e.Attack, false);
                     Emit(SkirmishEventKind.MechHit, -1, center, struckAt);
                     break;
                 case GruntEventKind.HeliShot:
@@ -1663,6 +1710,7 @@ namespace Anseong.Skirmish
                                 Emit(SkirmishEventKind.ShellReflected, shell.id, nearest, back);
                                 break;
                             }
+                            if (charged) Push(shell.velocity, MechSlide.Metres(GruntAttack.ChargedShot, blocked));
                             float damage = charged ? s.bossChargedDamage : s.bossShellDamage;
                             if (blocked) damage = charged && !s.Exhibition ? damage * 0.5f : 0f;
                             if (blocked) Emit(SkirmishEventKind.ShellBlocked, shell.id, nearest, MechChest);

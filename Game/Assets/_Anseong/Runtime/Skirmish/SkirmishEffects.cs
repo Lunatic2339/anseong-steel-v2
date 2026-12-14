@@ -197,7 +197,11 @@ namespace Anseong.Skirmish
             float moved = Vector3.Distance(st.mech, lastMech);
             lastMech = st.mech;
             if (moved < 5f) mechWalked += moved;
-            if (mechWalked >= mechStepEvery) { mechWalked = 0f; Dust(st.mech, 5f, 6); Ring(st.mech, 9f); }
+            if (st.sliding)
+            {
+                if (mechWalked >= 0.7f) { Dust(st.mech, 4f, 3); mechWalked = 0f; }
+            }
+            else if (mechWalked >= mechStepEvery) { mechWalked = 0f; Dust(st.mech, 5f, 6); Ring(st.mech, 9f); }
             if (bossMotion == null && (bossLookIn -= dt) <= 0f)
             {
                 bossLookIn = 1f;
@@ -367,6 +371,17 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.MechDashed:
                         Dust(e.From, 6f, 8); Ring(e.From, 12f);
                         Glow(e.From + Vector3.up * 3f, 3f, 0.25f, FireColor);
+                        break;
+                    case SkirmishEventKind.MechBraced:
+                        Dust(e.To, 9f, 12); Ring(e.To, 15f);
+                        break;
+                    case SkirmishEventKind.BossBraced:
+                        Dust(st.gruntPosition, 8f, 10); Ring(st.gruntPosition, 14f);
+                        if (e.Id == 1)
+                        {
+                            Sparks(e.To, e.From - e.To, 80, 30f);
+                            Smoke(e.To, 7f, 7, DustColor);
+                        }
                         break;
                     case SkirmishEventKind.MechLanded: Dust(e.To, 7f, 10); Ring(e.To, 16f); Debris(e.To + Vector3.up, Vector3.up, 5, 10f, 0.6f); break;
                     case SkirmishEventKind.GruntDown:

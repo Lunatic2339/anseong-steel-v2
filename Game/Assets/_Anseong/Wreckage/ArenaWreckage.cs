@@ -34,10 +34,6 @@ namespace Anseong.Skirmish
         readonly List<IndustrialDestruction> touched = new List<IndustrialDestruction>(4);
         float lastElapsed = -1f, nextScan;
         Vector3 lastShot;
-        IndustrialDestruction practice;
-        Vector3 practicePoint;
-        int practiceEpoch = -1;
-        bool cut;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -167,65 +163,20 @@ namespace Anseong.Skirmish
             // 새 판(또는 같은 장면을 처음부터 다시): 경과 시간이 되돌아간다.
             if (lastElapsed >= 0f && st.elapsed + 0.5f < lastElapsed) RestoreAll();
             lastElapsed = st.elapsed;
-            Practice(st);
             for (int i = 0; events != null && i < events.Count; i++)
             {
                 var e = events[i];
                 if (e.Kind == SkirmishEventKind.BossCannonFired) lastShot = (e.To - e.From).normalized;
                 else if (e.Kind == SkirmishEventKind.ShellMissed) ShellHit(e.To, lastShot);
-            }
-        }
-
-        // 실제 B09는 시작점 뒤에 있다. 준비 장면에서만 같은 키트의 복제본을 검 앞에 둔다.
-        // 오른팔 휘두르기 한 번으로 충분하도록 조각의 위치를 따로 겨누지 않아도 된다.
-        void Practice(SkirmishState st)
-        {
-            if (st.stage != SceneStage.Setup || st.practiceForward == Vector3.zero)
-            {
-                if (practice != null && practice.gameObject.activeSelf)
+                else if (e.Kind == SkirmishEventKind.BossBraced && e.Id == 1) ShellHit(e.To, (e.To - e.From).normalized);
+                else if (e.Kind == SkirmishEventKind.MechBraced)
                 {
-                    practice.Restore();
-                    practice.gameObject.SetActive(false);
+                    var origin = e.To + Vector3.up * 15f;
+                    var dir = (e.To - e.From).normalized;
+                    float wall = dir == Vector3.zero ? -1f : CastRay(origin, dir, 6f);
+                    if (wall >= 0f) ShellHit(origin + dir * wall, dir);
                 }
-                st.practiceReady = false;
-                return;
             }
-            if (practiceEpoch != st.epoch)
-            {
-                practiceEpoch = st.epoch;
-                cut = false;
-                if (practice == null)
-                {
-                    var site = System.Array.Find(set.sites, x => x.mapName == "B09_GasCleaning");
-                    if (site.prefab == null || !Buildings.Exists(b => b != null && b.name == site.prefab.name)) return;
-                    practice = Instantiate(site.prefab, transform).GetComponent<IndustrialDestruction>();
-                    practice.name = "출격로 폐건물";
-                    // 준비 중 손이나 방패가 스쳐서 먼저 부서지지 않도록 맵의 물리 접촉 대상에서 뺀다.
-                    int layer = LayerMask.NameToLayer("Ignore Raycast");
-                    foreach (var t in practice.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
-                    // 한꺼번에 떨어지는 연습용 파편끼리 충돌하지 않게 한다. 바닥과의 충돌은 유지한다.
-                    foreach (var piece in practice.pieces) piece.box.excludeLayers |= 1 << layer;
-                }
-                practice.gameObject.SetActive(true);
-                var facing = Quaternion.LookRotation(st.practiceForward);
-                var root = practice.transform;
-                root.SetPositionAndRotation(Vector3.zero, facing);
-                root.localScale = Vector3.one;
-                Extent(Vector3.zero, facing, new[] { practice.intact }, out var bounds);
-                float scale = 23f / Mathf.Max(1f, bounds.size.y);
-                root.localScale = Vector3.one * scale;
-                var front = st.mech + facing * new Vector3(4f, 0f, 19f);
-                root.position = front - facing * (new Vector3(bounds.center.x, bounds.min.y, bounds.min.z) * scale);
-                practicePoint = front + Vector3.up * 19f;
-                practice.Restore();
-            }
-            if (practice == null || !practice.gameObject.activeSelf) return;
-            st.practiceReady = !cut;
-            if (cut || (st.tried & SkirmishState.TrySwing) == 0) return;
-            cut = true;
-            st.practiceReady = false;
-            practice.Impact(practicePoint, st.practiceForward, 10f, set.bladeStrength);
-            practice.Collapse(practicePoint);
         }
 
         /// <summary>포탄이 point에서 터졌다. 건물 조각이 가까우면 그 건물을 부순다. 부순 건물 수.</summary>
@@ -241,7 +192,7 @@ namespace Anseong.Skirmish
                 var axis = direction.sqrMagnitude > 0.01f ? direction : (building.transform.position - point).normalized;
                 // 반경은 키트 크기 기준: 맵에 맞춰 키운 건물은 조각도 그만큼 크다.
                 int broken = building.Impact(point, axis, set.shellRadius * Mathf.Abs(building.transform.lossyScale.x), set.shellStrength);
-                Debug.Log($"[Wreckage] 포탄이 {building.name}에 맞음: 새로 떨어진 조각 {broken} (모두 {building.FailedCount}/{building.TotalCount})");
+                Debug.Log($"[Wreckage] {building.name} 충돌: 새로 떨어진 조각 {broken} (모두 {building.FailedCount}/{building.TotalCount})");
             }
             return touched.Count;
         }

@@ -197,6 +197,7 @@ namespace Anseong.Skirmish
         // 실제 시연 장면은 Build에서 intro를 켠다. 연습을 넘기거나 즉시 재도전해도 같은 규칙을 쓴다.
         public bool Exhibition => singlePlayer && intro && IsBoss(this, 0);
         [Range(0.1f, 1f)] public float demoBossHealth = 0.4f;
+        [Range(0f, 1f), Tooltip("피격과 방어 때 실제로 밀리는 거리. 0이면 발을 고정한다.")] public float pushScale = 1f;
         [Range(0.1f, 1f)] public float demoDamageTaken = 0.28f;
         [Range(0f, 1f)] public float guardCost = 0.25f;
         [Min(0f)] public float guardRecovery = 0.55f;
@@ -292,6 +293,7 @@ namespace Anseong.Skirmish
             const string Group = "교전: 규칙·연출", Team = "교전: 공중포대·성능";
             var s = this;
             list.Describe(Group, "호스트(P1) PC에서 바꾼 값만 판정에 쓰인다. 적을 때리고, 딱 맞춰 막아 본다.\n팔이 잠깐 서는 것과 시간이 느려지는 것이 어색하거나 어지럽지 않은지 본다.");
+            if (Exhibition) list.AddFloat(Group, "sk.slide", "충격에 기체가 밀리는 정도 (0은 고정)", () => s.pushScale, v => s.pushScale = v, 0f, 1f, 0.1f, 1);
             list.AddFloat(Group, "sk.mechSpeed", "로봇 속도(m/s)", () => s.mechSpeed, v => s.mechSpeed = v, 4f, 16f, 0.5f, 1);
             list.AddFloat(Group, "sk.mechAccel", "전속력까지 걸리는 시간(초)", () => s.mechAccelSeconds, v => s.mechAccelSeconds = v, 0f, 1.5f, 0.05f);
             list.AddFloat(Group, "sk.mechStop", "멈추는 데 걸리는 시간(초)", () => s.mechStopSeconds, v => s.mechStopSeconds = v, 0f, 1.5f, 0.05f);

@@ -149,11 +149,14 @@ namespace Anseong.Skirmish
         static string DemoCue(SkirmishState st)
         {
             if (st.stage != SceneStage.Fight || st.finale != FinaleStep.None || st.gruntIndex < 0) return "";
+            if (st.bossDriven) return "";
             if (st.gruntStep == GruntStep.Stagger)
                 return st.swordBroken ? "지금! 오른 주먹으로 쳐라" : "지금! 오른팔로 베어라";
             if (st.shells.Exists(x => x.kind == ShellKind.CannonShell || x.kind == ShellKind.ChargedShell
                 || x.kind == ShellKind.Pipe || x.kind == ShellKind.Wreck || x.kind == ShellKind.Shockwave))
                 return "왼팔로 막아라";
+            if (st.pursuit != 0 && Vector3.Distance(st.mech, st.gruntPosition) > 28f && st.gruntStep != GruntStep.Rise && st.gruntStep != GruntStep.Hold && st.gruntStep != GruntStep.Strike)
+                return Headset ? "추격하려면 왼손 스틱 앞으로" : "추격하려면 W";
             if (st.gruntStep != GruntStep.Rise && st.gruntStep != GruntStep.Hold && st.gruntStep != GruntStep.Strike) return "";
             if (!GruntDuel.DirectionalCut(st.gruntAttack)) return "왼팔로 막아라";
             if (st.gruntAttack == GruntAttack.Slam && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 위로";
@@ -853,7 +856,7 @@ namespace Anseong.Skirmish
             // 보스 체력. 처음 본 체력을 가득 찬 것으로 삼는다(혼자 할 때는 900에서 시작한다).
             bool boss = st.gruntIndex >= 0;
             Active(bossGroup, boss);
-            bool open = boss && st.gruntStep == GruntStep.Stagger && st.gruntTimer > 0f;
+            bool open = boss && !st.bossDriven && st.gruntStep == GruntStep.Stagger && st.gruntTimer > 0f;
             if (boss)
             {
                 maxHp = Mathf.Max(maxHp, st.gruntHp);
@@ -902,7 +905,7 @@ namespace Anseong.Skirmish
             }
             lastHull = st.hull;
             shakeLeft -= dt;
-            root.anchoredPosition = mech && shakeLeft > 0f
+            root.anchoredPosition = mech && !vr && shakeLeft > 0f
                 ? new Vector2(Mathf.Sin(now * 71f), Mathf.Sin(now * 53f)) * (shake * shakeLeft / 0.25f)
                 : Vector2.zero;
 

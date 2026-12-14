@@ -303,6 +303,7 @@ namespace Anseong.Skirmish
             // 가드를 열어 줄 사람도 자동 조작도 없으면 가드가 스스로 더 빨리 풀린다.
             session.Solo = Solo || (localIsMech && !gunnerConnected && !botFillsEmptySeat);
 
+            session.Headset = local.VrActive || UnityEngine.XR.XRSettings.isDeviceActive;
             session.SetMech(mechInput);
             session.SetGunner(gunnerInput);
             // 보스의 대검과 발이 로봇의 무엇에 닿았는지는 화면의 판정 상자가 잰다. 근접 공격의 맞음과 막힘을 이것으로 정한다.
@@ -330,7 +331,7 @@ namespace Anseong.Skirmish
             var smooth = Vector3.Lerp(mechBefore, session.State.mech, accumulator / Step);
             view.MechPosition = smooth;
             local.React(pending);
-            local.FollowMech(smooth, Time.deltaTime);
+            local.FollowMech(smooth, Time.deltaTime, session.State.sliding);
             Present(session.State, seat, WaitingText());
             if (Time.unscaledTime < nextSend) return;
             nextSend = Time.unscaledTime + 1f / Mathf.Max(1, sendRate);

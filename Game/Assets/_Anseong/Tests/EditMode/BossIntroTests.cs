@@ -139,7 +139,7 @@ namespace Anseong.Tests
             Assert.AreEqual(SceneStage.Setup, s.State.stage);
             Assert.AreEqual(s.Settings.mechStart, s.State.mech);
             Assert.Zero(s.State.tried);
-            Assert.AreEqual(Vector3.zero, s.State.practiceForward);
+            Assert.IsFalse(s.State.sliding);
         }
 
         [Test]

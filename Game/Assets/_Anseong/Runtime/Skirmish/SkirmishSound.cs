@@ -465,7 +465,13 @@ namespace Anseong.Skirmish
                         break;
                     // 내 검이 들어갔다. 검이 부러진 뒤(주먹)에는 쇳소리 대신 둔하고 무거운 소리.
                     case SkirmishEventKind.PunchHit:
-                        if (st.swordBroken) { Play(fistHit, e.To, false, 1f, 1f, Key); Play(thud, e.To, false, 1f, 1f, Key); duck = Mathf.Max(duck, 0.7f); }
+                        if (st.swordBroken)
+                        {
+                            float weight = st.heavyHit ? 1f : Mathf.Clamp01((st.fistChain - 1) * 0.22f);
+                            Play(fistHit, e.To, false, 1f, 1f - weight * 0.15f, Key);
+                            Play(thud, e.To, false, 0.8f + weight * 0.4f, 1f - weight * 0.18f, Key);
+                            duck = Mathf.Max(duck, 0.7f + weight * 0.2f);
+                        }
                         else Clash(swordHit, e.To, false, 0.8f);
                         break;
                     case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;
@@ -502,6 +508,18 @@ namespace Anseong.Skirmish
                         break;
                     // 확 빠지기: 분사 소리와 관절 소리, 멈춰 설 때 쿵.
                     case SkirmishEventKind.MechDashed: Play(thruster, e.From, !gunner, 1f, 1.1f); Play(mechServo, e.From, !gunner, 0.7f, 1.2f, Low); break;
+                    case SkirmishEventKind.MechSliding:
+                        Play(mechServo, e.From, !gunner, 0.9f, 0.7f, Mid);
+                        Play(debris, e.From, false, 0.6f, 0.75f, Low);
+                        break;
+                    case SkirmishEventKind.BossBraced:
+                        if (e.Id == 1) Play(metalCrash, e.To, false, 1f, 0.8f, Key);
+                        Play(thud, e.To, false, 1f, 0.8f, Key);
+                        break;
+                    case SkirmishEventKind.MechBraced:
+                        Play(mechStep, e.To, !gunner, 1.1f, 0.8f, Key);
+                        Play(thud, e.To, !gunner, 0.85f, 0.8f, Mid, 0.05f);
+                        break;
                     case SkirmishEventKind.MechLanded: Play(mechStep, e.To, !gunner, 1.2f, 0.9f); Play(thud, e.To, !gunner, 0.8f); break;
                     case SkirmishEventKind.GruntEvaded: Play(bossSwing, e.From, false, 0.7f, 1.3f); Play(bossStep, e.From, false); break;
                     case SkirmishEventKind.GruntCovered: Clash(block, e.From, false, 0.3f, 0.8f, 0.9f); break;
