@@ -535,6 +535,20 @@ namespace Anseong.Skirmish
         public bool Solo;
         /// <summary>2막 주먹 반격 거리. 검을 쓰는 동안은 0.</summary>
         public float FistCounterDistance { get; set; }
+        public SkirmishSettings Exhibition { get; private set; }
+        public void BeginExhibition(SkirmishSettings settings)
+        {
+            if (Exhibition != null) return;
+            Exhibition = settings;
+            Hp = MaxHp = Mathf.Max(1f, MaxHp * settings.demoBossHealth);
+        }
+
+        public float GuardEnergy { get; private set; } = 1f;
+        public int FistChain { get; private set; }
+        public bool HeavyHit { get; private set; }
+        float chainLeft;
+        bool swordCounter;
+        int perfectRun;
 
         public GruntStep Step { get; private set; }
         public Vector3 Position { get; private set; }
@@ -947,26 +961,22 @@ namespace Anseong.Skirmish
             lastRobot = robot;
             if (!Alive || dt <= 0f) return;
             sinceHit += dt;
+            if (Exhibition != null)
+            {
+                if (!guarding) GuardEnergy = Mathf.MoveTowards(GuardEnergy, 1f, Exhibition.guardRecovery * dt);
+                chainLeft -= dt;
+                if (Step != GruntStep.Stagger || chainLeft <= 0f) FistChain = 0;
+                if (Step != GruntStep.Stagger) swordCounter = HeavyHit = false;
+            }
 
             // 자세: 안 맞으면 다시 잡는다. 다 쌓였으면 공격을 마치고 서 있을 때 무너진다(예고와 일격은 끊지 않는다. 막아야 하는 것은 그대로다).
             BlockShow = Mathf.Max(0f, BlockShow - dt);
             postureResting = Mathf.Max(0f, postureResting - dt);
             postureQuiet += dt;
             if (Step != GruntStep.Stagger) postureBroke = false;
-            if (postureQuiet > Spec.postureHold) Posture = Mathf.Max(0f, Posture - Spec.postureDecay * dt);
+            if (Exhibition == null && postureQuiet > Spec.postureHold) Posture = Mathf.Max(0f, Posture - Spec.postureDecay * dt);
             if (Spec.postureBreak > 0f && Posture >= Spec.postureBreak && (Step == GruntStep.Idle || Step == GruntStep.Recover) && !Breaker && !Finishing)
-            {
-                Posture = 0f;
-                postureBroke = true;
-                postureResting = Spec.postureRest;
-                brokeSinceLine = true;
-                Step = GruntStep.Stagger;
-                Timer = Spec.postureStagger;
-                // 기획 9절: 자세가 무너지면 대검을 짚고 앞으로 무릎을 꿇는다(뒤로 밀려나지 않는다). 튕겨날 때의 밀림(recoil)이 무너짐에도 걸려
-                // 무릎 꿇는 0.5초 동안 5m 밀려났고, 땅에 묶인 발 위로 몸만 미끄러져 무릎 꿇은 다리가 앞으로 7m 뻗었다(2026-12-12). 헛침과 같이 밀지 않는다.
-                wasStaggered = true;
-                Emit(GruntEventKind.GuardBroken);
-            }
+                BreakPosture();
 
             // 대비: P1이 팔을 휘두르기 시작하는 것을 보면 옆으로 빠진다. 지칠수록(자세가 쌓일수록) 못 피한다.
             evadeCool = Mathf.Max(0f, evadeCool - dt);
@@ -1067,7 +1077,7 @@ namespace Anseong.Skirmish
 
             // 검을 잃은 뒤에는 막아 낸 상대를 뒤로 밀지 않는다. 쳐낸 순간에만 앞으로 쏠린다.
             bool staggered = Step == GruntStep.Stagger && !passed;
-            if (staggered && !wasStaggered && Spec.recoil > 0f && FistCounterDistance <= 0f)
+            if (Exhibition == null && staggered && !wasStaggered && Spec.recoil > 0f && FistCounterDistance <= 0f)
             {
                 recoilDirection = SkirmishMath.Flat(Position - robot);
                 recoilDistance = Spec.recoil;
@@ -1158,6 +1168,23 @@ namespace Anseong.Skirmish
                 Emit(GruntEventKind.PunchBounced);
                 return PunchResult.Bounced;
             }
+            HeavyHit = false;
+            if (Exhibition != null && Step == GruntStep.Stagger && damage > 0f)
+            {
+                if (FistCounterDistance > 0f)
+                {
+                    FistChain = FistChain % 4 + 1;
+                    chainLeft = Exhibition.punchChainSeconds;
+                    damage *= SkirmishSettings.FistBonus(FistChain);
+                    HeavyHit = FistChain == 4;
+                }
+                else if (swordCounter)
+                {
+                    damage *= Exhibition.swordCounterBonus;
+                    HeavyHit = true;
+                    swordCounter = false;
+                }
+            }
             float applied = Lose(damage * PunchMultiplier(), 0f);
             Emit(GruntEventKind.PunchHit, applied);
             if (Hp <= 0f)
@@ -1168,7 +1195,7 @@ namespace Anseong.Skirmish
                 if (Stop <= 0f) Finish();
                 return PunchResult.Finished;
             }
-            Stop = Settings.hitStopSeconds;
+            Stop = Settings.hitStopSeconds * (HeavyHit ? 1.5f : 1f);
             // 가드는 튕겨남이나 회복이 끝나기를 기다리지 않고 그 자리에서 바로 굳힌다.
             guardMeter += applied;
             float threshold = guardsDone == 0 && Spec.firstGuardDamage > 0f ? Spec.firstGuardDamage : Spec.guardEveryDamage;
@@ -1188,6 +1215,49 @@ namespace Anseong.Skirmish
         bool TakesPosture => Spec.postureBreak > 0f && Spec.openOnlyWhenStaggered && !Breaker && !Finishing
                              && (Step == GruntStep.Idle || Step == GruntStep.Rise || Step == GruntStep.Hold || Step == GruntStep.Strike
                                  || Step == GruntStep.Recover || Step == GruntStep.Frozen);
+
+        void BreakPosture()
+        {
+            Posture = 0f;
+            postureBroke = true;
+            postureResting = Spec.postureRest;
+            brokeSinceLine = true;
+            Step = GruntStep.Stagger;
+            Timer = Spec.postureStagger;
+            // 기획 9절: 자세가 무너지면 대검을 짚고 앞으로 무릎을 꿇는다(뒤로 밀려나지 않는다). 튕겨날 때의 밀림(recoil)이 무너짐에도 걸려
+            // 무릎 꿇는 0.5초 동안 5m 밀려났고, 땅에 묶인 발 위로 몸만 미끄러져 무릎 꿇은 다리가 앞으로 7m 뻗었다(2026-12-12). 헛침과 같이 밀지 않는다.
+            wasStaggered = true;
+            Emit(GruntEventKind.GuardBroken);
+        }
+
+        // 방패를 계속 들어도 막을 수 있다. 내려 쉬거나 쳐내면 자세를 무너뜨리는 힘을 회복한다.
+        void ExhibitionBlock(bool chained, float recover, bool perfect)
+        {
+            if (!perfect || chainIndex <= 1) perfectRun = 0;
+            if (perfect)
+            {
+                perfectRun++;
+                GuardEnergy = 1f;
+                AddPosture(Spec.postureBreak * (perfectRun > 1 ? 0.5f : 0.35f));
+            }
+            else
+            {
+                AddPosture(Spec.postureBreak * 0.1f * GuardEnergy);
+                GuardEnergy = Mathf.Max(0f, GuardEnergy - Exhibition.guardCost);
+            }
+
+            bool fullLine = perfectRun >= 2 && perfectRun == chainIndex && !chained;
+            if (Spec.postureBreak > 0f && (Posture >= Spec.postureBreak || fullLine))
+            {
+                planned.Clear();
+                BreakPosture();
+            }
+            else if (chained) Enter(GruntStep.Recover, recover);
+            else Enter(GruntStep.Stagger, Mathf.Max(3f, Settings.staggerSeconds) + (perfect ? Settings.perfectBonus : 0f));
+
+            swordCounter = perfect && Step == GruntStep.Stagger;
+            Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
+        }
 
         void AddPosture(float amount)
         {
@@ -2165,6 +2235,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.ThrustPassed);
                         return;
                     }
+                    if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, false); return; }
                     Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
                     Emit(GruntEventKind.RobotHit, Spec.thrustDamage * Spec.damageScale);
                     return;
@@ -2186,6 +2257,7 @@ namespace Anseong.Skirmish
                         Emit(GruntEventKind.ThrustPassed);
                         return;
                     }
+                    if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, ChargeLevel <= 1 && JustInTime(guardHeldFor <= s.perfectWindow)); return; }
                     // 한 단계만 모은 것(흰빛)은 닿는 순간 쳐내면 튕겨난다. 두 단계부터(붉은빛)는 쳐낼 수 없다.
                     if (ChargeLevel <= 1 && guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
@@ -2207,6 +2279,7 @@ namespace Anseong.Skirmish
                 case GruntAttack.Sweep:
                     // 뒤로 빠져 있으면 크게 헛쳐서 긴 틈이 난다. 딱 맞춰 막아도 튕겨난다. 그냥 막으면 절반이 들어온다.
                     if (OutOfReach()) { Open(Spec.sweepStagger); return; }
+                    if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, false); return; }
                     if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
                         planned.Clear();
@@ -2222,6 +2295,7 @@ namespace Anseong.Skirmish
                     // 뛰는 순간 로봇이 있던 자리에 떨어진다. 거기서 벗어났으면 헛치고 긴 틈이 난다.
                     var moved = lastRobot - takeoffRobot; moved.y = 0f;
                     if (NoReach(moved.magnitude > Spec.jumpRadius)) { Open(Spec.jumpStagger); return; }
+                    if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, false); return; }
                     if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
                         planned.Clear();
@@ -2234,6 +2308,7 @@ namespace Anseong.Skirmish
                     return;
                 }
                 case GruntAttack.BigSlam:
+                    if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, JustInTime(guardHeldFor <= s.perfectWindow)); return; }
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
                     if (guarding && (JustInTime(guardHeldFor <= s.perfectWindow) || Shaken))
                     {
@@ -2248,6 +2323,7 @@ namespace Anseong.Skirmish
             if (guarding && guardSide == Side)
             {
                 bool perfect = JustInTime(guardHeldFor <= s.perfectWindow) || Shaken;
+                if (Exhibition != null) { ExhibitionBlock(chained, recover, perfect); return; }
                 // 연속기의 가운데: 그냥 막아서는 끊기지 않는다. 다음 일격이 이어진다.
                 if (chained && !perfect)
                 {
@@ -2280,7 +2356,9 @@ namespace Anseong.Skirmish
 
         void Emit(GruntEventKind kind, float amount = 0f)
         {
-            if (kind == GruntEventKind.PerfectBlocked && FistCounterDistance > 0f && Step == GruntStep.Stagger)
+            if (kind == GruntEventKind.RobotHit || kind == GruntEventKind.Whiffed) perfectRun = 0;
+            if ((kind == GruntEventKind.PerfectBlocked || Exhibition != null && (kind == GruntEventKind.Blocked || kind == GruntEventKind.GuardBroken))
+                && FistCounterDistance > 0f && Step == GruntStep.Stagger)
             {
                 recoilDirection = SkirmishMath.Flat(lastRobot - Position);
                 recoilDistance = Mathf.Max(0f, Vector3.Dot(lastRobot - Position, recoilDirection) - FistCounterDistance);

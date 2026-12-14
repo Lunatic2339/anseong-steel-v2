@@ -339,8 +339,11 @@ namespace Anseong.Skirmish
             // 상태를 몸의 테두리 색으로도 알린다(예고 = 붉게, 빈틈 = 희게, 가드 = 노랗게, 쓰러지면 꺼짐).
             gruntRenderers ??= grunt.GetComponentsInChildren<Renderer>(true);
             rimBlock ??= new MaterialPropertyBlock();
-            rimBlock.SetColor(RimColorId, dead ? Color.black : telegraph ? gruntRimTelegraph
-                : exposed || st.gruntStep == GruntStep.Stagger || st.gruntStep == GruntStep.Frozen ? gruntRimStagger
+            // 시연에서는 조종석 기둥과 보스의 예고 색을 맞춘다. 두 색 모두 왼팔로 막을 수 있다.
+            Color warning = s.Exhibition && !st.gruntRed && !finale ? Color.white : gruntRimTelegraph;
+            Color opening = s.Exhibition ? new Color(0.2f, 1.1f, 0.55f) : gruntRimStagger;
+            rimBlock.SetColor(RimColorId, dead ? Color.black : telegraph ? warning
+                : exposed || st.gruntStep == GruntStep.Stagger || st.gruntStep == GruntStep.Frozen ? opening
                 : st.gruntStep == GruntStep.Guard ? gruntRimGuard : gruntRim);
             foreach (var r in gruntRenderers) r.SetPropertyBlock(rimBlock);
             // 등 뒤의 불은 자기 색을 쓴다(위의 테두리 색을 덮어쓴다).
@@ -355,7 +358,7 @@ namespace Anseong.Skirmish
                 if (heat)
                 {
                     float size = st.finale == FinaleStep.Open ? Mathf.Lerp(1f, 4f, st.finaleProgress)
-                        : st.finale == FinaleStep.Together ? 3.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 9f)
+                        : st.finale == FinaleStep.Together ? 3.5f + 2f * st.finaleProgress + 0.5f * Mathf.Sin(Time.unscaledTime * 9f)
                         : 5f;
                     // 몸이 젖혀지면 가슴을 따라간다.
                     gruntTelegraph.transform.position = grunt.position + grunt.rotation * new Vector3(0f, s.gruntHeight * s.finaleChestHeight, 4f);

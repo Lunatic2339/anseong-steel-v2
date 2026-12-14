@@ -215,15 +215,24 @@ namespace Anseong.Skirmish
                 bool enter = keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame;
                 bool finished = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
                 // 결과 화면에서의 Enter는 대기 화면으로 돌아가는 것이다(다음 사람이 앉으면 한 번 더 눌러 시작한다).
-                if (enter && finished) BackToTitle();
+                if (keyboard.tKey.wasPressedThisFrame && finished && settings.Exhibition)
+                {
+                    session.RetryFight();
+                    pending.Clear();
+                    mechBefore = session.State.mech;
+                    endedFor = 0f;
+                    accumulator = 0f;
+                    afterGameFor = -1f;
+                }
+                else if (enter && finished) BackToTitle();
                 else if (enter && st.phase == SkirmishPhase.Waiting) forcedStart = true;
                 if (keyboard.pKey.wasPressedThisFrame) TogglePause(st);
                 if (keyboard.f1Key.wasPressedThisFrame) showOperatorLine = !showOperatorLine;
                 if (keyboard.bKey.wasPressedThisFrame) botFillsEmptySeat = !botFillsEmptySeat;
                 if (keyboard.cKey.wasPressedThisFrame && local.VrActive) { local.Recenter(); if (hud != null) hud.Replace(); }
-                if (keyboard.gKey.wasPressedThisFrame && Solo) soloAsGunner = !soloAsGunner;
+                if (keyboard.gKey.wasPressedThisFrame && Solo && !settings.singlePlayer) soloAsGunner = !soloAsGunner;
                 if (keyboard.kKey.wasPressedThisFrame) session.BreakShield();
-                // 운영자가 지금 장면을 넘긴다(준비, 자폭 드론, 등장 영상).
+                // 운영자가 지금 장면을 넘긴다(준비, 등장 영상, 각 막).
                 if (keyboard.nKey.wasPressedThisFrame) session.SkipStage();
                 // 운영자가 P1의 팔 보정을 건너뛴다.
                 if (keyboard.vKey.wasPressedThisFrame) local.SkipCalibration();
@@ -406,7 +415,8 @@ namespace Anseong.Skirmish
             if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed)
             {
                 int left = Mathf.Max(0, Mathf.CeilToInt(resultSeconds - endedFor));
-                return (st.phase == SkirmishPhase.Cleared ? "결과: 격파" : "결과: 패배") + $"  ·  {left}초 뒤 대기 화면으로\nEnter 지금 대기 화면으로  ·  " + always;
+                return (st.phase == SkirmishPhase.Cleared ? "결과: 격파" : "결과: 패배") + $"  ·  {left}초 뒤 대기 화면으로\n"
+                    + (settings.Exhibition ? "T 같은 사람 재도전  ·  " : "") + "Enter 대기 화면  ·  " + always;
             }
             if (Paused)
                 return (pausedByHeadset ? "잠시 멈춤 (헤드셋을 벗음. 다시 쓰면 이어짐)" : "잠시 멈춤") + "\nP 이어 하기  ·  " + always;
@@ -615,7 +625,7 @@ namespace Anseong.Skirmish
             if (skill != null && float.TryParse(skill, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float skillValue))
                 SkirmishBots.Skill = Mathf.Clamp01(skillValue);
             if (autoResultPath == null) return;
-            // -autoIntro: 준비 장면, 자폭 드론, 등장 영상을 넘기지 않고 처음부터 돈다(한 판 전체를 볼 때).
+            // -autoIntro: 준비 장면과 등장 영상을 넘기지 않고 처음부터 돈다(한 판 전체를 볼 때).
             // -autoShotEvery 1: 사진 간격(초). -autoLinger 12: 끝난 뒤 이만큼 더 돌려 결과 화면까지 찍는다. -autoTimeout 600: 기다리는 한도(초).
             var args = System.Environment.GetCommandLineArgs();
             autoIntro = System.Array.IndexOf(args, "-autoIntro") >= 0;

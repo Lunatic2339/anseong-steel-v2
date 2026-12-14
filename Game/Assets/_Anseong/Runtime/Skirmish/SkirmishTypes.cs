@@ -266,6 +266,13 @@ namespace Anseong.Skirmish
         public float gruntShake;
         /// <summary>보스의 자세가 얼마나 흔들렸나(0~1). 1이 되면 자세가 무너져 틈이 열린다.</summary>
         public float gruntPosture;
+        // 1인 시연의 로컬 연출용. 네트워크 판에는 전달하지 않는다.
+        public Vector3 practiceForward;
+        public bool practiceReady;
+        public float guardEnergy = 1f;
+        public int fistChain;
+        public bool heavyHit;
+        public float bossDamage;
         /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
         public bool gruntBroken;
         /// <summary>막 전환의 단계(GruntDuel.BreakerStage). 화면이 동작을 고를 때 쓴다.</summary>

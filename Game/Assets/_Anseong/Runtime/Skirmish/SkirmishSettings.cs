@@ -194,6 +194,15 @@ namespace Anseong.Skirmish
         public bool intro;
         [Tooltip("1인 게임(2026-12-04 선우): 헬기와 P2가 없다. 규칙은 혼자 하는 갈래로 돌고, 헬기의 모습과 소리, P2에게 하는 말을 끈다.")]
         public bool singlePlayer;
+        // 실제 시연 장면은 Build에서 intro를 켠다. 연습을 넘기거나 즉시 재도전해도 같은 규칙을 쓴다.
+        public bool Exhibition => singlePlayer && intro && IsBoss(this, 0);
+        [Range(0.1f, 1f)] public float demoBossHealth = 0.4f;
+        [Range(0.1f, 1f)] public float demoDamageTaken = 0.28f;
+        [Range(0f, 1f)] public float guardCost = 0.25f;
+        [Min(0f)] public float guardRecovery = 0.55f;
+        [Min(1f)] public float swordCounterBonus = 1.5f;
+        [Min(0.5f)] public float punchChainSeconds = 1.5f;
+        public static float FistBonus(int hit) => hit == 2 ? 1.2f : hit == 3 ? 1.6f : hit == 4 ? 2.4f : 1f;
         [Tooltip("닿음 판정(2026-12-06): 보스 근접 공격의 맞음과 막힘을 대검이나 발이 실제로 로봇의 무엇(방패, 검, 몸)에 닿았는지로 정한다. 끄면 예전처럼 내려치기가 끝나는 시간과 막는 쪽으로 정한다.")]
         public bool contactRules = true;
         [Tooltip("P2의 헬기가 떠오르기 시작하는 자리(로봇 오른발 옆).")]
@@ -455,8 +464,8 @@ namespace Anseong.Skirmish
                 missileRecharge = 20f,
                 // 시간으로 끊지 않는다(2026-12-01 선우): 준비 장면은 다 해 볼 때까지, 보스전과 마무리는 끝날 때까지. 막히면 운영자가 N으로 넘긴다.
                 setupSeconds = 0f,
-                // 1인 게임: 자폭 드론은 막기 연습이다. 넷이면 된다(넷째가 빠르다).
-                introDrones = 4,
+                // 1인 시연은 방패와 검 연습에서 바로 등장 영상으로 이어진다.
+                introDrones = 0,
                 // 등장: 보스가 앞 150에서 나타나 걸어온다(맵에서는 불타는 건물 안에서).
                 entranceWalk = true, entranceFrom = mech + facing * new Vector3(0f, 0f, 150f),
                 finaleAutoSeconds = 0f,
@@ -467,7 +476,7 @@ namespace Anseong.Skirmish
                 gruntHeight = 35f,
                 gruntRadius = 8f,
                 lowHullBelow = 30f,
-                // 1인 게임: 싸우는 동안에는 자폭 드론이 오지 않는다(떨어뜨릴 사람이 없다). 보스가 나오기 전의 드론 장면은 그대로다.
+                // 1인 게임에는 자폭 드론이 없다.
                 droneEvery = 0f,
                 droneFrom = mech + facing * new Vector3(-25f, 45f, 170f),
                 grunts = new[]

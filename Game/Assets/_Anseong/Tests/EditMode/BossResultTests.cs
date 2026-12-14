@@ -50,10 +50,9 @@ namespace Anseong.Tests
             settings.intro = true;
             var s = new SkirmishSession(settings) { Solo = true };
             s.SetReady(true, true);
-            // 준비 장면에서 막아 보고, 자폭 드론을 안 막아서 맞는다.
+            // 준비 장면에서 막아 보고 등장으로 바로 넘어간다.
             for (float t = 0f; t < 5f; t += Dt) { s.SetMech(new MechInput { guard = true }); s.Tick(Dt); }
             s.SkipStage();
-            for (float t = 0f; t < 200f && s.State.stage == SceneStage.Drones; t += Dt) { s.SetMech(default); s.Tick(Dt); }
             Assert.AreEqual(SceneStage.Entrance, s.State.stage);
             Assert.AreEqual(0f, s.State.statSeconds);
             Assert.AreEqual(0f, s.State.statTaken);

@@ -2083,7 +2083,7 @@ namespace Anseong.Skirmish
                     }
                     if (hitClip != null)
                     {
-                        hitTime += dt * hitSpeed;
+                        hitTime += dt * ReactionSpeed(st);
                         Set(hitClip, hitTime, false);
                         blendOverride = hitBlend;
                         break;
@@ -2412,6 +2412,9 @@ namespace Anseong.Skirmish
             return true;
         }
 
+        // 잽은 짧게 받아 다음 타격으로 연결하고, 강타는 반동의 뒷부분을 오래 보여 준다.
+        float ReactionSpeed(SkirmishState st) => hitSpeed * (st.heavyHit ? 0.85f : st.fistChain > 1 ? 1.18f : 1f);
+
         /// <summary>
         /// 자세가 무너진 틈: 대검을 짚고 무릎을 꿇고, 꿇은 채 버티다가, 틈이 끝날 때 맞춰 일어선다(일어서기를 다 틀면 틈이 끝난다).
         /// 꿇은 동안 맞으면 꿇은 채 맞는 동작을 틀고 다시 버틴다.
@@ -2446,7 +2449,7 @@ namespace Anseong.Skirmish
             }
             if (hitClip != null && hitClip == hitKneel && hitTime < hitClip.length)
             {
-                hitTime += dt * hitSpeed;
+                hitTime += dt * ReactionSpeed(st);
                 Set(hitClip, hitTime, false);
                 return;
             }

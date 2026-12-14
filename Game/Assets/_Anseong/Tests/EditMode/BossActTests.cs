@@ -198,6 +198,65 @@ namespace Anseong.Tests
             Assert.AreEqual(spec.recoil, far - near, 1f);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void 시연_쳐낸_직후_첫_검만_강화되고_방패는_쉬면_회복한다(bool perfect)
+        {
+            var g = Boss(BossSpec(), true);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            g.ContactRules = true;
+            RunUntil(g, x => x.Step == GruntStep.Strike, !perfect);
+            g.Touch(new BossTouch { blade = TouchKind.Shield });
+            g.Tick(Dt, Robot, true, g.Side);
+            Assert.AreEqual(perfect ? 1f : 0.75f, g.GuardEnergy, 0.001f);
+            Assert.AreEqual(perfect ? 0.35f : 0.1f, g.PostureFraction, 0.001f);
+            float hp = g.Hp;
+            g.Punch(40f);
+            Assert.AreEqual(perfect ? 60f : 40f, hp - g.Hp, 0.01f);
+            Assert.AreEqual(perfect, g.HeavyHit);
+            hp = g.Hp;
+            g.Punch(40f);
+            Assert.AreEqual(40f, hp - g.Hp, 0.01f);
+            for (int i = 0; i < 40; i++) g.Tick(Dt, Robot, false, g.Side);
+            Assert.AreEqual(1f, g.GuardEnergy);
+        }
+
+        [Test]
+        public void 시연_두_번_연속_쳐내면_즉시_긴_틈이_열린다()
+        {
+            var g = Boss(ThinkingSpec(), true);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            g.Force(GruntAttack.Swing, GruntAttack.Slam);
+            g.ContactRules = true;
+            for (int i = 1; i <= 2; i++)
+            {
+                RunUntil(g, x => x.Step == GruntStep.Strike);
+                g.Touch(new BossTouch { blade = TouchKind.Shield });
+                g.Tick(Dt, Robot, true, g.Side);
+                Assert.IsTrue(Has(g, GruntEventKind.PerfectBlocked));
+                Assert.AreEqual(i == 1 ? GruntStep.Recover : GruntStep.Stagger, g.Step);
+            }
+            Assert.IsTrue(g.Broken);
+            Assert.Greater(g.Timer, 4.9f);
+            Assert.AreEqual(0f, g.PostureFraction);
+        }
+
+        [Test]
+        public void 시연_네번째_주먹은_강타이고_쉬면_첫타부터()
+        {
+            var g = FistOpening(true);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            foreach (float expected in new[] { 25f, 30f, 40f, 60f, 25f, 30f })
+            {
+                float hp = g.Hp;
+                g.Punch(25f);
+                Assert.AreEqual(expected, hp - g.Hp, 0.01f);
+                Assert.AreEqual(expected == 60f, g.HeavyHit);
+            }
+            for (int i = 0; i < 80; i++) g.Tick(Dt, Robot, false, g.Side);
+            Assert.AreEqual(0, g.FistChain);
+        }
+
         static GruntDuel FistOpening(bool perfect)
         {
             var spec = BossSpec();
@@ -270,6 +329,21 @@ namespace Anseong.Tests
             g = One(GruntAttack.Kick);
             ToImpact(g, _ => Robot, _ => false);
             Assert.AreEqual(g.Spec.kickDamage, g.Events.First(e => e.Kind == GruntEventKind.RobotHit).Amount, 0.01f);
+        }
+
+        [Test]
+        public void 시연_방패를_계속_들어_여력이_없어도_회전_베기를_막고_반격한다()
+        {
+            var g = One(GruntAttack.Sweep);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            for (int i = 0; i < 5; i++)
+            {
+                var seen = ToImpact(g, _ => Robot, _ => true);
+                CollectionAssert.Contains(seen, GruntEventKind.Blocked);
+                CollectionAssert.DoesNotContain(seen, GruntEventKind.RobotHit);
+                Assert.AreEqual(GruntStep.Stagger, g.Step);
+            }
+            Assert.AreEqual(0f, g.GuardEnergy);
         }
 
         [Test]

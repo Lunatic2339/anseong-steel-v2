@@ -267,6 +267,7 @@ namespace Anseong.Skirmish
                     }
                     case SkirmishEventKind.GruntPerfectBlock:
                     case SkirmishEventKind.FinaleCaught:
+                        if (s.Exhibition) Glow(clash, 5f, 0.22f, Color.white);
                         Sparks(clash, e.To - e.From, 150, 52f);
                         Sparks(clash, e.From - e.To, 60, 44f);
                         Embers(clash, Vector3.up, 34, 18f);
@@ -285,6 +286,17 @@ namespace Anseong.Skirmish
                         break;
                     // 로봇이 보스를 쳤다: 맞은 자리에서 불꽃이 로봇 쪽으로. 쇳조각이 튀고 맞은 자리가 잠깐 달아오른다.
                     case SkirmishEventKind.PunchHit:
+                        if (s.Exhibition)
+                        {
+                            int damageLevel = Mathf.Min(4, (int)(st.bossDamage * 5f));
+                            if (damageLevel > 0)
+                            {
+                                Smoke(e.To, 2f + damageLevel, damageLevel, SmokeColor);
+                                Debris(e.To, e.From - e.To, damageLevel, 12f, 0.5f);
+                            }
+                            if (st.fistChain > 1) Sparks(e.To, Vector3.up, 10 * st.fistChain, 30f);
+                            if (st.heavyHit) { Ring(st.gruntPosition, 17f); Glow(e.To, 5f, 0.24f, HotColor); }
+                        }
                         Sparks(e.To, e.From - e.To, 90, 38f);
                         Embers(e.To, e.From - e.To, 20, 12f);
                         Flash(e.To, 7f, HotColor); Heat(e.To, 3f, 0.6f);

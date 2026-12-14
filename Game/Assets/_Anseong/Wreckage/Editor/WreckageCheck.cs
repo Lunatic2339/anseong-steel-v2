@@ -113,6 +113,83 @@ namespace Anseong.EditorTools
             }
         }
 
+        // 1인 시연의 첫 휘두르기. 맵, 자산, 원래 파괴 시험의 출력은 저장하거나 덮어쓰지 않는다.
+        public static void CheckPractice()
+        {
+            if (!Application.isBatchMode || Application.isPlaying) throw new System.InvalidOperationException("Edit mode batch only");
+            var scene = EditorSceneManager.OpenScene(MapPath, OpenSceneMode.Single);
+            var arena = ArenaWreckage.Build(scene);
+            typeof(ArenaWreckage).GetMethod("OnEnable", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(arena, null);
+            // 저장된 시연 씬의 설정을 읽되, 시험용 카메라에는 조종석이 겹치지 않게 내린다.
+            var play = EditorSceneManager.OpenScene("Assets/_Anseong/Scenes/Sandbox/BossAct1_OnMap.unity", OpenSceneMode.Additive);
+            var server = Object.FindFirstObjectByType<SkirmishServer>(FindObjectsInactive.Include);
+            var settings = (SkirmishSettings)typeof(SkirmishServer).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(server);
+            EditorSceneManager.CloseScene(play, true);
+            if (!settings.Exhibition || settings.demoBossHealth <= 0f || settings.demoDamageTaken <= 0f)
+                throw new System.Exception("1인 시연 설정 누락");
+            Debug.Log($"[Practice] Boss HP x{settings.demoBossHealth}, damage taken x{settings.demoDamageTaken}");
+            var session = new SkirmishSession(settings) { Solo = true };
+            session.SetReady(true, true);
+            session.Tick(0.02f);
+            var st = session.State;
+            ArenaWreck.Present(st, null);
+            var practice = arena.GetComponentsInChildren<IndustrialDestruction>().Single(b => !arena.Buildings.Contains(b));
+            AwakeMethod.Invoke(practice, null);
+            var camera = new GameObject("Practice check").AddComponent<Camera>();
+            camera.transform.SetPositionAndRotation(st.mech + Vector3.up * 30f, Quaternion.Euler(12f, settings.mechYaw, 0f));
+            camera.fieldOfView = 70f;
+            camera.farClipPlane = 4000f;
+            var target = new RenderTexture(W, H, 24);
+            var image = new Texture2D(W, H, TextureFormat.RGB24, false);
+            camera.targetTexture = target;
+            void Save(string name)
+            {
+                camera.Render();
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                image.Apply();
+                File.WriteAllBytes($"Logs/Practice-{name}.png", image.EncodeToPNG());
+                RenderTexture.active = null;
+            }
+            var mode = Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                Physics.SyncTransforms();
+                Save("before");
+                if (!st.practiceReady || practice.FailedCount != 0) throw new System.Exception("준비 전 건물 오류");
+                session.SetMech(new MechInput { punchSeq = 1, punchDamage = 25f });
+                session.Tick(0.02f);
+                ArenaWreck.Present(st, null);
+                if (practice.FailedCount == 0 || st.practiceReady) throw new System.Exception("검 연습 파괴 실패");
+                for (int i = 0; i < 73; i++)
+                {
+                    FixedMethod.Invoke(practice, null);
+                    Physics.Simulate(Time.fixedDeltaTime);
+                    if (i == 21) Save("cut");
+                }
+                Save("after");
+                Debug.Log($"[Practice] {practice.FailedCount}/{practice.TotalCount}, active {practice.ActiveBodies}");
+                session.SkipStage();
+                ArenaWreck.Present(st, null);
+                if (practice.gameObject.activeSelf || arena.Buildings.Any(b => b.FailedCount > 0)) throw new System.Exception("등장 장면 정리 실패");
+                session.Reset();
+                session.SetReady(true, true);
+                session.Tick(0.02f);
+                ArenaWreck.Present(session.State, null);
+                if (!session.State.practiceReady || practice.FailedCount != 0) throw new System.Exception("새 판 복구 실패");
+                Debug.Log("[Practice] PASS");
+            }
+            finally
+            {
+                Physics.simulationMode = mode;
+                camera.targetTexture = null;
+                Object.DestroyImmediate(image);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(camera.gameObject);
+            }
+        }
+
         [MenuItem("Anseong/Wreckage/Check destructible buildings")]
         public static void Run()
         {

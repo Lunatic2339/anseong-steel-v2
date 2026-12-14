@@ -810,7 +810,7 @@ namespace Anseong.EditorTools
             Build(SkirmishSettings.BossAct1(), out _, out _);
             Directory.CreateDirectory(Path.GetDirectoryName(BossAct1ScenePath));
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), BossAct1ScenePath);
-            Debug.Log($"{LogPrefix} 보스전 1막 저장: {BossAct1ScenePath}. Play 뒤 시작 화면에서 1(혼자) / 2(호스트 = 로봇) / 3(클라이언트 = 드론)을 고르세요.");
+            Debug.Log($"{LogPrefix} 보스전 1막 저장: {BossAct1ScenePath}. 1인 시연은 대기 화면에서 Enter로 시작합니다.");
         }
 
         /// <summary>
@@ -946,7 +946,7 @@ namespace Anseong.EditorTools
                 var holoHud = Object.FindAnyObjectByType<MechHoloHud>();
                 var skins = Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
 
-                // 자폭 드론이 뜨는 12초까지는 막기만 한다(자동 조작이 다 하면 12초에 1막이 지나가 버린다).
+                // 첫 예고와 방어 자세를 찍을 때까지 막기만 한다.
                 bool attack = false;
                 SkirmishEffects effects = null;
                 // 로봇을 이 방향으로 걷게 한다(없으면 자동 조작대로). 보스가 따라 걷는 모습을 찍을 때 쓴다.
@@ -1115,9 +1115,6 @@ namespace Anseong.EditorTools
                 Three("3-open");
                 Until(st => st.gruntAttack == GruntAttack.Swing && st.gruntStep == GruntStep.Hold, "오른쪽 베기 예고");
                 Three("4-sword-side");
-                Until(st => st.shells.Any(x => x.kind == ShellKind.BigShell && Vector3.Distance(x.position, settings.gunnerPost) < 90f), "자폭 드론이 다가옴");
-                Pilot(false);
-                Shot("5-drone-p2", settings.gunnerPost, session.State.shells.First(x => x.kind == ShellKind.BigShell).position, 90f);
                 // P2의 스캔: 버튼을 누른 채 보스를 겨누는 중(고리가 차오름)과 약점이 뜬 순간.
                 void ScanTick(bool cancel)
                 {
@@ -1197,7 +1194,7 @@ namespace Anseong.EditorTools
                     Shot("7-top", session.State.mech + new Vector3(0f, 190f, -1f) + facing * new Vector3(0f, 0f, 11f), session.State.mech + facing * new Vector3(0f, 0f, 11f), 60f);
                 }
 
-                // 보스전 앞의 장면들: 준비(이륙 중, 폐차 쏘기), 자폭 드론, 등장 영상 자리.
+                // 보스전 앞의 장면들: 준비와 등장 영상 자리.
                 {
                     var intro = onMap ? SkirmishSettings.BossAct1OnMap() : SkirmishSettings.BossAct1();
                     intro.intro = true;
@@ -1228,12 +1225,6 @@ namespace Anseong.EditorTools
                     Until(st => st.stage == SceneStage.Setup && st.lift >= 1f, "준비: 제자리");
                     for (int i = 0; i < 10; i++) Tick();
                     Intro("0b-wrecks");
-                    Until(st => st.stage == SceneStage.Drones && st.shells.Any(x => x.kind == ShellKind.BigShell), "자폭 드론 장면");
-                    // 이 사진에서는 P2가 쏘지 않는다(드론이 남아 있어야 방향 화살표가 찍힌다).
-                    attack = false;
-                    for (int i = 0; i < 40; i++) Tick();
-                    Intro("0c-drones");
-                    attack = true;
                     Until(st => st.stage == SceneStage.Entrance && st.stageTimer > 1f, "등장 영상");
                     for (int i = 0; i < 60; i++) bossHud.Show(session.State, intro, SkirmishSeat.Mech, false, false, "", 0.02f);
                     Intro("0d-entrance");

@@ -8,7 +8,7 @@ namespace Anseong.Skirmish
     /// 보스전 화면 표시. 숫자는 쓰지 않는다. 색은 넷: 붉은색 = 막아라·위험, 노란색 = 피해라, 초록색 = 기회(때릴 틈), 흰색 = 상태.
     /// 2026-12-09 선우가 고른 시안(B 조종석에 붙임 + C 보스에 붙임, docs/planning/hud):
     /// - 보스 체력 줄과 자세·때릴 틈 줄: 보스 머리 위에 뜬다(세상에 고정, 거리가 달라도 같은 크기, 대검에 가리지 않음).
-    /// - 막을 쪽: 그쪽 조종석 기둥의 빛줄이 붉게 맥동한다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
+    /// - 막을 쪽: 시연에서는 보통 공격은 흰색, 강한 공격은 붉은색으로 그쪽 기둥이 빛난다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
     /// - 뒤로 빠지기 준비: 앞 낮은 벽 안쪽 면의 등 셋.
     /// - 로봇 상태판(왼쪽 아래)과 자막(아래 가운데), 큰 지시와 결과: 앞 유리 바로 안쪽의 판(헤드셋에서 조종석에 붙음).
     /// P2(2인 기획 때)의 조준점·약점·헬기 경고도 아직 남아 있다(1인 게임에서는 안 나온다).
@@ -145,20 +145,45 @@ namespace Anseong.Skirmish
 
         /// <summary>1막에서 이미 일어나는 일에 붙는 사령관 대사(기획안 대사 표 1-1, 3-1, 3-2). 상태만 보고 띄우므로 두 PC에서 같이 나온다.</summary>
         /// <summary>1인 게임이다(헬기와 P2가 없다). P2에게 하는 말을 하지 않는다.</summary>
-        bool single;
+        bool single, exhibition;
+        static string DemoCue(SkirmishState st)
+        {
+            if (st.stage != SceneStage.Fight || st.finale != FinaleStep.None || st.gruntIndex < 0) return "";
+            if (st.gruntStep == GruntStep.Stagger)
+                return st.swordBroken ? "지금! 오른 주먹으로 쳐라" : "지금! 오른팔로 베어라";
+            if (st.shells.Exists(x => x.kind == ShellKind.CannonShell || x.kind == ShellKind.ChargedShell
+                || x.kind == ShellKind.Pipe || x.kind == ShellKind.Wreck || x.kind == ShellKind.Shockwave))
+                return "왼팔로 막아라";
+            if (st.gruntStep != GruntStep.Rise && st.gruntStep != GruntStep.Hold && st.gruntStep != GruntStep.Strike) return "";
+            if (!GruntDuel.DirectionalCut(st.gruntAttack)) return "왼팔로 막아라";
+            if (st.gruntAttack == GruntAttack.Slam && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 위로";
+            if (st.gruntAttack == GruntAttack.Backhand && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 아래로";
+            return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "방패를 왼쪽으로" : "방패를 오른쪽으로";
+        }
         /// <summary>1인 게임의 마무리에서 로봇이 보스에게 닿을 만큼 다가가 있다.</summary>
         bool finaleNear = true;
 
         void Lines(SkirmishState st)
         {
             if (st.phase != SkirmishPhase.Fighting) return;
+            if (exhibition)
+            {
+                // 한 번에 한 동작만. 준비와 마무리는 각 장면의 큰 안내를 쓴다.
+                string cue = DemoCue(st);
+                if (cue.Length > 0) Say(cue, 0.25f);
+                else if (st.stage == SceneStage.Entrance && saidStage != st.stage) Say("전방에 적 기체 출현!", 2f);
+                else if (st.swordBroken && !saidBroken) Say("검이 부러졌다! 이제 오른 주먹이다", 2f);
+                saidStage = st.stage;
+                saidBroken = st.swordBroken;
+                return;
+            }
             if (!saidGuard && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Rise)
             { saidGuard = true; Say(st.gruntAttack == GruntAttack.Slam ? "내려친다! 방패를 머리 위로!" : "칼이 오는 쪽으로 방패를 들어라!"); }
             if (!saidOpen && st.gruntIndex >= 0 && st.gruntStep == GruntStep.Stagger)
             { saidOpen = true; Say(st.swordBroken ? "열렸다. 오른 주먹으로 쳐라!" : single ? "열렸다. 지금 베어라!" : "열렸다. 지원, 지금이다! 기체, 베어라!"); }
-            if (!saidDrone)
+            if (!single && !saidDrone)
                 foreach (var shell in st.shells)
-                    if (shell.kind == ShellKind.BigShell) { saidDrone = true; Say(single ? "동쪽에서 자폭 드론. 그쪽으로 방패를 들어라." : "동쪽에서 자폭 드론. 지원, 쏴서 떨어뜨려라."); break; }
+                    if (shell.kind == ShellKind.BigShell) { saidDrone = true; Say("동쪽에서 자폭 드론. 지원, 쏴서 떨어뜨려라."); break; }
             // 막이 바뀔 때(대사 표 3-12, 3-13). 체력 줄도 같이 밝힌다.
             if (st.act != saidAct)
             {
@@ -602,7 +627,7 @@ namespace Anseong.Skirmish
         static bool Headset => UnityEngine.XR.XRSettings.isDeviceActive;
 
         /// <summary>준비 장면에서 P1이 아직 안 해 본 것 가운데 첫째의 조작 방법. 방패가 접혀 있으면 펴는 법부터.</summary>
-        static string HowTo(SkirmishState st)
+        string HowTo(SkirmishState st)
         {
             bool vr = Headset;
             // 팔 보정이 먼저다(헤드셋의 P1만). 팔 길이와 싸우는 자세를 재서 로봇 팔이 그 사람의 팔처럼 움직이게 한다.
@@ -615,7 +640,10 @@ namespace Anseong.Skirmish
             if (!st.shieldOpen && !st.shieldBroken) return vr ? "오른손 A 버튼으로 방패를 펴라" : "F8로 방패를 펴라";
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
             if ((st.tried & SkirmishState.TryRight) == 0) return vr ? "왼손 트리거 + 왼손을 오른쪽으로" : "E를 눌러 오른쪽으로 막아라";
+            if (exhibition && (st.tried & SkirmishState.TrySwing) == 0 && st.practiceReady)
+                return vr ? "오른손 트리거를 쥐고 앞의 건물을 베어라" : "마우스 왼쪽 버튼으로 앞의 건물을 베어라";
             if ((st.tried & SkirmishState.TrySwing) == 0) return vr ? "오른손 트리거를 쥐고 앞으로 내질러라" : "마우스 왼쪽 버튼으로 베어라";
+            if (exhibition) return "준비 완료";
             if ((st.tried & SkirmishState.TryStep) == 0) return vr ? "왼손 스틱으로 걸어 봐라" : "W A S D로 걸어 봐라";
             if ((st.tried & SkirmishState.TryDash) == 0) return vr ? "오른손 B 버튼으로 뒤로 확 빠져 봐라" : "스페이스로 뒤로 확 빠져 봐라";
             return "좋다. 곧 시작한다";
@@ -634,8 +662,8 @@ namespace Anseong.Skirmish
             {
                 promptText.text = HowTo(st);
                 promptSub.text = Mark(st, SkirmishState.TryLeft, "왼쪽으로 막기") + "    " + Mark(st, SkirmishState.TryRight, "오른쪽으로 막기") + "    "
-                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + "    " + Mark(st, SkirmishState.TryStep, "걷기")
-                                 + "    " + Mark(st, SkirmishState.TryDash, "뒤로 빠지기");
+                                 + Mark(st, SkirmishState.TrySwing, "검 휘두르기") + (exhibition ? "" : "    " + Mark(st, SkirmishState.TryStep, "걷기")
+                                 + "    " + Mark(st, SkirmishState.TryDash, "뒤로 빠지기"));
             }
             else if (st.lift < 1f)
             {
@@ -703,6 +731,13 @@ namespace Anseong.Skirmish
                         big = "가슴을 쳐라!"; small = Headset ? "오른손 트리거를 쥐고 앞으로 내질러라. 터질 때까지" : "마우스 왼쪽 버튼. 터질 때까지";
                         break;
                     case FinaleStep.Together:
+                        if (exhibition)
+                        {
+                            mine = true;
+                            big = "마지막 한 방!";
+                            small = Headset ? "오른손 트리거를 쥐고 앞으로" : "마우스 왼쪽 버튼";
+                            break;
+                        }
                         mine = true; lamps = true;
                         big = st.finaleGunner ? "오른 주먹을 꽂아라!" : "왼팔로 붙들어라!";
                         small = Headset ? "왼손 트리거를 당긴 채로, 오른 주먹을 앞으로" : "Q를 누른 채로 마우스 왼쪽 버튼";
@@ -786,6 +821,7 @@ namespace Anseong.Skirmish
         public void Show(SkirmishState st, SkirmishSettings s, SkirmishSeat seat, bool vr, bool hide, string note, float dt)
         {
             single = s.singlePlayer;
+            exhibition = s.Exhibition;
             if (resultGunner != null && resultGunner.gameObject.activeSelf == single) resultGunner.gameObject.SetActive(!single);
             if (canvas == null) Build();
             finaleNear = !single || st.finale == FinaleStep.None || SkirmishSession.FinaleNear(st, s);
@@ -870,9 +906,9 @@ namespace Anseong.Skirmish
                 ? new Vector2(Mathf.Sin(now * 71f), Mathf.Sin(now * 53f)) * (shake * shakeLeft / 0.25f)
                 : Vector2.zero;
 
-            // P1: 막을 쪽. 보스가 칼을 드는 동안 그쪽 조종석 기둥의 빛줄이 붉게 맥동한다.
-            // 1막에서만 보여 준다: 1막은 가르치는 막, 2막은 시험하는 막이다(기획 문서 7절). 2막에서는 보스의 몸짓을 보고 막는다.
-            bool telegraph = mech && boss && st.act == 0 && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
+            // 보스가 칼을 드는 동안 막을 쪽 조종석 기둥이 빛난다.
+            // 시연에서는 검이 부러진 뒤에도 같은 안내를 유지한다.
+            bool telegraph = mech && boss && (exhibition || st.act == 0) && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
             // 쪽은 보스가 정한 막는 쪽(GruntDuel.Side)을 따른다: 내려치기는 오른쪽, 가로 베기는 왼쪽(칼이 들어오는 쪽). 줄 파일의 일격은 동작에 맞춘 쪽.
             bool cut = GruntDuel.DirectionalCut(st.gruntAttack);
             bool guardLeft = telegraph && cut && st.gruntSide == Anseong.Pilot.PilotSide.Left;
@@ -880,19 +916,25 @@ namespace Anseong.Skirmish
 
             // 특별한 공격의 표시: P1의 돌진(양쪽 기둥이 노랗게 + 화살표), P2의 헬기 조준(붉은 가장자리와 아래 화살표).
             bool winding = boss && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
-            bool thrust = mech && winding && (st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.Rush && st.gruntRed);
+            bool thrust = !exhibition && mech && winding && (st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.Rush && st.gruntRed);
             Active(stepArrows, thrust);
             Active(heliWarn, !mech && winding && st.gruntAttack == GruntAttack.AimHeli);
             float beat = 0.5f + 0.5f * Mathf.Sin(now * 10f);
             Color? red = new Color(1f, 0.1f, 0.05f) * Mathf.Lerp(0.45f, 1.1f, beat);
             Color? yellow = new Color(1f, 0.7f, 0.08f) * Mathf.Lerp(0.35f, 0.9f, beat);
+            if (exhibition)
+            {
+                guardLeft |= telegraph && !cut;
+                guardRight |= telegraph && !cut;
+                if (!st.gruntRed) red = Color.white * Mathf.Lerp(0.45f, 1.1f, beat);
+            }
             PostGlow(ref leftGlow, leftPost, thrust ? yellow : guardLeft ? red : null);
             PostGlow(ref rightGlow, rightPost, thrust ? yellow : guardRight ? red : null);
 
             // P1: 뒤로 빠지기 준비등. 다 차면 청록(차는 순간 희게 번쩍), 다시 차는 동안은 찬 만큼 하나씩 희게.
             if (dashLamps != null)
             {
-                bool lampsOn = mech && s.dashDistance > 0f && st.phase == SkirmishPhase.Fighting;
+                bool lampsOn = !exhibition && mech && s.dashDistance > 0f && st.phase == SkirmishPhase.Fighting;
                 Active(dashLamps[0].transform.parent.gameObject, lampsOn);
                 if (lampsOn)
                 {
@@ -939,7 +981,7 @@ namespace Anseong.Skirmish
                 if (lost && !gearLost) gearOffIn = gearOffSeconds;
                 gearLost = lost;
                 gearOffIn -= dt;
-                foreach (var line in shieldLines) { line.enabled = !st.shieldBroken || gearOffIn > 0f; if (st.shieldBroken) line.color = redColor; }
+                foreach (var line in shieldLines) { line.enabled = !st.shieldBroken || gearOffIn > 0f; if (st.shieldBroken) line.color = redColor; else if (exhibition) line.color = Color.Lerp(yellowColor, whiteColor, st.guardEnergy); }
                 foreach (var line in swordLines) { line.enabled = !st.swordBroken || gearOffIn > 0f; if (st.swordBroken) line.color = redColor; }
             }
 

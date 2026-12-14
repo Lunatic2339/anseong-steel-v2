@@ -324,12 +324,12 @@ namespace Anseong.Skirmish
                 float t = st.stageTimer;
                 return new MechInput
                 {
-                    dash = t > 5f && t < 5.3f,
+                    dash = !s.Exhibition && t > 5f && t < 5.3f,
                     guard = t < 2f, guardDirection = Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.forward,
                     guardSide = t < 1f ? Anseong.Pilot.PilotSide.Left : Anseong.Pilot.PilotSide.Right,
                     punchSeq = t > 2f ? 1 : 0, punchDamage = 25f,
                     // 옆으로 한 걸음(튕기기)이 있는 장면이면 짧게, 걸어 다니는 장면이면 1초 걸었다가 돌아온다.
-                    move = t > 2.5f && t < (s.sideStepDistance > 0f ? 2.8f : 3.5f) ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right
+                    move = s.Exhibition ? Vector3.zero : t > 2.5f && t < (s.sideStepDistance > 0f ? 2.8f : 3.5f) ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.right
                         : s.sideStepDistance <= 0f && t >= 3.5f && t < 4.5f ? Quaternion.Euler(0f, s.mechYaw, 0f) * Vector3.left : Vector3.zero,
                 };
             }
