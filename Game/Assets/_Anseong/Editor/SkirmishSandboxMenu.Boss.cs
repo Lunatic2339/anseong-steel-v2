@@ -799,7 +799,7 @@ namespace Anseong.EditorTools
             motion.callSwarm = new BossMotion.Move { clip = Clip("spell_cast_1"), ready = 0.35f, hit = 0.6f, holdUntil = 0.5f, holdSpeed = 0.06f };
             EditorUtility.SetDirty(motion);
             // 게임이 실제로 쓰는 동작의 목록(docs/동작-쓰는-목록.md)을 꽂힌 그대로 다시 쓴다.
-            BossMotionList.Write(motion);
+            if (string.IsNullOrEmpty(ReviewName)) BossMotionList.Write(motion);
             Debug.Log($"{LogPrefix} BOSS_MOTION 온몸 동작 연결 (앞으로 걷기 = {(aForward ? "GS_walk_1" : "GS_walk_2")}, 쓰러짐 = {motion.death.name}, 속도 {d1?.averageSpeed.z:0.00} / {d2?.averageSpeed.z:0.00})");
         }
 
@@ -902,6 +902,9 @@ namespace Anseong.EditorTools
             }
         }
 
+        // 비교용 촬영은 장면과 동작 목록을 저장하지 않고, 각 판을 Logs 아래 따로 남긴다.
+        static string ReviewName => System.Environment.GetEnvironmentVariable("BOSS_REVIEW");
+
         static void CaptureBossAct1(bool onMap)
         {
             try
@@ -909,15 +912,32 @@ namespace Anseong.EditorTools
                 var settings = onMap ? SkirmishSettings.BossAct1OnMap() : SkirmishSettings.BossAct1();
                 Build(settings, onMap, out var view, out var camera);
                 string scenePath = onMap ? MapBossAct1ScenePath : BossAct1ScenePath;
-                Directory.CreateDirectory(Path.GetDirectoryName(scenePath));
-                if (!EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), scenePath)) throw new System.Exception("scene save failed");
+                string review = ReviewName;
+                bool comparing = !string.IsNullOrEmpty(review);
+                if (comparing && !System.Text.RegularExpressions.Regex.IsMatch(review, @"^[a-zA-Z0-9_-]+$"))
+                    throw new System.ArgumentException("BOSS_REVIEW");
+                if (!comparing)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(scenePath));
+                    if (!EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), scenePath)) throw new System.Exception("scene save failed");
+                }
                 if (onMap) OpenMapForCapture(camera);
                 var session = new SkirmishSession(settings);
                 session.SetReady(true, true);
                 string folder = onMap ? "Logs/BossAct1CaptureOnMap" : "Logs/BossAct1Capture";
                 var facing = Quaternion.Euler(0f, settings.mechYaw, 0f);
                 Directory.CreateDirectory(folder);
-                const int W = 1600, H = 1000;
+                if (comparing) folder += "/review-" + review;
+                int W = comparing ? 960 : 1600, H = comparing ? 600 : 1000;
+                // 사진 번호만 거른다. 화면 밖 구간의 판정과 궤적도 모두 진행한다.
+                var windows = new Dictionary<string, (int start, int end)>();
+                if (comparing)
+                    foreach (var row in (System.Environment.GetEnvironmentVariable("BOSS_WINDOWS") ?? "").Split(','))
+                    {
+                        if (row.Length == 0) continue;
+                        var parts = row.Split(':');
+                        windows.Add(parts[0], (int.Parse(parts[1]), int.Parse(parts[2])));
+                    }
                 var target = new RenderTexture(W, H, 24) { antiAliasing = 4 };
                 var image = new Texture2D(W, H, TextureFormat.RGB24, false);
                 camera.targetTexture = target;
@@ -1011,6 +1031,12 @@ namespace Anseong.EditorTools
                 void Shot(string name, Vector3 eye, Vector3 lookAt, float fov = 70f)
                 {
                     // 환경 변수 BOSS_P1_ONLY=1: 연속 사진은 조종석(P1 눈) 것만 찍는다(2026-12-09 선우: 사람 시야에서만, 밖에서 보이는 것은 크게 상관없다).
+                    if (windows.Count > 0)
+                    {
+                        var parts = Path.GetFileName(name).Split('-');
+                        if (!windows.TryGetValue(parts[0], out var range) || !int.TryParse(parts[parts.Length - 1], out int frameNumber)
+                            || frameNumber < range.start || frameNumber > range.end) return;
+                    }
                     if (p1Only && name.StartsWith("strips/") && name.Contains("-side-")) return;
                     // 환경 변수 BOSS_GRIP_VIEW=1: 연속 사진의 옆 사진을 보스의 앞 오른쪽, 손 높이에서 가까이 찍는다(대검을 두 손으로 쥐었는지 볼 때, 2026-12-09).
                     if (gripView && name.StartsWith("strips/") && name.Contains("-side-"))

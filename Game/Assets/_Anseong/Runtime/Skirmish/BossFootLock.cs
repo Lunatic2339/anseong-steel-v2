@@ -74,6 +74,7 @@ namespace Anseong.Skirmish
         /// 예전에는 걷는 동안 발을 통째로 풀어, 땅을 딛는 발이 초당 2~5m(옆걸음은 14~20m) 미끄러지고 걷기 시작할 때 디딘 발이 3m 끌렸다.
         /// </summary>
         [NonSerialized] public bool walking;
+        [NonSerialized] public bool charging;
         [Min(0.02f), Tooltip("걸을 때 들린 발이 묶인 자리에서 동작 자리로 넘어가는 시간(초). 한 걸음이 1초 안팎이라 차는 발(kickBlendSeconds)처럼 느리면 다 넘어가기 전에 디딘다.")]
         public float walkBlendSeconds = 0.12f;
         [Min(0.05f), Tooltip("걸을 때는 동작 속 발목이 이만큼(m) 들리면 놓는다(liftOff 대신, touchDown보다 커야 한다). 뒤꿈치가 들리는 동안 0.8m까지 땅 높이에 붙들었더니 " +
@@ -117,6 +118,7 @@ namespace Anseong.Skirmish
             [NonSerialized] public bool chasing;
             [NonSerialized] public int animSeen;
             [NonSerialized] public float rebaseLeft;
+            [NonSerialized] public float releaseTime, softness;
             /// <summary>묶음이 풀린 정도: 동작 자리 그대로 따를 때만 푼다(옮긴 만큼 따를 때는 묶인 자리를 옮긴다).</summary>
             public float Loose => relative ? 0f : free;
             public bool Stepping => stepTime >= 0f;
@@ -258,6 +260,7 @@ namespace Anseong.Skirmish
                 foreach (var f in new[] { left, right })
                 {
                     f.lifted = false; f.free = 0f; f.hasLastAnim = false;
+                    f.softness = 0f;
                     if (f.planted) PlantHere(f, root);
                 }
             lastRoot = root.position; hasLastRoot = true;
@@ -317,11 +320,15 @@ namespace Anseong.Skirmish
                 }
                 else if (!f.lifted && follow != Follow.None && f.planted && !f.Stepping && height > (walking ? walkLiftOff : liftOff))
                 {
+                    // 걷기로 넘어갈 때 이미 디딘 발과 동작 속 발이 멀리 떨어져 있으면
+                    // 발을 한꺼번에 풀지 않는다. 다음 공격을 들어도 이 걸음은 같은 속도로 끝낸다.
+                    f.releaseTime = walking ? Mathf.Clamp(Flat(anim - f.at).magnitude / 53f, walkBlendSeconds, 0.28f) : 0f;
                     f.lifted = true; f.relative = follow == Follow.Relative;
                     f.liftAnim = anim; f.liftAt = new Vector3(f.at.x, root.position.y + f.ankleHeight, f.at.z);
                 }
                 // 도는 걸음(pivot)은 한 걸음이 0.3~0.4초라 차는 발처럼 천천히 넘어가면 다 넘어가기 전에 디뎌서, 디디는 순간 발이 동작 자리로 튄다.
                 float blendTime = f.lifted && !f.relative && !pivot ? (walking ? walkBlendSeconds : kickBlendSeconds) : freeSeconds;
+                if (f.lifted && f.releaseTime > 0f && !pivot) blendTime = f.releaseTime;
                 f.free = Mathf.MoveTowards(f.free, f.lifted ? 1f : 0f, dt > 0f ? dt / blendTime : jump);
                 // 옮긴 만큼: 디뎌 있던 자리에서 동작 속 발이 옮겨 간 만큼 옮기고, 동작만큼 든다(들고 내리는 순간은 부드럽게).
                 if (f.lifted && f.relative)
@@ -385,6 +392,7 @@ namespace Anseong.Skirmish
                     if (f.chasing && walking && f.animHeight > walkLiftOff)
                     {
                         f.stepTime = -1f; f.chasing = false;
+                        f.releaseTime = Mathf.Clamp(Flat(f.animAt - f.at).magnitude / 53f, walkBlendSeconds, 0.28f);
                         f.lifted = true; f.relative = false; f.liftAnim = f.animAt; f.liftAt = f.at;
                         continue;
                     }
@@ -431,8 +439,12 @@ namespace Anseong.Skirmish
             foreach (var f in new[] { left, right })
             {
                 float w = f.planted ? f.weight * spinFade * (1f - f.Loose) : 0f;
+                // 풀고 묶는 순간에 다리 길이 보정이 한 틱에 켜지거나 사라지지 않게 한다.
+                f.softness = Mathf.MoveTowards(f.softness, walking && (f.Stepping || f.lifted || f.free > 0f) ? 1f : 0f,
+                    dt > 0f ? dt * 9f : 1f);
                 if (w <= 0.001f) { AboveGround(f, root, hipForward, dt); continue; }
-                Solve(f, f.at, f.rotation, w * w * (3f - 2f * w), root, hipForward, kneeTurnRate * dt, true);
+                Solve(f, f.at, f.rotation, w * w * (3f - 2f * w), root, hipForward, kneeTurnRate * dt, true,
+                    f.softness * Mathf.Clamp01(w * 4f));
             }
         }
 
@@ -442,6 +454,12 @@ namespace Anseong.Skirmish
         {
             float ground = root.position.y + f.ankleHeight;
             var c = f.foot.position;
+            // 달리면서 두 동작이 섞일 때 공중에 있는 무릎도 같은 방향 제한을 받는다.
+            if (charging && dt > 0f)
+            {
+                Solve(f, c, f.foot.rotation, 1f, root, hipForward, kneeTurnRate * dt, false);
+                return;
+            }
             if (!keepAboveGround || c.y >= ground - 0.01f) { f.hasPole = false; return; }
             Solve(f, new Vector3(c.x, ground, c.z), f.foot.rotation, 1f, root, hipForward, kneeTurnRate * dt, false);
         }
@@ -466,7 +484,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>다리 두 마디를 굽혀 발목을 target에 놓고 발을 rotation으로 돌린다. 무릎이 굽는 쪽은 동작의 것을 따른다.</summary>
-        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward, float maxKneeTurn, bool flattenToes)
+        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward, float maxKneeTurn, bool flattenToes, float softReach = 0f)
         {
             Vector3 a = f.upper.position, b = f.lower.position, c = f.foot.position;
             var animated = f.foot.rotation;
@@ -476,6 +494,15 @@ namespace Anseong.Skirmish
             float ab = Vector3.Distance(a, b), bc = Vector3.Distance(b, c);
             var reachTo = goal - a;
             float d = Mathf.Clamp(reachTo.magnitude, Mathf.Abs(ab - bc) + 0.01f, ab + bc - 0.01f);
+            // 옮기는 발에만 적용한다. 다리가 완전히 펴지는 곳에서 무릎 변위의 기울기가
+            // 무한대로 커지므로, 마지막 8%부터 다리 길이에 서서히 가까워지게 한다.
+            if (softReach > 0f)
+            {
+                float limit = ab + bc - 0.01f, zone = 0.08f * limit;
+                float excess = reachTo.magnitude - (limit - zone);
+                if (excess > 0f && zone > 0f)
+                    d = Mathf.Lerp(d, limit - zone * Mathf.Exp(-excess / zone), softReach * softReach);
+            }
             var direction = reachTo.sqrMagnitude > 1e-8f ? reachTo.normalized : Vector3.down;
             var leg = c - a;
             var legDirection = leg.sqrMagnitude > 1e-8f ? leg.normalized : Vector3.down;
