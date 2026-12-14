@@ -1043,12 +1043,13 @@ namespace Anseong.Skirmish
             }
             // 대기 화면에서는 제목 밑의 한 줄로 띄운다.
             message.text = st.phase == SkirmishPhase.Waiting && single ? "" : note ?? "";
-            // 어두운 동안에는 영상 자리와 자막만 남긴다.
-            if (dark >= 1f) { Active(statusPanel, false); Active(reticle.gameObject, false); }
+            // 어두운 동안에는 영상 자리와 자막만 남긴다. 영상으로 하는 등장(IntroScreen) 동안에도 로봇 상태판과 조준점을 숨긴다(넘기는 장면의 그림에 끼지 않게).
+            bool videoEntrance = st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
+            if (dark >= 1f || videoEntrance) { Active(statusPanel, false); Active(reticle.gameObject, false); }
 
             // 보스 머리 위 표시: 보스 키보다 bossTagRaise 위에서 눈 쪽을 본다. 거리에 맞춰 키워서 늘 같은 각도로 보인다.
             // 등장 영상의 어둠 동안은 숨긴다. 영상으로 하는 등장(IntroScreen)에서는 보스전이 시작될 때 뜬다(영상 끝 장면에 이어지는 그림에 끼지 않게).
-            bool tagOn = boss && head != null && dark < 1f && !(st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f);
+            bool tagOn = boss && head != null && dark < 1f && !videoEntrance;
             Active(bossTag.gameObject, tagOn);
             if (tagOn)
             {

@@ -7,6 +7,7 @@ Shader "Anseong/IntroScreen"
     Properties
     {
         _MainTex ("Video", 2D) = "black" {}
+        _LiveTex ("Game view", 2D) = "black" {}
     }
     SubShader
     {
@@ -20,9 +21,9 @@ Shader "Anseong/IntroScreen"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            sampler2D _MainTex;
+            sampler2D _MainTex, _LiveTex;
             float4 _Fwd, _Right, _Up;   // 화면의 정면·오른쪽·위(월드, 길이 1)
-            float4 _Screen;             // xy 화면의 반폭·반높이(탄젠트), z 화면의 불투명도
+            float4 _Screen;             // xy 화면의 반폭·반높이(탄젠트), z 화면의 불투명도, w 영상에서 게임 그림으로 넘어간 정도(0~1)
             float4 _Hole;               // xy 창의 반폭·반높이(탄젠트, 닫히면 음수), z 창 가장자리를 녹이는 폭(탄젠트), w 둘레의 어둠(0~1)
             struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -56,7 +57,7 @@ Shader "Anseong/IntroScreen"
                 float2 px = fwidth(t);
                 float screen = Inside(t, _Screen.xy, px) * _Screen.z;
                 float2 uv = t / max(_Screen.xy, 1e-5) * 0.5 + 0.5;
-                float3 video = tex2D(_MainTex, uv).rgb;
+                float3 video = lerp(tex2D(_MainTex, uv).rgb, tex2D(_LiveTex, uv).rgb, saturate(_Screen.w));
                 float hole = Inside(t, _Hole.xy, max(px, _Hole.zz));
                 float dark = _Hole.w * (1 - hole);
                 // 화면을 어둠(검정) 위에 얹는다.

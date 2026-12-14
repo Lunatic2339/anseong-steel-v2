@@ -14,7 +14,7 @@ namespace Anseong.EditorTools
         /// 등장 장면을 영상 시각 INTRO_FROM초부터 끝까지 1초 24장으로 찍어 Logs/IntroCapture/frames에 둔다.
         /// 영상은 틀 수 없으니 ffmpeg로 뽑은 장면 그림을 화면에 넣는다: INTRO_FRAMES 폴더의 f_0001.png부터(INTRO_FROM초부터 1초 24장).
         /// INTRO_LENGTH는 영상 길이(초). INTRO_STILL에 그림 하나와 INTRO_STILL_TIME을 주면 영상을 보는 중의 사진(still.png)도 찍는다.
-        /// 마지막 컷 순간의 보스를 영상 끝 장면(스토리보드 15번)과 같은 카메라(눈 100,30,632 → 122,25,632, 세로 70도)로 찍은 match-game.png도 남긴다.
+        /// 넘기는 순간 화면에 띄운 게임 그림을 match-game.png로 남긴다(영상의 같은 시각 장면과 견줘 본다).
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureIntroTransition
         /// </summary>
         public static void CaptureIntroTransition()
@@ -24,7 +24,7 @@ namespace Anseong.EditorTools
                 float Env(string name, float fallback) =>
                     float.TryParse(System.Environment.GetEnvironmentVariable(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : fallback;
                 string framesDir = System.Environment.GetEnvironmentVariable("INTRO_FRAMES");
-                float from = Env("INTRO_FROM", 57f), length = Env("INTRO_LENGTH", 63.875f), fps = 24f, after = Env("INTRO_AFTER", 2.5f);
+                float from = Env("INTRO_FROM", 56f), length = Env("INTRO_LENGTH", 63.875f), fps = 24f, after = Env("INTRO_AFTER", 2.5f);
                 string stillPath = System.Environment.GetEnvironmentVariable("INTRO_STILL");
                 float stillTime = Env("INTRO_STILL_TIME", 30f);
 
@@ -128,10 +128,16 @@ namespace Anseong.EditorTools
                     intro.Preview(settings, Eye(), stillTime, still);
                     Render($"{folder}/still.png", Eye(), screenAt, Wide);
                 }
-                while (session.State.stageTimer < lead + from && session.State.stage == SceneStage.Entrance) Tick();
+                // 게임처럼 화면 표시도 매 틱 돌린다(등장 장면 첫머리의 자막이 제때 사라지게).
+                while (session.State.stageTimer < lead + from && session.State.stage == SceneStage.Entrance)
+                {
+                    Tick();
+                    if (bossHud != null) bossHud.Show(session.State, settings, SkirmishSeat.Mech, true, false, "", 0.02f);
+                }
 
                 // 영상 시각 from부터 끝(+보스전이 시작된 뒤 조금)까지 1초 24장.
-                int count = Mathf.CeilToInt((length + SkirmishSettings.IntroTail + after - from) * fps);
+                float end = settings.IntroHandoff - lead + SkirmishSettings.IntroOpen + SkirmishSettings.IntroTail + after;
+                int count = Mathf.CeilToInt((end - from) * fps);
                 Texture2D frameTex = null;
                 int loaded = -1, written = 0;
                 bool fightLogged = false, matched = false;
@@ -145,19 +151,6 @@ namespace Anseong.EditorTools
                         if (!fightLogged) { Debug.Log($"{LogPrefix} INTRO_FIGHT 보스전 시작: 영상 {videoTime:F2}초, 보스 {session.State.gruntStep} @ {session.State.gruntPosition}"); fightLogged = true; }
                         Tick(); Tick();
                     }
-                    // 마지막 컷 순간의 보스를 영상 끝 장면(스토리보드 15번)과 같은 카메라로 찍는다(눈 100,30,632 → 122,25,632, 세로 70도).
-                    if (!matched && videoTime >= settings.introVideoCut)
-                    {
-                        intro.gameObject.SetActive(false);
-                        var mechShadow = new List<(Renderer, UnityEngine.Rendering.ShadowCastingMode)>();
-                        foreach (var r in view.Mech.GetComponentsInChildren<Renderer>()) { mechShadow.Add((r, r.shadowCastingMode)); r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly; }
-                        Render($"{folder}/match-game.png", new Vector3(100f, 30f, 632f), new Vector3(122f, 25f, 632f), 70f, 4f);
-                        foreach (var (r, mode) in mechShadow) if (r != null) r.shadowCastingMode = mode;
-                        var motion = Object.FindAnyObjectByType<BossMotion>();
-                        Debug.Log($"{LogPrefix} INTRO_MATCH 컷 {videoTime:F3}초 보스 {session.State.gruntStep} 줄 {session.State.gruntLine} 동작 {(motion != null ? motion.Shown : "?")}");
-                        intro.gameObject.SetActive(true);
-                        matched = true;
-                    }
                     int index = Mathf.FloorToInt((videoTime - from) * fps + 0.001f) + 1;
                     if (index != loaded && framesDir != null)
                     {
@@ -168,6 +161,20 @@ namespace Anseong.EditorTools
                     else intro.gameObject.SetActive(false);
                     Render($"{frameFolder}/f_{k + 1:0000}.png", Eye(), screenAt, Wide);
                     written++;
+                    // 넘기는 순간: 화면에 띄운 게임 그림을 남긴다.
+                    if (!matched && intro.WantsView)
+                    {
+                        var shot = intro.ViewImage;
+                        var grab = new Texture2D(shot.width, shot.height, TextureFormat.RGB24, false);
+                        RenderTexture.active = shot;
+                        grab.ReadPixels(new Rect(0, 0, shot.width, shot.height), 0, 0);
+                        grab.Apply();
+                        File.WriteAllBytes($"{folder}/match-game.png", grab.EncodeToPNG());
+                        Object.DestroyImmediate(grab);
+                        var motion = Object.FindAnyObjectByType<BossMotion>();
+                        Debug.Log($"{LogPrefix} INTRO_MATCH 넘김 {videoTime:F3}초 보스 {session.State.gruntStep} 보이는 거리 {Vector3.Distance(session.State.gruntPosition, session.State.mech):F1} 동작 {(motion != null ? motion.Shown : "?")}");
+                        matched = true;
+                    }
                 }
                 intro.gameObject.SetActive(false);
                 Debug.Log($"{LogPrefix} INTRO_FRAMES {written}장 영상 {from:F2}초부터, 보스 {session.State.gruntStep} 단계 {session.State.stage}");

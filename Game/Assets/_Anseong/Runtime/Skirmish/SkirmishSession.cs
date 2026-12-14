@@ -331,8 +331,8 @@ namespace Anseong.Skirmish
                 case SceneStage.Entrance:
                     if (s.IntroVideoTotal > 0f && s.grunts != null && s.grunts.Length > 0)
                     {
-                        // 등장 영상(2026-12-14): 어두운 곳의 큰 화면으로 영상을 보고, 영상의 마지막 컷에서 화면 속이 실제 세상이 된다(IntroScreen).
-                        // 마지막 컷은 게임 첫 자리에서 찍은 장면이라, 보스는 처음부터 보스전 자리(앞 22)에 서서 기다린다. 서는 데까지만 돌리고 공격은 하지 않는다.
+                        // 등장 영상(2026-12-14): 어두운 곳의 큰 화면으로 영상을 보고, 넘기는 장면(조종석 창틀 너머로 보스가 걸어오는 장면)에서 화면 속이 실제 세상이 된다(IntroScreen).
+                        // 규칙의 보스는 처음부터 보스전 자리(앞 22)에 서 있다. 서는 데까지만 돌리고 공격은 하지 않는다. 보이는 자리만 아래에서 멀리 둔다.
                         if (grunt == null)
                         {
                             var wave = s.grunts[0];
@@ -350,8 +350,15 @@ namespace Anseong.Skirmish
                                 if (!ShellEvent(grunt, st.gruntIndex, e)) OnGruntEvent(e);
                         }
                         CopyGrunt();
-                        // 영상을 보는 동안은 다음 패턴을 보이지 않는다: 보스가 패턴의 시작 자세(숙인 자세) 대신 서 있기 동작(GS_idle_1, 영상 끝 장면을 찍은 동작)을 한다.
+                        // 영상을 보는 동안은 다음 패턴을 보이지 않는다: 보스가 패턴의 시작 자세(숙인 자세) 대신 걷기와 서 있기 동작(GS_idle_1)을 한다.
                         st.gruntLine = BossLine.None; st.gruntBeat = 0;
+                        // 보이는 자리: 영상의 넘기는 장면처럼 멀리서 걸어온다. 넘기기 IntroWalkLead초 전에 걷기 시작해 넘긴 뒤 IntroWalkAfter초에 보스전 자리에 선다.
+                        var away = SkirmishMath.Flat(grunt.Position - home);
+                        if (away.sqrMagnitude > 0.01f)
+                        {
+                            float walkLeft = Mathf.Clamp(s.IntroHandoff + SkirmishSettings.IntroWalkAfter - st.stageTimer, 0f, SkirmishSettings.IntroWalkLead + SkirmishSettings.IntroWalkAfter);
+                            st.gruntPosition = grunt.Position + away.normalized * (walkLeft * SkirmishSettings.IntroWalkSpeed);
+                        }
                         if (st.stageTimer >= s.IntroVideoTotal) Stage(SceneStage.Fight);
                     }
                     else if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)

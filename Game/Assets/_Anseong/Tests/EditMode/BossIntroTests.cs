@@ -315,13 +315,21 @@ namespace Anseong.Tests
             Assert.AreEqual(SceneStage.Entrance, s.State.stage);
             var start = s.Settings.grunts[0].start;
             bool attacked = false;
+            float atHandoff = -1f, beforeWalk = -1f;
             for (float t = 0f; t < s.Settings.IntroVideoTotal - 0.1f; t += Dt)
             {
                 s.SetMech(default);
                 s.Tick(Dt);
                 var step = s.State.gruntStep;
                 attacked |= step == GruntStep.Rise || step == GruntStep.Hold || step == GruntStep.Strike;
+                float shown = Vector3.Distance(s.State.gruntPosition, s.State.mech);
+                if (beforeWalk < 0f && s.State.stageTimer >= s.Settings.IntroHandoff - SkirmishSettings.IntroWalkLead - 0.5f) beforeWalk = shown;
+                if (atHandoff < 0f && s.State.stageTimer >= s.Settings.IntroHandoff) atHandoff = shown;
             }
+            Assert.AreEqual(1f + 8f, s.Settings.IntroHandoff, 0.001f, "영상이 넘기는 시각보다 짧으면 영상 끝에서 넘긴다");
+            float walk = (SkirmishSettings.IntroWalkLead + SkirmishSettings.IntroWalkAfter) * SkirmishSettings.IntroWalkSpeed;
+            Assert.AreEqual(22f + walk, beforeWalk, 0.5f, "걷기 전에는 멀리 서 있다");
+            Assert.AreEqual(22f + SkirmishSettings.IntroWalkAfter * SkirmishSettings.IntroWalkSpeed, atHandoff, 0.5f, "넘길 때 보스는 영상처럼 걸어오는 중이다");
             Assert.AreEqual(SceneStage.Entrance, s.State.stage, "영상이 끝나기 전에는 보스전이 아니다");
             Assert.AreEqual(0, s.State.gruntIndex, "보스는 처음부터 나와 있다(영상의 마지막 컷과 같은 자리)");
             Assert.Less(Vector3.Distance(s.State.gruntPosition, start), 0.5f, "보스는 보스전 자리(앞 22)에 서 있다");
