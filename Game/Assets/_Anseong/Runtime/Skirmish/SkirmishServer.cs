@@ -485,6 +485,8 @@ namespace Anseong.Skirmish
                 sound.SetPilotFeel(seat == SkirmishSeat.Mech && local != null ? local.Feel : null);
                 sound.Show(st, settings, pending, seat, Time.deltaTime);
             }
+            // 부서지는 건물(맵이 있을 때만 듣는 쪽이 있다): 빗나간 포탄에 부서지고, 새 판에 되돌린다.
+            ArenaWreck.Present(st, pending);
             pending.Clear();
         }
 

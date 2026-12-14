@@ -1135,17 +1135,23 @@ namespace Anseong.Skirmish
         /// <summary>조준선이 가리키는 자리(로봇의 가슴 높이).</summary>
         Vector3 BossAim() => grunt.AimPoint + Vector3.up * Settings.mechChestHeight;
 
-        /// <summary>보스의 포탄이 조준선이 멈춘 자리로 곧게 나간다. 로봇이 그 선에서 벗어나 있으면 지나쳐서 뒤에서 터진다.</summary>
+        /// <summary>
+        /// 보스의 포탄이 조준선이 멈춘 자리로 곧게 나간다. 로봇이 그 선에서 벗어나 있으면 지나쳐서 뒤에서 터진다.
+        /// 그 너머에 부서지는 건물이 있으면 건물까지 날아가 거기서 터진다(2026-12-14, 건물은 화면 쪽이 부순다. <see cref="ArenaWreck"/>).
+        /// </summary>
         void FireBossCannon(bool charged)
         {
             var s = Settings;
             Vector3 from = BossMuzzle(), to = BossAim();
             float speed = charged ? s.bossChargedSpeed : s.bossShellSpeed;
+            var direction = (to - from).normalized;
+            float past = 0.45f * speed, wall = ArenaWreck.Distance(to, direction, ArenaWreck.ShellReach);
+            if (wall >= 0f) past = wall;
             var shell = new SkirmishShell
             {
                 id = nextShellId++, kind = charged ? ShellKind.ChargedShell : ShellKind.CannonShell, position = from,
-                velocity = (to - from).normalized * speed, target = -1,
-                life = Vector3.Distance(from, to) / speed + 0.45f,
+                velocity = direction * speed, target = -1,
+                life = (Vector3.Distance(from, to) + past) / speed,
             };
             State.shells.Add(shell);
             Emit(SkirmishEventKind.BossCannonFired, charged ? 1 : 0, from, to);
