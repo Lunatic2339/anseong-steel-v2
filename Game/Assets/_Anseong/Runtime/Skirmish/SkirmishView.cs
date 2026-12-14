@@ -339,7 +339,7 @@ namespace Anseong.Skirmish
             // 상태를 몸의 테두리 색으로도 알린다(예고 = 붉게, 빈틈 = 희게, 가드 = 노랗게, 쓰러지면 꺼짐).
             gruntRenderers ??= grunt.GetComponentsInChildren<Renderer>(true);
             rimBlock ??= new MaterialPropertyBlock();
-            // 시연에서는 조종석 기둥과 보스의 예고 색을 맞춘다. 두 색 모두 왼팔로 막을 수 있다.
+            // 시연의 보스 테두리는 흰색과 빨강, 조종석 LED는 주황과 빨강이다. 두 경우 모두 왼팔로 막는다.
             Color warning = s.Exhibition && !st.gruntRed && !finale ? Color.white : gruntRimTelegraph;
             Color opening = s.Exhibition ? new Color(0.2f, 1.1f, 0.55f) : gruntRimStagger;
             rimBlock.SetColor(RimColorId, dead ? Color.black : telegraph ? warning

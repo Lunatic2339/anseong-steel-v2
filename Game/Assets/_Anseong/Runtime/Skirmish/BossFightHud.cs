@@ -8,7 +8,7 @@ namespace Anseong.Skirmish
     /// 보스전 화면 표시. 숫자는 쓰지 않는다. 색은 넷: 붉은색 = 막아라·위험, 노란색 = 피해라, 초록색 = 기회(때릴 틈), 흰색 = 상태.
     /// 2026-12-09 선우가 고른 시안(B 조종석에 붙임 + C 보스에 붙임, docs/planning/hud):
     /// - 보스 체력 줄과 자세·때릴 틈 줄: 보스 머리 위에 뜬다(세상에 고정, 거리가 달라도 같은 크기, 대검에 가리지 않음).
-    /// - 막을 쪽: 시연에서는 보통 공격은 흰색, 강한 공격은 붉은색으로 그쪽 기둥이 빛난다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
+    /// - 막을 쪽: 시연에서는 해당 기둥의 표시등만 주황색(일반) 또는 붉은색(강공격)으로 켠다. 비켜야 하는 돌진은 양쪽 기둥이 노랗게 + ◀▶.
     /// - 뒤로 빠지기 준비: 앞 낮은 벽 안쪽 면의 등 셋.
     /// - 로봇 상태판(왼쪽 아래)과 자막(아래 가운데), 큰 지시와 결과: 앞 유리 바로 안쪽의 판(헤드셋에서 조종석에 붙음).
     /// P2(2인 기획 때)의 조준점·약점·헬기 경고도 아직 남아 있다(1인 게임에서는 안 나온다).
@@ -19,7 +19,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("XR Origin 루트(헤드셋일 때 여기에 붙여 자리에 고정한다).")] Transform rig;
         [SerializeField, Tooltip("머리(모니터 확인일 때는 머리에 붙인다).")] Transform head;
         [SerializeField, Tooltip("P1 조종석(원점 = 조종사 발밑). 헤드셋의 P1이면 화면 판을 여기에 붙인다: 로봇이 보스 쪽으로 몸을 돌리면 조종석과 같이 돈다. 비면 XR Origin에 붙인다.")] Transform cockpit;
-        [SerializeField, Tooltip("조종석 왼쪽 기둥. 왼쪽에서 오면 빛줄이 붉게 맥동한다.")] Renderer[] leftPost = new Renderer[0];
+        [SerializeField, Tooltip("조종석 왼쪽 기둥. 왼쪽을 막을 때 표시등이 켜진다.")] Renderer[] leftPost = new Renderer[0];
         [SerializeField, Tooltip("조종석 오른쪽 기둥.")] Renderer[] rightPost = new Renderer[0];
         [SerializeField, Tooltip("뒤로 빠지기 준비등 자리(조종석 앞 낮은 벽의 안쪽 면). 비면 등을 그리지 않는다.")] Transform dashMount;
         [SerializeField, Min(0.3f), Tooltip("헤드셋: 조종석에 붙일 때 눈앞 이 거리(m). 앞 유리(눈높이에서 약 1m) 바로 안쪽이라 표시가 유리에 비친 것처럼 보인다.")] float cockpitDistance = 0.95f;
@@ -84,31 +84,36 @@ namespace Anseong.Skirmish
 
         RectTransform bossTag;
         CanvasGroup tagGroup;
-        Material leftGlow, rightGlow;
-        Color glowBase;
+        static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
+        static readonly Color GuardAmber = new Color(1.5f, 0.39f, 0.015f);
+        static readonly Color GuardRed = new Color(1.65f, 0.025f, 0.002f);
+        MaterialPropertyBlock postProperties;
+        Color? leftGlow, rightGlow;
         Image[] dashLamps;
         float dashFlash;
         bool dashWasReady = true;
         static readonly Color LampCyan = new Color(0.35f, 0.9f, 1f);
 
-        /// <summary>
-        /// 기둥의 경고 빛. 처음 바꿀 때 그 기둥만의 재질을 만들어 끼운다. color가 있으면 흰 장갑판이 그 색으로 빛나고(바탕색 질감을 빛 질감으로 쓴다),
-        /// 없으면 평소의 청록 빛줄로 돌린다. 빛줄만 바꾸면 안 보였다: 기둥의 빛줄은 바깥 옆면에 있다(조종사는 흰 장갑 면을 본다).
-        /// </summary>
-        void PostGlow(ref Material glow, Renderer[] post, Color? color)
+        // 원래 발광 맵의 가느다란 LED만 쓴다. 좌우가 공유하는 재질과 장갑판의 바탕색은 그대로 둔다.
+        void PostGlow(ref Color? previous, Renderer[] post, Color? color)
         {
-            if (glow == null)
+            if (previous == color || post == null) return;
+            previous = color;
+            postProperties ??= new MaterialPropertyBlock();
+            foreach (var r in post)
             {
-                if (color == null || post == null || post.Length == 0 || post[0] == null) return;
-                glow = new Material(post[0].sharedMaterial) { name = post[0].sharedMaterial.name + " (막을 쪽)" };
-                glowBase = glow.GetColor("_EmissionColor");
-                glowMap = glow.GetTexture("_EmissionMap");
-                foreach (var r in post) if (r != null) r.sharedMaterial = glow;
+                if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty(EmissionColor)) continue;
+                r.GetPropertyBlock(postProperties);
+                postProperties.SetColor(EmissionColor, color ?? r.sharedMaterial.GetColor(EmissionColor));
+                r.SetPropertyBlock(postProperties);
             }
-            glow.SetTexture("_EmissionMap", color.HasValue ? glow.mainTexture : glowMap);
-            glow.SetColor("_EmissionColor", color ?? glowBase);
         }
-        Texture glowMap;
+
+        void OnDisable()
+        {
+            PostGlow(ref leftGlow, leftPost, null);
+            PostGlow(ref rightGlow, rightPost, null);
+        }
 
         /// <summary>사령관 대사 한 줄을 두 사람 모두에게 띄운다.</summary>
         public void Say(string line, float seconds = 3f) { pendingLine = line; subtitleLeft = seconds; }
@@ -923,16 +928,16 @@ namespace Anseong.Skirmish
             Active(stepArrows, thrust);
             Active(heliWarn, !mech && winding && st.gruntAttack == GruntAttack.AimHeli);
             float beat = 0.5f + 0.5f * Mathf.Sin(now * 10f);
-            Color? red = new Color(1f, 0.1f, 0.05f) * Mathf.Lerp(0.45f, 1.1f, beat);
+            Color? warning = new Color(1f, 0.1f, 0.05f) * Mathf.Lerp(0.45f, 1.1f, beat);
             Color? yellow = new Color(1f, 0.7f, 0.08f) * Mathf.Lerp(0.35f, 0.9f, beat);
             if (exhibition)
             {
                 guardLeft |= telegraph && !cut;
                 guardRight |= telegraph && !cut;
-                if (!st.gruntRed) red = Color.white * Mathf.Lerp(0.45f, 1.1f, beat);
+                warning = st.gruntRed ? GuardRed : GuardAmber;
             }
-            PostGlow(ref leftGlow, leftPost, thrust ? yellow : guardLeft ? red : null);
-            PostGlow(ref rightGlow, rightPost, thrust ? yellow : guardRight ? red : null);
+            PostGlow(ref leftGlow, leftPost, thrust ? yellow : guardLeft ? warning : null);
+            PostGlow(ref rightGlow, rightPost, thrust ? yellow : guardRight ? warning : null);
 
             // P1: 뒤로 빠지기 준비등. 다 차면 청록(차는 순간 희게 번쩍), 다시 차는 동안은 찬 만큼 하나씩 희게.
             if (dashLamps != null)
