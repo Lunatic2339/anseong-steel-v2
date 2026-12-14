@@ -218,6 +218,19 @@ namespace Anseong.Skirmish
         public bool entranceWalk;
         [Tooltip("등장 장면에서 보스가 나타나는 자리(맵에서는 불타는 벽돌 건물 안).")]
         public Vector3 entranceFrom;
+        [Tooltip("등장 영상(윤주, 2026-12-14). StreamingAssets 안의 파일 이름. 있으면 등장 장면에서 보스가 걸어오는 대신, 어두운 곳의 큰 화면으로 영상을 보고 " +
+                 "영상의 마지막 컷에서 화면 속이 실제 세상이 되어 넓어진다(IntroScreen). 보스는 그동안 보스전 자리에 서 있다. 비우거나 파일이 없으면 걸어오는 등장.")]
+        public string introVideo = "intro.mp4";
+        [Min(0f), Tooltip("영상의 마지막 컷이 시작되는 시각(초). 이 컷은 게임 첫 자리(로봇 눈에서 앞 22의 보스)를 찍은 장면이라, 이 순간 화면 속을 실제 세상으로 바꾼다. 1차 영상(64초)은 59.875.")]
+        public float introVideoCut = 59.875f;
+        [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도). 마지막 컷에서 열리는 창도 처음에는 이 크기다.")]
+        public float introScreenDegrees = 64f;
+        /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
+        [System.NonSerialized] public float introVideoSeconds;
+        /// <summary>등장 영상 앞에 세상이 어두워지는 시간과, 영상이 끝난 뒤 보스가 움직이기까지 기다리는 시간(초).</summary>
+        public const float IntroLead = 1f, IntroTail = 1f;
+        /// <summary>영상으로 하는 등장 장면의 전체 길이(초). 영상이 없으면 0.</summary>
+        public float IntroVideoTotal => introVideoSeconds > 0f ? IntroLead + introVideoSeconds + IntroTail : 0f;
         [Min(0f), Tooltip("준비 장면에서 해 볼 것을 다 한 뒤 다음 장면으로 넘어가기까지의 숨 고르기(초).")]
         public float setupDoneHold = 1.5f;
 

@@ -263,7 +263,7 @@ namespace Anseong.Skirmish
             // 자폭 드론은 연습이다: 거기서 깎인 내구도는 보스가 나올 때 다시 채운다.
             if (next == SceneStage.Entrance) { st.hull = Settings.mechHull; tallyHull = st.hull; }
             // 등장 장면의 사건은 보스가 나타나는 자리에서 난다(효과와 소리가 그 자리에 붙는다).
-            bool walkIn = next == SceneStage.Entrance && Settings.entranceWalk;
+            bool walkIn = next == SceneStage.Entrance && Settings.entranceWalk && Settings.IntroVideoTotal <= 0f;
             Emit(SkirmishEventKind.StageChanged, (int)next, walkIn ? Settings.entranceFrom : st.mech, st.mech);
         }
 
@@ -329,7 +329,30 @@ namespace Anseong.Skirmish
                     if (introLaunched >= s.introDrones && !flying) Stage(SceneStage.Entrance);
                     break;
                 case SceneStage.Entrance:
-                    if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)
+                    if (s.IntroVideoTotal > 0f && s.grunts != null && s.grunts.Length > 0)
+                    {
+                        // 등장 영상(2026-12-14): 어두운 곳의 큰 화면으로 영상을 보고, 영상의 마지막 컷에서 화면 속이 실제 세상이 된다(IntroScreen).
+                        // 마지막 컷은 게임 첫 자리에서 찍은 장면이라, 보스는 처음부터 보스전 자리(앞 22)에 서서 기다린다. 서는 데까지만 돌리고 공격은 하지 않는다.
+                        if (grunt == null)
+                        {
+                            var wave = s.grunts[0];
+                            grunt = new GruntDuel(wave.start, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
+                            st.gruntIndex = 0;
+                            nextWave = 1;
+                            waveShellDone = false;
+                            StartActs();
+                        }
+                        grunt.Solo = Solo;
+                        if (grunt.Step == GruntStep.Approach)
+                        {
+                            grunt.Tick(dt, home, false, st.guardSide);
+                            foreach (var e in grunt.Events)
+                                if (!ShellEvent(grunt, st.gruntIndex, e)) OnGruntEvent(e);
+                        }
+                        CopyGrunt();
+                        if (st.stageTimer >= s.IntroVideoTotal) Stage(SceneStage.Fight);
+                    }
+                    else if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)
                     {
                         // 보스가 나타나 로봇 앞까지 걸어온다. 조종석에 앉은 채로 본다. 다 와서 서면 보스전이다.
                         if (grunt == null)

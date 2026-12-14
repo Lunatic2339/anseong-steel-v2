@@ -304,5 +304,42 @@ namespace Anseong.Tests
             Run(s, 900f, st => st.phase != SkirmishPhase.Fighting);
             Assert.AreEqual(SkirmishPhase.Cleared, s.State.phase);
         }
+
+        [Test]
+        public void 등장_영상이_있으면_보스는_보스전_자리에_서서_영상이_끝날_때까지_공격하지_않는다()
+        {
+            var s = Start();
+            s.Settings.introVideoSeconds = 8f;
+            s.Tick(Dt);
+            for (int i = 0; i < 4 && s.State.stage != SceneStage.Entrance; i++) s.SkipStage();
+            Assert.AreEqual(SceneStage.Entrance, s.State.stage);
+            var start = s.Settings.grunts[0].start;
+            bool attacked = false;
+            for (float t = 0f; t < s.Settings.IntroVideoTotal - 0.1f; t += Dt)
+            {
+                s.SetMech(default);
+                s.Tick(Dt);
+                var step = s.State.gruntStep;
+                attacked |= step == GruntStep.Rise || step == GruntStep.Hold || step == GruntStep.Strike;
+            }
+            Assert.AreEqual(SceneStage.Entrance, s.State.stage, "영상이 끝나기 전에는 보스전이 아니다");
+            Assert.AreEqual(0, s.State.gruntIndex, "보스는 처음부터 나와 있다(영상의 마지막 컷과 같은 자리)");
+            Assert.Less(Vector3.Distance(s.State.gruntPosition, start), 0.5f, "보스는 보스전 자리(앞 22)에 서 있다");
+            Assert.AreEqual(GruntStep.Idle, s.State.gruntStep);
+            Assert.IsFalse(attacked, "영상을 보는 동안 보스는 공격하지 않는다");
+            Run(s, 0.3f, null, false);
+            Assert.AreEqual(SceneStage.Fight, s.State.stage, "영상이 끝나고 기다린 뒤 보스전이 시작된다");
+        }
+
+        [Test]
+        public void 등장_영상이_없으면_예전처럼_보스가_걸어온다()
+        {
+            var s = Start();
+            Assert.AreEqual(0f, s.Settings.IntroVideoTotal);
+            s.Tick(Dt);
+            for (int i = 0; i < 4 && s.State.stage != SceneStage.Entrance; i++) s.SkipStage();
+            s.Tick(Dt);
+            Assert.Greater(Vector3.Distance(s.State.gruntPosition, s.Settings.grunts[0].start), 50f, "보스는 멀리서 나타난다");
+        }
     }
 }

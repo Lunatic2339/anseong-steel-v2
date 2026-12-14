@@ -83,12 +83,15 @@ namespace Anseong.Skirmish
         public void BindSound(SkirmishSound value) => sound = value;
         [SerializeField, Tooltip("불꽃, 연기, 먼지. 없으면 효과 없이 돈다.")] SkirmishEffects effects;
         public void BindEffects(SkirmishEffects value) => effects = value;
+        IntroScreen intro;      // 등장 영상 화면(영상 파일이 있을 때만)
 
         void Awake()
         {
             // 두 번째 창이 뒤에 있어도 멈추지 않게(한 PC에서 두 개를 띄워 확인할 때).
             Application.runInBackground = true;
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
+            // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
+            intro = IntroScreen.Begin(settings);
         }
 
         /// <summary>
@@ -465,6 +468,11 @@ namespace Anseong.Skirmish
             if (st.heliMoved) settings.gunnerPost = st.heliPost;
             view.Show(st, settings, pending, mechAim, gunnerAim, Time.time);
             if (effects != null) effects.Show(st, settings, pending, Time.deltaTime);
+            if (intro != null)
+            {
+                var eye = Camera.main != null ? Camera.main.transform.position : st.mech;
+                intro.Show(st, settings, eye, seat == SkirmishSeat.Mech, Paused);
+            }
             if (hud != null)
             {
                 hud.HideForMenu = local.MenuOpen;
