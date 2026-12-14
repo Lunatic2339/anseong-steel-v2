@@ -231,8 +231,8 @@ namespace Anseong.Skirmish
         [System.NonSerialized] public float introVideoSeconds;
         /// <summary>등장 영상 앞에 세상이 어두워지는 시간, 넘긴 뒤 화면이 세상으로 열리기까지, 열린 뒤 보스전까지 기다리는 시간(초).</summary>
         public const float IntroLead = 1f, IntroOpen = 4f, IntroTail = 0.5f;
-        /// <summary>넘기는 장면의 보스는 멀리서 걸어온다: 넘기기 IntroWalkLead초 전부터 초속 IntroWalkSpeed로 걸어 넘긴 뒤 IntroWalkAfter초에 보스전 자리(앞 22)에 선다.</summary>
-        public const float IntroWalkSpeed = 4f, IntroWalkLead = 1f, IntroWalkAfter = 3f;   // 넘길 때 34m(1차 영상 58초 장면의 보스 크기에서 잰 거리)
+        /// <summary>영상으로 하는 등장에서 보스가 서 있는 거리(m). 1차 영상 58초 장면의 보스 크기에서 잰 값. 보스전이 시작되면 보스전 자리(22)까지 달려든다.</summary>
+        public const float IntroBossDistance = 32f;
         /// <summary>등장 장면에서 영상을 게임으로 넘기는 시각(등장 장면의 초). 영상이 없으면 0.</summary>
         public float IntroHandoff => introVideoSeconds > 0f ? IntroLead + Mathf.Min(introVideoCut, introVideoSeconds) : 0f;
         /// <summary>영상으로 하는 등장 장면의 전체 길이(초). 영상이 없으면 0.</summary>

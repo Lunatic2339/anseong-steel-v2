@@ -93,20 +93,24 @@ namespace Anseong.Skirmish
         static ParticleSystem.MinMaxCurve Range(ParticleSystem.MinMaxCurve c) =>
             c.mode == ParticleSystemCurveMode.TwoConstants ? c : new ParticleSystem.MinMaxCurve(c.constant, c.constant);
 
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        static System.Type LayerType => System.Type.GetType("UnityEngine.Rendering.PostProcessing.PostProcessLayer, Unity.Postprocessing.Runtime");
+
         /// <summary>
         /// 맵의 후처리(색 보정, 빛 번짐, 구석의 그늘)를 게임 카메라에 붙인다.
         /// 맵에는 전체에 걸리는 후처리 설정이 있는데, 그것을 받는 부품(PostProcessLayer)은 맵의 검토 카메라에만 있었다.
         /// 게임 카메라에는 없어서 실제 게임 화면은 후처리 없이 밋밋하게 나왔다(에디터에서 찍은 사진에만 걸려 있었다. 2026-12-02 실제 화면에서 확인).
         /// 후처리 묶음이 없는 프로젝트(v2)에서도 돌도록 이름으로 찾아 쓴다.
-        /// 헤드셋에서는 그리는 시간과 모양을 확인하지 못했으므로 실행 인자 -vrPost를 줄 때만 켠다.
+        /// 헤드셋에서도 켠다(2026-12-14 선우: 등장 영상과 빛을 맞춘다. 영상은 이 색 보정이 걸린 사진에서 만들었다). 헤드셋에서는 구석의 그늘(AO)만 뺀다
+        /// (두 눈 화면에서 그리는 시간과 모양을 확인하지 못했다. -vrAO를 주면 켠다). 실행 인자 -noPost는 후처리를 모두 끈다.
         /// </summary>
         static void ApplyPost(Scene scene)
         {
-            var layerType = System.Type.GetType("UnityEngine.Rendering.PostProcessing.PostProcessLayer, Unity.Postprocessing.Runtime");
+            var layerType = LayerType;
             if (layerType == null) return;
             bool vr = UnityEngine.XR.XRSettings.enabled;
-            if (vr && System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vrPost") < 0) return;
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-noPost") >= 0) return;
+            var args = System.Environment.GetCommandLineArgs();
+            if (System.Array.IndexOf(args, "-noPost") >= 0) return;
             Component from = null;
             foreach (var root in scene.GetRootGameObjects())
             {
@@ -114,25 +118,62 @@ namespace Anseong.Skirmish
                 if (found.Length > 0) { from = found[0]; break; }
             }
             if (from == null) return;
-            const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-            var resources = layerType.GetField("m_Resources", Any)?.GetValue(from);
-            if (resources == null) return;
+            if (vr && System.Array.IndexOf(args, "-vrAO") < 0) TurnOffAO(scene);
             int count = 0;
             foreach (var camera in Camera.allCameras)
             {
                 if (camera.targetTexture != null || camera.gameObject.scene == scene || camera.GetComponent(layerType) != null) continue;
-                var layer = camera.gameObject.AddComponent(layerType);
-                foreach (var name in new[] { "volumeLayer", "antialiasingMode", "stopNaNPropagation", "finalBlitToCameraTarget", "fog" })
-                {
-                    var field = layerType.GetField(name, Any);
-                    if (field != null) field.SetValue(layer, field.GetValue(from));
-                }
-                layerType.GetField("volumeTrigger", Any)?.SetValue(layer, camera.transform);
-                layerType.GetMethod("Init", Any)?.Invoke(layer, new[] { resources });
-                camera.allowHDR = true;
-                count++;
+                if (CopyPost(from, camera)) count++;
             }
-            Debug.Log($"[Map] 후처리를 게임 카메라에 붙임: {count}대{(vr ? " (헤드셋)" : "")}");
+            Debug.Log($"[Map] 후처리를 게임 카메라에 붙임: {count}대{(vr ? " (헤드셋, 구석의 그늘 뺌)" : "")}");
+        }
+
+        /// <summary>
+        /// 카메라 like에 붙은 후처리를 카메라 to에도 붙인다(이미 있으면 그대로). like에 없으면 아무것도 하지 않는다.
+        /// 등장 영상에서 게임으로 넘길 때 그리는 그림이 헤드셋 화면과 같은 색이 되게 한다(IntroScreen).
+        /// </summary>
+        public static void CopyPost(Camera like, Camera to)
+        {
+            var layerType = LayerType;
+            if (layerType == null || like == null || to == null || to.GetComponent(layerType) != null) return;
+            var from = like.GetComponent(layerType);
+            if (from == null || !((Behaviour)from).enabled) return;
+            CopyPost(from, to);
+        }
+
+        static bool CopyPost(Component from, Camera camera)
+        {
+            var layerType = LayerType;
+            var resources = layerType.GetField("m_Resources", Any)?.GetValue(from);
+            if (resources == null) return false;
+            var layer = camera.gameObject.AddComponent(layerType);
+            foreach (var name in new[] { "volumeLayer", "antialiasingMode", "stopNaNPropagation", "finalBlitToCameraTarget", "fog" })
+            {
+                var field = layerType.GetField(name, Any);
+                if (field != null) field.SetValue(layer, field.GetValue(from));
+            }
+            layerType.GetField("volumeTrigger", Any)?.SetValue(layer, camera.transform);
+            layerType.GetMethod("Init", Any)?.Invoke(layer, new[] { resources });
+            camera.allowHDR = true;
+            return true;
+        }
+
+        /// <summary>맵의 후처리 묶음에서 구석의 그늘(AmbientOcclusion)을 끈다(이 판의 사본만 바뀐다).</summary>
+        static void TurnOffAO(Scene scene)
+        {
+            var volumeType = System.Type.GetType("UnityEngine.Rendering.PostProcessing.PostProcessVolume, Unity.Postprocessing.Runtime");
+            if (volumeType == null) return;
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var volume in root.GetComponentsInChildren(volumeType, true))
+                {
+                    // profile을 읽으면 이 볼륨만의 사본이 생긴다(자산 파일은 바뀌지 않는다).
+                    var profile = volumeType.GetProperty("profile", Any)?.GetValue(volume);
+                    if (profile == null) continue;
+                    if (!(profile.GetType().GetField("settings", Any)?.GetValue(profile) is System.Collections.IList settings)) continue;
+                    foreach (var effect in settings)
+                        if (effect != null && effect.GetType().Name == "AmbientOcclusion")
+                            effect.GetType().GetField("active", Any)?.SetValue(effect, false);
+                }
         }
     }
 }

@@ -288,13 +288,15 @@ namespace Anseong.Skirmish
 
         /// <summary>
         /// 넘길 때부터 화면에 띄울 그림을 그린다: 지금 눈 자리에서 화면 가운데를 보고, 넘기는 장면과 같은 세로 시야로.
-        /// like는 게임 카메라(하늘, 안개, 보이는 층을 그대로 따른다). 조종석은 그리고, 우리 팔(HideInView)과 이 화면 자체는 그리지 않는다.
+        /// like는 게임 카메라(하늘, 안개, 보이는 층, 후처리를 그대로 따른다). 조종석은 그리고, 우리 팔(HideInView)과 이 화면 자체는 그리지 않는다.
         /// </summary>
         public void RenderView(Camera like, Vector3 eye)
         {
             if (view == null || viewImage == null) return;
             if (like != null) view.CopyFrom(like);
             view.enabled = false;
+            // 게임 카메라와 같은 후처리(맵의 색 보정)를 붙인다. 화면 속 그림과 녹은 뒤의 세상이 같은 색이 된다.
+            SkirmishMapLoader.CopyPost(like, view);
             view.targetTexture = viewImage;
             view.stereoTargetEye = StereoTargetEyeMask.None;
             view.fieldOfView = settings.introVideoFov;

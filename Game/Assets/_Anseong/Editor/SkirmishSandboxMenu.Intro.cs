@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Anseong.Skirmish;
 using UnityEditor;
 using UnityEngine;
@@ -182,6 +183,69 @@ namespace Anseong.EditorTools
                 RenderTexture.active = null;
                 camera.targetTexture = null;
                 Debug.Log($"{LogPrefix} INTRO_CAPTURE_OK {folder}");
+                EditorApplication.Exit(0);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// 넘기는 장면(영상 58초, 조종석 창틀 너머의 보스)과 견줄 보스 자세 후보를 같은 카메라(조종사 눈, 세로 77.5도, 보스 가슴 쪽)로 한 장씩 찍는다.
+        /// 보스는 INTRO_POSE_DISTANCE(기본 32m) 앞에서 로봇을 본다. 우리 로봇은 그림자만, 조종석은 그린다. Logs/IntroCapture/poses/NN-동작-시점.png
+        /// INTRO_POSES에 "동작@시점,동작@시점"을 주면 그것만 찍는다.
+        /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.CaptureIntroPoses
+        /// </summary>
+        public static void CaptureIntroPoses()
+        {
+            try
+            {
+                var inv = CultureInfo.InvariantCulture;
+                float distance = float.TryParse(System.Environment.GetEnvironmentVariable("INTRO_POSE_DISTANCE"), NumberStyles.Float, inv, out var dd) ? dd : 32f;
+                string list = System.Environment.GetEnvironmentVariable("INTRO_POSES");
+                if (string.IsNullOrEmpty(list))
+                    list = "MS_stance_low@0.225,MS_stance_low@0.4,MS_stance_low@0.6,AC_stance_high@0.5,GS_blocking_1@0.95," +
+                           "GS_walk_1@0.25,GS_walk_1@0.75,GS_walk_2@0.25,GS_walk_2@0.75,KM_walk_heavy@0.25," +
+                           "KM_walk_heavy@0.75,GS_idle_2@0.3,GS_idle_3@0.3,GS_idle_4@0.3,GS_idle_5@0.3," +
+                           "GS_strafe_1@0.3,GS_crouching_1@0.5,GS_run_1@0.3,ST_1@0.05,ST_4@0.05";
+                var settings = SkirmishSettings.BossAct1OnMap();
+                Build(settings, true, out var view, out var camera);
+                OpenMapForCapture(camera);
+                var session = new SkirmishSession(settings) { Solo = true };
+                session.SetReady(true, true);
+                for (int i = 0; i < 200 && session.State.gruntIndex < 0; i++) { session.Tick(0.02f); view.Show(session, Vector3.forward, 0f); }
+                view.Show(session, Vector3.forward, 0f);
+                var facing = Quaternion.Euler(0f, settings.mechYaw, 0f);
+                var eye = session.State.mech + facing * LastMechEye;
+                Object.FindAnyObjectByType<SkirmishLocalInput>().PlaceCockpit(eye, true);
+                // 우리 로봇은 그림자만 남긴다(넘기는 장면에는 팔이 없다). 화면 표시는 끈다.
+                foreach (var r in view.Mech.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                var arms = Object.FindAnyObjectByType<SkirmishMechArms>();
+                if (arms != null) foreach (var r in arms.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                var hud = Object.FindAnyObjectByType<BossFightHud>();
+                if (hud != null) foreach (var c in hud.GetComponentsInChildren<Canvas>(true)) c.gameObject.SetActive(false);
+                var boss = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).First(t => t.name == "Boss (보스)");
+                var at = session.State.mech + facing * new Vector3(0f, 0f, distance);
+                var screenAt = settings.grunts[0].start + Vector3.up * 25f;
+                string folder = "Logs/IntroCapture/poses";
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                Directory.CreateDirectory(folder);
+                int n = 0;
+                foreach (var item in list.Split(','))
+                {
+                    var parts = item.Trim().Split('@');
+                    string clip = parts[0];
+                    float t = parts.Length > 1 ? float.Parse(parts[1], inv) : 0.3f;
+                    boss.SetPositionAndRotation(at, Quaternion.Euler(0f, settings.mechYaw + 180f, 0f));
+                    bool posed = PoseBoss(boss, BossMotionImport.Folder + clip + ".fbx", t);
+                    PlaceBossSword(boss);
+                    n++;
+                    CinematicShot(camera, $"{folder}/{n:00}-{clip}-{t:0.00}.png", 960, 540, eye, screenAt, 77.5f);
+                    Debug.Log($"{LogPrefix} INTRO_POSE {n:00} {clip}@{t:0.00} posed={posed}");
+                }
+                Debug.Log($"{LogPrefix} INTRO_POSES_OK {n}장 {distance}m");
                 EditorApplication.Exit(0);
             }
             catch (System.Exception e)

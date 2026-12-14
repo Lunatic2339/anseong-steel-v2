@@ -331,34 +331,25 @@ namespace Anseong.Skirmish
                 case SceneStage.Entrance:
                     if (s.IntroVideoTotal > 0f && s.grunts != null && s.grunts.Length > 0)
                     {
-                        // 등장 영상(2026-12-14): 어두운 곳의 큰 화면으로 영상을 보고, 넘기는 장면(조종석 창틀 너머로 보스가 걸어오는 장면)에서 화면 속이 실제 세상이 된다(IntroScreen).
-                        // 규칙의 보스는 처음부터 보스전 자리(앞 22)에 서 있다. 서는 데까지만 돌리고 공격은 하지 않는다. 보이는 자리만 아래에서 멀리 둔다.
+                        // 등장 영상(2026-12-14): 어두운 곳의 큰 화면으로 영상을 보고, 넘기는 장면(조종석 창틀 너머의 보스)에서 화면 속이 실제 세상이 된다(IntroScreen).
+                        // 보스는 그 장면처럼 앞 IntroBossDistance(32m)에 서서 기다린다(규칙은 돌리지 않는다: 다가오기 단계 그대로). 보스전이 시작되면 보스전 자리(22)까지 달려든다.
                         if (grunt == null)
                         {
                             var wave = s.grunts[0];
-                            grunt = new GruntDuel(wave.start, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
+                            var toward = SkirmishMath.Flat(wave.start - home);
+                            var at = toward.sqrMagnitude > 0.01f ? home + toward.normalized * SkirmishSettings.IntroBossDistance : wave.start;
+                            at.y = wave.start.y;
+                            grunt = new GruntDuel(at, wave.spec, s.grunt, Solo) { Avoid = s.gunnerPost };
                             st.gruntIndex = 0;
                             nextWave = 1;
                             waveShellDone = false;
                             StartActs();
                         }
                         grunt.Solo = Solo;
-                        if (grunt.Step == GruntStep.Approach)
-                        {
-                            grunt.Tick(dt, home, false, st.guardSide);
-                            foreach (var e in grunt.Events)
-                                if (!ShellEvent(grunt, st.gruntIndex, e)) OnGruntEvent(e);
-                        }
                         CopyGrunt();
-                        // 영상을 보는 동안은 다음 패턴을 보이지 않는다: 보스가 패턴의 시작 자세(숙인 자세) 대신 걷기와 서 있기 동작(GS_idle_1)을 한다.
-                        st.gruntLine = BossLine.None; st.gruntBeat = 0;
-                        // 보이는 자리: 영상의 넘기는 장면처럼 멀리서 걸어온다. 넘기기 IntroWalkLead초 전에 걷기 시작해 넘긴 뒤 IntroWalkAfter초에 보스전 자리에 선다.
-                        var away = SkirmishMath.Flat(grunt.Position - home);
-                        if (away.sqrMagnitude > 0.01f)
-                        {
-                            float walkLeft = Mathf.Clamp(s.IntroHandoff + SkirmishSettings.IntroWalkAfter - st.stageTimer, 0f, SkirmishSettings.IntroWalkLead + SkirmishSettings.IntroWalkAfter);
-                            st.gruntPosition = grunt.Position + away.normalized * (walkLeft * SkirmishSettings.IntroWalkSpeed);
-                        }
+                        // 보이는 모습: 넘기는 장면의 보스처럼 어깨를 올리고 머리를 낮춘 채 대검을 아래로 쥔 낮은 시작 자세(방패 깨기 줄의 시작 자세, MS_stance_low)로 서 있다.
+                        st.gruntStep = GruntStep.Idle; st.gruntLine = BossLine.ShieldBreak; st.gruntBeat = 0;
+                        st.gruntTimer = Mathf.Max(3f, s.IntroVideoTotal - st.stageTimer + 3f);
                         if (st.stageTimer >= s.IntroVideoTotal) Stage(SceneStage.Fight);
                     }
                     else if (s.entranceWalk && s.grunts != null && s.grunts.Length > 0)
