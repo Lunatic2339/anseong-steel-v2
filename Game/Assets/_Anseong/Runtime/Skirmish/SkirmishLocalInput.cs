@@ -59,6 +59,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("P1 화면에 두 손의 지시선을 그린다. 보스전의 P1은 겨눌 것이 없어서 끈다(포를 쓰는 장면에서만 켠다).")] bool mechLines;
 
         ExoOutput exo;
+        readonly SkirmishExoRules.BuildingFeedback buildingFeedback = new SkirmishExoRules.BuildingFeedback();
         /// <summary>포스피드백 장치로 나가는 길(기록 포함). 헤드셋이 없어도 있다.</summary>
         public ExoOutput Exo => exo;
 
@@ -518,6 +519,16 @@ namespace Anseong.Skirmish
             if (feel.Stepped) Rumble(stepHaptic * feel.LastStepStrength, 0.12f);
         }
 
+        /// <summary>파괴 키트의 직접 접촉만 받는다. 전투와 같은 장치 한도와 자동 조작 기록 규칙을 쓴다.</summary>
+        public void ReactToBuilding(SkirmishMechArms robot, PilotSide arm, SkirmishState state)
+        {
+            if (exo == null || robot == null || robot != mechArms || Seat != SkirmishSeat.Mech || MenuOpen ||
+                exo.CalibrationRunning || (!useBot && VrActive && calibrationStep < 2)) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            string command = buildingFeedback.OnBreak(arm, state, exoCues, now);
+            if (command != null) exo.Send(arm, command, "BuildingBroken", now, !useBot);
+        }
+
         /// <summary>이번에 일어난 일 가운데 P1 몸에 닿은 것을 카메라와 진동으로 옮긴다.</summary>
         public void React(System.Collections.Generic.IReadOnlyList<SkirmishEvent> events)
         {
@@ -528,7 +539,14 @@ namespace Anseong.Skirmish
                 // 포스피드백 장치: 사건마다 두 팔에 보낼 것을 정한다. 자동 조작이 대신 싸우는 동안에는 사람 팔을 당기지 않고 기록만 한다.
                 if (exo != null)
                     for (int arm = 0; arm < 2; arm++)
-                        exo.Send((PilotSide)arm, SkirmishExoRules.CommandFor(e.Kind, (PilotSide)arm, exoCues), e.Kind.ToString(), Time.realtimeSinceStartupAsDouble, !useBot);
+                    {
+                        var side = (PilotSide)arm;
+                        string command = SkirmishExoRules.CommandFor(e.Kind, side, exoCues);
+                        if (command == null) continue;
+                        double now = Time.realtimeSinceStartupAsDouble;
+                        buildingFeedback.PrioritizeCombat(side, command, now);
+                        exo.Send(side, command, e.Kind.ToString(), now, !useBot);
+                    }
                 bool hit = e.Kind == SkirmishEventKind.MechHit;
                 bool blocked = e.Kind == SkirmishEventKind.GruntBlocked || e.Kind == SkirmishEventKind.GruntPerfectBlock || e.Kind == SkirmishEventKind.ShellBlocked
                                || e.Kind == SkirmishEventKind.FinaleCaught || e.Kind == SkirmishEventKind.FinaleBlow;

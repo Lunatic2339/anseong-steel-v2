@@ -16,6 +16,9 @@ namespace MechIndustrial
         [Tooltip("A foot only crushes while descending. Disable for a hand or shoulder.")]
         public bool descendingOnly = true;
 
+        /// <summary>Once per sweep that directly detached one or more pieces.</summary>
+        public event System.Action Crushed;
+
         readonly Collider[] hits = new Collider[512];
         readonly IndustrialDestruction[] seen = new IndustrialDestruction[64];
         Vector3 previous;
@@ -28,13 +31,16 @@ namespace MechIndustrial
             previousRotation = transform.rotation;
         }
 
-        void LateUpdate()
+        void LateUpdate() => Sweep(Time.deltaTime);
+
+        public void Sweep(float deltaTime)
         {
             var current=transform.TransformPoint(localCenter);
             var rot=transform.rotation;
             var travel=current-previous;
-            float speed=travel.magnitude/Mathf.Max(.0001f,Time.deltaTime);
-            if (Time.deltaTime>0 && speed>=minimumSpeed &&
+            int broken = 0;
+            float speed=travel.magnitude/Mathf.Max(.0001f,deltaTime);
+            if (deltaTime>0 && speed>=minimumSpeed &&
                 (!descendingOnly || Vector3.Dot(travel,Vector3.down)>.15f*travel.magnitude))
             {
                 // Subdivide turns and diagonal movement before conservatively sweeping the sole.
@@ -59,12 +65,13 @@ namespace MechIndustrial
                         while(k<n && seen[k]!=p.root) k++;
                         if (k<n) continue;
                         seen[n++]=p.root;
-                        p.root.Crush(mid,orientation,ext,travel,strength);
+                        broken += p.root.Crush(mid,orientation,ext,travel,strength);
                     }
                 }
             }
             previous=current;
             previousRotation=rot;
+            if (broken > 0) Crushed?.Invoke();
         }
 
         void OnDrawGizmosSelected()

@@ -144,6 +144,7 @@ namespace Anseong.Skirmish
                 gunnerConnected = forcedStart = soloAsGunner = false;
                 NetworkManager.OnClientConnectedCallback += OnClientConnected;
                 NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
+                ArenaWreck.BuildingBroken += OnBuildingBroken;
                 watching = true;
             }
             local.SetSeat(IsServer ? SkirmishSeat.Mech : SkirmishSeat.Gunner);
@@ -151,6 +152,7 @@ namespace Anseong.Skirmish
 
         public override void OnNetworkDespawn()
         {
+            ArenaWreck.BuildingBroken -= OnBuildingBroken;
             if (watching && NetworkManager != null)
             {
                 NetworkManager.OnClientConnectedCallback -= OnClientConnected;
@@ -158,6 +160,12 @@ namespace Anseong.Skirmish
             }
             watching = false;
             session = null;
+        }
+
+        void OnBuildingBroken(SkirmishMechArms robot, Anseong.Pilot.PilotSide arm)
+        {
+            if (isActiveAndEnabled && !Paused && session != null && local != null)
+                local.ReactToBuilding(robot, arm, session.State);
         }
 
         void OnClientConnected(ulong clientId)

@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using Anseong.Haptics;
+using Anseong.Pilot;
 using Anseong.Skirmish;
 using MechIndustrial;
 using UnityEditor;
@@ -38,6 +41,77 @@ namespace Anseong.EditorTools
 
         static readonly MethodInfo AwakeMethod = typeof(IndustrialDestruction).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly MethodInfo FixedMethod = typeof(IndustrialDestruction).GetMethod("FixedUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        /// <summary>배치 시험 전용. 실제 로봇의 판정 상자를 건물에 통과시킨다. 포트를 열지 않고 기록만 한다.</summary>
+        public static void CheckFeedback()
+        {
+            if (!Application.isBatchMode || Application.isPlaying) throw new System.InvalidOperationException("Edit mode batch only");
+            var scene = EditorSceneManager.OpenScene(MapPath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene("Assets/_Anseong/Scenes/Sandbox/BossAct1_OnMap.unity", OpenSceneMode.Additive);
+            var robot = Object.FindFirstObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+            robot.gameObject.SetActive(true);
+            Object.FindFirstObjectByType<BossMotion>(FindObjectsInactive.Include).SetPlayer(robot);
+            var parts = robot.GetComponent<HitBody>().Parts;
+            var blade = parts.First(p => p.kind == HitBody.Kind.Blade);
+            var shield = parts.First(p => p.kind == HitBody.Kind.Shield);
+            var fist = parts.First(p => p.bone == robot.SwordHand);
+            var torso = parts.First(p => p.kind == HitBody.Kind.Body && p.bone.name.Contains("Spine"));
+            var arena = ArenaWreckage.Build(scene);
+            foreach (var b in arena.Buildings) AwakeMethod.Invoke(b, null);
+            arena.AttachContacts();
+            Physics.SyncTransforms();
+            var state = new SkirmishState { phase = SkirmishPhase.Fighting, stage = SceneStage.Fight };
+            foreach (var shot in Shots)
+            {
+                var building = arena.Buildings.First(b => b.name.StartsWith(shot.name.Substring(0, 3)));
+                var point = Nearest(building, shot.fire, null).Value;
+                var axis = (point - shot.fire).normalized;
+                using var output = new ExoOutput(null, null, new ExoSafetySettings(), $"Logs/{shot.name}-exo.csv");
+                var input = new GameObject("Portless pilot").AddComponent<SkirmishLocalInput>();
+                input.BindMech(robot, Vector3.zero);
+                input.SetSeat(SkirmishSeat.Mech);
+                input.UseBot = true;
+                typeof(SkirmishLocalInput).GetField("exo", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(input, output);
+                var signals = new List<PilotSide>();
+                void Record(SkirmishMechArms owner, PilotSide side)
+                {
+                    signals.Add(side);
+                    input.ReactToBuilding(owner, side, state);
+                }
+                void Strike(HitBody.Part part, PilotSide? expected)
+                {
+                    arena.RestoreAll();
+                    signals.Clear();
+                    var contact = part.box.GetComponent<IndustrialContact>();
+                    var start = contact.transform.position;
+                    contact.transform.position = point - axis * 6f;
+                    contact.Rebase();
+                    contact.transform.position = point + axis * 2f;
+                    contact.Sweep(0.05f);
+                    contact.transform.position = start;
+                    Debug.Log($"[WreckExo] {shot.name} {part.name}: broken={building.FailedCount} signals={string.Join(",", signals)}");
+                    if (building.FailedCount == 0 || signals.Count != (expected.HasValue ? 1 : 0) || (expected.HasValue && signals[0] != expected))
+                        throw new System.InvalidOperationException($"{shot.name} {part.name}");
+                }
+                ArenaWreck.BuildingBroken += Record;
+                try
+                {
+                    arena.ShellHit(point, axis);
+                    if (building.FailedCount == 0 || signals.Count != 0) throw new System.InvalidOperationException("Shell");
+                    Strike(torso, null);
+                    Strike(shield, PilotSide.Left);
+                    Strike(blade, PilotSide.Right);
+                    if (output.Sent != 2) throw new System.InvalidOperationException("Expected both arms");
+                    Strike(fist, PilotSide.Right);
+                }
+                finally
+                {
+                    ArenaWreck.BuildingBroken -= Record;
+                    Object.DestroyImmediate(input.gameObject);
+                    arena.RestoreAll();
+                }
+            }
+        }
 
         [MenuItem("Anseong/Wreckage/Check destructible buildings")]
         public static void Run()

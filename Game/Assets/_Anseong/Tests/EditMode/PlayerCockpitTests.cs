@@ -81,6 +81,75 @@ namespace Anseong.Tests
         // ── 포스피드백 장치: 사건 → 명령 ──
 
         [Test]
+        public void 건물은_실제_팔_뼈와_검_방패만_구분한다()
+        {
+            var root = new GameObject("test robot");
+            Transform Bone(string name)
+            {
+                var t = new GameObject(name).transform;
+                t.SetParent(root.transform);
+                return t;
+            }
+            try
+            {
+                var robot = root.AddComponent<SkirmishMechArms>();
+                var left = new SkirmishMechArms.Arm { hand = Bone("a"), fore = Bone("b") };
+                var right = new SkirmishMechArms.Arm { hand = Bone("c"), fore = Bone("d") };
+                robot.Bind(root.transform, left, right, null);
+                Assert.AreEqual(L, robot.ContactArm(new HitBody.Part { kind = HitBody.Kind.Shield }));
+                Assert.AreEqual(R, robot.ContactArm(new HitBody.Part { kind = HitBody.Kind.Blade }));
+                foreach (var bone in new[] { left.hand, left.fore })
+                    Assert.AreEqual(L, robot.ContactArm(new HitBody.Part { bone = bone }));
+                foreach (var bone in new[] { right.hand, right.fore })
+                    Assert.AreEqual(R, robot.ContactArm(new HitBody.Part { bone = bone }));
+                Assert.IsNull(robot.ContactArm(new HitBody.Part { bone = Bone("RightHand") }));
+                Assert.IsNull(robot.ContactArm(new HitBody.Part { bone = root.transform }));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void 연속_파괴는_팔마다_한_번이고_막던_팔은_막기를_유지한다()
+        {
+            var feedback = new SkirmishExoRules.BuildingFeedback();
+            var st = new SkirmishState { phase = SkirmishPhase.Fighting, stage = SceneStage.Fight };
+            var s = new ExoCueSettings();
+            string hit = ExoProtocol.Resist(ExoProtocol.MaxStrength, s.hitMs);
+            Assert.AreEqual(hit, feedback.OnBreak(R, st, s, 0));
+            Assert.IsNull(feedback.OnBreak(R, st, s, 0));
+            Assert.AreEqual(hit, feedback.OnBreak(L, st, s, 0));
+            Assert.IsNull(feedback.OnBreak(R, st, s, 0.2));
+            Assert.IsNull(feedback.OnBreak(R, st, s, 0.4));
+            Assert.AreEqual(hit, feedback.OnBreak(R, st, s, 0.7));
+            feedback.PrioritizeCombat(L, SkirmishExoRules.CommandFor(SkirmishEventKind.GruntBlocked, L, s), 1);
+            Assert.IsNull(feedback.OnBreak(L, st, s, 1.28));
+            Assert.AreEqual(hit, feedback.OnBreak(R, st, s, 1.28));
+            Assert.AreEqual(hit, feedback.OnBreak(L, st, s, 1.6));
+        }
+
+        [Test]
+        public void 전투_밖과_마무리에서는_건물_파괴_신호를_보내지_않는다()
+        {
+            var feedback = new SkirmishExoRules.BuildingFeedback();
+            var s = new ExoCueSettings();
+            var st = new SkirmishState { stage = SceneStage.Fight };
+            foreach (SkirmishPhase phase in System.Enum.GetValues(typeof(SkirmishPhase)))
+            {
+                st.phase = phase;
+                if (phase != SkirmishPhase.Fighting) Assert.IsNull(feedback.OnBreak(L, st, s, 1));
+            }
+            st.phase = SkirmishPhase.Fighting;
+            foreach (var stage in new[] { SceneStage.Setup, SceneStage.Entrance, SceneStage.Drones })
+            {
+                st.stage = stage;
+                Assert.IsNull(feedback.OnBreak(L, st, s, 2));
+            }
+            st.stage = SceneStage.Fight;
+            st.finale = FinaleStep.Catch;
+            Assert.IsNull(feedback.OnBreak(L, st, s, 3));
+        }
+
+        [Test]
         public void 칼이나_주먹이_맞거나_방패로_막으면_그_팔을_최대_힘으로_붙잡고_그_밖에는_보내지_않는다()
         {
             // 설정의 세기는 쓰지 않는다: 이 셋에는 늘 가장 센 힘(선우 2026-12-14).

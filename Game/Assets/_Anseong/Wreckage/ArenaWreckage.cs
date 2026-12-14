@@ -217,6 +217,8 @@ namespace Anseong.Skirmish
         public void AttachContacts()
         {
             foreach (var body in FindObjectsByType<HitBody>(FindObjectsSortMode.None))
+            {
+                var robot = body.GetComponent<SkirmishMechArms>();
                 foreach (var part in body.Parts)
                 {
                     if (part.box == null || contacts.ContainsKey(part.box)) continue;
@@ -228,8 +230,16 @@ namespace Anseong.Skirmish
                     contact.minimumSpeed = set.contactSpeed;
                     contact.strength = part.kind == HitBody.Kind.Blade ? set.bladeStrength : set.bodyStrength;
                     contact.enabled = part.box.enabled;
+                    // 보스와 포탄, 나중에 무너진 잔해는 조종사의 팔과 무관하다.
+                    if (robot != null && robot.ContactArm(part) is Anseong.Pilot.PilotSide arm)
+                        contact.Crushed += () =>
+                        {
+                            if (this != null && isActiveAndEnabled && robot != null && part.box != null && part.box.enabled)
+                                ArenaWreck.ReportBreak(robot, arm);
+                        };
                     contacts.Add(part.box, contact);
                 }
+            }
         }
     }
 }

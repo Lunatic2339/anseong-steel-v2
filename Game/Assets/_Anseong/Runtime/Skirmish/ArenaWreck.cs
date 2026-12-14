@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Anseong.Pilot;
 using UnityEngine;
 
 namespace Anseong.Skirmish
@@ -19,6 +20,11 @@ namespace Anseong.Skirmish
 
         /// <summary>화면이 한 장을 그릴 때마다 상태와 이번에 일어난 일. 키트와 잇는 쪽이 듣고 건물을 부수거나 되돌린다.</summary>
         public static event Action<SkirmishState, IReadOnlyList<SkirmishEvent>> Presented;
+
+        // 맵에서만 일어나는 접촉이다. 네트워크 전투 사건으로 다시 보내지 않는다.
+        public static event Action<SkirmishMechArms, PilotSide> BuildingBroken;
+
+        public static void ReportBreak(SkirmishMechArms robot, PilotSide arm) => BuildingBroken?.Invoke(robot, arm);
 
         public static float Distance(Vector3 from, Vector3 direction, float max) => Ray != null ? Ray(from, direction, max) : -1f;
 

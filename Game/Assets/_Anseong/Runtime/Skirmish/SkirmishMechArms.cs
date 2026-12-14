@@ -138,6 +138,17 @@ namespace Anseong.Skirmish
         public Renderer Sword => sword;
         public Transform SwordHand => right != null ? right.hand : null;
 
+        /// <summary>건물에 직접 닿은 팔. 몸통과 다리의 충돌은 팔에 전달하지 않는다.</summary>
+        public PilotSide? ContactArm(HitBody.Part part)
+        {
+            if (part.kind == HitBody.Kind.Blade) return PilotSide.Right;
+            if (part.kind == HitBody.Kind.Shield) return PilotSide.Left;
+            if (part.bone == null) return null;
+            if (part.bone == left.hand || part.bone == left.fore) return PilotSide.Left;
+            if (part.bone == right.hand || part.bone == right.fore) return PilotSide.Right;
+            return null;
+        }
+
         [Header("검 쥐기")]
         [SerializeField, Range(0f, 45f), Tooltip("날이 엄지 쪽에서 손가락 마디 쪽으로 기우는 각도(도). 손잡이가 손바닥을 비스듬히 지나기 때문이다.")] float gripTilt = 20f;
         [SerializeField, Range(0f, 2f), Tooltip("손잡이가 지나는 자리(접은 손가락 안의 구멍): 손가락 뿌리 관절에서 손바닥 쪽으로 손가락 첫 마디 길이의 이만큼, 손목 쪽으로 이만큼. " +
