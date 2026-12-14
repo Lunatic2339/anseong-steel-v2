@@ -35,6 +35,65 @@ namespace Anseong.Tests
             Assert.AreEqual(0, s.Error);
         }
 
+        [Test]
+        public void Protocol_FormatsStepperCommands()
+        {
+            Assert.AreEqual("C,1,642", ExoProtocol.Calibrate(1, 0.6418f));
+            Assert.AreEqual("C,2", ExoProtocol.Calibrate(2, -1f), "거리를 모르면 빼고 보낸다");
+            Assert.AreEqual("L,455,-120", ExoProtocol.Arm(0.455f, -0.12f));
+            Assert.AreEqual("L,0,0", ExoProtocol.Arm(float.NaN, float.PositiveInfinity));
+            Assert.AreEqual("J,255,30,300", ExoProtocol.Pull(300, 30, 300));
+            Assert.AreEqual("J,0,200,500", ExoProtocol.Pull(-1, 999, 9999));
+            Assert.AreEqual("N", ExoProtocol.EndAction);
+            Assert.AreEqual("A,1", ExoProtocol.AutoOn);
+        }
+
+        [Test]
+        public void Protocol_ParsesStepperStatusAndEvents()
+        {
+            Assert.IsTrue(ExoProtocol.TryParseStatus("S,FOLLOW,60,0,452,3,1\r", out var s));
+            Assert.AreEqual("FOLLOW", s.State);
+            Assert.AreEqual(60, s.Output);
+            Assert.AreEqual(452, s.ArmMm);
+            Assert.AreEqual(3, s.Calibrated);
+            Assert.IsTrue(s.Auto);
+            Assert.IsTrue(ExoProtocol.TryParseStatus("S,OFF,0,3", out s));
+            Assert.AreEqual(-1, s.ArmMm);
+            Assert.IsFalse(s.Auto);
+
+            Assert.IsTrue(ExoProtocol.TryParseCalibration("E,CAL,2,1,520.0", out int step, out bool ok, out int error));
+            Assert.AreEqual(2, step);
+            Assert.IsTrue(ok);
+            Assert.IsTrue(ExoProtocol.TryParseCalibration("E,CAL,1,0,4", out step, out ok, out error));
+            Assert.AreEqual(1, step);
+            Assert.IsFalse(ok);
+            Assert.AreEqual(4, error);
+            Assert.IsFalse(ExoProtocol.TryParseCalibration("E,MAP,1.01", out _, out _, out _));
+            Assert.IsFalse(ExoProtocol.TryParseCalibration("E,CAL,3,1", out _, out _, out _));
+
+            Assert.IsTrue(ExoProtocol.TryParseIdentity("I,L\r", out char id));
+            Assert.AreEqual('L', id);
+            Assert.IsTrue(ExoProtocol.TryParseIdentity("I,?", out id));
+            Assert.AreEqual('?', id);
+            Assert.IsFalse(ExoProtocol.TryParseIdentity("S,OFF,0,0", out _));
+        }
+
+        [Test]
+        public void Output_WithoutDevices_SkipsCalibrationAndSendsNothing()
+        {
+            using (var exo = new ExoOutput(null, null, new ExoSafetySettings(), null))
+            {
+                Assert.IsFalse(exo.Calibrate(1, 0.6f, 0.6f, 0.0), "장치가 없으면 보정을 기다리지 않는다");
+                Assert.AreEqual(ExoCalibration.Skipped, exo.Calibration(PilotSide.Left));
+                Assert.AreEqual(ExoCalibration.Skipped, exo.Calibration(PilotSide.Right));
+                Assert.IsFalse(exo.CalibrationRunning);
+                exo.StartAuto(0.0);
+                exo.SendArm(PilotSide.Right, 0.5f, 0.1);
+                exo.Tick(0.2);
+                Assert.IsFalse(exo.AnyConnected);
+            }
+        }
+
         [TestCase("")]
         [TestCase(null)]
         [TestCase("S,IDLE,0")]

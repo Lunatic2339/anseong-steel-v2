@@ -280,6 +280,17 @@ namespace Anseong.Skirmish
             return a == CalibrationError.None && b == CalibrationError.None;
         }
 
+        /// <summary>
+        /// 보정한 그 팔의 어깨(사람)에서 손까지 거리(m). 어깨를 아직 안 쟀으면 -1. 눈·손은 월드, facing은 몸 정면.
+        /// 포스피드백 장치가 줄 길이를 맞추는 데 쓴다(어깨는 헤드셋으로 짐작한 것이라 몸을 돌리면 몇 cm 틀린다).
+        /// </summary>
+        public float ShoulderToHand(PilotSide side, Vector3 eye, Quaternion facing, Vector3 hand)
+        {
+            var calibration = side == PilotSide.Left ? leftCalibration : rightCalibration;
+            if (!calibration.HasShoulder) return -1f;
+            return Vector3.Distance(Quaternion.Inverse(facing) * (hand - eye), calibration.Shoulder);
+        }
+
         /// <summary>오른 주먹의 자리와 정면(월드), 오른 어깨, 팔 길이. 주먹이나 검이 적에게 실제로 닿았는지 볼 때 쓴다.</summary>
         public bool RightFist(out Vector3 fist, out Vector3 forward, out Vector3 shoulder, out float armLength)
         {

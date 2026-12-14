@@ -81,41 +81,39 @@ namespace Anseong.Tests
         // ── 포스피드백 장치: 사건 → 명령 ──
 
         [Test]
-        public void 막으면_왼팔이_맞으면_두_팔이_검이_들어가면_오른팔이_당겨진다()
+        public void 칼이나_주먹이_맞거나_방패로_막으면_그_팔을_최대_힘으로_붙잡고_그_밖에는_보내지_않는다()
         {
-            var s = new ExoCueSettings();
-            string guard = ExoProtocol.Resist(s.guardStrength, s.guardMs);
-            foreach (var kind in new[] { SkirmishEventKind.GruntBlocked, SkirmishEventKind.ShellBlocked, SkirmishEventKind.ShieldBroken })
+            // 설정의 세기는 쓰지 않는다: 이 셋에는 늘 가장 센 힘(선우 2026-12-14).
+            var s = new ExoCueSettings { hitStrength = 10, guardStrength = 10, pilotHitStrength = 10 };
+            int max = ExoProtocol.MaxStrength;
+            foreach (var kind in new[] { SkirmishEventKind.GruntBlocked, SkirmishEventKind.ShellBlocked })
             {
-                Assert.AreEqual(guard, SkirmishExoRules.CommandFor(kind, L, s), kind.ToString());
+                Assert.AreEqual(ExoProtocol.Resist(max, s.guardMs), SkirmishExoRules.CommandFor(kind, L, s), kind.ToString());
                 Assert.IsNull(SkirmishExoRules.CommandFor(kind, R, s), kind.ToString());
             }
-            Assert.AreEqual(ExoProtocol.Resist(s.guardStrength, SkirmishExoRules.PerfectMs), SkirmishExoRules.CommandFor(SkirmishEventKind.GruntPerfectBlock, L, s), "딱 맞춰 막으면 짧게");
-            Assert.AreEqual(ExoProtocol.Resist(s.guardStrength, ExoProtocol.MaxResistMs), SkirmishExoRules.CommandFor(SkirmishEventKind.FinaleCaught, L, s), "마지막 내려베기는 가장 길게");
+            Assert.AreEqual(ExoProtocol.Resist(max, SkirmishExoRules.PerfectMs), SkirmishExoRules.CommandFor(SkirmishEventKind.GruntPerfectBlock, L, s), "딱 맞춰 막으면 짧게");
+            Assert.AreEqual(ExoProtocol.Resist(max, ExoProtocol.MaxResistMs), SkirmishExoRules.CommandFor(SkirmishEventKind.FinaleCaught, L, s), "마지막 내려베기는 가장 길게");
 
-            string hit = ExoProtocol.Resist(s.pilotHitStrength, s.pilotHitMs);
-            Assert.AreEqual(hit, SkirmishExoRules.CommandFor(SkirmishEventKind.MechHit, L, s));
-            Assert.AreEqual(hit, SkirmishExoRules.CommandFor(SkirmishEventKind.MechHit, R, s));
-
-            Assert.AreEqual(ExoProtocol.Resist(s.hitStrength, s.hitMs), SkirmishExoRules.CommandFor(SkirmishEventKind.PunchHit, R, s));
+            Assert.AreEqual(ExoProtocol.Resist(max, s.hitMs), SkirmishExoRules.CommandFor(SkirmishEventKind.PunchHit, R, s));
             Assert.IsNull(SkirmishExoRules.CommandFor(SkirmishEventKind.PunchHit, L, s));
-            foreach (var kind in new[] { SkirmishEventKind.PunchBounced, SkirmishEventKind.SwordBroken, SkirmishEventKind.FinaleBlow })
+            foreach (var kind in new[] { SkirmishEventKind.PunchBounced, SkirmishEventKind.FinaleBlow })
             {
-                Assert.AreEqual(guard, SkirmishExoRules.CommandFor(kind, R, s), kind.ToString());
+                Assert.AreEqual(ExoProtocol.Resist(max, s.guardMs), SkirmishExoRules.CommandFor(kind, R, s), kind.ToString());
                 Assert.IsNull(SkirmishExoRules.CommandFor(kind, L, s), kind.ToString());
             }
+            // 못 막고 맞음, 방패·검이 부서짐: 보내지 않는다.
+            foreach (var kind in new[] { SkirmishEventKind.MechHit, SkirmishEventKind.ShieldBroken, SkirmishEventKind.SwordBroken })
+                foreach (var arm in new[] { L, R })
+                    Assert.IsNull(SkirmishExoRules.CommandFor(kind, arm, s), kind.ToString());
         }
 
         [Test]
-        public void 싸움이_끊기면_두_팔을_바로_풀고_휘두르기는_미리_감았다가_헛치면_푼다()
+        public void 싸움이_끊기면_붙잡던_것을_놓는다()
         {
             var s = new ExoCueSettings();
             foreach (var kind in new[] { SkirmishEventKind.GruntDown, SkirmishEventKind.Cleared, SkirmishEventKind.Failed, SkirmishEventKind.Rebooting })
                 foreach (var arm in new[] { L, R })
-                    Assert.AreEqual(ExoProtocol.Release, SkirmishExoRules.CommandFor(kind, arm, s), kind.ToString());
-            Assert.AreEqual(ExoProtocol.Prepare(s.strikePrepareMs), SkirmishExoRules.CommandFor(SwingEvent.Started, s));
-            Assert.AreEqual(ExoProtocol.Release, SkirmishExoRules.CommandFor(SwingEvent.Missed, s));
-            Assert.IsNull(SkirmishExoRules.CommandFor(SwingEvent.Hit, s), "닿은 것은 PunchHit 사건이 맡는다");
+                    Assert.AreEqual(ExoProtocol.EndAction, SkirmishExoRules.CommandFor(kind, arm, s), kind.ToString());
             // 화면이나 소리만 쓰는 사건에는 보내지 않는다.
             foreach (var kind in new[] { SkirmishEventKind.GruntTelegraph, SkirmishEventKind.MechDashed, SkirmishEventKind.BossCannonFired, SkirmishEventKind.ShellReflected })
                 Assert.IsNull(SkirmishExoRules.CommandFor(kind, L, s), kind.ToString());
@@ -129,12 +127,11 @@ namespace Anseong.Tests
                 foreach (var arm in new[] { L, R })
                 {
                     string command = SkirmishExoRules.CommandFor(kind, arm, wild);
-                    if (command == null || command == ExoProtocol.Release) continue;
+                    if (command == null || command == ExoProtocol.EndAction) continue;
                     Assert.IsTrue(ExoProtocol.TryParseResist(command, out int strength, out int ms), $"{kind}: {command}");
                     Assert.That(strength, Is.InRange(0, ExoProtocol.MaxStrength), kind.ToString());
                     Assert.That(ms, Is.InRange(1, ExoProtocol.MaxResistMs), kind.ToString());
                 }
-            Assert.AreEqual("P," + ExoProtocol.MaxPrepareMs, SkirmishExoRules.CommandFor(SwingEvent.Started, wild));
         }
 
         // ── 한도 ──
@@ -157,6 +154,13 @@ namespace Anseong.Tests
             Assert.AreEqual("P,400", limiter.Apply("P,400", 3.0, out _));
             // 구간이 지나면 다시 당길 수 있다.
             Assert.AreEqual("R,100,300", limiter.Apply("R,100,300", 10.5, out _), "처음 것(0초)이 구간 밖으로 나갔다");
+
+            // 당기기(J)도 같은 한도를 나눠 쓰고, 팔 거리(L)는 그대로 지나간다.
+            var pull = new ExoLimiter(new ExoSafetySettings { maxStrength = 200, windowSeconds = 10f, maxOnMs = 400, minMs = 20 });
+            Assert.AreEqual("J,200,30,300", pull.Apply("J,255,30,300", 0.0, out note));
+            Assert.AreEqual("세기 낮춤", note);
+            Assert.AreEqual("R,200,100", pull.Apply("R,255,300", 1.0, out _), "당기기에 쓴 만큼 붙잡기가 줄어든다");
+            Assert.AreEqual("L,500,-120", pull.Apply("L,500,-120", 1.0, out _));
         }
 
         // ── 실제 한 판: 자동 조작이 싸우는 동안 나오는 사건을 장치 명령으로 바꿔 기록한다 ──
@@ -199,7 +203,6 @@ namespace Anseong.Tests
             finally { SkirmishBots.Skill = skill; }
 
             Assert.IsTrue(kinds.Contains(SkirmishEventKind.GruntBlocked) || kinds.Contains(SkirmishEventKind.GruntPerfectBlock), "막은 것이 장치로 간다");
-            Assert.IsTrue(kinds.Contains(SkirmishEventKind.MechHit), "맞은 것이 장치로 간다");
             Assert.IsTrue(kinds.Contains(SkirmishEventKind.PunchHit), "검이 들어간 것이 장치로 간다");
             var lines = File.ReadAllLines(path);
             Assert.AreEqual("time_s,arm,event,command,link,note", lines[0]);

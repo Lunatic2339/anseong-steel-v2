@@ -605,6 +605,8 @@ namespace Anseong.Skirmish
         {
             bool vr = Headset;
             // 팔 보정이 먼저다(헤드셋의 P1만). 팔 길이와 싸우는 자세를 재서 로봇 팔이 그 사람의 팔처럼 움직이게 한다.
+            // 같은 자세에서 포스피드백 장치가 줄을 감아 맞추는 동안은 움직이지 않게 한다.
+            if (SkirmishLocalInput.CalibrationDeviceWait) return "그 자세 그대로: 팔 장치가 줄을 맞추는 중";
             if (SkirmishLocalInput.CalibrationStep == 0)
                 return SkirmishLocalInput.CalibrationRetry ? "어깨 높이로 곧게 뻗고 다시 당겨라" : "두 팔을 앞으로 쭉 뻗고 양손 트리거";
             if (SkirmishLocalInput.CalibrationStep == 1)
