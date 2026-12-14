@@ -81,6 +81,7 @@ namespace Anseong.Skirmish
 
         RectTransform bossTag;
         [SerializeField, Tooltip("조종사 전투 중 유리창에 A안 계기를 표시한다.")] bool glassInstruments = true;
+        internal bool UsesGlass => glassInstruments && cockpit;
         SteelGlassHud glass;
         bool glassUnavailable;
 

@@ -126,7 +126,10 @@ namespace Anseong.EditorTools
                     Shot($"idle-{i:000}", 0, 0, true, 1f / 30f, true);
             }
             camera.fieldOfView = 70;
-            Shot("desktop", 5, 0, false, .2f);
+            local.SetSeat(SkirmishSeat.Mech);
+            Shot("desktop", local.MonitorPitch, 0, false, .2f);
+            if (Mathf.Abs(local.MonitorPitch) > .01f || Mathf.Abs(camera.fieldOfView - 90) > .01f)
+                throw new System.Exception("Desktop glass framing changed");
             hud.Show(st, settings, SkirmishSeat.Mech, false, true, "", 0);
             if (surface.gameObject.activeSelf || Mathf.Abs(camera.fieldOfView - 70) > .01f)
                 throw new System.Exception("HUD or FOV leaked into menu");

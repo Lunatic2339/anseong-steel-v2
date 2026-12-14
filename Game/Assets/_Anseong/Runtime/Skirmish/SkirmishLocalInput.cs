@@ -79,6 +79,7 @@ namespace Anseong.Skirmish
         InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary;
         InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
         float yaw, pitch;
+        public float MonitorPitch => pitch;
         bool recentered;
         Vector3 rigOffset;
         int punchSeq;
@@ -259,7 +260,9 @@ namespace Anseong.Skirmish
             if (seat == Seat && recentered) return;
             Seat = seat;
             recentered = false;
-            pitch = seat == SkirmishSeat.Gunner ? 25f : 5f;
+            // 유리 계기는 정면이 기준이다. 이 초기 각도는 마우스로 보는 모니터에만 쓴다.
+            bool glass = seat == SkirmishSeat.Mech && TryGetComponent<BossFightHud>(out var hud) && hud.UsesGlass;
+            pitch = seat == SkirmishSeat.Gunner ? 25f : glass ? 0f : 5f;
             yaw = 0f;
         }
 

@@ -24,6 +24,9 @@ namespace Anseong.Skirmish
             }
         }
         static readonly Tile Glass = new(0, 0, 1040, 840);
+        static readonly Tile Wave = new(1870, 860, 24, 28);
+        static readonly Tile Cue = new(1710, 860, 146, 56);
+        static readonly Tile Ladder = new(1410, 860, 270, 524);
         static readonly Tile Left = new(1060, 0, 220, 820), Right = new(1300, 0, 220, 820);
         static readonly Tile Upper = new(1540, 0, 90, 90), Lower = new(1640, 0, 90, 90);
         static readonly Tile Rotor = new(1750, 0, 146, 146), Segment = new(1920, 0, 22, 36), Needle = new(1960, 0, 32, 36);
@@ -33,7 +36,7 @@ namespace Anseong.Skirmish
         static readonly Tile Link = new(0, 860, 1000, 110), Health = new(0, 995, 490, 62), Stance = new(510, 995, 490, 62);
         static readonly Tile Arc = new(586, 1080, 380, 372), Warning = new(0, 1080, 560, 820);
         static readonly Tile BlockRight = new(1020, 860, 370, 145), BlockLeft = new(594, 1480, 370, 145);
-        static readonly Color Silver = Color.white, Gold = new Color(1f, .46f, .095f), Mint = new Color(.12f, 1f, .54f);
+        static readonly Color Silver = Color.white, Gold = new Color(1f, .49f, .18f), Mint = new Color(.07f, .90f, .46f);
         static readonly Color Red = new Color(1.25f, .115f, .055f);
         readonly List<Vector3> vertices = new(1024), uv = new(1024);
         readonly List<Color> colors = new(1024);
@@ -124,8 +127,13 @@ namespace Anseong.Skirmish
             colors.Add(tint);
         }
 
+        // 시안의 계기판과 동일한 순서로 좌우 반전, 가로 95%, 전단 5도, 회전 6도를 적용한다.
+        // 회전하는 바늘까지 이 좌표계를 공유해야 외곽 눈금과 계속 같은 반경을 유지한다.
+        static Vector2 DialAxis(Vector2 v, int side) =>
+            new(side * (.94480f * v.x + .01752f * v.y), -.09930f * v.x + 1.00367f * v.y);
+
         void Draw(Tile tile, float x, float y, Color tint, float opacity = 1f, float angle = 0f,
-                  float sx = 1f, float sy = 1f, Pane pane = Pane.Front, float fill = 1f)
+                  float sx = 1f, float sy = 1f, Pane pane = Pane.Front, float fill = 1f, int dial = 0)
         {
             if (opacity <= 0f || fill <= 0f) return;
             tint.a *= opacity;
@@ -134,6 +142,12 @@ namespace Anseong.Skirmish
             var right = angle == 0 ? Vector2.right : new Vector2(Mathf.Cos(a), Mathf.Sin(a));
             var halfX = right * (.5f * tile.w * sx);
             var halfY = new Vector2(-right.y, right.x) * (.5f * tile.h * sy);
+            if (dial != 0)
+            {
+                p = new Vector2(800 + dial * 316, 750) + DialAxis(p, dial);
+                halfX = DialAxis(halfX, dial);
+                halfY = DialAxis(halfY, dial);
+            }
             var start = p - halfX;
             var end = p + (fill * 2f - 1f) * halfX;
             int i = vertices.Count;
@@ -155,16 +169,16 @@ namespace Anseong.Skirmish
 
         void LinkPulse()
         {
-            Draw(Link, 800, 16, Silver, 1.24f, pane: Pane.Roof);
+            Draw(Link, 800, 16, Silver, 1f, pane: Pane.Roof);
             for (int i = 0; i < 43; ++i)
             {
                 float y = 22f - i * i * .0056f;
                 float crest = Mathf.Max(0, 1f - Mathf.Abs((clock * 35f % 60f) - i) / 8f);
                 float wave = Mathf.Abs(Mathf.Sin(i * .68f + clock * 5f) * Mathf.Cos(i * .19f - clock * 2f));
-                float h = 2 + wave * (6f + 10f * crest + 4f * Ping(0));
-                float alpha = .52f + .44f * crest;
-                Draw(Dot, 686 - i * 5, y - h / 2, Silver, alpha, 0, .071f, h / 50, Pane.Roof);
-                Draw(Dot, 914 + i * 5, y - h / 2, Silver, alpha, 0, .071f, h / 50, Pane.Roof);
+                float h = 2 + wave * ((i < 31 ? 11f : 6f) + 5f * crest + 4f * Ping(0));
+                float alpha = .86f + .14f * crest;
+                Draw(Wave, 686 - i * 5, y - h / 2, Silver, alpha, 0, 1, h / 16, Pane.Roof);
+                Draw(Wave, 914 + i * 5, y - h / 2, Silver, alpha, 0, 1, h / 16, Pane.Roof);
             }
         }
 
@@ -176,35 +190,35 @@ namespace Anseong.Skirmish
 
         void Dial(int side, float value, bool flash)
         {
-            float x = 800 + side * 316f, y = 750;
             float p = Mathf.Clamp01(value);
             Color color = flash || p < .2f ? Red : p < .38f ? Gold : Silver;
             float pulse = Ping(side > 0 ? 1.65f : 0f);
-            float spin = side * (clock * (side > 0 ? 36 : 29) + 8 * Mathf.Sin(clock * 1.6f));
-            Draw(Rotor, x, y, color, .92f, spin);
+            float spin = clock * (side > 0 ? 36 : 29) + 8 * Mathf.Sin(clock * 1.6f);
+            Draw(Rotor, 0, 0, color, .95f, spin, dial: side);
             // 눈금은 회전하지 않는다. 안쪽 주광과 외측 반사광만 서로 다른 속도로 움직인다.
             var dot = Radial(spin, 56);
-            Draw(Flare, x + dot.x, y + dot.y, color, .56f + .34f * pulse, spin, .32f, .31f);
+            Draw(Flare, dot.x, dot.y, color, .14f + .27f * pulse, spin, .31f, .25f, dial: side);
             // 긴 호를 따라 다른 속도로 지나가는 짧은 세 눈금.
             float sweep = Mathf.Repeat(clock * .27f + (side > 0 ? .4f : 0), 1);
             for (int i = 0; i < 3; ++i)
             {
-                float a = side * (130 - 260 * sweep + i * 3);
+                float a = 130 - 260 * sweep + i * 3;
                 var tick = Radial(a, 97);
-                Draw(Dot, x + tick.x * .95f, y + tick.y, color,
-                    Mathf.Sin(sweep * Mathf.PI) * (1 - .26f * i), a, .115f, .17f);
+                Draw(Dot, tick.x, tick.y, color,
+                    Mathf.Sin(sweep * Mathf.PI) * (1 - .26f * i), a, .09f, .16f, dial: side);
             }
             for (int i = 0; i < 24; i++)
             {
-                float angle = side * (-139f + (i + .5f) * 278f / 24f - 6f);
+                float angle = -139f + i * 11.58f + 5.15f;
                 Vector2 pos = Radial(angle, 73);
                 float alpha = Mathf.Clamp01(p * 24f - i);
-                Draw(Segment, x + pos.x * .95f, y + pos.y, color, .075f + .76f * alpha, angle, .89f, .94f);
+                Color tint = i >= Mathf.CeilToInt(p * 24f) - 2 ? color : color * new Color(.77f, .79f, .78f);
+                Draw(Segment, pos.x, pos.y, tint, .13f + .84f * alpha, angle, dial: side);
             }
-            float needle = side * (-145f + p * 278f);
+            float needle = -139f + p * 278f;
             var at = Radial(needle, 93);
-            Draw(Needle, x + at.x * .95f, y + at.y, color, 1, needle);
-            Draw(Flare, x, y + 91, color, .17f + .73f * pulse, -side * 6f, .44f, .25f);
+            Draw(Needle, at.x, at.y, color, 1, needle, dial: side);
+            Draw(Flare, 0, 91, color, .06f + .38f * pulse, 0, .44f, .22f, dial: side);
         }
         void Arm(int side, float dt, bool hit, bool reset)
         {
@@ -212,15 +226,15 @@ namespace Anseong.Skirmish
             int index = right ? 1 : 0;
             Pane pane = right ? Pane.Right : Pane.Left;
             float x = 800 + side * 689;
-            Draw(right ? Right : Left, 800 + side * 690, 465, Silver, .94f, pane: pane);
+            Draw(right ? Right : Left, 800 + side * 690, 465, Silver, .85f, pane: pane);
             var pose = Vector2.zero;
             if (arms && arms.ReadArmPose(right, out var a, out var b))
             {
                 a = cockpit.InverseTransformDirection(a);
                 b = cockpit.InverseTransformDirection(b);
                 // 작은 도식 안에 실제 양팔의 굽힘과 좌우 움직임을 축약한다.
-                pose.x = Mathf.Clamp(-12 * a.x - side * 7f * a.z, -14f, 14f);
-                pose.y = Mathf.Clamp(-22 * b.x + side * (14 * b.y + 5 * b.z), -24f, 24f);
+                pose.x = Mathf.Clamp(-8 * a.x - side * 4f * a.z, -9f, 9f);
+                pose.y = Mathf.Clamp(-13 * b.x + side * (8 * b.y + 3 * b.z), -14f, 14f);
             }
             var joint = joints[index] = reset ? pose : Vector2.Lerp(joints[index], pose, 1 - Mathf.Exp(-14 * dt));
             var elbow = new Vector2(x, 323) - Radial(joint.x, 70);
@@ -228,27 +242,27 @@ namespace Anseong.Skirmish
             var wrist = elbow - Radial(joint.y, 45);
             Color color = hit ? Red : Silver;
             float ping = Ping(right ? 1.65f : 0);
-            Draw(Upper, shoulder.x, shoulder.y, color, .72f, joint.x, -side * .93f, 1, pane);
-            Draw(Lower, wrist.x, wrist.y, color, .72f, joint.y, -side * .93f, 1, pane);
+            Draw(Upper, shoulder.x, shoulder.y, color, .61f, joint.x, -side * .93f, 1, pane);
+            Draw(Lower, wrist.x, wrist.y, color, .60f, joint.y, -side * .93f, 1, pane);
             float t = ((clock + (right ? 2.2f : 0)) % 3.8f) / 1.5f;
             if (t < 1)
                 Draw(Flare, x, 309 + t * 170, color, .72f * Mathf.Sin(t * Mathf.PI), 0, .45f, .23f, pane);
-            Draw(Flare, x, 523, color, .18f + .78f * ping, 0, .42f, .32f, pane);
+            Draw(Flare, x, 523, color, .08f + .31f * ping, 0, .42f, .32f, pane);
         }
 
         void Threat(int side, bool heavy, bool directional)
         {
             Color color = heavy ? new Color(1.28f, .17f, .19f) : Silver;
-            float glow = .81f + .18f * Mathf.Sin(clock * 9);
-            Draw(Warning, 800 + side * 240, 540, color, glow, 0, side);
-            Draw(Arc, 800 + side * 330, 475, color, glow, 0, side);
+            float glow = .91f + .09f * Mathf.Sin(clock * 9);
+            Draw(Warning, 800 + side * 240, 540, color, glow * .83f, 0, side);
+            Draw(Arc, 800 + side * 324, 467, color, glow, 0, side);
             if (!directional) return;
-            Draw(side > 0 ? BlockRight : BlockLeft, 800 + side * 292, 559, Silver);
+            Draw(side > 0 ? BlockRight : BlockLeft, 800 + side * 326, 550, Silver);
             for (int i = 0; i < 3; i++)
             {
                 float phase = clock * 8 - i * 1.35f;
-                Draw(Chevron, 800 + side * (303 + 38 * i + 6 * Mathf.Sin(phase)), 475,
-                    heavy ? Red : Gold, .72f + .28f * Mathf.Cos(phase), 0, side);
+                Draw(Chevron, 800 + side * (349 + 38 * i + 6 * Mathf.Sin(phase)), 467,
+                    heavy ? Red : i == 2 ? new Color(1, .87f, .61f) : Gold, (.84f + .16f * Mathf.Cos(phase)) * (.81f + .095f * i), 0, side);
             }
         }
 
@@ -280,7 +294,7 @@ namespace Anseong.Skirmish
                         opening > 0 ? Mint : Gold, .82f + .14f * Mathf.Sin(clock * 4));
             }
             if (opening > 0)
-                Draw(Opportunity, 800, 705, Silver, .91f + .09f * Mathf.Sin(clock * 9));
+                Draw(Opportunity, 800, 705, new Color(.50f, .79f, .90f), .98f + .02f * Mathf.Sin(clock * 9));
         }
 
         public void Show(SkirmishState st, SkirmishSettings s, Transform head, bool vr, float dt,
@@ -300,11 +314,15 @@ namespace Anseong.Skirmish
             {
                 monitor = cam;
                 normalFov = cam.fieldOfView;
-                monitor.fieldOfView = Mathf.Max(101f, normalFov);
+                // 16:10 시안은 세로 90도. 폭이 좁은 모니터에서도 양쪽 팔 계기를 남긴다.
+                monitor.fieldOfView = Mathf.Max(normalFov, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Max(1, 1.6f / Mathf.Max(1, cam.aspect))));
             }
             clock += dt;
             vertices.Clear(); colors.Clear(); uv.Clear(); indices.Clear();
-            Draw(Glass, 800, 540, Silver);
+            Draw(Glass, 800, 540, Silver, .98f);
+            Draw(Cue, 800, 282, opening > 0 ? Mint : Gold);
+            if (!left) Draw(Ladder, 425, 424, Silver, .9f, sx: -1);
+            if (!right) Draw(Ladder, 1175, 424, Silver, .9f);
             LinkPulse();
             Arm(-1, dt, leftHit, reset);
             Arm(1, dt, rightHit, reset);
@@ -321,7 +339,7 @@ namespace Anseong.Skirmish
             {
                 float u = Mathf.Repeat(.22f * clock + i * .25f, 1f);
                 Draw(Flare, 800 + i * (442 + 34 * Mathf.Sin(Mathf.PI * u)), 236 + 384 * u,
-                     Silver, Mathf.Sin(u * Mathf.PI) * .74f, 90, .74f, .46f);
+                     Silver, Mathf.Sin(u * Mathf.PI) * ((i < 0 ? left : right) ? .11f : .66f), 90, .74f, .46f);
             }
             mesh.Clear(false);
             mesh.SetVertices(vertices);
