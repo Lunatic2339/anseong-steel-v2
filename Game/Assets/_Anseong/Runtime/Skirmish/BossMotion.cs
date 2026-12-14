@@ -255,6 +255,24 @@ namespace Anseong.Skirmish
         float bindHeld = -1f, bindShown, bindPrevShown, bindLast;
         bool bindWatch, bindCaught, bindPrevValid;
         Vector3 bindPrevHilt, bindPrevTip;
+        // 두 날이 한 프레임 사이에서 만났으면 그 프레임부터 양손과 몸통도 닿은 자세에 멈춘다.
+        static readonly HumanBodyBones[] bindBones = {
+            HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest,
+            HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
+            HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand
+        };
+        readonly Quaternion[] bindRotations = new Quaternion[bindBones.Length];
+        void BindPose(float fraction)
+        {
+            if (!animator.isHuman) return;
+            for (int i = 0; i < bindBones.Length; ++i)
+            {
+                var bone = animator.GetBoneTransform(bindBones[i]);
+                if (bone == null) continue;
+                if (fraction < 1f) bone.localRotation = Quaternion.Slerp(bindRotations[i], bone.localRotation, fraction);
+                else bindRotations[i] = bone.localRotation;
+            }
+        }
         Vector3 passPrevHilt, passPrevTip; bool passPrevValid;
         [Min(0.01f), Tooltip("맞댄 자세에서 끝까지 내리치는 데로 넘어가는 시간(초). 짧으면 몸이 뚝 떨어진다. 무게로 눌러 내리는 것이 보이게 길게.")] public float blendBreak = 0.45f;
         float clashRiseLeft;
@@ -629,6 +647,21 @@ namespace Anseong.Skirmish
             chestBone.rotation = Quaternion.Slerp(Quaternion.identity, full, spineBone != null ? 0.6f : 1f) * chestBone.rotation;
         }
 
+        // 진입은 옆으로 길게 내미는 가로 베기보다 살짝 위에서 내려온다.
+        // 막기와 쳐내기 때 손목이 방패 밑으로 지나지 않도록 원래 동작에 각도를 더하고 거두며 푼다.
+        void ArcEntry()
+        {
+            if (strikeAttack != GruntAttack.Slide || !slide.Has || slide.clip != swing.clip || hand == null) return;
+            int slot = SlotOf(slide.clip);
+            if (slot < 0 || eased[slot] <= 0f) return;
+            float u = times[slot] / Mathf.Max(0.01f, slide.clip.length);
+            float amount = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 0.52f, u))
+                         * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.64f, 0.56f, u));
+            var axis = Vector3.Cross(hand.TransformDirection(bladeAxis), Vector3.up);
+            if (axis.sqrMagnitude > 0.01f)
+                hand.rotation = Quaternion.AngleAxis(25f * amount * eased[slot], axis) * hand.rotation;
+        }
+
         /// <summary>
         /// 칼끼리 맞대기. 동작이 뼈를 다 옮긴 뒤(LateUpdate) 부른다. 팔은 그대로 두고 상체(허리, 가슴)만 한도 안에서 튼다.
         /// 힘겨루기: 대검이 로봇의 검 바깥쪽에 닿고, 맞댄 자리를 넘어간 칼끝이 로봇의 몸을 뚫지 않는 각도를 매번 고른다.
@@ -724,7 +757,7 @@ namespace Anseong.Skirmish
             if (passNow <= 0.001f) { passYaw = 0f; passPitch = 0f; }
             if (!passOn) passPrevValid = false;
             BossBlade(out var hilt, out var tip);
-            // 걸림: 내려찍는 동안 대검이 로봇의 검(코등이 위의 날)을 지났으면 지난 순간의 동작 지점을 적어 두고, 다음 틱부터 그 지점에서 멈춘다.
+            // 걸림: 내려찍는 동안 대검이 로봇의 검(코등이 위의 날)을 지났으면 지난 순간의 동작 지점을 적어 두고, 그 틱부터 그 지점에서 멈춘다.
             // 한 틱에 반 바퀴 가까이 도는 빠른 내리찍기라 틱마다 "닿았나"만 보면 건너뛴다. 앞 틱의 대검에서 이번 틱의 대검까지를 12등분해(손은 곧게, 날의 방향은 돌려)
             // 두 날 사이의 방향이 뒤집히는(날이 날을 지나는) 곳을 찾는다.
             if (bindWatch && haveBlade && !bindCaught)
@@ -749,11 +782,14 @@ namespace Anseong.Skirmish
                             float crossed = (i - 1 + (a + b > 1e-4f ? a / (a + b) : 1f)) / 12f;
                             bindHeld = Mathf.Lerp(bindPrevShown, bindShown, crossed);
                             bindCaught = true;
+                            BindPose(crossed);
+                            BossBlade(out hilt, out tip);
                             break;
                         }
                         lastGap = g; lastIn = inside;
                     }
                 }
+                if (!bindCaught) BindPose(1f);
                 bindPrevHilt = hilt; bindPrevTip = tip; bindPrevShown = bindShown; bindPrevValid = true;
             }
             BladeIntoBody = IntoBody(hilt, tip);
@@ -1361,9 +1397,19 @@ namespace Anseong.Skirmish
             }
         }
 
+        // 진입은 거리만큼 게임이 움직인다. 어깨를 감는 부분은 예고에 쓰고 휘두르기는 원래 박자를 따른다.
+        public static Move EntryCut(Move source)
+        {
+            float ready = Mathf.Max(source.start, source.ready - 0.065f);
+            return new Move { clip = source.clip, start = source.start, ready = ready, holdUntil = source.ready,
+                holdFills = true, hit = source.hit, end = Mathf.Min(source.end, source.hit + 0.22f), even = true };
+        }
+
         void Build()
         {
             if (graph.IsValid()) return;
+            // 기존 장면에 저장된 옛 슬라이드도 같은 동작으로 바꾼다. 따로 배정한 동작은 유지한다.
+            if (slide.Has && slide.clip.name == "GS_slide_attack_1" && swing.Has) slide = EntryCut(swing);
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             clips.Clear(); players.Clear();
@@ -1618,7 +1664,7 @@ namespace Anseong.Skirmish
             // 쓰러질 때는 비틀거리는 앞부분만 늦춘다. 넘어지면서 손이 바닥에 닿을 때는 원본을 따른다.
             float desiredLag = (dead || finale && st.finale == FinaleStep.Blow) && death != null && deathTime < death.length * 0.23f ? 0.075f
                 : step == GruntStep.Recover && (st.gruntAttack == GruntAttack.BigSlam ||
-                    st.gruntAttack == GruntAttack.Sweep || st.gruntAttack == GruntAttack.Rush) ? 0.055f : 0f;
+                    st.gruntAttack == GruntAttack.Sweep || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Rush) ? 0.055f : 0f;
             // 거두기에서 대기로 바뀔 때 남은 각도를 한 장에 따라잡지 않는다.
             armLag = !armHistory || step == GruntStep.Strike ? desiredLag : Mathf.Max(desiredLag, armLag - dt * 0.25f);
             if ((!striking && step != GruntStep.Idle) || dead || finale || breaker != BreakerStage.None) flowChain = -1;
@@ -2017,7 +2063,9 @@ namespace Anseong.Skirmish
                         float pull = Mathf.Max(whiffStuck.ready, whiffStuck.holdUntil);
                         // 뽑아 일어서며 손목이 뒤집히기 전까지만 쓰고 이후는 다음 동작과 섞는다.
                         float release = Mathf.Max(pull, Mathf.Min(whiffStuck.end, 0.73f));
-                        float at = u < 0.15f ? Mathf.Lerp(whiffStuck.start, whiffStuck.ready, u / 0.15f)
+                        // 뛰어 내려찍기는 이미 칼이 내려와 있다. 앞쪽의 다시 들어 올리는 구간을 건너뛴다.
+                        float catchAt = strikeAttack == GruntAttack.JumpSlam ? whiffStuck.ready : whiffStuck.start;
+                        float at = u < 0.15f ? Mathf.Lerp(catchAt, whiffStuck.ready, u / 0.15f)
                             : u < 0.6f ? Mathf.Lerp(whiffStuck.ready, pull, (u - 0.15f) / 0.45f)
                             : Mathf.Lerp(pull, release, Ease((u - 0.6f) / 0.4f));
                         Set(whiffStuck.clip, whiffStuck.clip.length * at, false);
@@ -2102,11 +2150,10 @@ namespace Anseong.Skirmish
             if (step != GruntStep.Idle) { stanceClip = null; stanceSkip = false; }
             if (step != GruntStep.Idle && step != GruntStep.Recover) finishSlot = -1;
             ApplyTravel(dead || (finale && st.finale == FinaleStep.Blow && deathOnBlow));
-            // 발 고정: 걷는 동안, 몸이 실제로 가는 공격(뛰어 내려찍기, 미끄러져 베기, 돌진), 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
+            // 발 고정: 걷는 동안, 몸이 뜨는 공격과 찌르기, 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
             bool attacking = telegraphing || step == GruntStep.Recover;
-            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Slide || st.gruntAttack == GruntAttack.Thrust || st.gruntAttack == GruntAttack.TurnCut)
-                           // 모아 돌진: 모으는 동안에는 발을 붙이고, 출발한 뒤(날아오는 동안, 멈춰 서는 동안, 헛찔러 미끄러지는 동안)에는 푼다.
-                           || st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover || step == GruntStep.Stagger);
+            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Thrust)
+                           || st.gruntAttack == GruntAttack.Rush && step == GruntStep.Stagger;
             // 마무리의 일격: 쓰러짐 동작으로 섞이는 동안(blendBlow)은 발을 묶어 둔다. 방패에 누르던 내려치기(AN_slam)는 발 IK를 켠 동작이라 섞기가 끝나는 틱에
             // 발 IK가 한 번에 꺼지며 두 발이 한 틱에 6.6m 튀었다(2026-12-13, 일격 순간에 바로 풀어 둔 탓에 보였다). 섞인 뒤에 풀면 그 사이는 발 고정이 잇는다.
             bool blowLoose = finale && st.finale == FinaleStep.Blow && (!deathOnBlow || death == null || deathTime > deathSpeed * blendBlow);
@@ -2127,7 +2174,18 @@ namespace Anseong.Skirmish
             bool pushedBack = step == GruntStep.Stagger && !kneeling && !whiffed && !burstHitting && !dead && !finale;
             feet.tidy = step == GruntStep.Idle && MoveRate <= 0f || pushedBack;
             feet.stray = pushedBack ? pushedStray : 0f;
-            feet.charging = st.gruntAttack == GruntAttack.Rush && step == GruntStep.Strike;
+            // 돌진의 달리기와 찌르기 사이에도 지지발은 땅에 남는다. 돌아서며 벨 때는 발도 함께 돈다.
+            feet.charging = st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover);
+            if (st.gruntAttack == GruntAttack.Throw && attacking) feet.noSpin = true;
+            feet.landing = whiffed && strikeAttack == GruntAttack.JumpSlam && step == GruntStep.Stagger;
+            feet.entering = st.gruntAttack == GruntAttack.Slide && step == GruntStep.Strike && rawSpeed > 0.5f;
+            if (feet.charging || feet.entering || st.gruntAttack == GruntAttack.TurnCut && attacking)
+            {
+                feet.followLeft = feet.followRight = BossFootLock.Follow.Absolute;
+                feet.walking = true;
+                feet.noSpin = true;
+                feet.pivot = st.gruntAttack == GruntAttack.TurnCut;
+            }
             lastBlock = st.gruntBlock;
             lastStep = step;
             lastFinale = st.finale;
@@ -2229,6 +2287,7 @@ namespace Anseong.Skirmish
                 GripHands(dt);
                 ClearLeftArm(dt);
                 ClearSwordArm(dt);
+                ArcEntry();
                 MeetBlade(dt);
                 HoldNeck();
                 AimCannon(dt);
@@ -2437,6 +2496,7 @@ namespace Anseong.Skirmish
             GripHands(Time.deltaTime);
             ClearLeftArm(Time.deltaTime);
             ClearSwordArm(Time.deltaTime);
+            ArcEntry();
             MeetBlade(Time.deltaTime);
             HoldNeck();
             AimCannon(Time.deltaTime);
@@ -2617,9 +2677,15 @@ namespace Anseong.Skirmish
             float t = armHistory && armLag > 0f && dt > 0f ? 1f - Mathf.Exp(-dt / armLag) : 1f;
             previousUpper = t < 1f ? Quaternion.Slerp(previousUpper, inv * upper.rotation, t) : inv * upper.rotation;
             previousLower = t < 1f ? Quaternion.Slerp(previousLower, inv * lower.rotation, t) : inv * lower.rotation;
-            previousWrist = t < 1f ? Quaternion.Slerp(previousWrist, inv * wrist.rotation, t) : inv * wrist.rotation;
+            // 뛰어 내려찍고 헛쳤을 때 두 동작을 섞는 중간에만 손목이 등 뒤로 뒤집힌다.
+            // 닿기 직전 손목 방향을 잠시 유지한 뒤 박힌 동작의 손목으로 이어 간다.
+            bool catchWrist = armHistory && dt > 0f && whiffed && strikeAttack == GruntAttack.JumpSlam && shownStep == GruntStep.Stagger
+                && whiffStuck.Has && ShownClip == whiffStuck.clip && staggerTime < whiffBlend + 0.18f;
+            float remaining = whiffBlend + 0.18f - staggerTime;
+            float wristT = catchWrist ? (staggerTime < whiffBlend * 0.8f ? 0f : dt / Mathf.Max(dt, remaining + dt)) : t;
+            previousWrist = wristT < 1f ? Quaternion.Slerp(previousWrist, inv * wrist.rotation, wristT) : inv * wrist.rotation;
             armHistory = true;
-            if (t >= 1f) return;
+            if (t >= 1f && !catchWrist) return;
             upper.rotation = root * previousUpper;
             lower.rotation = root * previousLower;
             wrist.rotation = root * previousWrist;
@@ -2930,8 +2996,7 @@ namespace Anseong.Skirmish
             bool shedding = shedPlaying && shed != null && ShownClip == shed;
             throwing |= shedding;
             float clearWeight = throwing ? 1f : freeArmWeight;
-            bool weaving = feet.charging || burstHitting || shedding || ShownClip == rushCharge.clip ||
-                           ShownClip == turnCut.clip || ShownClip == stanceLow.clip;
+            bool weaving = burstHitting || shedding || ShownClip == turnCut.clip || ShownClip == stanceLow.clip;
             bool active = armClearLegs && upper != null && (hasFreeArm && freeArmWeight > 0.001f || throwing) && (!cannonLoose || shedding) && aimWeight < 0.5f && dt > 0f;
             if (active)
             {
@@ -2953,8 +3018,9 @@ namespace Anseong.Skirmish
                             if (deficit > worst) { worst = deficit; armAt = onArm; push = onArm - onLeg; }
                         }
                     }
-                    Check(lower.position, hand.position, shedding ? armLegGap + 1.5f : armLegGap);
-                    if (cannonMount != null && !cannonLoose) Check(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, weaving ? cannonLegGap + 0.9f : cannonLegGap);
+                    bool brace = feet.charging || ShownClip == rushCharge.clip || ShownClip == whiffStuck.clip;
+                    Check(lower.position, hand.position, shedding || brace ? armLegGap + 1.5f : armLegGap);
+                    if (cannonMount != null && !cannonLoose) Check(cannonMount.position - cannonMount.forward * cannonHalfLength, cannonMount.position + cannonMount.forward * cannonHalfLength, brace ? cannonLegGap + 3.4f : weaving ? cannonLegGap + 0.9f : cannonLegGap);
                     // 머리: 가로 베기·회전 베기를 휘두르는 순간 몸통이 왼쪽으로 돌며 가슴 옆에 접은 왼팔의 포가 머리 옆에 0.7~1.6m 들어갔다(패턴 1·3·5·6·12, 2026-12-13).
                     var head = animator.GetBoneTransform(HumanBodyBones.Head);
                     if (head != null && cannonMount != null && !cannonLoose && !throwing)
@@ -2973,6 +3039,8 @@ namespace Anseong.Skirmish
                         push = (push.sqrMagnitude > 1e-4f ? push.normalized : Vector3.zero) - transform.right * 0.6f;
                         // 떨쳐 낸 뒤 몸 앞을 가로지르는 왼팔은 허벅지 앞으로(덜 휘두르게 뒤로 당기면 던지는 맛이 죽는다).
                         if (shedding) push = transform.forward - transform.right * 0.3f;
+                        else if (brace)
+                            push = -transform.right + transform.forward * (ShownClip == whiffStuck.clip ? 0.20f : 0.85f);
                         var axis = Vector3.Cross(lever, push);
                         if (axis.sqrMagnitude > 1e-6f)
                         {
@@ -2985,6 +3053,19 @@ namespace Anseong.Skirmish
             }
             armClearAngle = Mathf.MoveTowards(armClearAngle, want, armClearRate * Mathf.Max(dt, 0.0001f));
             if (upper != null && armClearAngle > 0.01f) upper.rotation = Quaternion.AngleAxis(armClearAngle, armClearAxis) * upper.rotation;
+            // 패턴 8에서 집으러 숙일 때 양쪽 어깨를 먼저 벌린다. 포를 떨쳐 내는 장면과 동작 파일을 공유한다.
+            if (upper != null && armClearLegs)
+                upper.rotation = Quaternion.AngleAxis(-17f * PickUpWeight(0.36f, 0.43f), transform.forward) * upper.rotation;
+        }
+
+        float PickUpWeight(float release, float end)
+        {
+            if (shedPlaying || !hurl.Has || ShownClip != hurl.clip) return 0f;
+            int slot = SlotOf(hurl.clip);
+            if (slot < 0) return 0f;
+            float u = times[slot] / Mathf.Max(0.01f, hurl.clip.length);
+            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.005f, 0.081f, u))
+                 * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(end, release, u)) * eased[slot];
         }
 
         float swordClearAngle;
@@ -3074,9 +3155,41 @@ namespace Anseong.Skirmish
                     }
                 }
             }
+            // 손이 무릎을 지나며 가장 가까운 방향이 뒤집혀도 바깥으로 비키는 축은 유지한다.
+            float pickup = armClearLegs ? PickUpWeight(0.205f, 0.32f) : 0f;
+            if (pickup > 0f)
+            {
+                swordClearAxis = Vector3.Slerp(swordClearAxis, transform.forward, pickup).normalized;
+                want = Mathf.Lerp(want, 54f, pickup);
+            }
             swordClearAngle = Mathf.MoveTowards(swordClearAngle, want, armClearRate * Mathf.Max(dt, 0.0001f));
             if (ClearLog) ClearDebug = $"박힘 {(stuck ? 1 : 0)} 꿇음 {(kneelArm ? 1 : 0)} 쓰러짐 {(dyingArm ? 1 : 0)} 목표 {want:0.0}° 지금 {swordClearAngle:0.0}°";
             if (upper != null && swordClearAngle > 0.01f) upper.rotation = Quaternion.AngleAxis(swordClearAngle, swordClearAxis) * upper.rotation;
+            // 몸을 숙이면서 같이 기운 칼끝이 두 번째 집기에서 앞에 내민 무릎 쪽으로 돌아오지 않게 한다.
+            if (pickup > 0f && hand != null)
+            {
+                var wrist = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                if (wrist != null)
+                    wrist.rotation = Quaternion.AngleAxis(-15f * pickup, transform.right)
+                                   * Quaternion.AngleAxis(43f * pickup, transform.up) * wrist.rotation;
+            }
+
+            // 위팔만으로 피하면 깊게 숙인 채 손잡이는 비켜도 칼끝은 발뒤꿈치 쪽으로 넘어간다.
+            // 실제 궤적에서 잰 아래팔 회전 보정을 원본 구간과 섞어 칼날이 정강이 앞을 지나게 한다.
+            if (!armClearLegs || upper == null) return;
+            int stuckSlot = whiffStuck.Has ? SlotOf(whiffStuck.clip) : -1;
+            bool stillPulling = stuckSlot >= 0 && eased[stuckSlot] > 0f;
+            if (!stillPulling && !(deathOnBlow && death != null && ShownClip == death)) return;
+            var forearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            if (forearm == null) return;
+            float u = stillPulling ? times[stuckSlot] / Mathf.Max(0.01f, whiffStuck.clip.length)
+                                   : deathTime / Mathf.Max(0.01f, death.length);
+            float amount = stillPulling ? Mathf.InverseLerp(0.42f, 0.54f, u)
+                : Mathf.InverseLerp(0.15f, 0.27f, u) * Mathf.InverseLerp(0.73f, 0.655f, u);
+            if (stillPulling) amount *= eased[stuckSlot];
+            Vector3 rotation = stillPulling ? new Vector3(-30f, 0f, 0f) : new Vector3(-31f, 0f, -31f);
+            var correction = Quaternion.AngleAxis(rotation.magnitude * Mathf.SmoothStep(0f, 1f, amount), transform.TransformDirection(rotation.normalized));
+            forearm.rotation = correction * forearm.rotation;
         }
 
         void GripHands(float dt)

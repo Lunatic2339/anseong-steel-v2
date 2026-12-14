@@ -682,8 +682,8 @@ namespace Anseong.EditorTools
             motion.jumpSlam = Clip("AN_jumpslam") != null
                 ? new BossMotion.Move { clip = Clip("AN_jumpslam"), ready = 0.354f, hit = 0.557f, even = true }
                 : new BossMotion.Move { clip = Clip("GS_jump_attack_1"), ready = 0.3f, hit = 0.56f };
-            // 미끄러져 들어오며 베기: 0.45까지 낮게 들어오고 0.60~0.70에 벤다.
-            motion.slide = new BossMotion.Move { clip = Clip("GS_slide_attack_1"), ready = 0.42f, hit = 0.66f };
+            // 패턴 2의 진입은 어깨를 감은 뒤 한 걸음에 가로로 벤다.
+            motion.slide = BossMotion.EntryCut(motion.swing);
             // 모아 돌진(2026-12-05): Meshy로 만들고 오른손목을 돌려 둔 MS_thrust. 잰 값(Logs/boss-blade.txt, 키 35m 기준):
             // 0~0.10 대검을 오른어깨 위로 든 채 서 있고(칼끝 높이 45, 앞 10), 0.15부터 내디디며 0.275에 칼끝이 가장 빠르고(초당 210m),
             // 0.40에 다 내뻗는다(칼끝 높이 32, 엉덩이에서 앞으로 34). 0.72까지 그대로 버티다가 거둔다.
@@ -1768,6 +1768,9 @@ namespace Anseong.EditorTools
                     var lineStrips = new Dictionary<string, System.Action>
                     {
                         // 쏘고 들어오기, 베고 빠지며 쏘기, 포로 묶어 두고 뛰어들기, 차서 밀어내고 쏘고 들어오기.
+                        // 패턴 2에서 밀려난 뒤의 진입을 따로 찍는다. 한 발 쏘고 거리를 좁히는 경우와 이미 가까운 경우.
+                        ["entry"] = () => LineStrip("entry", true, mid36, linePool, GruntAttack.Shot, GruntAttack.Slide, GruntAttack.Slam),
+                        ["closecut"] = () => LineStrip("closecut", false, 0f, linePool, GruntAttack.Slide, GruntAttack.Slam),
                         ["shootin"] = () => LineStrip("shootin", false, mid36, linePool, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Slide, GruntAttack.Slam),
                         ["cutshoot"] = () => LineStrip("cutshoot", false, 0f, linePool, GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.ChargedShot),
                         ["shootjump"] = () => LineStrip("shootjump", false, 0f, linePool, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.Shot, GruntAttack.JumpSlam),
