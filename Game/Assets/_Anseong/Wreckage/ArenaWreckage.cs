@@ -13,6 +13,8 @@ namespace Anseong.Skirmish
     /// - 보스와 로봇의 판정 상자(<see cref="HitBody"/>)마다 키트의 접촉(<see cref="IndustrialContact"/>)을 붙인다. 대검이나 주먹, 쓰러지는 몸이 건물에 닿으면 부서진다.
     /// - 새 판이 시작되면(경과 시간이 되돌아가면) 건물을 되돌린다.
     /// 키트가 Anseong.Runtime 밖(Assembly-CSharp)에 있어서 이 파일도 Runtime 밖에 둔다. 회색 상자 장면(v2)으로는 복사하지 않는다.
+    /// 키트의 형상 자산(Assets/MechIndustrial/*/Generated/*_Geometry.asset)은 키트가 준 이진 형식 그대로 둔다. 글자 형식으로 다시 저장되면
+    /// 고로가 177MB가 되어 GitHub에 못 올린다(한도 100MB). 그렇게 바뀌었으면 키트 원본으로 되돌린다.
     /// </summary>
     public sealed class ArenaWreckage : MonoBehaviour
     {
