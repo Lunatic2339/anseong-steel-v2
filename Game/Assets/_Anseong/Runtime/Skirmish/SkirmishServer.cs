@@ -272,6 +272,8 @@ namespace Anseong.Skirmish
                 headsetIgnored = false;
                 if (settings.Exhibition)
                 {
+                    if (title) title.Hide();
+                    if (intro) intro.PrepareMovie();
                     local.BeginCalibration();
                     videoWait = 0f;
                 }
@@ -471,6 +473,7 @@ namespace Anseong.Skirmish
         void ResetSession()
         {
             session.Reset();
+            if (settings.Exhibition && intro) intro.ReturnToTitle();
             stageBefore = SceneStage.None;
             mechBefore = session.State.mech;
             forcedStart = false;

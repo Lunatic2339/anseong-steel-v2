@@ -33,7 +33,7 @@ namespace Anseong.Skirmish
 
         public static string PathOf(SkirmishSettings s) => Path.Combine(Application.streamingAssetsPath, s.introVideo);
 
-        /// <summary>게임: 앞 장면이 켜진 판이고 영상 파일이 있으면 화면을 만들고 영상을 미리 연다. 다 열리면 settings.introVideoSeconds를 채운다.</summary>
+        /// <summary>게임: 앞 장면이 켜진 판이고 영상 파일이 있으면 화면을 만든다. 전시판은 시작할 때 영상을 열고 그 외에는 미리 연다. 다 열리면 settings.introVideoSeconds를 채운다.</summary>
         public static IntroScreen Begin(SkirmishSettings s)
         {
             if (s == null || !s.intro || string.IsNullOrEmpty(s.introVideo)) return null;
@@ -110,6 +110,13 @@ namespace Anseong.Skirmish
             player.prepareCompleted += OnPrepared;
             player.errorReceived += OnError;
             player.loopPointReached += _ => ended = true;
+            if (!settings.Exhibition) PrepareMovie();
+        }
+
+        // 두 4K 영상이 동시에 디코더를 차지하지 않게 대기 영상을 끈 뒤 준비한다.
+        public void PrepareMovie()
+        {
+            if (!player || prepared || Preparing) return;
             Preparing = true;
             player.Prepare();
         }
@@ -156,7 +163,9 @@ namespace Anseong.Skirmish
                 }
                 else if (want >= 0f)
                 {
-                    if (Mathf.Abs((float)player.time - want) > Sync) player.time = want;
+                    // 4K에서는 탐색 완료 전에 매 프레임 새 탐색을 예약하면 같은 장에 멈춘다.
+                    // 전시판은 처음부터 한 번 재생하고 디코더의 skipOnDrop에 맡긴다.
+                    if (!s.Exhibition && Mathf.Abs((float)player.time - want) > Sync) player.time = want;
                     if (!player.isPlaying) player.Play();
                     played = true;
                 }
@@ -327,14 +336,19 @@ namespace Anseong.Skirmish
             {
                 player.Stop();
                 played = ended = prepared = false;
-                // 다음 판을 위해 처음으로 되감아 다시 열어 둔다.
-                Preparing = true;
-                player.Prepare();
+                if (!settings.Exhibition) PrepareMovie();
             }
             if (sound != null) sound.volume = 1f;
             Detach();
             shownScreen = shownHole = Vector4.zero;
             Listen(1f);
+        }
+
+        public void ReturnToTitle()
+        {
+            if (player && (prepared || Preparing || played)) player.Stop();
+            played = ended = prepared = Preparing = false;
+            settings.introVideoSeconds = 0f;
         }
 
         public void Detach()
