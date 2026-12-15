@@ -12,8 +12,19 @@ root = Path(__file__).resolve().parents[2]
 work = root / "Game/Logs/BossNew01"
 art = root / "SourceAssets/BossMotion/01"
 probe = "probe" in sys.argv
+clip = sys.argv[sys.argv.index("--clip") + 1] if "--clip" in sys.argv else None
+if clip:
+    work = root / "Game/Logs/Foundry" / clip
+    art = root / "SourceAssets/BossMotion/Foundry"
 bpy.ops.wm.open_mainfile(
-    filepath=str(work / "draft.blend" if probe else art / "Pattern01.blend"), load_ui=False
+    filepath=str(
+        art / (clip + ".blend")
+        if clip
+        else work / "draft.blend"
+        if probe
+        else art / "Pattern01.blend"
+    ),
+    load_ui=False,
 )
 scene = bpy.context.scene
 poses = json.loads((work / "take.json").read_text())["poses"]
@@ -64,7 +75,12 @@ for f, pose in enumerate(poses, 1):
         start = full
         soles = [(skin[:, 0] * sign > 0) & (skin[:, 2] < -0.012) for sign in [1, -1]]
         assert all(np.any(ids) for ids in soles)
-    gaps.append([skin[ids, 2].min() + 0.024 - lift for ids, lift in zip(soles, [pose["lift"], 0])])
+    gaps.append(
+        [
+            skin[ids, 2].min() + 0.024 - lift
+            for ids, lift in zip(soles, [pose["lift"], pose.get("back", [0, 0, 0])[2]])
+        ]
+    )
     foot_tracks.append([skin[ids, :2].mean(axis=0) for ids in soles])
     if probe and "quick" in sys.argv:
         continue
@@ -81,14 +97,16 @@ for f, pose in enumerate(poses, 1):
 scale = 35000 / 2.537
 gaps = np.array(gaps)
 tracks = np.array(foot_tracks)
+for k, key in enumerate(["lead", "back"]):
+    if key in poses[0]:
+        nominal = np.array([p[key][:2] for p in poses])
+        tracks[:, k] -= nominal - nominal[0]
 if probe:
     shifts = tracks - tracks[0]
-    lead = np.array([p["lead"] for p in poses])
-    shifts[:, 0] -= lead - lead[0]
     offsets = np.column_stack((gaps - 0.00013, shifts.reshape(-1, 4)))
     (work / "sole-offsets.json").write_text(json.dumps(offsets.tolist()))
 drift = []
-for k, i, j in [(0, 1, 108), (0, 130, 172), (0, 190, 301), (1, 1, 301)]:
+for k, i, j in [(0, 1, len(poses)), (1, 1, len(poses))]:
     first = 2 * (i - 1)
     delta = tracks[first : 2 * j - 1, k] - tracks[first, k]
     drift.append(round(float(np.linalg.norm(delta, axis=1).max() * scale), 3))
@@ -103,7 +121,16 @@ summary = {
 }
 print("RESULT", str(summary)[:760])
 print("COUNT", len(hits))
-(work / ("probe.json" if probe else "verify.json")).write_text(json.dumps(summary, indent=2))
+(work / ("probe.json" if probe else "verify.json")).write_text(
+    json.dumps(summary, indent=2)
+)
 if not probe:
-    assert max(drift) < 15 and summary["seam_mm"] < 1
-    assert gaps.min() > 0 and gaps.max() * scale < 5 and summary["floor_min_mm"] > 0 and not hits
+    assert max(drift) < 15 and (
+        clip in ("hurt", "break", "arrival", "fall") or summary["seam_mm"] < 1
+    )
+    assert (
+        gaps.min() > 0
+        and gaps.max() * scale < 5
+        and summary["floor_min_mm"] > 0
+        and not hits
+    )

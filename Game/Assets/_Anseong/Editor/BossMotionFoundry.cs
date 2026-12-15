@@ -1,0 +1,176 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+using Anseong.Skirmish;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace Anseong.EditorTools
+{
+    public static partial class SkirmishSandboxMenu
+    {
+        const string FoundryData="Assets/_Anseong/Art/BossMecha/Foundry.bytes";
+        const string FoundryLog="Logs/Foundry/";
+        const string MethodTag="[New boss] ";
+
+        // Build and capture in a disposable copy of the existing cockpit scene.
+        static FoundryStage PrepareFoundry(bool withMap)
+        {
+            var scene=EditorSceneManager.OpenScene(MapBossAct1ScenePath,OpenSceneMode.Single);
+            var camera=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<Camera>(true)).First(x=>x.name=="Main Camera");
+            var view=Object.FindAnyObjectByType<SkirmishView>(FindObjectsInactive.Include);
+            var input=Object.FindAnyObjectByType<SkirmishLocalInput>(FindObjectsInactive.Include);
+            var arms=Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+            var motion=Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
+            var loader=Object.FindAnyObjectByType<SkirmishMapLoader>(FindObjectsInactive.Include);
+            var settings=SkirmishSettings.BossAct1OnMap();
+            var facing=Quaternion.Euler(0,settings.mechYaw,0);
+            var session=new SkirmishSession(settings);
+            session.SetReady(true,true);
+            for(int i=0;i<300;i++)
+            {
+                session.SetMech(SkirmishBots.Mech(session.State,settings));
+                session.Tick(.02f);
+                view.Show(session,facing*Vector3.forward,0);
+                if(session.State.gruntIndex>=0&&session.State.gruntStep==GruntStep.Idle)break;
+            }
+            foreach(var hud in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+                hud.enabled=false;
+            foreach(var behaviour in scene.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<MonoBehaviour>(true)).ToArray())
+            {
+                if(!behaviour || behaviour==loader)continue;
+                string type=behaviour.GetType().Name;
+                if(type=="ShieldController"||type=="PostProcessLayer")continue;
+                if(behaviour is SkirmishServer)Object.DestroyImmediate(behaviour);
+                else behaviour.enabled=false;
+            }
+            foreach(var anim in scene.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<Animator>(true))) anim.enabled=false;
+            camera.enabled=true;
+            motion.gameObject.SetActive(true);
+            if(!loader)
+            {
+                loader=new GameObject("Foundry map").AddComponent<SkirmishMapLoader>();
+                loader.Bind(MapScenePath,MapReviewRoots);
+            }
+            loader.gameObject.SetActive(true);
+            loader.enabled=true;
+            var stage=new GameObject("Foundry rehearsal").AddComponent<FoundryStage>();
+            stage.transform.SetPositionAndRotation(session.State.mech,facing);
+            stage.eye=camera;stage.robot=view.Mech;stage.boss=motion.transform;
+            stage.reference=AssetDatabase.LoadAssetAtPath<GameObject>(BossModel).transform;
+            stage.seat=input;stage.arms=arms;stage.loader=loader;
+            stage.eyeOffset=new SerializedObject(input).FindProperty("mechEye").vector3Value;
+            stage.library=AssetDatabase.LoadAssetAtPath<TextAsset>(FoundryData);
+            stage.lit=Shader.Find("Standard");
+            stage.unlit=Shader.Find("Unlit/Color");
+            Debug.Log(MethodTag+"origin "+stage.transform.position+" facing "+facing.eulerAngles+" eye "+stage.eyeOffset+" camera "+camera.name+" loader "+loader+" library "+stage.library?.name);
+            if(!stage.library||!stage.lit||!stage.unlit)throw new InvalidDataException("Missing foundry asset");
+            if(withMap)OpenMapForCapture(camera);
+            return stage;
+        }
+
+        public static void FoundryWindows()
+        {
+            string copy=null;
+            try
+            {
+                var stage=PrepareFoundry(false);
+                copy=AssetDatabase.GenerateUniqueAssetPath("Assets/FoundryRehearsal.unity");
+                if(!EditorSceneManager.SaveScene(stage.gameObject.scene,copy,true))throw new IOException(copy);
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+                string path="Builds/Foundry/AnseongFoundry.exe";
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+                    scenes=new[]{copy,MapScenePath},locationPathName=path,target=BuildTarget.StandaloneWindows64,
+                    options=BuildOptions.CompressWithLz4
+                });
+                if(report.summary.result!=UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                    throw new Exception("Foundry build "+report.summary.result);
+                Debug.Log(MethodTag+"Built "+report.summary.totalSize+" bytes");
+            }
+            finally
+            {
+                if(!string.IsNullOrEmpty(copy)&&File.Exists(copy))AssetDatabase.DeleteAsset(copy);
+            }
+        }
+
+        public static void FoundryReview()
+        {
+            bool film=Environment.GetEnvironmentVariable("FOUNDRY_FILM")=="yes";
+            bool wide=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="yes";
+            string dir=FoundryLog+(film?wide?"body":"eye":"probe");
+            Directory.CreateDirectory(dir);
+            var stage=PrepareFoundry(true);
+            stage.Begin();
+            stage.Automatic=true;
+            int w=film?1440:928,h=w*5/8;
+            var rt=new RenderTexture(w,h,24){antiAliasing=2};
+            var image=new Texture2D(w,h,TextureFormat.RGB24,false);
+            Camera camera=stage.eye;
+            camera.targetTexture=rt;
+            camera.aspect=(float)w/h;
+            // The editor does not update the live skin buffers in a batch tick. Bake into pooled meshes.
+            var frozen=new List<(SkinnedMeshRenderer original, MeshRenderer copy, Mesh mesh)>();
+            foreach(var skin in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            {
+                if(!skin.sharedMesh)continue;
+                var copy=new GameObject("Pose");
+                copy.transform.SetParent(skin.transform,false);
+                var mesh=new Mesh();
+                mesh.MarkDynamic();
+                copy.AddComponent<MeshFilter>().sharedMesh=mesh;
+                var rdr=copy.AddComponent<MeshRenderer>();
+                rdr.enabled=false;
+                frozen.Add((skin,rdr,mesh));
+            }
+            void Render(int frame)
+            {
+                foreach(var (original,copy,mesh) in frozen)
+                {
+                    if(!original.enabled||!original.gameObject.activeInHierarchy) continue;
+                    original.BakeMesh(mesh,true);
+                    copy.sharedMaterials=original.sharedMaterials;
+                    copy.shadowCastingMode=original.shadowCastingMode;
+                    copy.enabled=true;
+                    original.enabled=false;
+                }
+                if(frame==0)for(int i=0;i<5;i++)camera.Render();
+                camera.Render();
+                RenderTexture.active=rt;
+                image.ReadPixels(new Rect(0,0,w,h),0,0);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(dir,$"f{frame:D4}.jpg"),image.EncodeToJPG(95));
+                RenderTexture.active=null;
+                foreach(var (original,copy,mesh) in frozen)
+                    if(copy.enabled){original.enabled=true;copy.enabled=false;}
+            }
+            var shield=new SerializedObject(stage.arms).FindProperty("shield").objectReferenceValue;
+            var advance=shield?shield.GetType().GetMethod("Advance"):null;
+            using var timings=new StreamWriter(dir+".tsv");
+            int last=-1,frames=0,ending=0;
+            for(int f=0;f<2450;f++)
+            {
+                bool third=wide||(!film&&f%24==0);
+                for(int sub=0;sub<2;sub++)
+                {
+                    stage.Step(1f/60,Vector2.zero,false,false,third);
+                    advance?.Invoke(shield,new object[]{.13f});
+                }
+                var d=stage.Duel;
+                if(last!=d.Serial){Debug.Log(MethodTag+f+" "+d.Clip+" "+d.Boss+" hp "+d.Health);last=d.Serial;}
+                timings.WriteLine(FormattableString.Invariant($"{f}\t{d.Clip}\t{d.Time:F4}\t{d.Act}\t{d.Health}\t{d.Boss.x:F3}\t{d.Boss.y:F3}\t{stage.Pilot.x:F3}\t{stage.Pilot.y:F3}\t{stage.Cue}\t{d.HitIndex}\t{d.GuardFailed}"));
+                if(film || f%12==0 || d.Blocked || d.Countered) Render(f);
+                frames=f+1;
+                if(d.Finished && ++ending>=28)break;
+            }
+            camera.targetTexture=null;rt.Release();
+            if(!stage.Duel.Finished)throw new Exception("Showcase did not finish");
+            Debug.Log(MethodTag+"complete "+frames);
+        }
+    }
+}

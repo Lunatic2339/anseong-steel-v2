@@ -1,38 +1,90 @@
-# 첫 검 패턴 시안 재생성
+# Foundry 재생성
 
-Windows, Blender 5.2.2, Unity 6000.3.26f1, Python, FFmpeg와 ffprobe를 사용한다. 시작 위치는 저장소 뿌리다. 렌더링하면 `SourceAssets/BossMotion/01`의 같은 이름을 덮어쓴다. 직접 편집한 Blender 파일은 별도 이름으로 저장한다.
+Windows PowerShell에서 저장소 루트를 기준으로 실행한다. Unity 6000.3.26f1과 Git Bash를 사용한다. **`Game/Assets/_Anseong/Art/BossMecha/Foundry.bytes`가 있으면 2절부터** 테스트와 빌드를 할 수 있다. 동작 재생성에는 Blender 5.2.2와 Python 3.10 이상, 영상에는 Python, FFmpeg(`drawtext`, `libx264`), ffprobe와 맑은 고딕 굵게가 필요하다.
 
-## 키와 리깅
+## 1. 15개 클립과 Unity 데이터
 
-`pattern01.py`의 POSES와 STEP은 30fps 기준 설계 키다. `bake.py`가 중간 시점마다 다시 관절을 풀어 60fps로 굽는다. 601번은 첫 자세로 돌아왔는지 검사하는 키다. 영상은 1~600번을 사용한다.
+`pattern01.py`에 첫 검 패턴, `travel.py`에 등장·대기·이동·돌진, `ranged.py`에 원거리 공격, `act_two.py`에 2막 공격, `reactions.py`에 피격·막 전환·엔딩 키가 있다. 1부터 세는 30fps 설계 키를 `bake.py`가 기본 `BossMecha.fbx`의 145개 뼈에서 60fps로 다시 계산한다.
+
+**같은 이름의 결과를 덮어쓴다.** 직접 고친 Blender 파일은 별도 이름으로 저장한다. 아래 순서는 첫 검 패턴 `cross`까지 모두 새로 굽는다.
 
 ```powershell
 $blender = 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe'
+function Invoke-FoundryBlender($scriptFile, $name) {
+    & $blender --background --factory-startup --python-exit-code 1 --python "Tools/boss_motion/$scriptFile.py" -- --clip $name @args
+    if ($LASTEXITCODE -ne 0) { throw "$name $scriptFile $args" }
+}
+$clips = 'arrival ready walk back left right boost cross ranged lunge shoulder jump hurt break fall'.Split(' ')
+foreach ($clip in $clips) {
+    Invoke-FoundryBlender bake $clip
+    Invoke-FoundryBlender check $clip probe quick
+    Invoke-FoundryBlender bake $clip plant
+    Invoke-FoundryBlender check $clip
+}
+python Tools/boss_motion/pack.py
+if ($LASTEXITCODE -ne 0) { throw 'Foundry pack failed' }
+python Tools/boss_motion/pack.py --verify
+if ($LASTEXITCODE -ne 0) { throw 'Foundry verification failed' }
+```
+
+- `SourceAssets/BossMotion/Foundry/<clip>.blend`에 클립이, `Game/Logs/Foundry/<clip>/`에 검사 기록이 남는다. `probe quick`은 변형된 밑창에서 오차를 재고 `plant`는 `sole-offsets.json`으로 발 위치를 보정한다.
+- `verify.json`에서 접지 높이와 수평 오차, 전체 최저점, 손잡이를 제외한 검날과 몸체·왼팔 장비의 교차를 확인한다. 끝 자세 일치는 `arrival`, `hurt`, `break`, `fall`을 제외하고 검사한다. 팔다리의 도달 한계 초과는 `reach.json`과 콘솔의 `MAX extension`에서 양수가 있는지 따로 본다. 외장 전체의 상호 관통과 Unity에서 섞이는 자세는 별도 확인이 필요하다.
+- `pack.py`는 `take.json`과 `timing.json`에서 뼈·장비의 위치와 회전·방향을 16비트로 양자화하고 피격·반격·연출 시점과 함께 `AS02` 형식의 `Foundry.bytes`로 저장한다. `cross/take.json`이 없을 때만 `Game/Logs/BossNew01/take.json`과 `travel.py`의 타이밍을 쓴다. 이 경우 첫 검 패턴 원본은 `SourceAssets/BossMotion/01/Pattern01.blend`다.
+- `pack.py --verify`는 15개 클립의 검사 결과와 프레임 수를 점검하고 다시 계산한 데이터와 Unity 파일의 모든 바이트를 비교한다. 파일을 쓰지 않는다.
+- `fall` 후반의 기울기와 무릎 접지는 포장할 때 `reactions.tip`이 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 외벽 붕괴, 플레이어, 카메라는 Unity에서 확인한다.
+
+## 2. 테스트와 Windows 빌드
+
+Unity는 `Game`에서 `Tools/unity-turn.sh`를 거쳐 실행한다. 같은 PowerShell 세션에서 아래 함수를 촬영에도 쓴다.
+
+```powershell
+$env:UNITY_WHO = 'motion-make'
+$bash = 'C:/Program Files/Git/bin/bash.exe'
+function Invoke-FoundryUnity {
+    Push-Location Game
+    try {
+        New-Item -ItemType Directory -Force -Path Logs/Foundry | Out-Null
+        & $bash ../Tools/unity-turn.sh -batchmode -projectPath . @args
+        if ($LASTEXITCODE -ne 0) { throw "Unity failed ($LASTEXITCODE)" }
+    } finally { Pop-Location }
+}
+Invoke-FoundryUnity -nographics -runTests -testPlatform EditMode -testFilter Anseong.Tests -testResults Logs/Foundry/test.xml -logFile Logs/Foundry/test.log
+Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryWindows -logFile Logs/Foundry/build.log
+```
+
+전투 규칙만 검사하려면 필터를 `Anseong.Tests.FoundryDuelTests`로 좁힌다. `Game/Logs/Foundry/test.xml`과 `build.log`에서 결과를 확인한다. 빌드는 조종석 씬의 임시 사본과 맵으로 [독립 시연](../../Game/Builds/Foundry/AnseongFoundry.exe)을 만든 뒤 사본을 정리한다. [직접 조작](README.md)하거나 실행 인자 `-foundryAuto -foundryQuit`로 자동 완주 후 종료한다. 자동 완주 시 플레이어 로그에 `FOUNDRY PLAYER COMPLETE`가 남는다.
+
+## 3. 조종석 촬영과 영상
+
+`FoundryReview`는 자동 플레이를 60Hz로 계산해 30fps로 촬영한다. `-nographics`를 쓰지 않는다.
+
+```powershell
+$env:FOUNDRY_FILM = 'yes'
+$env:FOUNDRY_WIDE = 'no'
+Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryReview -logFile Logs/Foundry/film.log
+python Tools/boss_motion/reel.py
+```
+
+`Game/Logs/Foundry/eye/`의 1440×900 JPEG와 `eye.tsv`를 읽어 한글 안내가 있는 무음 [Foundry_Duel.mp4](../../SourceAssets/BossMotion/Foundry/Foundry_Duel.mp4)를 만든다. 마지막 행의 완료 표시와 인코딩 후 프레임 수를 확인한다. 전신 촬영은 `FOUNDRY_WIDE=yes`로 바꾸고 `FoundryReview`를 다시 실행한다. `body/`와 `body.tsv`에 따로 저장된다. 일부 장면만 빠르게 보려면 `FOUNDRY_FILM=no`로 실행해 `probe/`를 확인한다.
+
+## 이전 단일 시안 재현
+
+`--clip`을 생략하면 `Game/Logs/BossNew01`과 `SourceAssets/BossMotion/01`을 쓴다. 1절의 `$blender`와 2절의 `Invoke-FoundryUnity`를 정의한 상태에서 진행한다.
+
+```powershell
 & $blender --background --factory-startup --python-exit-code 1 --python Tools/boss_motion/bake.py
 & $blender --background --factory-startup --python-exit-code 1 --python Tools/boss_motion/check.py -- probe quick
 & $blender --background --factory-startup --python-exit-code 1 --python Tools/boss_motion/bake.py -- plant
 & $blender --background --factory-startup --python-exit-code 1 --python Tools/boss_motion/check.py
 ```
 
-첫 실행은 초안을 만든다. probe는 변형된 밑창에서 접지 오차를 측정하고 plant는 그 결과를 반영한다. 마지막 검사는 원본과 장비를 포함한 끝 자세 차이, 바닥 높이, 발을 딛는 동안 밑창 중심의 수평 이동, 손잡이를 제외한 검날과 보스 및 왼팔 장비의 삼각형 교차를 측정한다. 결과는 `Game/Logs/BossNew01/verify.json`에 저장한다. 팔꿈치와 몸통 등 모든 외장 사이의 충돌을 검사하는 도구는 아니다.
-
-## 조종석과 전신 영상
-
-`Preview.cs.txt`는 임시 촬영용 코드다. 대상 경로에 기존 파일이나 메타 파일이 없을 때만 `Game/Assets/_Anseong/Editor/BossNewPatternPreview.cs`에 복사한다. Unity는 프로젝트 안에서 차례를 받아 실행한다.
+`Game/Assets/_Anseong/Editor/BossNewPatternPreview.cs`와 그 `.meta`가 모두 없을 때만 `Tools/boss_motion/Preview.cs.txt`를 해당 `.cs`로 복사한다. 이 촬영 코드는 메모리에서 포즈를 적용한다.
 
 ```powershell
-Set-Location Game
-$env:UNITY_WHO = 'motion-make'
-& 'C:/Program Files/Git/bin/bash.exe' ../Tools/unity-turn.sh -batchmode -projectPath . -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.NewPatternPreview -logFile Logs/BossNew01/seat.log
-Set-Location ..
-```
-
-촬영 직후 로그에서 누락된 뼈가 없고 600프레임을 저장했으며 종료 코드가 0인지 확인한다. 복사본의 해시와 Unity가 생성한 메타 파일을 확인한 뒤 이번에 만든 임시 두 파일만 정리한다. 촬영 코드는 메모리에서 포즈를 적용하며 콘솔의 자동 전투 판정을 사용하지 않는다. 실제 플레이용 애니메이터와 접촉 판정은 별도로 확인해야 한다.
-
-```powershell
+Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.NewPatternPreview -logFile Logs/BossNew01/seat.log
 python Tools/boss_motion/movies.py cockpit
 & $blender --background --factory-startup --python-exit-code 1 --python Tools/boss_motion/studio.py
 python Tools/boss_motion/movies.py review
 ```
 
-전신 촬영은 같은 Blender 키를 고정 카메라에서 렌더링한다. 비교 영상은 프레임을 추가하지 않고 양쪽 600장을 초당 30장씩 보여준다. 조종석 원속도 영상과 0.5배속 비교 영상을 모두 확인한다.
+`seat.log`에서 누락된 뼈가 없고 600프레임을 저장했는지 확인한다. 601번 키는 처음과 끝의 자세 비교용이다. 같은 600장을 조종석에서 60fps, 전신 비교에서 30fps로 본다. 복사본 해시와 Unity가 만든 메타 파일을 확인하고 이번에 만든 두 파일만 정리한다.

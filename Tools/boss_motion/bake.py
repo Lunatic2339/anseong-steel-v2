@@ -1,4 +1,4 @@
-"""Bake the new opening pattern on the boss model without loading any animation.
+"""Bake the selected take on the boss model without loading any animation.
 Blender 5.2. Run from the repository root, see README.md.
 """
 
@@ -15,7 +15,7 @@ from mathutils import Matrix, Quaternion, Vector
 source = Path(__file__).resolve().parent
 sys.path.insert(0, str(source))
 sys.dont_write_bytecode = True
-import pattern01
+import travel
 
 
 # Re-evaluate every curve and IK chain at 60 Hz, including contact transitions.
@@ -23,14 +23,37 @@ def sample_index(f):
     return 1 + 2 * (f - 1)
 
 
-END = sample_index(pattern01.END)
-MARKS = {sample_index(f): label for f, label in pattern01.MARKS.items()}
-POSES = [(sample_index(f), *values) for f, *values in pattern01.POSES]
-STEP = [(sample_index(f), *values) for f, *values in pattern01.STEP]
+clip = sys.argv[sys.argv.index("--clip") + 1] if "--clip" in sys.argv else None
+if clip == "ranged":
+    import ranged
+
+    spec = ranged.clips()[clip]
+elif clip in ("shoulder", "jump"):
+    import act_two
+
+    spec = act_two.clips()[clip]
+elif clip in ("fall", "hurt", "break"):
+    import reactions
+
+    spec = reactions.clips()[clip]
+else:
+    spec = travel.clips()[clip or "cross"]
+END = sample_index(spec["poses"][-1][0])
+MARKS = {sample_index(f): label for f, label in spec.get("marks", {}).items()}
+for k in ("open", "recover", "wall", "clash", "snap", "drop"):
+    if k in spec:
+        MARKS[sample_index(spec[k])] = k
+for f in spec.get("hits", []):
+    MARKS[sample_index(f)] = "Contact"
+POSES = [(sample_index(f), *values) for f, *values in spec["poses"]]
+STEP = [(sample_index(f), *values) for f, *values in spec["step"]]
 root = source.parents[1]
 assets = root / "Game/Assets/_Anseong/Art/BossMecha"
 work = root / "Game/Logs/BossNew01"
 art = root / "SourceAssets/BossMotion/01"
+if clip:
+    work = root / "Game/Logs/Foundry" / clip
+    art = root / "SourceAssets/BossMotion/Foundry"
 art.mkdir(exist_ok=True, parents=True)
 work.mkdir(exist_ok=True, parents=True)
 markers = MARKS.items()
@@ -42,7 +65,9 @@ scene.frame_end = END - 1
 scene.render.fps_base = 1
 for f, name in markers:
     scene.timeline_markers.new(name, frame=f)
-bpy.ops.import_scene.fbx(filepath=str(assets / "BossMecha.fbx"), use_anim=False, use_image_search=False)
+bpy.ops.import_scene.fbx(
+    filepath=str(assets / "BossMecha.fbx"), use_anim=False, use_image_search=False
+)
 arm = next(o for o in scene.objects if o.type == "ARMATURE")
 bones = arm.data.bones
 pose = arm.pose.bones
@@ -72,7 +97,9 @@ def align(a, b, c, e):
 
 def name(prefix):
     return next(
-        b.name for b in bones if b.name.startswith(prefix + "_") and not b.name.endswith("Compensation")
+        b.name
+        for b in bones
+        if b.name.startswith(prefix + "_") and not b.name.endswith("Compensation")
     )
 
 
@@ -139,7 +166,9 @@ traj = []
 
 
 def key(n, delta, parent=None):
-    rot = Q[n].inverted() @ (parent.inverted() if parent else Quaternion()) @ delta @ Q[n]
+    rot = (
+        Q[n].inverted() @ (parent.inverted() if parent else Quaternion()) @ delta @ Q[n]
+    )
     if n in prev:
         rot.make_compatible(prev[n])
         angles.append((math.degrees(prev[n].rotation_difference(rot).angle), frame, n))
@@ -211,6 +240,9 @@ for frame in range(1, END + 1):
     v = keys()
     side, adv, height, yaw, twist, lean, bank, look, dip = v[:9]
     col, fore, lift = foot()
+    back = (0.565, -0.242, 0.0)
+    if "direction" in spec:
+        (col, fore, lift), back = travel.gait((frame + 1) * 0.5, *spec["direction"])
     hp = V((side, -adv, height))
     turn = q(Z, twist)
     base = q(Z, yaw) @ q(X, lean * 0.24) @ q(Y, bank * 0.42)
@@ -245,14 +277,16 @@ for frame in range(1, END + 1):
             footRot = q(Z, 3.3)
             collar, shrug, xyz, pole = v[24], v[25], v[18:21], (0.78, -0.43, -0.44)
         else:
-            ftPos = V((-0.565, 0.242, 0.176575 - offsets[frame - 1][1]))
+            ftPos = V((-back[0], -back[1], 0.176575 + back[2] - offsets[frame - 1][1]))
             footRot = q(Z, -11.3)
             collar, shrug, xyz, pole = v[21], v[22], v[9:12], (-0.89, -0.47, v[23])
         # In stance, compensate for the residual skin weights on the rigid boots.
         k = 2 if sign > 0 else 4
         ftPos.x -= offsets[frame - 1][k]
         ftPos.y -= offsets[frame - 1][k + 1]
-        leg1, leg2, err, actual = ik(P[th], P[sh], P[ft], hipPos, ftPos, F + X * (sign * 0.38))
+        leg1, leg2, err, actual = ik(
+            P[th], P[sh], P[ft], hipPos, ftPos, F + X * (sign * 0.38)
+        )
         key(th, leg1, base)
         key(sh, leg2, leg1)
         key(ft, footRot, leg2)
@@ -262,7 +296,9 @@ for frame in range(1, END + 1):
         shoulder = collar0 + cr @ (P[upper] - P[cl])
         key(cl, cr, R)
         wrist = fromvec(xyz)
-        ar1, ar2, err, actual = ik(P[upper], P[lower], P[hand], shoulder, wrist, fromvec(pole))
+        ar1, ar2, err, actual = ik(
+            P[upper], P[lower], P[hand], shoulder, wrist, fromvec(pole)
+        )
         a = (P[middle] - P[pinky]).normalized()
         b = (P[middle] - P[hand]).normalized()
         axis = (ar2 @ (P[hand] - P[lower])).normalized()
@@ -297,16 +333,24 @@ for frame in range(1, END + 1):
                         (
                             k
                             for k in pose
-                            if k.name.startswith(joint + str(j) + "_" + ("l" if sign > 0 else "r") + "_")
+                            if k.name.startswith(
+                                joint + str(j) + "_" + ("l" if sign > 0 else "r") + "_"
+                            )
                         ),
                         None,
                     )
                     if not bn:
                         continue
-                    bend = [56, 59, 47][j - 1] if joint != "thumb" else [20, 20, 22][j - 1]
+                    bend = (
+                        [56, 59, 47][j - 1] if joint != "thumb" else [20, 20, 22][j - 1]
+                    )
                     bn.rotation_mode = "QUATERNION"
-                    bn.rotation_quaternion = Q[bn.name].inverted() @ q(a, bend * (-sign)) @ Q[bn.name]
-                    bn.keyframe_insert(data_path="rotation_quaternion", frame=frame, group="Fingers")
+                    bn.rotation_quaternion = (
+                        Q[bn.name].inverted() @ q(a, bend * (-sign)) @ Q[bn.name]
+                    )
+                    bn.keyframe_insert(
+                        data_path="rotation_quaternion", frame=frame, group="Fingers"
+                    )
     bpy.context.view_layer.update()
     states = []
     for b in bones:
@@ -319,6 +363,7 @@ for frame in range(1, END + 1):
         {
             "lift": lift,
             "lead": [col, -fore],
+            "back": [-back[0], -back[1], back[2]],
             "states": states,
             "grip": tup(g),
             "axis": tup(u),
@@ -330,7 +375,7 @@ for frame in range(1, END + 1):
     )
     reach.append(errors)
 
-arm.animation_data.action.name = "01 | Pressure and release"
+arm.animation_data.action.name = clip or "01 | Pressure and release"
 scene.frame_set(1)
 print(
     "MAX extension (left leg, left arm, right leg, right arm)",
@@ -352,8 +397,18 @@ print(
     ],
 )
 (work / "reach.json").write_text(json.dumps(reach, default=float))
-(work / "take.json").write_text(json.dumps({"poses": poses}, default=float), encoding="utf8")
-for a, b in zip(poses[0]["states"], poses[-1]["states"]):
+(work / "take.json").write_text(
+    json.dumps({"poses": poses}, default=float), encoding="utf8"
+)
+if clip:
+    meta = {k: v for k, v in spec.items() if k not in ("poses", "step", "marks")}
+    meta["duration"] = (END - 1) / 60
+    (work / "timing.json").write_text(json.dumps(meta))
+for a, b in (
+    zip(poses[0]["states"], poses[-1]["states"])
+    if not clip or clip not in ("arrival", "fall", "break", "hurt")
+    else []
+):
     assert np.allclose(a["p"], b["p"], atol=1e-5)
     assert abs(Quaternion(a["q"]).dot(Quaternion(b["q"]))) > 0.99999
 # Supplied prop, animated separately. No change to the model or its skeleton.
@@ -377,7 +432,8 @@ def mat(tex, title):
     t = m.node_tree.nodes.new(type="ShaderNodeTexImage")
     t.image = bpy.data.images.load(str(tex), check_existing=True)
     m.node_tree.links.new(
-        t.outputs["Color"], m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"]
+        t.outputs["Color"],
+        m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"],
     )
     m.node_tree.nodes.active = t
     return m
@@ -409,7 +465,11 @@ for o in scene.objects:
                 t = imgs[0]
                 m.node_tree.nodes.active = t
                 for node in list(nodes):
-                    if node.type != "BSDF_PRINCIPLED" and node.type != "OUTPUT_MATERIAL" and node != t:
+                    if (
+                        node.type != "BSDF_PRINCIPLED"
+                        and node.type != "OUTPUT_MATERIAL"
+                        and node != t
+                    ):
                         nodes.remove(node)
                 for other in list(nodes):
                     if other != t:
@@ -424,7 +484,9 @@ for o in scene.objects:
                 bs.inputs["Roughness"].default_value = 0.49
                 bs.inputs["Alpha"].default_value = 1
 bpy.ops.import_scene.fbx(
-    filepath=str(assets / "Cannon/BossCannon.fbx"), use_anim=False, use_image_search=False
+    filepath=str(assets / "Cannon/BossCannon.fbx"),
+    use_anim=False,
+    use_image_search=False,
 )
 aux = next(o for o in bpy.context.selected_objects if o.type == "MESH")
 aux.data.transform(aux.matrix_world)
@@ -449,7 +511,10 @@ for frame, p in enumerate(poses, 1):
         aux.keyframe_insert(data_path=path, frame=frame)
 for o in [arm, prop, aux]:
     for fc in (
-        o.animation_data.action.layers[0].strips[0].channelbag(o.animation_data.action_slot).fcurves
+        o.animation_data.action.layers[0]
+        .strips[0]
+        .channelbag(o.animation_data.action_slot)
+        .fcurves
     ):
         for point in fc.keyframe_points:
             point.interpolation = "LINEAR"
@@ -472,7 +537,9 @@ cam = bpy.context.object
 scene.camera = cam
 cam.data.type = "ORTHO"
 cam.data.ortho_scale = 6
-cam.rotation_euler = (V((0, -0.48, 1.94)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.rotation_euler = (
+    (V((0, -0.48, 1.94)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+)
 for p, energy, size, color in [
     ((-3, -4, 6), 560, 5, (1, 0.92, 0.84)),
     ((4, -2, 4), 280, 3, (0.69, 0.86, 1)),
@@ -575,10 +642,13 @@ def stripe(a, f, w):
 
 ring = mathop("ADD", stripe(r, 1.43, 0.013), stripe(r, 1.49, 0.003))
 grid = mathop(
-    "MAXIMUM", *[stripe(mathop("FRACT", mathop("MULTIPLY", c, 1.0)), 0.5, 0.0018) for c in (x, y)]
+    "MAXIMUM",
+    *[stripe(mathop("FRACT", mathop("MULTIPLY", c, 1.0)), 0.5, 0.0018) for c in (x, y)],
 )
 tone = mathop(
-    "ADD", 0.221, mathop("ADD", mathop("MULTIPLY", ring, 0.116), mathop("MULTIPLY", grid, -0.067))
+    "ADD",
+    0.221,
+    mathop("ADD", mathop("MULTIPLY", ring, 0.116), mathop("MULTIPLY", grid, -0.067)),
 )
 color = node("MixRGB")
 links.new(tone, color.inputs[0])
@@ -600,7 +670,9 @@ for area in bpy.context.screen.areas:
         view.view_rotation = cam.rotation_euler.to_quaternion()
         view.view_distance = 4.4
         view.view_location = V((0, -0.2, 1.15))
-if "plant" in sys.argv:
+if clip:
+    path = art / (clip + ".blend")
+elif "plant" in sys.argv:
     assert np.max(reach) < 0
     path = art / "Pattern01.blend"
 else:

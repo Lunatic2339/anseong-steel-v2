@@ -1,0 +1,279 @@
+using System;
+using System.Collections;
+using Anseong.Pilot;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Anseong.Skirmish
+{
+    /// <summary>Opt-in single-player rehearsal. Only installed by the dedicated scene builder.</summary>
+    public sealed class FoundryStage : MonoBehaviour
+    {
+        public Camera eye;
+        public Transform robot, boss, reference;
+        public SkirmishLocalInput seat;
+        public SkirmishMechArms arms;
+        public SkirmishMapLoader loader;
+        public Vector3 eyeOffset;
+        public TextAsset library;
+        public Shader lit, unlit;
+        FoundryDuel duel;
+        FoundryRig rig;
+        FoundryWall wall;
+        FoundryEffects effects;
+        Material metal;
+        Vector2 pilot, velocity;
+        float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
+        bool running, automatic, overview, launched;
+        Quaternion neutralWrist;
+        bool posedWrist;
+        string shotFolder;
+        int lastShot=-1;
+        string shotResult;
+        public FoundryDuel Duel => duel;
+        public Vector2 Pilot => pilot;
+        public float Elapsed => elapsed;
+        public string Cue { get; private set; }
+        public Vector3 BossHead => rig.Head;
+        public bool Automatic { get => automatic; set => automatic=value; }
+
+        IEnumerator Start()
+        {
+            Application.runInBackground=true;
+            while(loader && !loader.Loaded) yield return null;
+            Begin();
+            var args=Environment.GetCommandLineArgs();
+            int i=Array.IndexOf(args,"-foundryShots");
+            if(i>=0 && i+1<args.Length) shotFolder=args[i+1];
+            automatic=Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryAuto")>=0;
+            if(automatic) running=true;
+        }
+
+        public void Begin()
+        {
+            rig=new FoundryRig(library,boss,reference);
+            metal=new Material(lit);
+            wall=new FoundryWall(transform,metal);
+            effects=new FoundryEffects(transform,unlit);
+            arms.enabled=false;
+            arms.SetLocalPilot(true);
+            arms.ClearHands();
+            ResetDuel();
+            launched=true;
+        }
+
+        void ResetDuel()
+        {
+            duel=new FoundryDuel(rig.Timing);
+            rig.Reset();
+            heading=0;
+            pitch=13;
+            elapsed=opened=0;
+            pilot=velocity=Vector2.zero;
+            counterAt=impactAt=wallAge=-100f;
+            held=0;
+            wall.Sample(-1);
+            effects.Clear();
+            Draw(1f/60f,false,false);
+        }
+
+        void Update()
+        {
+            if(!launched) return;
+            var k=Keyboard.current;
+            var mouse=Mouse.current;
+            if(k!=null)
+            {
+                if(k.rKey.wasPressedThisFrame){ResetDuel();running=true;}
+                if(k.tabKey.wasPressedThisFrame) overview=!overview;
+                if(k.fKey.wasPressedThisFrame){automatic=!automatic;running=true;}
+                if(k.enterKey.wasPressedThisFrame) running=true;
+                if(k.escapeKey.wasPressedThisFrame) Application.Quit();
+            }
+            if(!running) return;
+            var steer=Vector2.zero;
+            if(k!=null) steer=new Vector2((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),
+                (k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0));
+            bool guard=(k!=null&&k.spaceKey.isPressed)||(mouse!=null&&mouse.rightButton.isPressed);
+            bool counter=(k!=null&&k.eKey.wasPressedThisFrame)||(mouse!=null&&mouse.leftButton.wasPressedThisFrame);
+            Step(Mathf.Min(.06667f,Time.deltaTime),steer,guard,counter,overview);
+            if(!string.IsNullOrEmpty(shotFolder) && lastShot!=duel.Serial && duel.Time>.7f)
+            {
+                lastShot=duel.Serial;
+                StartCoroutine(ReviewFrame(System.IO.Path.Combine(shotFolder,$"{duel.Serial:D2}-{duel.Clip}.png")));
+            }
+            if(duel.Finished && automatic && Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryQuit")>=0)
+            {
+                Debug.Log("FOUNDRY PLAYER COMPLETE "+elapsed);
+                Application.Quit();
+            }
+        }
+
+        IEnumerator ReviewFrame(string path)
+        {
+            yield return new WaitForEndOfFrame();
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);
+            System.IO.File.WriteAllBytes(path,image.EncodeToPNG());
+            Destroy(image);
+        }
+
+        public void Step(float dt,Vector2 steer,bool guard,bool counter,bool wide)
+        {
+            if(duel.Finished) { Draw(0,false,wide); return; }
+            elapsed+=dt;
+            if(duel.CounterWindow) opened+=dt; else opened=0;
+            if(automatic)
+            {
+                steer=Vector2.zero;
+                if(duel.Clip=="ranged" && duel.Time>FoundryDuel.AimLock && duel.Time<2.43f)
+                    steer=Vector2.left;
+                if(duel.ApproachNeeded) steer=Vector2.up;
+                guard=duel.Clip!="ranged" && duel.NextHit<.46f;
+                counter=duel.CounterOpen && opened>.64f;
+            }
+            if(duel.Forced) { steer=Vector2.zero;guard=counter=false;velocity=Vector2.zero; }
+            Vector2 forward=(duel.Boss-pilot).normalized;
+            Vector2 direction=forward*steer.y+new Vector2(forward.y,-forward.x)*steer.x;
+            velocity=Vector2.MoveTowards(velocity,Vector2.ClampMagnitude(direction,1)*6.3f,dt*30);
+            if(!duel.Forced) pilot=FoundryDuel.ClampPlayer(pilot+velocity*dt,duel.Boss);
+            duel.Tick(dt,pilot,guard,counter);
+            if(duel.Clip=="ranged" && (duel.Whiffed||duel.Blocked||duel.Struck))
+                shotResult=duel.Whiffed?"포탄 회피":duel.Blocked?"포탄 방어":"포탄 피격";
+            if(duel.Blocked) held=.17f;
+            else held=Mathf.Max(0,held-dt);
+            if(duel.Countered) counterAt=elapsed;
+            if(duel.Struck||duel.Blocked) impactAt=elapsed;
+            if(duel.Clip=="break")
+            {
+                var timing=rig.Timing("break");
+                wallAge=duel.Time-timing.wall;
+                guard=duel.Time>timing.clash-.65f && duel.Time<timing.snap+.34f;
+            }
+            else if(wallAge>=0f)wallAge+=dt;
+            Draw(dt,guard||held>0,wide);
+        }
+
+        void Draw(float dt,bool guarding,bool wide)
+        {
+            bool clash=duel.Clip=="break";
+            bool ending=duel.Clip=="fall" && duel.Time>.8f;
+            wide|=clash||ending;
+            rig.Apply(duel,transform);
+            wall.Sample(wallAge);
+            var to=duel.Boss-pilot;
+            float desired=Mathf.Atan2(to.x,to.y)*Mathf.Rad2Deg;
+            heading=Mathf.LerpAngle(heading,desired,1-Mathf.Exp(-dt*7.4f));
+            Quaternion body=transform.rotation*Quaternion.Euler(0,heading,0);
+            Vector3 at=transform.TransformPoint(pilot.x,0,pilot.y);
+            robot.SetPositionAndRotation(at,body);
+            var origin=at+body*eyeOffset;
+            seat.MechYaw=body.eulerAngles.y;
+            seat.PlaceCockpit(origin,!wide);
+            arms.SetLocalPilot(!wide);
+            arms.SetPilotView(!wide);
+            if(posedWrist){arms.SwordHand.localRotation=neutralWrist;posedWrist=false;}
+            arms.SetShield(guarding&&!clash,false,true);
+            // Keep the player's weapon out of the cockpit review. It remains visible in the wide shot.
+            arms.SetSword(duel.Act==1 && wide);
+            arms.SetPose(guarding&&!clash,PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash);
+            arms.Apply(dt,false);
+            if(clash && duel.Act==1 && arms.RightFist(out var hand,out var axis,out _,out _))
+            {
+                var timing=rig.Timing("break");
+                float brace=Mathf.SmoothStep(0,1,Mathf.InverseLerp(timing.clash-1.25f,timing.clash,duel.Time));
+                var wrist=arms.SwordHand;
+                neutralWrist=wrist.localRotation;
+                posedWrist=true;
+                var bind=at+body*new Vector3(0,27.3f,10.8f);
+                var adjust=Quaternion.FromToRotation(axis,(bind-hand).normalized);
+                wrist.rotation=Quaternion.Slerp(Quaternion.identity,adjust,brace)*wrist.rotation;
+            }
+            if(wide)
+            {
+                Vector3 forward=Vector3.ProjectOnPlane(boss.position-at,Vector3.up).normalized;
+                Vector3 side=Vector3.Cross(Vector3.up,forward);
+                float down=ending?Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.9f,4.4f,duel.Time)):0;
+                Vector3 mid=Vector3.Lerp(at,boss.position,ending?.65f:.53f);
+                mid.y=at.y;
+                Vector3 from=mid+side*(ending?45f:clash?61f:-49f)-forward*(ending?17f:12f)+Vector3.up*(ending?15:24);
+                if(clash && duel.Time<2.85f)
+                {
+                    mid=Vector3.Lerp(at,boss.position,.93f);
+                    from=mid+side*43-forward*6+Vector3.up*21;
+                }
+                eye.fieldOfView=ending?48f:53f;
+                eye.transform.SetPositionAndRotation(from,Quaternion.LookRotation(mid+Vector3.up*(18-10*down)-from));
+            }
+            else
+            {
+                float aim=23.5f;
+                float target=Mathf.Atan2(origin.y-at.y-aim,Mathf.Max(10,to.magnitude-eyeOffset.z))*Mathf.Rad2Deg;
+                pitch=Mathf.Lerp(pitch,target,1-Mathf.Exp(-dt*4.2f));
+                float kick=Mathf.Exp(-18*(elapsed-impactAt))*1.3f;
+                eye.fieldOfView=90;
+                eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
+            }
+            effects.Show(duel,rig,origin,elapsed,wallAge);
+            Cue=GetCue();
+        }
+
+        string GetCue()
+        {
+            if(duel.Finished)return "완료";
+            if(duel.Clip=="shoulder" && duel.HitIndex==2 && !duel.GuardFailed && !duel.CounterOpen && duel.Time<rig.Timing("shoulder").open)
+                return "한 걸음 전진";
+            if(duel.ApproachNeeded)return "한 걸음 전진";
+            if(duel.CounterOpen)return duel.Act==1?"검 반격":"주먹 반격";
+            if(duel.Clip=="break")
+            {
+                var timing=rig.Timing("break");
+                return duel.Time<timing.wall?"외벽으로 밀려남":duel.Time<timing.clash-.4f?"외벽 충돌과 재돌진":duel.Time<timing.snap?"힘겨루기":"검 파손";
+            }
+            if(duel.Clip=="fall")return duel.Time<1.8f?"마지막 반격":duel.Time<3.5f?"무릎 꺾임":"기체 정지";
+            if(duel.Clip=="ranged")return duel.Time<FoundryDuel.ShotStart?"왼팔 충전":duel.Flying?"옆으로 이동":shotResult;
+            if(duel.GuardFailed)return "다음 기회 준비";
+            if(duel.HitIndex>0)return float.IsInfinity(duel.NextHit)?"전체 방어 성공":"첫 방어와 연결";
+            switch(duel.Clip)
+            {
+                case "arrival":return "기동";
+                case "boost":return "추진 이동";
+                case "walk":return "거리 조절";
+                case "cross":return "사선 베기";
+                case "lunge":return "낮은 돌진";
+                case "shoulder":return "어깨 밀기";
+                case "jump":return "도약 내려찍기";
+                case "hurt":return duel.Act==1?"검 반격 적중":"주먹 반격 적중";
+                default:return "";
+            }
+        }
+
+        void OnGUI()
+        {
+            if(!launched)return;
+            float s=Mathf.Min(Screen.width/1280f,Screen.height/800f);
+            var label=new GUIStyle(GUI.skin.label){fontSize=Mathf.Max(14,Mathf.RoundToInt(21*s)),fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};
+            string title;
+            if(!running)title="ENTER   Start      /      F   Auto     ·     WASD   Move     ·     SPACE   Guard     ·     E   Counter";
+            else if(duel.Finished)title="CLEAR     /     R   Replay      ·      ESC   Exit";
+            else if(duel.Forced)title=duel.Clip=="break"?(duel.Act==1?"CLASH":"ACT  II     /     FIST"):"FINAL";
+            else if(duel.ApproachNeeded)title="W    /    STEP IN";
+            else if(duel.CounterOpen)title=duel.Act==1?"E    /    COUNTER":"E    /    PUNCH";
+            else if(duel.Clip=="ranged" && duel.HitIndex==0)title="A   /   D     MOVE     ·     SPACE   GUARD";
+            else if(duel.NextHit<.75f)title="SPACE    /    GUARD";
+            else if(duel.GuardFailed)title="REGAIN BALANCE";
+            else title="ACT  "+(duel.Act==1?"I":"II")+"     /     "+duel.Health+"%       ·      TAB   View      ·      F   Auto"+(automatic?"  ON":"");
+            var r=new Rect(0,Screen.height-58*s,Screen.width,58*s);
+            GUI.color=new Color(.035f,.062f,.073f,.88f);GUI.DrawTexture(r,Texture2D.whiteTexture);
+            GUI.color=duel.CounterOpen?new Color(.76f,1,.4f):Color.white;
+            GUI.Label(r,title,label); GUI.color=Color.white;
+        }
+
+        void OnDestroy()
+        {
+            wall?.Dispose();
+            effects?.Dispose();
+            if(metal) { if(Application.isPlaying)Destroy(metal);else DestroyImmediate(metal); }
+        }
+    }
+}
