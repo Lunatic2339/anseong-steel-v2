@@ -237,7 +237,7 @@ namespace Anseong.Skirmish
         public float introVideoCut = 58f;
         [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도).")]
         public float introScreenDegrees = 64f;
-        [Range(30f, 100f), Tooltip("영상 속 앞유리와 실제 조종석의 크기가 겹치는 세로 화각(도). 헤드셋의 투영은 바꾸지 않는다.")]
+        [Range(30f, 100f), Tooltip("에디터에서 원본 영상과 비교하는 사진의 세로 화각(도). 게임 화면과 VR 시야에는 적용하지 않는다.")]
         public float introVideoFov = 76.1f;
         /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
         [System.NonSerialized] public float introVideoSeconds;

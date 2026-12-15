@@ -23,7 +23,7 @@ Shader "Anseong/IntroScreen"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _Fwd, _Right, _Up;   // 화면의 정면·오른쪽·위(월드, 길이 1)
-            float4 _Screen;             // xy 화면의 반폭·반높이(탄젠트), z 불투명도, w 가장자리부터 걷는 비율
+            float4 _Screen;             // xy 영상의 고정 반폭·반높이(탄젠트), z 불투명도
             float4 _Hole;               // xy 창의 반폭·반높이(탄젠트, 닫히면 음수), z 창 가장자리를 녹이는 폭(탄젠트), w 둘레의 어둠(0~1)
             struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -55,18 +55,15 @@ Shader "Anseong/IntroScreen"
                 // 등 뒤 반구에는 화면도 창도 없다.
                 if (f <= 1e-4) t = float2(1e4, 1e4);
                 float2 px = fwidth(t);
-                // 중앙의 보스는 잠시 고정한 채 가장자리부터 실제 시야로 잇는다.
-                // 오른쪽 기둥 등 원본과 다른 물체에 사각 경계나 긴 이중상이 생기지 않게 한다.
-                float2 at = abs(t / max(_Screen.xy, 1e-5));
-                float rim = saturate(max(at.x, at.y));
-                float release = smoothstep(0, 0.34, _Screen.w - 0.66 * (1 - rim));
-                float screen = Inside(t, _Screen.xy, px) * _Screen.z * (1 - release);
-                float2 uv = t / max(_Screen.xy, 1e-5) * 0.5 + 0.5;
-                float3 video = tex2D(_MainTex, saturate(uv)).rgb;
+                // 영상이 사라진 뒤에는 검은 가장자리만 그린다. 창의 크기는 영상 UV에 영향을 주지 않는다.
                 float hole = Inside(t, _Hole.xy, max(px, _Hole.zz));
                 float dark = _Hole.w * (1 - hole);
-                // 화면을 어둠(검정) 위에 얹는다.
-                float a = screen + dark * (1 - screen);
+                if (_Screen.z <= 0) return fixed4(0, 0, 0, dark);
+                float screen = Inside(t, _Screen.xy, px) * _Screen.z;
+                float2 uv = t / max(_Screen.xy, 1e-5) * 0.5 + 0.5;
+                float3 video = tex2D(_MainTex, saturate(uv)).rgb;
+                // 창이 닫혔을 때는 검정 위에 영상을 올린다. 전환 중에는 영상과 여백이 같은 경계를 공유한다.
+                float a = screen + dark * (_Hole.x < 0 ? 1 - screen : 1);
                 float3 c = video * screen / max(a, 1e-4);
                 return fixed4(c, a);
             }

@@ -23,6 +23,7 @@ namespace Anseong.Skirmish
         CommandBuffer overlay;
         Camera attached;
         bool prepared, played, running, ended, cutSeen, ducked;
+        bool cutOnBlack;
         float aspect = 9f / 16f, leaving;
         Vector4 shownScreen, shownHole;
         Vector3 fwd, right, up;
@@ -68,6 +69,10 @@ namespace Anseong.Skirmish
             Gone(primitive);
             intro.material = new Material(shader) { name = "Intro screen", hideFlags = HideFlags.DontSave };
             intro.overlay = new CommandBuffer { name = "Intro after grading" };
+            // 비교 실행만 1인칭 촬영 컷 직전의 암전에서 넘긴다. 외부 영상이나 사용자 지정 컷은 그대로 둔다.
+            intro.cutOnBlack = s.Exhibition && s.introVideo == "intro.mp4" && Mathf.Approximately(s.introVideoCut, 58f)
+                && System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vrCutOnBlack") >= 0;
+            if (intro.cutOnBlack) s.introVideoCut = 55.70f;
             // 윈도우 디코더가 마지막 장을 건너뛰어도 정확히 같은 58.000초에 멈춘다.
             var path = Path.ChangeExtension(PathOf(s), "58.png");
             if (Mathf.Approximately(s.introVideoCut, 58f) && File.Exists(path))
@@ -193,17 +198,27 @@ namespace Anseong.Skirmish
             up = Vector3.Cross(fwd, right);
         }
 
-        // 화면이 원래 촬영 화각에 닿으면 그 크기를 고정한다. 그 뒤에는 창만 커진다.
+        // 영상과 같은 크기의 창 안에서 먼저 양안 화면으로 넘긴다.
+        // 잠시 그 크기를 유지한 뒤 검은 여백만 걷는다. 카메라와 영상의 투영은 고정한다.
+        const float HandoffSeconds = 0.14f, OpenFrom = 0.45f;
+
         public static void Aperture(SkirmishSettings s, float aspect, float elapsed, out Vector4 screen, out Vector4 hole)
         {
-            float start = Mathf.Tan(s.introScreenDegrees * 0.5f * Mathf.Deg2Rad);
-            float fit = Mathf.Tan(s.introVideoFov * 0.5f * Mathf.Deg2Rad) / aspect;
-            float width = Mathf.Lerp(start, fit, Smooth((elapsed - 0.38f) / 1.55f));
-            float open = Smooth((elapsed - 2.02f) / 1.75f);
-            float rim = width * (1f + open * 3f);
-            float release = Mathf.Clamp01((elapsed - 1.93f) / 0.72f);
-            screen = new Vector4(width, width * aspect, 1f - Smooth((release - 0.85f) / 0.15f), release);
-            hole = new Vector4(rim, rim * aspect, 0.32f * fit * open, 1f - Smooth((elapsed - 2.85f) / 1.15f));
+            float halfAngle = s.introScreenDegrees * 0.5f * Mathf.Deg2Rad;
+            float width = Mathf.Tan(halfAngle);
+            float height = width * aspect;
+            screen = new Vector4(width, height, 1f - Smooth(elapsed / HandoffSeconds), 0f);
+            hole = new Vector4(width, height, 0f, 1f);
+            if (elapsed <= OpenFrom) return;
+
+            // 각도로 보간해 좌우와 위아래로 부드럽게 연다. 옆이나 뒤를 보고 있어도 끝에 경계가 남지 않는다.
+            float t = Mathf.InverseLerp(OpenFrom, SkirmishSettings.IntroOpen, elapsed);
+            float open = Smooth(t);
+            const float endAngle = 72f * Mathf.Deg2Rad;
+            hole.x = Mathf.Tan(Mathf.Lerp(halfAngle, endAngle, open));
+            hole.y = Mathf.Tan(Mathf.Lerp(Mathf.Atan(height), endAngle, open));
+            hole.z = 0.12f * Smooth(t * 4f);
+            hole.w = 1f - Smooth(Mathf.InverseLerp(0.75f, 1f, t));
         }
 
         Renderer[] cockpit;
@@ -295,20 +310,20 @@ namespace Anseong.Skirmish
         {
             float elapsed = clock - settings.IntroHandoff;
             LightScene(Smooth(elapsed + 1f) * (1f - Smooth((elapsed - 3f) / 1.5f)));
+            Aperture(settings, aspect, elapsed, out var screen, out var hole);
             if (elapsed < 0f && !cutSeen)
             {
                 float dark = Smooth(clock / SkirmishSettings.IntroLead);
-                float width = Mathf.Tan(settings.introScreenDegrees * 0.5f * Mathf.Deg2Rad);
-                float alpha = frame == null ? 0f : Smooth((clock - SkirmishSettings.IntroLead) / FadeIn);
-                Apply(eye, frame, new Vector4(width, width * aspect, alpha, 0f), new Vector4(-1f, -1f, 0f, dark), camera);
+                screen.z = frame == null ? 0f : Smooth((clock - SkirmishSettings.IntroLead) / FadeIn);
+                Apply(eye, frame, screen, new Vector4(-1f, -1f, 0f, dark), camera);
                 Listen(1f - dark);
                 return;
             }
             if (!cutSeen && still == null && frame == null) frame = material.GetTexture(MainTexId);
-            if (cutSeen) frame = material.GetTexture(MainTexId);
+            if (cutOnBlack && settings.introVideoSeconds >= settings.introVideoCut) frame = Texture2D.blackTexture;
+            else if (cutSeen) frame = material.GetTexture(MainTexId);
             else if (still != null && settings.introVideoSeconds >= settings.introVideoCut) frame = still;
             cutSeen = true;
-            Aperture(settings, aspect, elapsed, out var screen, out var hole);
             if (frame == null) screen.z = 0f;
             Apply(eye, frame, screen, hole, camera);
             Listen(Smooth((elapsed - 0.25f) / 3.5f));

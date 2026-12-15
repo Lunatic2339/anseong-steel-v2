@@ -100,32 +100,43 @@ namespace Anseong.Tests
             Assert.IsTrue(buttons.ConfirmPose(true, true, true));
         }
 
-        [Test]
-        public void 영상_마지막_장의_크기는_창이_열릴_때_고정되고_여백은_완전히_걷힌다()
+        [TestCase(64f, 9f / 16f)]
+        [TestCase(48f, 3f / 4f)]
+        [TestCase(90f, 9f / 21f)]
+        public void 영상을_확대하지_않고_같은_창에서_VR로_넘긴_다음_여백만_걷는다(float degrees, float aspect)
         {
-            var s = new SkirmishSettings { introVideoSeconds = 1393f / 24f };
+            var s = new SkirmishSettings { introVideoSeconds = 1393f / 24f, introScreenDegrees = degrees };
             Assert.AreEqual(58f, s.IntroHandoff - SkirmishSettings.IntroLead, 0.0001f);
-            const float aspect = 9f / 16f;
-            float fit = Mathf.Tan(s.introVideoFov * Mathf.Deg2Rad * 0.5f);
-            IntroScreen.Aperture(s, aspect, 0f, out var first, out var hole);
-            IntroScreen.Aperture(s, aspect, 0.35f, out var held, out _);
-            Assert.AreEqual(first, held);
-            Assert.AreEqual(1f, first.z);
-            Assert.AreEqual(1f, hole.w);
-            float prev = 0f;
-            for (int i = 0; i <= 200; i++)
+            float width = Mathf.Tan(degrees * 0.5f * Mathf.Deg2Rad);
+            var fixedWindow = new Vector4(width, width * aspect, 0f, 1f);
+            IntroScreen.Aperture(s, aspect, -1f, out var film, out _);
+            Assert.AreEqual(1f, film.z);
+            IntroScreen.Aperture(s, aspect, 0.3f, out var vr, out var held);
+            Assert.AreEqual(0f, vr.z, "양안 화면으로 전환을 마친다");
+            Assert.AreEqual(fixedWindow, held, "VR이 보이지만 검은 여백은 그대로다");
+
+            var previous = fixedWindow;
+            float opacity = 1f;
+            for (int i = 0; i <= 400; i++)
             {
-                IntroScreen.Aperture(s, aspect, i / 50f, out var screen, out hole);
-                Assert.GreaterOrEqual(hole.y, prev);
-                Assert.GreaterOrEqual(hole.y + 0.0001f, screen.y);
-                Assert.AreEqual(screen.x * aspect, screen.y, 0.0001f);
-                if (screen.z < 1f) Assert.AreEqual(fit, screen.y, 0.0001f);
-                prev = hole.y;
+                float time = SkirmishSettings.IntroOpen * i / 400f;
+                IntroScreen.Aperture(s, aspect, time, out var screen, out var hole);
+                Assert.AreEqual(width, screen.x, 0.00001f);
+                Assert.AreEqual(width * aspect, screen.y, 0.00001f);
+                Assert.LessOrEqual(screen.z, opacity);
+                if (screen.z > 0f) Assert.AreEqual(fixedWindow, hole);
+                Assert.GreaterOrEqual(hole.x, previous.x - 0.00001f);
+                Assert.GreaterOrEqual(hole.y, previous.y - 0.00001f);
+                Assert.LessOrEqual(hole.w, previous.w);
+                opacity = screen.z;
+                previous = hole;
             }
-            Assert.Greater(hole.y, fit * 2f);
-            Assert.AreEqual(0f, hole.w, 0.0001f);
-            IntroScreen.Aperture(s, aspect, SkirmishSettings.IntroOpen, out var end, out _);
-            Assert.AreEqual(0f, end.z);
+            IntroScreen.Aperture(s, aspect, 2f, out _, out var middle);
+            Assert.That(middle.x, Is.InRange(width + 0.01f, previous.x - 0.01f));
+            Assert.That(middle.y, Is.InRange(width * aspect + 0.01f, previous.y - 0.01f));
+            Assert.AreEqual(1f, middle.w);
+            Assert.Zero(previous.w);
+            Assert.Zero(opacity);
         }
 
         [Test]
