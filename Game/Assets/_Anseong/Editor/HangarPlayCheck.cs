@@ -11,17 +11,32 @@ namespace Anseong.EditorTools
         public static void BuildSaved()
         {
             const string folder = "Builds/Anseong";
+            Build(folder, BuildOptions.Development, Array.Empty<string>());
+            File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
+        }
+
+        // Tools/Build-IntroReview.ps1이 영상의 마지막 구간과 별도 실행 파일을 한 폴더에 준비한다.
+        public static void BuildIntroReview()
+        {
+            string folder = Environment.GetEnvironmentVariable("ANSEONG_REVIEW_OUT");
+            if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathRooted(folder))
+                throw new ArgumentException("ANSEONG_REVIEW_OUT is required");
+            Build(folder, BuildOptions.None, new[] { "ANSEONG_INTRO_REVIEW" });
+        }
+
+        static void Build(string folder, BuildOptions options, string[] defines)
+        {
             Directory.CreateDirectory(folder);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { SkirmishSandboxMenu.MapBossAct1ScenePath, SkirmishSandboxMenu.MapScenePath },
                 target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.Development,
+                options = options,
+                extraScriptingDefines = defines,
                 locationPathName = folder + "/Anseong.exe"
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new Exception("Build failed: " + report.summary.result);
-            File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
         }
     }
 }

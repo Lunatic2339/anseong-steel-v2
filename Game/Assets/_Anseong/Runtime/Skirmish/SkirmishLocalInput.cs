@@ -456,6 +456,7 @@ namespace Anseong.Skirmish
             leftGrip = Action(L + "grip");
             headPosition = Action("<XRHMD>/centerEyePosition"); headRotation = Action("<XRHMD>/centerEyeRotation");
             // 포스피드백 장치: 포트는 -exoLeft COM3 / -exoRight COM4. -exoLog <파일>을 주면 장치가 없어도 나가는 명령을 전부 적는다.
+            if (IntroReview.Requested) return;
             var args = System.Environment.GetCommandLineArgs();
             exo = new ExoOutput(ExoArmLink.PortFromCommandLine(args, "-exoLeft"), ExoArmLink.PortFromCommandLine(args, "-exoRight"),
                 exoSafety, ExoArmLink.PortFromCommandLine(args, "-exoLog"));

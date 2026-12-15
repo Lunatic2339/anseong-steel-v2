@@ -85,6 +85,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("불꽃, 연기, 먼지. 없으면 효과 없이 돈다.")] SkirmishEffects effects;
         public void BindEffects(SkirmishEffects value) => effects = value;
         IntroScreen intro;      // 등장 영상 화면(영상 파일이 있을 때만)
+        IntroReview review;
 
         TitleHangar title;
         float videoWait;
@@ -100,6 +101,14 @@ namespace Anseong.Skirmish
                 if (network) network.SoloOnly = true;
             }
             // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
+            if (settings.Exhibition && IntroReview.Requested)
+            {
+                intro = IntroScreen.BuildForPreview(settings);
+                if (intro && local) intro.BindCockpit(local.CockpitRoot);
+                review = gameObject.AddComponent<IntroReview>();
+                review.Bind(intro);
+                return;
+            }
             if (settings.Exhibition)
             {
                 title = TitleHangar.Create(transform);
@@ -207,6 +216,11 @@ namespace Anseong.Skirmish
             local.GunnerYaw = settings.gunnerYaw;
             local.MechYaw = settings.mechYaw;
             local.MechTurn = CurrentState.mechTurn;
+            if (review)
+            {
+                if (IsSpawned && IsServer) review.Show(session, local, view, hud);
+                return;
+            }
             if (!IsSpawned)
             {
                 // 운영자가 시작 화면에서 고르기 전: 처음 상태만 보여 준다.
@@ -450,7 +464,7 @@ namespace Anseong.Skirmish
         /// </summary>
         void OnGUI()
         {
-            if (!showOperatorLine || session == null || !IsSpawned || !IsServer || !settings.singlePlayer) return;
+            if (review || !showOperatorLine || session == null || !IsSpawned || !IsServer || !settings.singlePlayer) return;
             if (AutoRunning && !autoIntro) return;
             if (operatorStyle == null)
             {

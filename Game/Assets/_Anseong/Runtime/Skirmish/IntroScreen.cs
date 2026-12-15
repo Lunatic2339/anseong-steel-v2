@@ -185,6 +185,7 @@ namespace Anseong.Skirmish
         {
             settings = s;
             if (!running) Run(s);
+            if (videoTime < s.IntroHandoff - SkirmishSettings.IntroLead) cutSeen = false;
             if (frame != null && frame.width > 0) aspect = (float)frame.height / frame.width;
             Draw(SkirmishSettings.IntroLead + videoTime, frame, eye, camera);
         }
@@ -424,7 +425,7 @@ namespace Anseong.Skirmish
         /// <summary>게임 소리의 크기(영상 소리는 따로). 영상을 보는 동안 줄인다.</summary>
         void Listen(float volume)
         {
-            if (!Application.isPlaying) return;
+            if (!Application.isPlaying || !player) return;
             volume = Mathf.Clamp01(volume);
             if (!ducked && volume >= 1f) return;
             AudioListener.volume = volume;
