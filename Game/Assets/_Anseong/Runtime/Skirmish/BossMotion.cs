@@ -1729,7 +1729,7 @@ namespace Anseong.Skirmish
             FlyCannon(dt);
             lastCannonBroken = st.gruntCannonBroken;
             if (!dead && st.finale != FinaleStep.Blow) deathTime = 0f;
-            if (dt <= 0f || resetMotion) { hasGaze = false; armHistory = false; swordArmTime = loopTime - dt; }
+            if (dt <= 0f || resetMotion) { hasGaze = hasCollarGaze = false; armHistory = false; swordArmTime = loopTime - dt; }
             DrivesArms = true;
             bool rising = step == GruntStep.Rise || step == GruntStep.Hold || (!dead && st.finale != FinaleStep.None);
             if (!rising) riseClip = -1;
@@ -2357,6 +2357,8 @@ namespace Anseong.Skirmish
             float arc = flurryPeak > 0f && current >= 0 ? Mathf.Sin(Mathf.PI * weights[current]) : 0f;
             flurryArc = Mathf.MoveTowards(flurryArc, flurryPeak * arc * arc, dt > 0f ? 360f * dt : 360f);
             leanBack = clearLeft = clearRight = Vector3.zero;
+            kneeOpen = leftKneeOpen = 0f;
+            waistBalance = braceHead = 0f;
             bool ikNow = false;
             for (int i = 0; i < weights.Length; i++)
             {
@@ -2820,6 +2822,7 @@ namespace Anseong.Skirmish
         // 사용하고 실제 섞는 비율을 곱해 연타가 끊겨도 이전 자세가 서서히 빠지게 한다.
         string[] poseNames;
         Vector3 leanBack, clearRight, clearLeft;
+        float kneeOpen, leftKneeOpen, waistBalance, braceHead;
 
         static float Window(float u, float start, float full, float release, float end) =>
             Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, full, u)) *
@@ -2829,12 +2832,30 @@ namespace Anseong.Skirmish
         {
             float u = times[i] / Mathf.Max(0.01f, clips[i].length);
             float Span(float a, float b, float c, float d) => weight * Window(u, a, b, c, d);
+            // 맞닿는 동안에는 원래 상체 궤적을 유지하고 이동과 대기 중에 허리를 편다.
+            switch (poseNames[i])
+            {
+                case "GS_walk_1": case "GS_walk_2": case "GS_idle_1":
+                case "GS_strafe_1": case "GS_strafe_2": case "GS_blocking_1":
+                case "MS_cannon_charged3": case "MS_cannon_fire":
+                case "GS_crouching_1": case "AN_break_rise":
+                case "MS_throw": case "MX_big_stomach_hit":
+                    waistBalance += weight;
+                    break;
+                case "ST_2":
+                    waistBalance += Span(0.03f, 0.115f, 0.35f, 0.51f);
+                    break;
+            }
             switch (poseNames[i])
             {
                 // 내려찍은 뒤에는 오른팔이 가슴 앞을 돌아 나가며 다음 동작으로 이어진다.
                 case "ST_1":
                     clearRight += new Vector3(0f, 14f, 13f) * Span(0.364f, 0.397f, 0.498f, 0.574f);
                     clearLeft.z -= 12f * Span(0.45f, 0.5f, 0.54f, 0.61f);
+                    float open = Span(0.022f, 0.074f, 0.134f, 0.23f) + Span(0.41f, 0.467f, 0.51f, 0.565f);
+                    leftKneeOpen += open;
+                    kneeOpen += open;
+                    clearRight.y += 14f * Span(0.83f, 0.89f, 0.95f, 1f);
                     break;
                 case "ST_3":
                     clearRight += new Vector3(0f, 14f, 13f) * (Span(0.304f, 0.32f, 0.377f, 0.419f)
@@ -2846,22 +2867,27 @@ namespace Anseong.Skirmish
                 case "ST_2":
                     // 오른 무릎이 오를 때 허리를 뒤로 젖히고 지지발 쪽으로 기댄다. 발차기 궤적은 유지한다.
                     leanBack += new Vector3(-43f, 15f, 20f) * Span(0.045f, 0.142f, 0.246f, 0.34f);
+                    kneeOpen += Span(0.056f, 0.113f, 0.291f, 0.338f);
                     clearRight += new Vector3(0f, 16f, 17f) * Span(0.078f, 0.142f, 0.289f, 0.35f);
                     clearRight.z += 16f * Span(0.778f, 0.803f, 0.86f, 0.95f);
                     break;
                 case "ST_4":
                     clearLeft.z -= 16f * Span(0.13f, 0.19f, 0.33f, 0.4f);
+                    kneeOpen += Span(0.54f, 0.646f, 0.78f, 0.88f);
                     clearRight.y += 17f * Span(0.323f, 0.344f, 0.411f, 0.49f);
                     break;
                 case "ST_5":
+                    kneeOpen += Span(0.655f, 0.705f, 0.728f, 0.76f);
                     clearLeft.x += 18f * Span(0.269f, 0.311f, 0.344f, 0.39f);
                     clearLeft.y -= 17f * Span(0.74f, 0.776f, 0.807f, 0.85f);
                     clearRight += new Vector3(12f, 17f, -16f) * Span(0.647f, 0.703f, 0.741f, 0.762f);
                     break;
                 case "ST_6":
                     clearLeft += new Vector3(18f, 0f, -15f) * Span(0.38f, 0.415f, 0.438f, 0.472f);
+                    braceHead -= 0.8f * (Span(0.08f, 0.112f, 0.138f, 0.16f) + Span(0.245f, 0.272f, 0.288f, 0.31f));
                     break;
                 case "AN_spin":
+                    kneeOpen += Span(0.41f, 0.51f, 0.587f, 0.675f);
                     clearRight += new Vector3(0f, 17f, -18f) * Span(0.34f, 0.495f, 0.625f, 0.77f);
                     break;
                 case "GS_slash_4":
@@ -2876,6 +2902,16 @@ namespace Anseong.Skirmish
                     break;
                 case "AC_stance_high":
                     clearLeft.z -= 16f * Span(0.16f, 0.225f, 0.55f, 0.65f);
+                    break;
+                case "GS_casting_1":
+                    braceHead += Span(0.035f, 0.113f, 0.372f, 0.448f);
+                    clearLeft.z -= 20f * Span(-0.1f, 0f, 0.08f, 0.19f);
+                    break;
+                case "GS_idle_1":
+                    clearLeft.z -= 18f * weight;
+                    break;
+                case "AN_swing":
+                    clearRight.y += 14f * Span(0.59f, 0.66f, 0.78f, 0.92f);
                     break;
                 case "AN_break":
                     clearRight += new Vector3(14f, 33f, -9f) * Span(0.10f, 0.32f, 0.566f, 0.82f);
@@ -2899,6 +2935,7 @@ namespace Anseong.Skirmish
                     clearRight.z += 26f * weight;
                     clearRight.x -= 17f * Span(0.20f, 0.295f, 0.375f, 0.47f);
                     clearLeft.z -= 21f * Span(-0.1f, 0f, 0.035f, 0.095f);
+                    if (cannonLoose) clearLeft += new Vector3(-17f, 0f, -21f) * Span(0.545f, 0.601f, 0.765f, 0.865f);
                     break;
                 case "MX_react_death_backward":
                     clearLeft.z -= 21f * Span(0.135f, 0.217f, 0.269f, 0.334f);
@@ -2953,6 +2990,68 @@ namespace Anseong.Skirmish
             }
             RollShoulder(HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, -18f);
             RollShoulder(HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, 16f);
+            ClearCollarAndWaist();
+            // 고관절과 발목을 잇는 축을 중심으로 무릎만 바깥으로 보낸다.
+            void OpenKnee(HumanBodyBones leg, HumanBodyBones foot, float degrees)
+            {
+                if (Mathf.Abs(degrees) < 0.001f) return;
+                var thigh = animator.GetBoneTransform(leg);
+                var ankle = animator.GetBoneTransform(foot);
+                if (thigh == null || ankle == null) return;
+                var rotation = ankle.rotation;
+                thigh.rotation = Quaternion.AngleAxis(degrees, ankle.position - thigh.position) * thigh.rotation;
+                ankle.rotation = rotation;
+            }
+            OpenKnee(HumanBodyBones.RightUpperLeg, HumanBodyBones.RightFoot, -14f * kneeOpen);
+            OpenKnee(HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftFoot, 14f * leftKneeOpen);
+        }
+
+        Quaternion collarGaze;
+        bool hasCollarGaze;
+
+        void ClearCollarAndWaist()
+        {
+            var left = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+            var right = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
+            var chest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            var spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+            if (left == null || right == null || chest == null || spine == null || neck == null || head == null) return;
+            var across = (right.position - left.position).normalized;
+            var forward = Vector3.Cross(across, neck.position - chest.position).normalized;
+            if (forward.sqrMagnitude < 0.5f) return;
+            var up = Vector3.Cross(forward, across);
+            // 허리 굽힘을 여러 마디에 나눠 등판 하단이 골반을 누르지 않게 한다.
+            var facing = chest.rotation;
+            spine.rotation = Quaternion.AngleAxis(-10f * waistBalance, across) * spine.rotation;
+            chest.rotation = facing;
+
+            // 머리뼈 앞에 길게 튀어나온 얼굴은 어깨가 앞으로 올라올수록 덜 돌아간다.
+            var gaze = head.rotation * headForward;
+            float yaw = Mathf.Atan2(Vector3.Dot(gaze, across), Vector3.Dot(gaze, forward)) * Mathf.Rad2Deg;
+            float pitch = Mathf.Asin(Mathf.Clamp(Vector3.Dot(gaze, up), -1f, 1f)) * Mathf.Rad2Deg;
+            float lift = Mathf.Clamp(-15f - pitch, 0f, 24f);
+            pitch += lift;
+            float Limit(Transform collar, HumanBodyBones upper)
+            {
+                var arm = animator.GetBoneTransform(upper);
+                if (arm == null) return 45f;
+                var axis = (arm.position - collar.position).normalized;
+                return Mathf.Clamp(10f - 37f * Vector3.Dot(axis, forward) - 19f * Vector3.Dot(axis, up)
+                    + 0.18f * pitch, -23f, 48f);
+            }
+            float low = -Limit(left, HumanBodyBones.LeftUpperArm);
+            float high = Limit(right, HumanBodyBones.RightUpperArm);
+            float aim = low < high ? Mathf.Clamp(yaw, low, high) : (low + high) * 0.5f;
+            // 양어깨가 함께 올라오는 힘겨루기에서는 턱을 당기고, 누울 때는 고개를 살짝 옆으로 둔다.
+            float resting = death != null && ShownClip == death ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.65f, 0.76f, ShownAt)) : 0f;
+            aim = Mathf.Lerp(aim, -5f, resting);
+            var level = Quaternion.AngleAxis(20f * braceHead - lift + 10f * resting, Vector3.Cross(up, gaze));
+            var target = Quaternion.Inverse(transform.rotation) * Quaternion.AngleAxis(aim - yaw, up) * level * head.rotation;
+            float dt = Application.isPlaying ? Time.deltaTime : showDt;
+            if (hasCollarGaze && dt > 0f) target = Quaternion.RotateTowards(collarGaze, target, 610f * dt);
+            collarGaze = target;
+            hasCollarGaze = true;
+            head.rotation = transform.rotation * target;
         }
 
         void SettleArm(float dt)

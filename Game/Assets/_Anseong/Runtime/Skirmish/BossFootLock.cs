@@ -256,8 +256,54 @@ namespace Anseong.Skirmish
             }
             rebaseNext = false;
             ApplyFeet(root, dt);
+            if (falling <= 0f && !pivot && !charging && !takingOff && !landing)
+            {
+                SeparateStep(left, right, root, dt);
+                SeparateStep(right, left, root, dt);
+            }
             LevelForGround(left, root);
             LevelForGround(right, root);
+            ProtectSole(left, root);
+            ProtectSole(right, root);
+        }
+
+        // 발목을 잇는 거리만으로는 긴 앞코가 반대 발의 뒤꿈치를 밟는지 알 수 없다.
+        // 뒤꿈치와 앞코 사이에서 가장 가까운 곳을 찾아 들린 발의 경로만 비킨다.
+        void SeparateStep(Foot f, Foot other, Transform root, float dt)
+        {
+            if ((!f.lifted && !f.Stepping) || !other.planted) return;
+            var at = f.foot.position;
+            float height = at.y - GroundHeight(f, root);
+            float range = f.ankleHeight;
+            if (height < 0.01f || height > range * 2f) return;
+            var forward = FootForward(f, root);
+            var support = FootForward(other, root);
+            var a = Flat(at);
+            var b = Flat(other.foot.position);
+            BossMotion.ClosestOnSegments(a - forward * range * 0.46f, a + forward * range * 1.34f,
+                b - support * range * 0.46f, b + support * range * 1.34f, out var x, out var y);
+            float overlap = 2.62f * range - (x - y).magnitude;
+            if (overlap <= 0f) return;
+            float weight = Mathf.SmoothStep(0f, 1f, height / 0.58f) *
+                Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(range, 2f * range, height));
+            var away = (x - y + (a - b) * 0.15f).normalized;
+            Solve(f, at + away * (Mathf.Min(range, overlap) * weight), f.foot.rotation, 1f, root,
+                HipForward(root), kneeTurnRate * dt, false);
+        }
+
+        // 발 고정이 섞이는 중에는 발목은 땅 위에 있어도 앞코나 뒤꿈치가 먼저 파고든다.
+        // 발목에서 장갑 모서리까지의 길이로 현재 높이에서 가능한 기울기를 제한한다.
+        void ProtectSole(Foot f, Transform root)
+        {
+            if (!keepAboveGround || falling > 0f || (!charging && !takingOff && !landing && f.want <= 0f && f.weight <= 0f)) return;
+            float height = Mathf.Max(0f, f.foot.position.y - GroundHeight(f, root));
+            float radius = 2.45f * f.ankleHeight;
+            if (height >= radius || radius < 0.01f) return;
+            float angle = Mathf.Asin(height / radius) * Mathf.Rad2Deg;
+            var flat = FlatRotation(f, FootForward(f, root));
+            f.foot.rotation = Quaternion.RotateTowards(flat, f.foot.rotation, angle);
+            if (f.toes != null)
+                f.toes.localRotation = Quaternion.RotateTowards(f.toesRest, f.toes.localRotation, angle * 0.25f);
         }
 
         // 착지 틱에 발목을 한 번에 25도 꺾지 않도록 공중에서부터 발바닥을 편다.
@@ -570,9 +616,9 @@ namespace Anseong.Skirmish
             }
         }
 
-        // 넘어지기 시작하면 앞코 장갑의 모서리가 평소 발바닥보다 5.4cm 낮다.
-        // 디딘 발과 풀린 발의 기준을 맞춰 뒤로 물러설 때도 앞코가 땅에 걸리지 않게 한다.
-        float GroundHeight(Foot f, Transform root) => root.position.y + f.ankleHeight + 0.065f * falling;
+        // 서서 잰 발목 기준보다 발바닥 장갑이 아래에 있다. 발을 뗄 때에도 같은 높이를 쓴다.
+        float GroundHeight(Foot f, Transform root) =>
+            root.position.y + f.ankleHeight * (1.035f - 0.011f * falling);
 
         /// <summary>묶지 않은 발: 동작 속 발이 땅 아래로 내려가 있으면 그 자리 위 땅 높이로 받친다(발 방향과 발가락은 동작 그대로). 묶인 발을 맞출 때도 땅 아래로는 내리지 않으므로
         /// 묶고 푸는 동안 높이가 이어진다. 땅 위에 있으면 동작 그대로 둔다.</summary>

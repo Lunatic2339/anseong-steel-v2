@@ -167,6 +167,27 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void PlantBlendClearsTheSoleBeforeTheAnkleIsFullyLocked()
+        {
+            WithFeet((feet, root) =>
+            {
+                feet.blendSeconds = 0.3f;
+                foreach (var f in new[] { feet.left, feet.right })
+                {
+                    f.weight = 0f;
+                    f.foot.rotation = Quaternion.AngleAxis(30f, root.right) * f.foot.rotation;
+                }
+                feet.Apply(root, 0.02f);
+                foreach (var f in new[] { feet.left, feet.right })
+                {
+                    Assert.Less(f.weight, 1f);
+                    Assert.That(feet.IsFlat(f, root), Is.True);
+                    Assert.Greater(f.foot.position.y - root.position.y, f.ankleHeight * 1.03f);
+                }
+            });
+        }
+
+        [Test]
         public void StumblingFootLevelsWhileLoadedAndReleasesForTheFall()
         {
             WithFeet((feet, root) =>
