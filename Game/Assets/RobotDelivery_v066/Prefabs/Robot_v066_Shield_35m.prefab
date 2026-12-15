@@ -5502,6 +5502,7 @@ GameObject:
   m_Component:
   - component: {fileID: 146078384407610533}
   - component: {fileID: 6987448293684520362}
+  - component: {fileID: 5276243780048253977}
   m_Layer: 0
   m_Name: v066_mixamorig_RightHand
   m_TagString: Untagged
@@ -5642,6 +5643,20 @@ SkinnedMeshRenderer:
     m_Center: {x: 25.317463, y: 47.509766, z: 1.4892404}
     m_Extent: {x: 3.7353897, y: 5.566494, z: 4.9803724}
   m_DirtyAABB: 0
+--- !u!114 &5276243780048253977
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2715901624749287454}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: 2dc9a27eb40e6d144a85ae2f672e22b7, type: 2}
+  original: {fileID: 4300000, guid: 1f793134e625c00458df0b59d5693f8e, type: 2}
 --- !u!1 &2741010313579808056
 GameObject:
   m_ObjectHideFlags: 0
@@ -7224,6 +7239,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2120037815604981832}
   - component: {fileID: 2442983539512060896}
+  - component: {fileID: 325908488085098182}
   m_Layer: 0
   m_Name: v066_mixamorig_LeftHand
   m_TagString: Untagged
@@ -7364,6 +7380,20 @@ SkinnedMeshRenderer:
     m_Center: {x: -25.317463, y: 47.509766, z: 1.4892404}
     m_Extent: {x: 3.7353897, y: 5.566494, z: 4.9803724}
   m_DirtyAABB: 0
+--- !u!114 &325908488085098182
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3234711586647195462}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: 5afc9fb437acffb46ae8c6e79b1efdf9, type: 2}
+  original: {fileID: 4300000, guid: b1d2da5be5801054aab3ca4569776496, type: 2}
 --- !u!1 &3273203729280320492
 GameObject:
   m_ObjectHideFlags: 0
@@ -7856,6 +7886,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6662723159729543143}
   - component: {fileID: 9013902643495742795}
+  - component: {fileID: 5632418352109903451}
   m_Layer: 0
   m_Name: v066_mixamorig_LeftForeArm
   m_TagString: Untagged
@@ -7996,6 +8027,20 @@ SkinnedMeshRenderer:
     m_Center: {x: -21.948307, y: 59.912285, z: -3.2468865}
     m_Extent: {x: 5.883789, y: 9.130653, z: 5.908203}
   m_DirtyAABB: 0
+--- !u!114 &5632418352109903451
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3405499601117474054}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: d7b833c66126a7d41b71bbaaf391a4b9, type: 2}
+  original: {fileID: 4300000, guid: 8fbfefbf319a6184b87b8b31f9707e5f, type: 2}
 --- !u!1 &3406639482198262794
 GameObject:
   m_ObjectHideFlags: 0
@@ -9697,6 +9742,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3147003819485194631}
   - component: {fileID: 7027735764137581776}
+  - component: {fileID: 8928351515383852747}
   m_Layer: 0
   m_Name: v066_mixamorig_RightForeArm
   m_TagString: Untagged
@@ -9837,6 +9883,20 @@ SkinnedMeshRenderer:
     m_Center: {x: 22.656294, y: 59.03327, z: -3.0515718}
     m_Extent: {x: 6.591776, y: 10.009665, z: 6.1035175}
   m_DirtyAABB: 0
+--- !u!114 &8928351515383852747
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4098519640424949937}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: 6de815b3fb047af499ef5355a985d10f, type: 2}
+  original: {fileID: 4300000, guid: 87b897598fe4b9b40b4d2af58c2f8258, type: 2}
 --- !u!1 &4106365244078026292
 GameObject:
   m_ObjectHideFlags: 0

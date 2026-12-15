@@ -13,6 +13,7 @@ Shader "Anseong/MechArmor"
         [HideInInspector] _MetallicGlossMap ("Legacy Standard map", 2D) = "black" {}
         [Toggle(_GAUNTLET_FINISH)] _UseGauntlet ("Use gauntlet finish", Float) = 0
         [NoScaleOffset] _GauntletMask ("Forearm and glove finish", 2D) = "black" {}
+        [NoScaleOffset] _DetailAlbedoMap ("Plate wear (linear)", 2D) = "gray" {}
         _EmissionMap ("Emission", 2D) = "black" {}
         [HDR] _EmissionColor ("Emission color", Color) = (0,0,0,1)
         _SkyFill ("Cool skylight", Range(0,1)) = 0.32
@@ -32,7 +33,7 @@ Shader "Anseong/MechArmor"
 
         sampler2D _MainTex, _BumpMap, _EmissionMap;
         #if defined(_GAUNTLET_FINISH)
-            sampler2D _GauntletMask;
+            sampler2D _GauntletMask, _DetailAlbedoMap;
         #endif
         half4 _Color, _EmissionColor;
         half _BumpScale, _Metallic, _Glossiness, _SkyFill, _EdgeFill;
@@ -65,9 +66,10 @@ Shader "Anseong/MechArmor"
                 bool trim = finish > 0.1h && finish < 0.95h;
                 if (trim)
                 {
-                    paint = IN.color.rgb * IN.color.rgb;
-                    o.Metallic = finish < 0.35h ? 0.13h : 0.54h;
-                    o.Smoothness = finish < 0.35h ? 0.34h : 0.51h;
+                    half wear = tex2D(_DetailAlbedoMap, IN.uv_MainTex).r - 0.5h;
+                    paint = IN.color.rgb * IN.color.rgb * (1.0h + wear * 1.45h);
+                    o.Metallic = (finish < 0.35h ? 0.17h : 0.5h) + saturate(wear) * 0.3h;
+                    o.Smoothness = (finish < 0.35h ? 0.31h : 0.43h) + wear * 0.24h;
                 }
             #endif
             o.Albedo = paint;
@@ -90,7 +92,7 @@ Shader "Anseong/MechArmor"
             #if defined(_EMISSION)
                 half3 glow = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb;
                 #if defined(_GAUNTLET_FINISH)
-                    if (trim) glow = finish > 0.75h ? half3(0.06h,0.54h,0.55h) : 0;
+                    if (trim) glow = finish > 0.75h ? half3(0.04h,0.42h,0.42h) : 0;
                 #endif
                 o.Emission += glow;
             #endif

@@ -184,6 +184,7 @@ namespace Anseong.Skirmish
                 if (r is SkinnedMeshRenderer skin)
                 {
                     var mesh = skin.sharedMesh;
+                    if (skin.TryGetComponent<HitMeshSource>(out var source)) mesh = source.ForBody(mesh);
                     if (mesh == null) continue;
                     if (!mesh.isReadable) { unreadable++; continue; }
                     var bones = skin.bones;
