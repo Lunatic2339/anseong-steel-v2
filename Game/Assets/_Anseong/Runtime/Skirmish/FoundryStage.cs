@@ -100,7 +100,7 @@ namespace Anseong.Skirmish
             if(!string.IsNullOrEmpty(shotFolder) && lastShot!=duel.Serial && duel.Time>.7f)
             {
                 lastShot=duel.Serial;
-                StartCoroutine(ReviewFrame(System.IO.Path.Combine(shotFolder,$"{duel.Serial:D2}-{duel.Clip}.png")));
+                ReviewFrame(System.IO.Path.Combine(shotFolder,$"{duel.Serial:D2}-{duel.Clip}.png"));
             }
             if(duel.Finished && automatic && Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryQuit")>=0)
             {
@@ -109,13 +109,29 @@ namespace Anseong.Skirmish
             }
         }
 
-        IEnumerator ReviewFrame(string path)
+        void ReviewFrame(string path)
         {
-            yield return new WaitForEndOfFrame();
-            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
-            image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);
-            System.IO.File.WriteAllBytes(path,image.EncodeToPNG());
-            Destroy(image);
+            // A hidden standalone player can run without a readable back buffer.
+            var active=RenderTexture.active;
+            var previous=eye.targetTexture;
+            var rt=RenderTexture.GetTemporary(1100,688,24);
+            var image=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
+            try
+            {
+                eye.targetTexture=rt;
+                eye.Render();
+                RenderTexture.active=rt;
+                image.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+                System.IO.Directory.CreateDirectory(shotFolder);
+                System.IO.File.WriteAllBytes(path,image.EncodeToPNG());
+            }
+            finally
+            {
+                eye.targetTexture=previous;
+                RenderTexture.active=active;
+                RenderTexture.ReleaseTemporary(rt);
+                Destroy(image);
+            }
         }
 
         public void Step(float dt,Vector2 steer,bool guard,bool counter,bool wide)
