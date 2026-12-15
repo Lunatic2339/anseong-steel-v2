@@ -1,21 +1,35 @@
-param([Parameter(Mandatory = $true)][string]$OutputFolder)
+# -GameFolder adds the review launchers to an existing solo build. Both modes then use the same player.
+[CmdletBinding(DefaultParameterSetName = 'Standalone')]
+param(
+    [Parameter(Mandatory = $true, ParameterSetName = 'Standalone')][string]$OutputFolder,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Integrated')][string]$GameFolder
+)
 $ErrorActionPreference = 'Stop'
-$target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFolder)
-if (Test-Path -LiteralPath $target) { throw "Choose a new output folder: $target" }
 $ffmpeg = (Get-Command ffmpeg.exe -CommandType Application | Select-Object -First 1).Source
-$bash = 'C:/Program Files/Git/bin/bash.exe'
-$previousOut = $env:ANSEONG_REVIEW_OUT
-$previousWho = $env:UNITY_WHO
-Push-Location (Join-Path $PSScriptRoot '../Game')
-try {
-    $env:ANSEONG_REVIEW_OUT = $target.Replace('\','/')
-    $env:UNITY_WHO = 'VR-Review'
-    & $bash ../Tools/unity-turn.sh -batchmode -noaudio -projectPath . -quit -executeMethod Anseong.EditorTools.HangarPlayCheck.BuildIntroReview -logFile Logs/VR-IntroReview-build.log
-    if ($LASTEXITCODE -ne 0) { throw 'Unity build failed. See Game/Logs/VR-IntroReview-build.log' }
-} finally {
-    Pop-Location
-    $env:ANSEONG_REVIEW_OUT = $previousOut
-    $env:UNITY_WHO = $previousWho
+if ($PSCmdlet.ParameterSetName -eq 'Integrated') {
+    $target = (Resolve-Path -LiteralPath $GameFolder).Path
+    foreach ($file in @('solo.bat','Anseong.exe','Anseong_Data/Managed/Anseong.Runtime.dll')) {
+        if (!(Test-Path -LiteralPath "$target/$file" -PathType Leaf)) { throw "Missing $file in solo build" }
+    }
+    $assembly = [IO.File]::ReadAllBytes("$target/Anseong_Data/Managed/Anseong.Runtime.dll")
+    if (![Text.Encoding]::ASCII.GetString($assembly).Contains('IntroReviewClock')) { throw 'Build lacks intro review support' }
+} else {
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFolder)
+    if (Test-Path -LiteralPath $target) { throw "Choose a new output folder: $target" }
+    $bash = 'C:/Program Files/Git/bin/bash.exe'
+    $previousOut = $env:ANSEONG_REVIEW_OUT
+    $previousWho = $env:UNITY_WHO
+    Push-Location (Join-Path $PSScriptRoot '../Game')
+    try {
+        $env:ANSEONG_REVIEW_OUT = $target.Replace('\','/')
+        $env:UNITY_WHO = 'VR-Review'
+        & $bash ../Tools/unity-turn.sh -batchmode -noaudio -projectPath . -quit -executeMethod Anseong.EditorTools.HangarPlayCheck.BuildIntroReview -logFile Logs/VR-IntroReview-build.log
+        if ($LASTEXITCODE -ne 0) { throw 'Unity build failed. See Game/Logs/VR-IntroReview-build.log' }
+    } finally {
+        Pop-Location
+        $env:ANSEONG_REVIEW_OUT = $previousOut
+        $env:UNITY_WHO = $previousWho
+    }
 }
 
 $media = Join-Path $target 'Anseong_Data/StreamingAssets'
