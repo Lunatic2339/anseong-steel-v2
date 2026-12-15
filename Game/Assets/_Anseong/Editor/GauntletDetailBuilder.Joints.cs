@@ -35,6 +35,7 @@ namespace Anseong.EditorTools
                         throw new InvalidOperationException("No dominant joint " + skin.name);
                     joint = new BoneWeight { boneIndex0=bone.Key, weight0=1 };
                     FingerCap(mesh, new Vector3(x,y,z).normalized, part.StartsWith("Thumb"), part[part.Length-1]);
+                    if (part=="Thumb1") ThumbPivot();
                 }
 
                 // v066의 굽혀진 각 마디가 뻗는 방향. 폭과 판의 안착 높이는 원본 표면에서 구한다.
@@ -108,6 +109,34 @@ namespace Anseong.EditorTools
                 }
             }
 
+            // 축 둘레를 따라 바깥 테두리에서 안쪽 홈까지 한 단면을 돌린다.
+            void Turn(Vector3 axis, Vector3 origin, int count, params (float r,float z,Color32 color)[] profile)
+            {
+                var u = Vector3.Cross(Vector3.forward,axis);
+                var v = Vector3.forward;
+                var ring = Disc(0,0,1,count);
+                Vector3 At(int i, int k) => Mirror(origin + (u*ring[i].x + v*ring[i].y)*profile[k].r + axis*profile[k].z);
+                for (int i=0; i<count; i++)
+                {
+                    int j = (i+1)%count;
+                    for (int k=1; k<profile.Length; k++)
+                    {
+                        Vector3? last = profile[k].r == 0 ? (Vector3?)null : At(i,k);
+                        Face(At(i,k-1),At(j,k-1),At(j,k),profile[k].color,last);
+                    }
+                }
+            }
+
+            void ThumbPivot()
+            {
+                // 주먹을 뻗었을 때 조종석을 향하는 엄지 뿌리의 둥근 옆면.
+                var center = new Vector3(22.09f,48.01f,3.24f);
+                var axis = new Vector3(-.76f,.65f,0).normalized;
+                Turn(axis, center, 16, (.8f,-.6f,Seal), (.8f,-.03f,Inlay), (.69f,.08f,Edge),
+                    (.50f,.08f,Glove), (.44f,.02f,Steel), (0,.02f,Recess));
+                Turn(axis, center, 6, (.35f,.015f,Inlay), (.28f,.11f,Steel), (0,.11f,Glove));
+            }
+
             void ElbowBearing()
             {
                 fitting = true;
@@ -115,29 +144,14 @@ namespace Anseong.EditorTools
                 var axis = new Vector3(1,.4f,0).normalized;
                 var u = Vector3.Cross(Vector3.forward,axis);
                 var v = Vector3.forward;
-                // 축 둘레를 따라 바깥 테두리에서 안쪽 홈까지 한 단면을 돌린다.
-                void Turn(Vector3 origin, int count, params (float r,float z,Color32 color)[] profile)
-                {
-                    var ring = Disc(0,0,1,count);
-                    Vector3 At(int i, int k) => Mirror(origin + (u*ring[i].x + v*ring[i].y)*profile[k].r + axis*profile[k].z);
-                    for (int i=0; i<count; i++)
-                    {
-                        int j = (i+1)%count;
-                        for (int k=1; k<profile.Length; k++)
-                        {
-                            Vector3? last = profile[k].r == 0 ? (Vector3?)null : At(i,k);
-                            Face(At(i,k-1),At(j,k-1),At(j,k),profile[k].color,last);
-                        }
-                    }
-                }
-                Turn(center, 32, (1.94f,-.65f,Seal), (1.94f,.04f,Seal), (1.81f,.19f,Steel),
+                Turn(axis, center, 32, (1.94f,-.65f,Seal), (1.94f,.04f,Seal), (1.81f,.19f,Steel),
                     (1.69f,.19f,Inlay), (1.58f,.32f,Edge), (1.21f,.32f,Steel),
                     (1.13f,.23f,Inlay), (1.13f,.10f,Seal), (.92f,.10f,Recess),
                     (.87f,.22f,Steel), (.76f,.29f,Edge), (0,.29f,Inlay));
-                Turn(center, 6, (.66f,.28f,Seal), (.56f,.42f,Edge), (.30f,.42f,Glove),
+                Turn(axis, center, 6, (.66f,.28f,Seal), (.56f,.42f,Edge), (.30f,.42f,Glove),
                     (.25f,.36f,Steel), (0,.36f,Recess));
                 foreach (var p in Disc(0,0,1.4f,6))
-                    Turn(center+u*p.x+v*p.y, 8, (.119f,.316f,Seal), (.09f,.346f,Inlay), (0,.346f,Recess));
+                    Turn(axis, center+u*p.x+v*p.y, 8, (.119f,.316f,Seal), (.09f,.346f,Inlay), (0,.346f,Recess));
             }
         }
     }
