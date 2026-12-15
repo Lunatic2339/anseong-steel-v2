@@ -45,6 +45,10 @@ Material:
         m_Texture: {fileID: 2800000, guid: daba143f00d28a74892beb57cf9f01d6, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _GauntletMask:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _MainTex:
         m_Texture: {fileID: 2800000, guid: 08ce7db6e6ef24041ba8747b29ad4482, type: 3}
         m_Scale: {x: 1, y: 1}
@@ -80,6 +84,7 @@ Material:
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _UVSec: 0
+    - _UseGauntlet: 0
     - _ZWrite: 1
     m_Colors:
     - _Color: {r: 1.4, g: 1.4, b: 1.4, a: 1.4}

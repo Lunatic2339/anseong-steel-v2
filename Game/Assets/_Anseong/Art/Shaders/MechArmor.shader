@@ -10,6 +10,9 @@ Shader "Anseong/MechArmor"
         _BumpScale ("Normal scale", Range(0,2)) = 1
         _Metallic ("Metallic", Range(0,1)) = 0.1
         _Glossiness ("Smoothness", Range(0,1)) = 0.35
+        [HideInInspector] _MetallicGlossMap ("Legacy Standard map", 2D) = "black" {}
+        [Toggle(_GAUNTLET_FINISH)] _UseGauntlet ("Use gauntlet finish", Float) = 0
+        [NoScaleOffset] _GauntletMask ("Forearm and glove finish", 2D) = "black" {}
         _EmissionMap ("Emission", 2D) = "black" {}
         [HDR] _EmissionColor ("Emission color", Color) = (0,0,0,1)
         _SkyFill ("Cool skylight", Range(0,1)) = 0.32
@@ -24,9 +27,13 @@ Shader "Anseong/MechArmor"
         #pragma target 3.0
         #pragma shader_feature_local _NORMALMAP
         #pragma shader_feature_local _EMISSION
+        #pragma shader_feature_local _GAUNTLET_FINISH
         #include "UnityStandardUtils.cginc"
 
         sampler2D _MainTex, _BumpMap, _EmissionMap;
+        #if defined(_GAUNTLET_FINISH)
+            sampler2D _GauntletMask;
+        #endif
         half4 _Color, _EmissionColor;
         half _BumpScale, _Metallic, _Glossiness, _SkyFill, _EdgeFill;
         struct Input { float2 uv_MainTex; float3 worldPos; float3 worldNormal; INTERNAL_DATA };
@@ -34,9 +41,18 @@ Shader "Anseong/MechArmor"
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
             half3 paint = tex2D(_MainTex, IN.uv_MainTex).rgb * _Color.rgb;
-            o.Albedo = paint;
             o.Metallic = _Metallic;
             o.Smoothness = _Glossiness;
+            #if defined(_GAUNTLET_FINISH)
+                // 같은 도색을 쓰는 장갑판 안에서도 손과 전완의 마감만 바꾼다.
+                half mask = tex2D(_GauntletMask, IN.uv_MainTex).r;
+                half glove = smoothstep(0.50h, 1.0h, mask);
+                half panel = smoothstep(0.025h, 0.32h, max(max(paint.r, paint.g), paint.b));
+                paint *= lerp(half3(1,1,1), half3(0.67h,0.735h,0.81h), glove);
+                o.Metallic = lerp(_Metallic, 0.27h + 0.16h * panel, mask);
+                o.Smoothness = lerp(_Glossiness, 0.42h + 0.135h * panel, mask);
+            #endif
+            o.Albedo = paint;
             #if defined(_NORMALMAP)
                 o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_MainTex), _BumpScale);
             #else
