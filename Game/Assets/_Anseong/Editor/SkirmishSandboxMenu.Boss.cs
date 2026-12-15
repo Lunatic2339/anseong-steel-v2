@@ -834,8 +834,7 @@ namespace Anseong.EditorTools
 
         /// <summary>
         /// 전시용 실행 파일: 맵 위 보스전(준비 장면부터 결과까지)을 Builds/Anseong/Anseong.exe 로 만든다.
-        /// 같은 실행 파일을 PC 두 대에 두고 바로가기만 다르게 쓴다: -mode host(P1 로봇), -mode client(P2 헬기, 같은 공유기면 호스트를 알아서 찾는다), -mode solo(혼자).
-        /// 인자 없이 켜면 운영자 시작 화면에서 고른다. 켜면 헤드셋 안은 제목 화면이고 운영자가 Enter로 시작한다.
+        /// 실행하면 바로 1인 타이틀에서 기다린다. VR은 시작을 가리키고 트리거, PC는 Enter로 시작한다.
         /// -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.BuildExhibitionPlayer [-devBuild]
         /// </summary>
         public static void BuildExhibitionPlayer()
@@ -858,8 +857,6 @@ namespace Anseong.EditorTools
                 if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                     throw new System.Exception("build failed: " + report.summary.result);
                 // 더블클릭으로 켜는 바로가기. 이름은 어느 PC에서나 깨지지 않게 영문으로 둔다.
-                File.WriteAllText(folder + "/P1-host.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode host\r\n");
-                File.WriteAllText(folder + "/P2-client.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode client\r\n");
                 File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
                 Debug.Log($"{LogPrefix} EXHIBITION_BUILD_OK {(dev ? "dev" : "release")} {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalTime.TotalSeconds:0} s");
                 EditorApplication.Exit(0);

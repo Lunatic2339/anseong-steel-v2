@@ -22,31 +22,23 @@ namespace Anseong.Net
     }
 
     /// <summary>
-    /// 네트워크 세션을 연다(M2-01 → M3-01). 1인 양팔 / 호스트 / 클라이언트를 운영자 시작 화면(<c>OperatorStartScreen</c>)이나
-    /// 실행 인자(-mode solo|host|client -ip 192.168.0.10)로 고른다. 에디터는 기본으로 시작 화면 없이 Inspector Mode로 바로 시작한다.
-    /// 호스트는 7777에서 기다리고 조종사 2명(호스트 포함)까지만 승인한다(<see cref="SessionRules"/>). 마지막 모드·IP는 이 PC에 기억한다.
-    /// 모드에 맞게 이 PC가 맡는 손(PilotHandInput)을 바꾸고 보정을 다시 시작한다.
-    /// 시작에 실패하면 이유를 <see cref="Problem"/>에 두고 안내판·시작 화면이 띄운다.
+    /// 1인 보스전은 이 PC 안에서만 세션을 연다. 로컬 세션이 열리면 게임 타이틀이 입력을 기다린다.
+    /// 예전 협동 시험 장면에서는 명령행으로 두 PC를 연결할 수 있다.
     /// </summary>
     public class SessionBootstrap : MonoBehaviour
     {
-        const string PrefMode = "anseong.session.mode";
         const string PrefAddress = "anseong.session.address";
 
-        [SerializeField, Tooltip("에디터에서 시작 화면을 건너뛸 때 쓰는 실행 방식. 빌드는 시작 화면(또는 -mode 실행 인자)으로 고른다.")]
         SessionMode mode = SessionMode.SoloBothArms;
 
         [SerializeField, Tooltip("네트워크 관리자. 비어 있으면 같은 오브젝트에서 찾는다.")]
         NetworkManager network;
 
-        [SerializeField, Tooltip("클라이언트가 접속할 호스트(PC-A) IP. 시작 화면에서 바꾸면 이 PC에 기억한다.")]
+        [SerializeField, Tooltip("협동 시험 장면에서 접속할 호스트 IP.")]
         string address = "127.0.0.1";
 
         [SerializeField, Tooltip("포트(CLAUDE.md 고정 7777).")]
         ushort port = 7777;
-
-        [SerializeField, Tooltip("선우 11/05: 기본은 에디터에서도 Play하면 시작 화면(큰 버튼 3개)에서 고른다. 켜면 시작 화면 없이 위 Mode로 바로 시작(혼자 개발할 때).")]
-        bool editorSkipStartScreen;
 
         [SerializeField, Tooltip("같은 공유기 안 호스트를 자동으로 찾는다(마인크래프트 LAN처럼). 호스트는 1초마다 알리고, 클라이언트는 듣고 IP를 채운다. 공유기가 다르면 못 찾는다.")]
         bool lanDiscovery = true;
@@ -54,7 +46,7 @@ namespace Anseong.Net
         [SerializeField, Tooltip("자동 찾기용 UDP 포트(게임 포트 7777과 다름).")]
         ushort discoveryPort = 47777;
 
-        [SerializeField, Range(1, 30), Tooltip("클라이언트가 호스트를 찾는 시간(초). 넘으면 실패로 보고 시작 화면으로 돌아간다.")]
+        [SerializeField, Range(1, 30), Tooltip("협동 시험 장면에서 호스트를 찾는 시간(초).")]
         int connectSeconds = 5;
 
         [SerializeField, Tooltip("이 PC 조종사 손 입력. 모드에 맞게 맡은 팔을 바꾼다. 비어 있으면 한 번 찾는다.")]
@@ -73,21 +65,15 @@ namespace Anseong.Net
         bool discoveryWarned;
         bool subscribed;
         bool clientConnected;
-        bool ending;
 
         /// <summary>지금(또는 마지막으로 시작한) 실행 방식.</summary>
         public SessionMode Mode => mode;
-        // 1인 전시 씬이 Awake에서 지정한다. 명시한 -mode와 다른 씬의 운영 메뉴는 그대로 둔다.
-        internal bool SoloByDefault { get; set; }
-        /// <summary>이 PC에서 마지막으로 고른 방식(시작 화면이 미리 골라 둔다).</summary>
-        public SessionMode LastMode { get; private set; }
+        internal bool SoloOnly { get; set; }
         public string Address => address;
         public ushort Port => port;
-        /// <summary>시작하지 못한 이유·끊긴 이유(비면 문제 없음). 안내판·시작 화면이 읽는다.</summary>
+        /// <summary>시작하지 못한 이유·끊긴 이유(비면 문제 없음).</summary>
         public string Problem { get; private set; } = string.Empty;
         public bool Running => network != null && network.IsListening;
-        /// <summary>운영자가 모드를 고르기를 기다리는 중(시작 화면을 띄운다).</summary>
-        public bool WaitingForOperator { get; private set; }
         /// <summary>클라이언트가 호스트를 찾는 중.</summary>
         public bool Connecting => Running && mode == SessionMode.Client && !clientConnected;
         /// <summary>접속한 조종사 수(이 PC 포함). 클라이언트는 접속되면 2.</summary>
@@ -109,36 +95,25 @@ namespace Anseong.Net
         public bool Searching { get; private set; }
 
         public event Action<string> ProblemChanged;
-        /// <summary>시작·끝·접속·끊김. 시작 화면·상태 줄이 다시 그린다.</summary>
+        /// <summary>세션의 상태가 바뀔 때 안내판을 갱신한다.</summary>
         public event Action StateChanged;
-
-        void Awake()
-        {
-            LastMode = (SessionMode)Mathf.Clamp(PlayerPrefs.GetInt(PrefMode, (int)mode), 0, 2);
-            address = PlayerPrefs.GetString(PrefAddress, address);
-        }
 
         void Start()
         {
             var args = Environment.GetCommandLineArgs();
-            var argIp = SessionRules.ArgValue(args, "-ip");
             // -port 7801: 한 PC에서 자동 플레이를 여러 개 같이 돌릴 때 서로 다른 포트를 준다(같은 포트면 뒤에 켠 쪽이 시작하지 못한다).
             if (ushort.TryParse(SessionRules.ArgValue(args, "-port"), out ushort argPort) && argPort > 0) port = argPort;
-            if (SessionRules.TryModeFromArgs(args, out var argMode))
+            var launch = SessionRules.LaunchMode(args, SoloOnly);
+            if (launch == SessionMode.SoloBothArms)
             {
-                // 바로가기에 IP 없이 -mode client만 있으면 같은 공유기에서 호스트를 찾아 들어간다.
-                if (argMode == SessionMode.Client && argIp == null && lanDiscovery) { StartCoroutine(FindHostThenBegin()); return; }
-                if (!Begin(argMode, argIp ?? address)) SetWaiting(true);
+                lanDiscovery = false;
+                Begin(launch, "127.0.0.1");
                 return;
             }
-            if (argIp != null) address = argIp;
-            if (SoloByDefault)
-            {
-                if (!Begin(SessionMode.SoloBothArms, address)) SetWaiting(true);
-                return;
-            }
-            if (Application.isEditor && editorSkipStartScreen && Begin(mode, address)) return;
-            SetWaiting(true);
+            address = PlayerPrefs.GetString(PrefAddress, address);
+            var argIp = SessionRules.ArgValue(args, "-ip");
+            if (launch == SessionMode.Client && argIp == null && lanDiscovery) StartCoroutine(FindHostThenBegin());
+            else Begin(launch, argIp ?? address);
         }
 
         void Update()
@@ -163,7 +138,7 @@ namespace Anseong.Net
             while (!HostFoundRecently && Time.unscaledTime < until) yield return null;
             Searching = false;
             if (!HostFoundRecently) Debug.Log($"[Session] 자동으로 못 찾음 → 저장된 IP {address}로 시도", this);
-            if (!Begin(SessionMode.Client, HostFoundRecently ? FoundHost : address)) SetWaiting(true);
+            Begin(SessionMode.Client, HostFoundRecently ? FoundHost : address);
         }
 
         // ── 같은 공유기 자동 찾기(UDP 방송) ──
@@ -228,8 +203,7 @@ namespace Anseong.Net
             beaconListener = null;
         }
 
-        /// <summary>운영자가 고른 방식으로 세션 시작. 이미 돌고 있으면 거절(먼저 End). 클라이언트는 IP가 맞아야 한다.</summary>
-        public bool Begin(SessionMode chosen, string hostAddress)
+        bool Begin(SessionMode chosen, string hostAddress)
         {
             if (network == null) network = GetComponent<NetworkManager>();
             if (network == null) network = NetworkManager.Singleton;
@@ -242,16 +216,17 @@ namespace Anseong.Net
             if (chosen == SessionMode.Client)
             {
                 if (!SessionRules.TryParseAddress(hostAddress, out target))
-                    return Fail($"호스트 IP를 다시 확인하세요: '{hostAddress}'. 예: 192.168.0.10 (PC-A 시작 화면에 나옴)");
+                    return Fail($"호스트 IP를 다시 확인하세요: '{hostAddress}'. 예: 192.168.0.10");
             }
             if (network.IsListening || network.ShutdownInProgress)
                 return Fail("이전 세션이 아직 끝나는 중입니다. 잠시 뒤 다시 시작하세요.");
 
-            ending = false;
             mode = chosen;
-            LastMode = chosen;
-            if (chosen == SessionMode.Client) address = target;
-            Remember();
+            if (chosen == SessionMode.Client)
+            {
+                address = target;
+                PlayerPrefs.SetString(PrefAddress, address);
+            }
             ApplyRoles();
             Subscribe();
             remotePilots.Clear();
@@ -295,18 +270,8 @@ namespace Anseong.Net
                     break;
             }
             SetProblem(string.Empty);
-            SetWaiting(false);
+            StateChanged?.Invoke();
             return true;
-        }
-
-        /// <summary>세션을 끝내고 시작 화면으로 돌아간다(운영자 "다시 고르기").</summary>
-        public void End()
-        {
-            ending = true;
-            if (network != null && network.IsListening) network.Shutdown();
-            remotePilots.Clear();
-            clientConnected = false;
-            SetWaiting(true);
         }
 
         void ApplyRoles()
@@ -374,7 +339,6 @@ namespace Anseong.Net
 
         void OnClientDisconnected(ulong clientId)
         {
-            if (ending) return;
             if (network.IsServer)
             {
                 if (remotePilots.Remove(clientId))
@@ -382,7 +346,7 @@ namespace Anseong.Net
                 StateChanged?.Invoke();
                 return;
             }
-            // 클라이언트: 접속 실패·거절·호스트 꺼짐. NGO가 스스로 끝내므로 시작 화면으로 돌아간다.
+            // 협동 시험 도중 접속이 끊긴 이유를 남긴다.
             var reason = network.DisconnectReason;
             var wasConnected = clientConnected;
             clientConnected = false;
@@ -390,7 +354,6 @@ namespace Anseong.Net
                 reason = wasConnected ? "호스트(PC-A)와 연결이 끊겼습니다." : $"호스트({address}:{port})를 찾지 못했습니다. PC-A가 '호스트'로 시작했는지, IP·방화벽을 확인하세요.";
             Fail(reason);
             if (network.IsListening) network.Shutdown();
-            SetWaiting(true);
         }
 
         void OnTransportFailure() => Fail("네트워크 전송이 끊겼습니다(포트 충돌 등). 다시 시작하세요.");
@@ -413,14 +376,7 @@ namespace Anseong.Net
             subscribed = false;
         }
 
-        void Remember()
-        {
-            PlayerPrefs.SetInt(PrefMode, (int)mode);
-            PlayerPrefs.SetString(PrefAddress, address);
-            PlayerPrefs.Save();
-        }
-
-        /// <summary>이 PC의 IPv4 주소(호스트 시작 화면에 띄워 PC-B 운영자가 받아 적는다).</summary>
+        /// <summary>이 PC의 IPv4 주소.</summary>
         public static List<string> LocalAddresses()
         {
             var list = new List<string>();
@@ -446,12 +402,6 @@ namespace Anseong.Net
             Debug.LogError("[Session] " + reason, this);
             StateChanged?.Invoke();
             return false;
-        }
-
-        void SetWaiting(bool value)
-        {
-            WaitingForOperator = value;
-            StateChanged?.Invoke();
         }
 
         void SetProblem(string value)

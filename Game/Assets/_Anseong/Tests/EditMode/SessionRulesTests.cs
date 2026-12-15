@@ -8,6 +8,24 @@ namespace Anseong.Tests
     {
         const ulong Server = 0;
 
+        [TestCase("host")]
+        [TestCase("client")]
+        [TestCase("solo")]
+        [TestCase("invalid")]
+        public void SinglePlayer_IgnoresLegacyShortcuts(string mode)
+        {
+            var args = new[] { "Anseong.exe", "-mode", mode, "-ip", "192.168.0.10" };
+            Assert.AreEqual(SessionMode.SoloBothArms, SessionRules.LaunchMode(args, true));
+        }
+
+        [Test]
+        public void DirectLaunch_AlwaysOpensLocalSession()
+        {
+            var args = new[] { "Anseong.exe" };
+            Assert.AreEqual(SessionMode.SoloBothArms, SessionRules.LaunchMode(args, true));
+            Assert.AreEqual(SessionMode.SoloBothArms, SessionRules.LaunchMode(args, false));
+        }
+
         [Test]
         public void Host_ApprovesOneRemotePilot_RejectsThird()
         {

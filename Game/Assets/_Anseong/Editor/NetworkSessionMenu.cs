@@ -1,7 +1,6 @@
 using System.Linq;
 using Anseong.Combat;
 using Anseong.Net;
-using Anseong.UI;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEditor;
@@ -50,8 +49,6 @@ namespace Anseong.EditorTools
             network.NetworkConfig.EnableSceneManagement = false;
             EditorUtility.SetDirty(network);
             if (host.GetComponent<SessionBootstrap>() == null) Undo.AddComponent<SessionBootstrap>(host);
-            // M3-01: PC 모니터용 운영자 시작 화면(1인 양팔 / 호스트 / 클라이언트 + IP).
-            if (host.GetComponent<OperatorStartScreen>() == null) Undo.AddComponent<OperatorStartScreen>(host);
 
             var server = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<CombatServer>(true)).FirstOrDefault();
             if (server == null)

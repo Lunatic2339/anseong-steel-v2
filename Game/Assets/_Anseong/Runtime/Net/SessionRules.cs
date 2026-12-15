@@ -24,6 +24,11 @@ namespace Anseong.Net
     /// </summary>
     public static class SessionRules
     {
+        // 1인 장면은 예전 바로가기의 -mode host/client, -ip를 무시한다.
+        // 별도 협동 시험 장면만 명시적인 실행 인자를 받는다.
+        public static SessionMode LaunchMode(string[] args, bool soloOnly)
+            => !soloOnly && TryModeFromArgs(args, out var requested) ? requested : SessionMode.SoloBothArms;
+
         /// <summary>호스트 포함 최대 조종사 수.</summary>
         public const int MaxPilots = 2;
         /// <summary>접속 요청에 실어 보내는 약속 번호. 네트워크로 주고받는 형식이 바뀌면 올린다(다른 빌드끼리 붙지 않게).</summary>

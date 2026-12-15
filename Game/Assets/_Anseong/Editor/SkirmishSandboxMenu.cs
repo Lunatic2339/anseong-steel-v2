@@ -38,7 +38,7 @@ namespace Anseong.EditorTools
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             Build(out _, out _);
-            Debug.Log($"{LogPrefix} Z2 교전 씬 생성 완료. {ScenePath}로 저장한 뒤 Play, 시작 화면에서 1(혼자) / 2(호스트 = 메카) / 3(클라이언트 = 공중포대)을 고르세요.");
+            Debug.Log($"{LogPrefix} Z2 교전 씬 생성 완료. {ScenePath}로 저장한 뒤 Play하면 1인으로 열립니다.");
         }
 
         static Material Mat(string name, string shaderName, Color color)
@@ -857,14 +857,13 @@ namespace Anseong.EditorTools
             tuningFields.ApplyModifiedPropertiesWithoutUndo();
             input.BindMenu(tuning);
 
-            // 접속: 기존 세션·운영자 시작 화면을 그대로 쓴다(1 = 혼자, 2 = 호스트·메카, 3 = 클라이언트·공중포대).
+            // 전투 서버가 쓰는 로컬 세션. 시작 입력은 게임 타이틀이 받는다.
             var sessionObject = new GameObject("Network Session");
             var network = sessionObject.AddComponent<NetworkManager>();
             var transport = sessionObject.AddComponent<UnityTransport>();
             network.NetworkConfig ??= new NetworkConfig();
             network.NetworkConfig.NetworkTransport = transport;
             sessionObject.AddComponent<SessionBootstrap>();
-            sessionObject.AddComponent<OperatorStartScreen>();
 
             var serverObject = new GameObject("Skirmish Server");
             serverObject.AddComponent<NetworkObject>();
@@ -1019,7 +1018,7 @@ namespace Anseong.EditorTools
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             Build(SkirmishSettings.Scene1(), out _, out _);
-            Debug.Log($"{LogPrefix} 장면 1(첫 상대) 씬 생성 완료. {DuelScenePath}로 저장한 뒤 Play, 시작 화면에서 1(혼자) / 2(호스트 = 메카) / 3(클라이언트 = 공중포대)을 고르세요.");
+            Debug.Log($"{LogPrefix} 장면 1(첫 상대) 씬 생성 완료. {DuelScenePath}로 저장한 뒤 Play하면 1인으로 열립니다.");
         }
 
         /// <summary>

@@ -11,7 +11,7 @@ namespace Anseong.Skirmish
     /// <summary>
     /// Z2 교전을 두 PC에 맞춰 돌린다. 규칙(<see cref="SkirmishSession"/>)은 서버(호스트)에서만 돌고, 상태는 1초에 30번 모든 PC에 보낸다.
     /// 호스트 = 메카(P1), 접속한 PC = 공중포대(P2). 사수 입력은 접속한 PC가 서버에 보낸다(비신뢰, 늦게 온 것은 덮어씀).
-    /// 접속·시작 화면은 기존 <see cref="SessionBootstrap"/>을 그대로 쓴다: 1인 = 혼자(빈 자리는 자동 조작), 호스트 = 메카, 클라이언트 = 공중포대.
+    /// 1인 장면은 예전 접속 인자가 있어도 로컬에서만 연다. 세션을 여는 것과 타이틀에서 게임을 시작하는 것은 별개다.
     /// 전시(1인 게임)의 흐름: 대기 화면 → 시작을 가리키고 트리거(PC는 Enter) → 팔 보정 → 영상 → 전투 → 결과 화면 → 대기 화면.
     /// 운영자 키(모니터 앞 키보드): Enter 시작(결과 화면에서는 대기 화면으로), N 지금 장면 넘기기, R 처음(대기 화면)으로, P 잠시 멈춤,
     /// C 착용자 정면 다시 맞추기, V 팔 보정 건너뛰기, F1 모니터의 안내 줄 켜고 끄기.
@@ -34,7 +34,7 @@ namespace Anseong.Skirmish
         float endedFor;
         bool waitForOperator;
         // 운영: 멈춤(운영자의 P, 헤드셋을 벗음), 판이 끝난 뒤의 안내, 모니터의 안내 줄.
-        bool pausedByKey, pausedByHeadset, headsetIgnored, showOperatorLine = true;
+        bool pausedByKey, pausedByHeadset, headsetIgnored, showOperatorLine;
         float headsetOffFor, afterGameFor = -1f;
         Font operatorFont;
         GUIStyle operatorStyle;
@@ -94,11 +94,14 @@ namespace Anseong.Skirmish
             // 두 번째 창이 뒤에 있어도 멈추지 않게(한 PC에서 두 개를 띄워 확인할 때).
             Application.runInBackground = true;
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
+            if (settings.singlePlayer)
+            {
+                var network = FindAnyObjectByType<SessionBootstrap>();
+                if (network) network.SoloOnly = true;
+            }
             // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
             if (settings.Exhibition)
             {
-                var network = FindAnyObjectByType<SessionBootstrap>();
-                if (network) network.SoloByDefault = true;
                 title = TitleHangar.Create(transform);
                 if (local) local.Dock = PilotDock.Create(transform);
             }
@@ -239,7 +242,7 @@ namespace Anseong.Skirmish
                     afterGameFor = -1f;
                 }
                 else if (enter && finished) BackToTitle();
-                // 운영 메뉴나 앱을 연 Enter가 같은 프레임에 전시판까지 시작하지 않게 한다.
+                // 앱을 연 Enter가 같은 프레임에 전시판까지 시작하지 않게 한다.
                 else if (enter && st.phase == SkirmishPhase.Waiting &&
                          (!settings.Exhibition || (afterGameFor < 0f && local.MonitorStartAllowed && (!title || title.Presented))))
                     forcedStart = true;
