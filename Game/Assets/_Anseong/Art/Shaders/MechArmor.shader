@@ -15,6 +15,7 @@ Shader "Anseong/MechArmor"
         [NoScaleOffset] _GauntletMask ("Forearm and glove finish", 2D) = "black" {}
         [NoScaleOffset] _DetailAlbedoMap ("Plate wear (linear)", 2D) = "gray" {}
         [NoScaleOffset] _PanelDetail ("Rolled steel (normal XY, wear, gloss)", 2D) = "gray" {}
+        [NoScaleOffset] _ArmorPrint ("Face and breastplate (linear)", 2D) = "black" {}
         _PanelStrength ("Plate surface", Range(0,1.5)) = 0
         _EmissionMap ("Emission", 2D) = "black" {}
         [HDR] _EmissionColor ("Emission color", Color) = (0,0,0,1)
@@ -35,7 +36,7 @@ Shader "Anseong/MechArmor"
 
         sampler2D _MainTex, _BumpMap, _EmissionMap;
         #if defined(_GAUNTLET_FINISH)
-            sampler2D _GauntletMask, _DetailAlbedoMap, _PanelDetail;
+            sampler2D _GauntletMask, _DetailAlbedoMap, _PanelDetail, _ArmorPrint;
             float4 _MainTex_TexelSize;
             half _PanelStrength;
         #endif
@@ -48,6 +49,7 @@ Shader "Anseong/MechArmor"
             float3 worldNormal;
             #if defined(_GAUNTLET_FINISH)
                 fixed4 color : COLOR;
+                float2 uv2_ArmorPrint;
             #endif
             INTERNAL_DATA
         };
@@ -66,7 +68,7 @@ Shader "Anseong/MechArmor"
                 paint *= lerp(half3(1,1,1), half3(0.67h,0.735h,0.81h), glove);
                 o.Metallic = lerp(_Metallic, 0.27h + 0.16h * panel, mask);
                 o.Smoothness = lerp(_Glossiness, 0.42h + 0.135h * panel, mask);
-                // 추가 판금에만 정점색을 쓴다. 원본의 무색 정점과 다른 부위는 그대로 둔다.
+                // 알파 0은 얼굴과 흉갑 도색, 중간값은 손과 팔의 추가 판금, 1은 원본이다.
                 half finish = IN.color.a;
                 bool trim = finish > 0.1h && finish < 0.95h;
                 if (trim)
@@ -89,6 +91,20 @@ Shader "Anseong/MechArmor"
                 half3 coarse = tex2Dlod(_MainTex,float4(IN.uv_MainTex,0,1.25)).rgb;
                 half3 contrast = clamp((baseColor-coarse) / (baseColor+coarse+0.04h),-0.35h,0.35h);
                 if (!trim) paint *= 1.0h + contrast * (closeUp * _PanelStrength * 0.72h);
+
+                // 얼굴과 흉갑에만 별도 UV를 쓴다. 빨강은 측면과 뒷면으로 갈수록 낮아지는 도색 비율이다.
+                half2 lens = 0;
+                UNITY_BRANCH if (finish < 0.02h && IN.color.r > 0)
+                {
+                    half4 ink = tex2D(_ArmorPrint,IN.uv2_ArmorPrint);
+                    half opacity = ink.a * IN.color.r;
+                    half shade = 0.69h + 0.5h * sqrt(saturate(paint.g));
+                    half3 coat = lerp(half3(.94h,.97h,1), half3(.76h,.87h,1), ink.g);
+                    paint = lerp(paint, coat * (ink.r*ink.r*shade), opacity);
+                    o.Metallic = lerp(o.Metallic, 0.10h + ink.g*.55h, opacity);
+                    o.Smoothness = lerp(o.Smoothness, 0.32h + ink.g*.21h, opacity);
+                    lens = half2(ink.b, opacity);
+                }
 
                 // 원본과 덧판은 UV 밀도가 다르다. 뼈가 움직여도 같은 금속 결이 따라가도록 각 UV를 쓴다.
                 float2 scale = trim ? float2(3.7,1.85) : float2(64,64);
@@ -113,6 +129,7 @@ Shader "Anseong/MechArmor"
             #if defined(_EMISSION)
                 half3 glow = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb;
                 #if defined(_GAUNTLET_FINISH)
+                    glow = lerp(glow, half3(.025h,.90h,.92h)*lens.x, lens.y);
                     if (trim) glow = finish > 0.75h ? half3(0.04h,0.42h,0.42h) : 0;
                 #endif
                 o.Emission += glow;
