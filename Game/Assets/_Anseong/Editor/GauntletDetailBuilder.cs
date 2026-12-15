@@ -84,7 +84,8 @@ namespace Anseong.EditorTools
             const int W = 1024, H = 512;
             const float Density = 1.68f;
             readonly float[] tone = new float[W*H];
-            public static Vector4 Texcoord(Vector3 v) =>
+            public static Vector4 Texcoord(Vector3 v, bool ridge) => ridge ?
+                new Vector4((225 + (61.05f-v.y)*Shell.Units-133)*Density/W, (82 + (v.x-25.78f)*Shell.Units-39)*Density/H, 0, 0) :
                 new Vector4((407.5f + (55-v.y)*Shell.Units - 133) * Density/W, (229.2f - (v.z+1)*Shell.Units - 39) * Density/H, 0, 0);
 
             static float Noise(float x, float y) => Mathf.PerlinNoise(x+37.12f, y+54.21f);
@@ -187,6 +188,7 @@ namespace Anseong.EditorTools
             readonly Patina wear;
             readonly bool left;
             readonly Mesh source;
+            bool ridge;
             readonly List<Vector3> points, normals;
             readonly List<Vector4> tangents, uv = new List<Vector4>();
             readonly List<int> indices;
@@ -244,8 +246,11 @@ namespace Anseong.EditorTools
                 return mesh;
             }
 
-            Vector3 Vertex(Vector2 p, float depth) =>
-                new Vector3(left ? -depth : depth, 55 - (p.x - 407.5f) / Units, -1 - (p.y - 229.2f) / Units);
+            Vector3 Vertex(Vector2 p, float depth)
+            {
+                if (ridge) return new Vector3(25.78f + (p.y-82)/Units, 61.05f - (p.x-225)/Units, depth);
+                return new Vector3(left ? -depth : depth, 55 - (p.x - 407.5f) / Units, -1 - (p.y - 229.2f) / Units);
+            }
 
             void Face(Vector3 a, Vector3 b, Vector3 c, Color32 color, Vector3? d = null)
             {
@@ -255,7 +260,7 @@ namespace Anseong.EditorTools
                 var tangent = new Vector4(dir.x, dir.y, dir.z, left ? -1 : 1);
                 void Add(Vector3 v)
                 {
-                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(Patina.Texcoord(v));
+                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(Patina.Texcoord(v, ridge));
                     colors.Add(color); weights.Add(joint);
                 }
                 int i = points.Count;
@@ -353,6 +358,17 @@ namespace Anseong.EditorTools
                 }
                 Bolt(Rear, 201,320,4.5f);
                 Bolt(Rear, 242,233,4.5f);
+                if (left) return;
+
+                // 주먹을 뻗으면 조종사에게 보이는 엄지 쪽 능선. 왼쪽은 방패 결합부라 비워 둔다.
+                ridge = true;
+                float Rail(Vector2 p) => 2.58f + (.33f*(p.x-225) - .18f*(p.y-82))/Units;
+                ShellPlate(Rail, Shape(173,69, 181,61, 255,61, 273,74, 270,95, 263,102, 196,102, 173,82), Steel);
+                Plate(Rail, Shape(192,73, 247,73, 251,78, 251,88, 202,88, 192,82), .96f, 1.45f, 1.5f, Seal, Inlay, Recess);
+                Plate(Rail, Shape(202,78, 235,78, 239,83, 206,83), 1.53f, 1.1f, .68f, Strip, Inlay, Seal);
+                Bolt(Rail, 260,85,4.5f);
+                Bolt(Rail, 184,73,3.7f);
+                ridge = false;
             }
 
             void Knuckles()
