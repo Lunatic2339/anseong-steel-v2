@@ -457,6 +457,7 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GruntBlocked:
                     case SkirmishEventKind.ShellBlocked: st.statBlocks++; break;
                     case SkirmishEventKind.ShellIntercepted: st.statDrones++; break;
+                    case SkirmishEventKind.FinaleBlow when Settings.Exhibition:
                     case SkirmishEventKind.PunchHit: st.statHits++; break;
                 }
         }
@@ -861,8 +862,8 @@ namespace Anseong.Skirmish
         /// <summary>
         /// 보스전 마무리: 체력이 끝 선까지 내려가거나 맞붙은 지 finaleAfterSeconds가 지나면 시작한다.
         /// 시간이 느려지고, 보스는 공격하지 않으며, 화면이 알려 주는 일을 해내야 넘어간다. 여기서는 지지 않는다.
-        /// 1인 게임(2026-12-05): 세 단계 모두 P1의 일이다. 막아서 마지막 대검을 받아 냄 → 드러난 가슴을 주먹으로 세 번 쳐서 터뜨림
-        /// → 오른 주먹으로 마무리(시연에서는 왼팔을 내려도 된다) → 쓰러짐. 멀리서 시작됐으면 먼저 걸어서 다가가야 한다.
+        /// 1인 시연: 마지막 대검을 막은 뒤 오른 주먹 세 번. 두 번째에 충전되고 세 번째 타격으로 남은 체력이 다 닳는다.
+        /// 일반 1인 모드에서는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
         /// 2인: P1이 막아 받아 냄 → P2가 가슴의 표시를 쏴서 터뜨림 → P1의 주먹과 P2의 지시기 버튼이 같은 때에 → 쓰러짐.
         /// 마무리 중이면 true(이 틱에 보스의 보통 규칙을 돌리지 않는다).
         /// </summary>
@@ -924,10 +925,17 @@ namespace Anseong.Skirmish
                 {
                     if (one)
                     {
-                        // 1인 게임: 드러난 가슴을 주먹으로 친다. 한 대마다 한 칸씩 찬다.
                         if (punched && near)
                         {
-                            st.finaleProgress = Mathf.Clamp01(st.finaleProgress + 1f / Mathf.Max(1, s.finaleOpenPunches) + 1e-4f);
+                            int hits = s.FinaleOpenHits;
+                            int done = Mathf.RoundToInt(st.finaleProgress * hits) + 1;
+                            st.finaleProgress = Mathf.Clamp01((float)done / hits);
+                            // 시연은 마지막 한 방까지 남은 HP를 균등하게 나눈다. 보스의 쓰러짐은 Blow가 끝난 뒤에만 처리한다.
+                            if (s.Exhibition)
+                            {
+                                int remaining = hits + 1 - done;
+                                grunt.ForceHp(grunt.Hp * remaining / (remaining + 1));
+                            }
                             Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, FinaleChest);
                         }
                     }
@@ -942,15 +950,22 @@ namespace Anseong.Skirmish
                     break;
                 }
                 case FinaleStep.Together:
-                    // 주먹을 낸 뒤 잠깐은 다른 한쪽을 기다려 준다. 2인: P2는 지시기 버튼을 누르고 있는 동안이 자기 몫이다.
-                    // 시연은 이미 받아낸 상태를 유지해 오른 주먹만 내면 된다.
-                    if (punched && near) finaleWind = s.finaleWindSeconds;
-                    finaleWind -= real;
-                    st.finaleMech = finaleWind > 0f;
-                    if (s.Exhibition) st.finaleProgress = Mathf.Clamp01(st.finaleProgress + real / 0.8f);
-                    st.finaleGunner = one ? (s.Exhibition || st.guarding) && near : gunner.lockHeld;
+                    if (s.Exhibition)
+                    {
+                        // 이미 충전된 주먹이다. 방어 유지나 충전 대기 없이 다음 주먹으로 끝낸다.
+                        st.finaleMech = punched && near;
+                        st.finaleGunner = near;
+                    }
+                    else
+                    {
+                        if (punched && near) finaleWind = s.finaleWindSeconds;
+                        finaleWind -= real;
+                        st.finaleMech = finaleWind > 0f;
+                        st.finaleGunner = one ? st.guarding && near : gunner.lockHeld;
+                    }
                     if ((st.finaleMech && st.finaleGunner) || auto)
                     {
+                        if (s.Exhibition) grunt.ForceHp(0f);
                         finaleTimer = s.finaleBlowSeconds;
                         FinaleNext(FinaleStep.Blow, SkirmishEventKind.FinaleBlow);
                         st.finaleMech = st.finaleGunner = true;

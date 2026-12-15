@@ -453,7 +453,7 @@ namespace Anseong.Skirmish
             else if (st.stage == SceneStage.Entrance) where = "보스 등장";
             else if (st.finale != FinaleStep.None)
                 where = "마무리: " + (st.finale == FinaleStep.Catch || st.finale == FinaleStep.Raise ? "막아서 받아내기" : st.finale == FinaleStep.Open ? "가슴 치기"
-                    : st.finale == FinaleStep.Together ? "왼팔로 붙들고 오른 주먹" : "쓰러지는 중");
+                    : st.finale == FinaleStep.Together ? (settings.Exhibition ? "오른 주먹으로 마지막 한 방" : "왼팔로 붙들고 오른 주먹") : "쓰러지는 중");
             else where = $"보스전 {st.act + 1}막  ·  보스 체력 {Mathf.CeilToInt(st.gruntHp)}  ·  기체 내구도 {Mathf.CeilToInt(st.hull)}";
             return where + "\nN 넘기기  ·  P 잠시 멈춤  ·  " + always;
         }
@@ -514,7 +514,7 @@ namespace Anseong.Skirmish
             // 헬기가 싸움을 따라 옮긴 자리를 이 PC의 설정에도 맞춘다(접속한 쪽은 상태로만 받는다).
             if (st.heliMoved) settings.gunnerPost = st.heliPost;
             view.Show(st, settings, pending, mechAim, gunnerAim, Time.time);
-            if (effects != null) effects.Show(st, settings, pending, Time.deltaTime);
+            if (effects != null) effects.Show(st, settings, pending, Time.deltaTime, view.MechArms);
             if (intro != null)
             {
                 var eye = Camera.main != null ? Camera.main.transform.position : st.mech;

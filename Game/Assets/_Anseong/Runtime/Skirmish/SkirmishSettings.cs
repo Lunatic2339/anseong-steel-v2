@@ -265,8 +265,9 @@ namespace Anseong.Skirmish
         public float finaleCatchHold = 0.3f;
         [Min(0.1f), Tooltip("P2가 가슴의 표시를 이만큼 맞히면 터진다.")]
         public float finaleOpenSeconds = 1.5f;
-        [Min(1), Tooltip("1인 게임: P1이 드러난 가슴을 주먹으로 이만큼 치면 터진다.")]
+        [Min(1), Tooltip("1인 시연은 마무리 일격까지 포함한 횟수(최소 두 번). 그 외에는 가슴을 여는 데 필요한 횟수.")]
         public int finaleOpenPunches = 3;
+        public int FinaleOpenHits => Mathf.Max(1, finaleOpenPunches - (Exhibition ? 1 : 0));
         [Min(0f), Tooltip("1인 게임: 마무리는 보스에게 이만큼(서는 거리에 더한 값) 안으로 다가가야 할 수 있다. 멀리서 시작됐으면 걸어 들어간다.")]
         public float finaleNear = 10f;
         [Range(1f, 30f), Tooltip("가슴의 표시에서 이 각도 안을 겨누고 쏘면 맞은 것으로 본다.")]

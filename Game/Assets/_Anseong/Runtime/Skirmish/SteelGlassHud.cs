@@ -220,7 +220,7 @@ namespace Anseong.Skirmish
             Draw(Needle, at.x, at.y, color, 1, needle, dial: side);
             Draw(Flare, 0, 91, color, .06f + .38f * pulse, 0, .44f, .22f, dial: side);
         }
-        void Arm(int side, float dt, bool hit, bool reset)
+        void Arm(int side, float dt, bool hit, bool reset, bool charged = false)
         {
             bool right = side > 0;
             int index = right ? 1 : 0;
@@ -240,7 +240,8 @@ namespace Anseong.Skirmish
             var elbow = new Vector2(x, 323) - Radial(joint.x, 70);
             var shoulder = elbow + Radial(joint.x, 45);
             var wrist = elbow - Radial(joint.y, 45);
-            Color color = hit ? Red : Silver;
+            Color color = charged ? Mint : hit ? Red : Silver;
+            if (charged) Draw(Flare, wrist.x, wrist.y, Mint, .82f, 0, .72f, .56f, pane);
             float ping = Ping(right ? 1.65f : 0);
             Draw(Upper, shoulder.x, shoulder.y, color, .61f, joint.x, -side * .93f, 1, pane);
             Draw(Lower, wrist.x, wrist.y, color, .60f, joint.y, -side * .93f, 1, pane);
@@ -272,7 +273,8 @@ namespace Anseong.Skirmish
             float fraction = Mathf.Clamp01(hp);
             if (fraction > 0) Draw(Health, 800, 238, Silver, fill: .033f + .934f * fraction);
             float balance = opening > 0 ? opening : Mathf.Clamp01(st.gruntPosture);
-            if (balance > 0) Draw(Stance, 800, 254, opening > 0 ? Mint : Silver, fill: .069f + .862f * balance);
+            if (balance > 0 && st.finale == FinaleStep.None)
+                Draw(Stance, 800, 254, opening > 0 ? Mint : Silver, fill: .069f + .862f * balance);
             if (s.grunts != null && st.gruntIndex < s.grunts.Length)
             {
                 var wave = s.grunts[st.gruntIndex];
@@ -325,7 +327,7 @@ namespace Anseong.Skirmish
             if (!right) Draw(Ladder, 1175, 424, Silver, .9f);
             LinkPulse();
             Arm(-1, dt, leftHit, reset);
-            Arm(1, dt, rightHit, reset);
+            Arm(1, dt, rightHit, reset, s.Exhibition && st.finale == FinaleStep.Together);
             Dial(-1, st.hull / Mathf.Max(1, s.mechHull), bodyHit || leftHit || rightHit);
             Dial(1, st.shieldBroken ? 0 : st.guardEnergy, leftHit);
             if (st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead) Enemy(st, s, hp, opening);

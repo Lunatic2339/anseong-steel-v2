@@ -39,7 +39,7 @@ namespace Anseong.Skirmish
         bool built;
         BossMotion bossMotion;
         int bossFootfalls, epoch = -1;
-        float bossLookIn, mechWalked;
+        float bossLookIn, mechWalked, chargeIn;
         Vector3 lastMech;
         readonly List<ParticleSystem> all = new List<ParticleSystem>();
 
@@ -179,7 +179,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>이번 프레임의 사건으로 효과를 낸다. 화면을 그릴 때 소리와 같이 부른다.</summary>
-        public void Show(SkirmishState st, SkirmishSettings s, IReadOnlyList<SkirmishEvent> events, float dt)
+        public void Show(SkirmishState st, SkirmishSettings s, IReadOnlyList<SkirmishEvent> events, float dt, SkirmishMechArms arms = null)
         {
             if (st == null || s == null || amount <= 0f) return;
             Build();
@@ -192,6 +192,18 @@ namespace Anseong.Skirmish
             // 장면 밖(에디터의 사진 찍기)에서는 입자가 스스로 흐르지 않으므로 직접 흘린다.
             if (!Application.isPlaying && dt > 0f)
                 foreach (var ps in all) ps.Simulate(dt, false, false, false);
+
+            // 두 번째 타격 뒤에는 오른 주먹을 따라 빛이 모인다. 기다려야 하는 충전 시간은 없다.
+            if (s.Exhibition && st.finale == FinaleStep.Together && arms != null)
+            {
+                chargeIn -= dt;
+                if (chargeIn <= 0f && arms.RightFist(out var fist, out var forward, out _, out float length))
+                {
+                    chargeIn = 0.05f;
+                    ChargeFist(fist, forward, length);
+                }
+            }
+            else chargeIn = 0f;
 
             // 발밑의 먼지: 로봇은 걸은 거리로, 보스는 발을 실제로 디딜 때.
             float moved = Vector3.Distance(st.mech, lastMech);
@@ -292,6 +304,12 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.PunchHit:
                         if (s.Exhibition)
                         {
+                            if (st.finale == FinaleStep.Open)
+                            {
+                                Shavings(e.To, e.From - e.To, 24);
+                                Debris(e.To, e.From - e.To, 9, 18f, 0.8f);
+                                Heat(e.To, 3.6f, 1f);
+                            }
                             int damageLevel = Mathf.Min(4, (int)(st.bossDamage * 5f));
                             if (damageLevel > 0)
                             {
@@ -321,8 +339,16 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.CannonShot: Sparks(e.To, e.From - e.To, 5, 18f); Flash(e.To, 1.6f, SparkColor); break;
                     case SkirmishEventKind.MissileHit:
                     case SkirmishEventKind.FurnaceHit: Explosion(e.To, 9f); break;
+                    // 시연에서 충전 직전의 불꽃은 PunchHit에서 냈다. 폭발은 마지막 한 방에만 쓴다.
+                    case SkirmishEventKind.FinaleOpened when !s.Exhibition:
                     case SkirmishEventKind.FinaleBlow:
-                    case SkirmishEventKind.FinaleOpened: Explosion(e.From, 10f); Embers(e.From, Vector3.up, 40, 20f); Shavings(e.From, Vector3.up, 20); break;
+                        if (s.Exhibition)
+                        {
+                            Ring(st.gruntPosition, 27f);
+                            Sparks(e.From, e.To - e.From, 130, 42f);
+                        }
+                        Explosion(e.From, 10f); Embers(e.From, Vector3.up, 40, 20f); Shavings(e.From, Vector3.up, 20);
+                        break;
                     case SkirmishEventKind.ShellIntercepted:
                     case SkirmishEventKind.WreckHit: Explosion(e.To, 5f); break;
                     // 포탄이 빗나갔다: 땅 가까이면 흙과 조각이 솟는다.
@@ -411,6 +437,23 @@ namespace Anseong.Skirmish
         int trailCount;
         // 모아 쏘는 포: 더 뜨거운 불의 색(용접 불빛 같은 푸른 흰색). 보통 포의 주황과 한눈에 갈린다.
         static readonly Color ChargeColor = new Color(0.72f, 0.86f, 1f, 1f);
+
+        void ChargeFist(Vector3 fist, Vector3 forward, float length)
+        {
+            float radius = Mathf.Clamp(length * 0.13f, 1f, 3f);
+            var center = fist + forward * (radius * 0.45f);
+            Glow(center, radius * 1.5f, 0.12f, new Color(1f, 0.52f, 0.16f, 0.48f));
+            if (sparkSystem == null) return;
+            for (int i = 0, n = Count(3); i < n; i++)
+            {
+                var offset = Random.onUnitSphere * (radius * 1.35f);
+                sparkSystem.Emit(new ParticleSystem.EmitParams
+                {
+                    position = center + offset, velocity = -offset / 0.15f,
+                    startSize = 0.1f * scale, startColor = SparkColor, startLifetime = 0.15f
+                }, 1);
+            }
+        }
 
         /// <summary>그 자리에 잠깐 맺혔다 사라지는 빛(포탄의 꼬리, 포구에 모이는 빛).</summary>
         void Glow(Vector3 at, float size, float seconds, Color color)

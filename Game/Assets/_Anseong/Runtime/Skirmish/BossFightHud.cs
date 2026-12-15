@@ -155,19 +155,36 @@ namespace Anseong.Skirmish
         /// <summary>1막에서 이미 일어나는 일에 붙는 사령관 대사(기획안 대사 표 1-1, 3-1, 3-2). 상태만 보고 띄우므로 두 PC에서 같이 나온다.</summary>
         /// <summary>1인 게임이다(헬기와 P2가 없다). P2에게 하는 말을 하지 않는다.</summary>
         bool single, exhibition;
-        static string DemoCue(SkirmishState st)
+        int hitsAtBreak;
+        string DemoCue(SkirmishState st, bool useGlass)
         {
             if (st.stage != SceneStage.Fight || st.finale != FinaleStep.None || st.gruntIndex < 0) return "";
             if (st.bossDriven) return "";
             if (st.gruntStep == GruntStep.Stagger)
+            {
+                // 첫 성공까지만 조작을 붙인다. 검이 부러진 뒤에는 같은 오른손으로 한 번 더 알려 준다.
+                if (st.statHits == (st.swordBroken ? hitsAtBreak : 0))
+                    return st.swordBroken
+                        ? (Headset ? "오른손 트리거를 쥐고 앞으로 펀치!" : "왼쪽 클릭으로 펀치!")
+                        : (Headset ? "오른손 트리거를 쥐고 베어라!" : "왼쪽 클릭으로 베어라!");
+                if (useGlass && st.gruntTimer > 0f) return ""; // 유리창의 '반격' 표시로 충분하다.
                 return st.swordBroken ? "지금! 오른 주먹으로 쳐라" : "지금! 오른팔로 베어라";
+            }
+            bool teachBlock = st.statBlocks == 0;
+            string block = teachBlock ? (Headset ? "왼손 트리거를 쥐고 막아라" : "Q나 E로 막아라") : "왼팔로 막아라";
             if (st.shells.Exists(x => x.kind == ShellKind.CannonShell || x.kind == ShellKind.ChargedShell
                 || x.kind == ShellKind.Pipe || x.kind == ShellKind.Wreck || x.kind == ShellKind.Shockwave))
-                return "왼팔로 막아라";
+                return block;
             if (st.pursuit != 0 && Vector3.Distance(st.mech, st.gruntPosition) > 28f && st.gruntStep != GruntStep.Rise && st.gruntStep != GruntStep.Hold && st.gruntStep != GruntStep.Strike)
                 return Headset ? "추격하려면 왼손 스틱 앞으로" : "추격하려면 W";
             if (st.gruntStep != GruntStep.Rise && st.gruntStep != GruntStep.Hold && st.gruntStep != GruntStep.Strike) return "";
-            if (!GruntDuel.DirectionalCut(st.gruntAttack)) return "왼팔로 막아라";
+            bool directional = GruntDuel.DirectionalCut(st.gruntAttack);
+            if (useGlass && !teachBlock && st.guarding && (!directional || st.guardSide == st.gruntSide)) return "";
+            if (!directional) return block;
+            if (teachBlock && !Headset)
+                return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "Q로 왼쪽을 막아라" : "E로 오른쪽을 막아라";
+            if (teachBlock)
+                return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "왼손 트리거를 쥐고 왼쪽으로" : "왼손 트리거를 쥐고 오른쪽으로";
             if (st.gruntAttack == GruntAttack.Slam && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 위로";
             if (st.gruntAttack == GruntAttack.Backhand && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 아래로";
             return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "방패를 왼쪽으로" : "방패를 오른쪽으로";
@@ -175,13 +192,19 @@ namespace Anseong.Skirmish
         /// <summary>1인 게임의 마무리에서 로봇이 보스에게 닿을 만큼 다가가 있다.</summary>
         bool finaleNear = true;
 
-        void Lines(SkirmishState st)
+        void Lines(SkirmishState st, bool useGlass)
         {
             if (st.phase != SkirmishPhase.Fighting) return;
             if (exhibition)
             {
                 // 한 번에 한 동작만. 준비와 마무리는 각 장면의 큰 안내를 쓴다.
-                string cue = DemoCue(st);
+                if (st.finale != FinaleStep.None)
+                {
+                    subtitleLeft = 0f;
+                    return;
+                }
+                if (st.swordBroken && !saidBroken) hitsAtBreak = st.statHits;
+                string cue = DemoCue(st, useGlass);
                 if (cue.Length > 0) Say(cue, 0.25f);
                 else if (st.stage == SceneStage.Entrance && saidStage != st.stage) Say("전방에 적 기체 출현!", 2f);
                 else if (st.swordBroken && !saidBroken) Say("검이 부러졌다! 이제 오른 주먹이다", 2f);
@@ -501,7 +524,7 @@ namespace Anseong.Skirmish
             // 자막: 밝은 바닥이나 하늘 위에서도 읽히게 글자 크기만 한 어두운 판을 깐다.
             subtitleBack = Box("Subtitle back", root, new Vector2(0f, subtitleY), new Vector2(100f, 52f), new Color(0f, 0f, 0f, 0.62f));
             subtitleBack.enabled = false;
-            subtitle = Label("Subtitle", root, new Vector2(0f, subtitleY), new Vector2(1200f, 48f), font, 32, TextAnchor.MiddleCenter);
+            subtitle = Label("Subtitle", root, new Vector2(0f, subtitleY), new Vector2(1200f, 62f), font, exhibition ? 42 : 32, TextAnchor.MiddleCenter);
             var outline = subtitle.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0f, 0f, 0f, 0.78f);
             outline.effectDistance = new Vector2(1.5f, -1.5f);
@@ -511,7 +534,7 @@ namespace Anseong.Skirmish
             var promptRect = Group("Finale prompt", root, new Vector2(0f, 80f));
             prompt = promptRect.gameObject;
             promptText = Label("Finale text", promptRect, Vector2.zero, new Vector2(1200f, 70f), font, 48, TextAnchor.MiddleCenter);
-            promptSub = Label("Finale sub", promptRect, new Vector2(0f, -52f), new Vector2(1200f, 40f), font, 26, TextAnchor.MiddleCenter);
+            promptSub = Label("Finale sub", promptRect, new Vector2(0f, -52f), new Vector2(1200f, 52f), font, exhibition ? 34 : 26, TextAnchor.MiddleCenter);
             var barRect = Group("Finale bar", promptRect, new Vector2(0f, -92f));
             promptBar = barRect.gameObject;
             promptFill = Bar("Finale fill", barRect, new Vector2(-170f, 0f), new Vector2(340f, 12f), greenColor, out _, false);
@@ -714,11 +737,12 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>마무리에서 이 자리의 사람이 지금 할 일. 자기 차례가 아니면 동료가 무엇을 하는지 작은 글씨로 알린다.</summary>
-        void Prompt(SkirmishState st, bool mech)
+        void Prompt(SkirmishState st, bool mech, SkirmishSettings s)
         {
             if (Title(st, mech)) return;
             if (Setup(st, mech)) return;
-            bool on = st.finale >= FinaleStep.Catch && st.finale <= FinaleStep.Together && st.phase == SkirmishPhase.Fighting;
+            bool on = st.finale >= (exhibition ? FinaleStep.Raise : FinaleStep.Catch)
+                && st.finale <= FinaleStep.Together && st.phase == SkirmishPhase.Fighting;
             Active(prompt, on);
             if (!on) return;
             // 보스와 가슴의 표시를 가리지 않게 시야 가운데보다 위에 띄운다.
@@ -737,11 +761,20 @@ namespace Anseong.Skirmish
             else if (single)
                 switch (st.finale)
                 {
+                    case FinaleStep.Raise:
                     case FinaleStep.Catch:
-                        mine = true; bar = true;
+                        mine = true; bar = st.finale == FinaleStep.Catch;
                         big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라";
                         break;
                     case FinaleStep.Open:
+                        if (exhibition)
+                        {
+                            mine = true;
+                            int hit = Mathf.RoundToInt(st.finaleProgress * s.FinaleOpenHits);
+                            big = hit == 0 ? "가슴을 쳐라!" : "장갑이 갈라졌다!";
+                            small = $"{hit} / {s.FinaleOpenHits + 1}   " + (Headset ? "오른손 트리거를 쥐고 앞으로 펀치" : "왼쪽 클릭으로 펀치");
+                            break;
+                        }
                         mine = true; bar = true;
                         big = "가슴을 쳐라!"; small = Headset ? "오른손 트리거를 쥐고 앞으로 내질러라. 터질 때까지" : "마우스 왼쪽 버튼. 터질 때까지";
                         break;
@@ -750,7 +783,7 @@ namespace Anseong.Skirmish
                         {
                             mine = true;
                             big = "마지막 한 방!";
-                            small = Headset ? "오른손 트리거를 쥐고 앞으로" : "마우스 왼쪽 버튼";
+                            small = $"{s.FinaleOpenHits} / {s.FinaleOpenHits + 1}   오른팔 충전 완료" + (Headset ? " · 한 번 더 펀치" : " · 왼쪽 클릭");
                             break;
                         }
                         mine = true; lamps = true;
@@ -869,11 +902,12 @@ namespace Anseong.Skirmish
                 epoch = st.epoch; maxHp = 0f; ghost = lastFraction = 1f; ghostWait = 0f; lastHull = st.hull; openMax = 0f;
                 for (int i = 0; i < flash.Length; i++) flash[i] = 0f;
                 saidGuard = saidOpen = saidDrone = false; subtitleLeft = 0f;
+                hitsAtBreak = 0;
                 saidAttacks = 0;
                 saidFinale = st.finale; resultWait = 0f; saidStage = SceneStage.None; saidFast = saidDown = false; saidBounce = st.cannonBounced; saidBack = saidOverran = helped = false;
                 saidAct = st.act; saidBroken = st.swordBroken; gearLost = st.shieldBroken || st.swordBroken; gearOffIn = 0f;
             }
-            Lines(st);
+            Lines(st, useGlass);
 
             // 보스 체력. 처음 본 체력을 가득 찬 것으로 삼는다(혼자 할 때는 900에서 시작한다).
             bool boss = st.gruntIndex >= 0;
@@ -893,7 +927,7 @@ namespace Anseong.Skirmish
                 // 때릴 틈: 튕겨나 있는 동안 줄어드는 초록 줄.
                 openMax = open ? Mathf.Max(openMax, st.gruntTimer) : 0f;
                 openFill.enabled = open;
-                postureFill.enabled = !open && st.gruntPosture > 0.01f;
+                postureFill.enabled = st.finale == FinaleStep.None && !open && st.gruntPosture > 0.01f;
                 if (postureFill.enabled) { postureFill.fillAmount = st.gruntPosture; bright = brightSeconds; }
                 if (open) { openFill.fillAmount = st.gruntTimer / openMax; bright = brightSeconds; }
                 bright -= dt;
@@ -975,7 +1009,7 @@ namespace Anseong.Skirmish
                 }
             }
 
-            Prompt(st, mech);
+            Prompt(st, mech, s);
             Result(st, mech, dt);
             // 등장 영상: 0.5초에 걸쳐 어두워지고, 끝나면 다시 0.5초에 걸쳐 밝아진다.
             // 보스가 걸어 나오는 등장에서는 가리지 않는다(조종석에서 그대로 본다). 어둠과 틀은 걸어 나오지 않는 장면에만 쓴다.

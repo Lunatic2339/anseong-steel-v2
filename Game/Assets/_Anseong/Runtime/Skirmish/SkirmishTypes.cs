@@ -158,7 +158,7 @@ namespace Anseong.Skirmish
 
     /// <summary>
     /// 보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 그것을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 게임(2026-12-05)에서는 세 단계 모두 P1이 한다: 막아 받아 냄 → 드러난 가슴을 주먹으로 세 번 → 왼팔로 붙든 채 오른 주먹.
+    /// 1인 시연에서는 마지막 공격을 받아낸 뒤 오른 주먹을 세 번 낸다. 세 번째가 충전된 일격이다.
     /// </summary>
     public enum FinaleStep : byte
     {
@@ -169,7 +169,7 @@ namespace Anseong.Skirmish
         Catch,
         /// <summary>1인: P1이 가슴을 주먹으로 여러 번 친다. 2인: P2가 가슴의 표시를 쏜다.</summary>
         Open,
-        /// <summary>1인: 왼팔로 대검을 붙든 채(막기) 오른 주먹. 2인: P1은 주먹, P2는 왼손 지시기 버튼을 누르고 있는다.</summary>
+        /// <summary>시연은 오른 주먹만, 일반 1인은 막으며 오른 주먹. 2인은 P1의 주먹과 P2의 지시기를 함께 쓴다.</summary>
         Together,
         /// <summary>일격이 들어가 보스가 넘어가는 중.</summary>
         Blow,

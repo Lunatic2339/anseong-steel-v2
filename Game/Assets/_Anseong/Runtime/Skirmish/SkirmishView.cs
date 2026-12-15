@@ -70,6 +70,7 @@ namespace Anseong.Skirmish
         }
 
         public void BindMechArms(SkirmishMechArms arms) => mechArms = arms;
+        internal SkirmishMechArms MechArms => mechArms;
 #if UNITY_EDITOR
         // 접촉 시험에서 팔이 올라오는 시간도 재려면 규칙과 같은 간격으로 움직인다.
         public bool StepPreviewArms { get; set; }
@@ -162,13 +163,15 @@ namespace Anseong.Skirmish
             if (mechRightArm != null && mechAim.sqrMagnitude > 1e-6f) mechRightArm.rotation = Quaternion.LookRotation(mechAim);
             for (int i = 0; events != null && i < events.Count; i++)
             {
-                if (events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced) punchUntil = now + 0.15f;
+                bool finishing = s.Exhibition && events[i].Kind == SkirmishEventKind.FinaleBlow;
+                if (finishing) punchUntil = now + s.grunt.finishStopSeconds + 0.25f;
+                else if (events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced) punchUntil = now + 0.15f;
                 // 쳐냈다: 보스의 대검이 닿은 자리에서 더 크게 튕겨 돌아간다.
                 if (events[i].Kind == SkirmishEventKind.GruntPerfectBlock && bossMotion != null) bossMotion.Parried();
                 // 헛쳤다: 큰 공격(회전 베기, 뛰어 내려찍기)을 헛쳐 틈이 나면 대검이 땅에 박혔다가 뽑는다.
                 if (events[i].Kind == SkirmishEventKind.GruntWhiffed && bossMotion != null) bossMotion.Whiffed();
                 // 타격 멈춤: 꽂힌 순간 적(규칙 쪽)과 함께 로봇 오른팔도 선다. 튕길 때는 서지 않는다.
-                if (events[i].Kind == SkirmishEventKind.PunchHit && mechArms != null)
+                if (mechArms != null && (events[i].Kind == SkirmishEventKind.PunchHit || finishing))
                     mechArms.HoldRight(st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds * (st.heavyHit ? 1.5f : 1f));
             }
             // 임시 표현: 주먹을 낸 순간 오른팔이 앞으로 늘어난다.
@@ -243,7 +246,7 @@ namespace Anseong.Skirmish
             ShowMark(st);
             if (weakMarker != null)
             {
-                bool shown = st.weakTimer > 0f || st.finale == FinaleStep.Open;
+                bool shown = st.weakTimer > 0f || !s.Exhibition && st.finale == FinaleStep.Open;
                 if (weakMarker.gameObject.activeSelf != shown) weakMarker.gameObject.SetActive(shown);
                 if (shown) weakMarker.position = st.weakPoint;
             }
@@ -353,7 +356,7 @@ namespace Anseong.Skirmish
                 // 빛 덩어리는 기본 두 공격의 것이다. 특별한 공격은 대검의 자세와 등 뒤 불로 알린다.
                 bool glow = !finale && telegraph && telegraphGlow && st.gruntAttack <= GruntAttack.Swing;
                 // 마무리: 같은 빛 덩어리를 가슴에 쓴다. P2가 맞히는 만큼 달아오르고, 터진 뒤에는 속이 드러나 뛰고, 일격에 크게 번쩍인다.
-                bool heat = finale && st.finale >= FinaleStep.Open;
+                bool heat = !s.Exhibition && finale && st.finale >= FinaleStep.Open;
                 gruntTelegraph.enabled = glow || heat;
                 if (heat)
                 {

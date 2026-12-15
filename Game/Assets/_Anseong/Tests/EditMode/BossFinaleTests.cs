@@ -7,7 +7,7 @@ namespace Anseong.Tests
 {
     /// <summary>
     /// 보스전 마무리. 느린 시간 속에서 화면이 시키는 일을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 게임(2026-12-05): P1이 막아 받아 내고, 드러난 가슴을 주먹으로 세 번 치고, 왼팔로 붙든 채 오른 주먹을 꽂는다.
+    /// 1인 시연은 막고 세 번 친다. 일반 1인 모드는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
     /// 2인(꺼 둔 갈래): P1이 받아 내고, P2가 가슴을 터뜨리고, 둘이 같은 때에 넣는다.
     /// </summary>
     public class BossFinaleTests
@@ -46,6 +46,42 @@ namespace Anseong.Tests
         }
 
         static MechInput Punch(int seq, bool guard = false) => new MechInput { punchSeq = seq, punchDamage = 25f, guard = guard };
+
+        [TestCase(0f)]
+        [TestCase(8f)]
+        public void 시연_마지막_5퍼센트는_막고_세_번_치면_끝난다(float pause)
+        {
+            var settings = SkirmishSettings.BossAct1();
+            settings.intro = true;
+            settings.singlePlayer = true;
+            var s = new SkirmishSession(settings) { Solo = true };
+            s.SetReady(true, true);
+            s.Tick(Dt);
+            s.SkipStage(); s.SkipStage();
+            Run(s, 3f, null);
+            s.SkipStage();
+            Run(s, 9f, null);
+            s.SkipStage();
+            Assert.IsTrue(Run(s, 30f, st => st.finale == FinaleStep.Catch));
+            float hp = s.State.gruntHp, hull = s.State.hull;
+            int hits = s.State.statHits;
+            Assert.AreEqual(0.05f, hp / s.Grunt.MaxHp, 0.0001f);
+            Assert.IsTrue(Run(s, 1f, st => st.finale == FinaleStep.Open, new MechInput { guard = true }));
+            Run(s, 0.6f, null, Punch(1));
+            Assert.AreEqual(FinaleStep.Open, s.State.finale);
+            Assert.AreEqual(hp * 2f / 3f, s.State.gruntHp, 0.01f, "같은 주먹은 한 번만 센다");
+            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Together, Punch(2)));
+            Assert.AreEqual(1, s.Events.Count(e => e.Kind == SkirmishEventKind.FinaleOpened));
+            Run(s, pause, null, Punch(2));
+            Assert.AreEqual(hp / 3f, s.State.gruntHp, 0.01f);
+            Assert.AreEqual(hull, s.State.hull);
+            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, Punch(3)));
+            Assert.AreEqual(1, s.Events.Count(e => e.Kind == SkirmishEventKind.FinaleBlow));
+            Assert.AreEqual(0f, s.State.gruntHp);
+            Assert.AreEqual(hits + 3, s.State.statHits);
+            Assert.IsTrue(Run(s, settings.finaleBlowSeconds + 1f, st => st.phase == SkirmishPhase.Cleared));
+            Assert.AreEqual(hits + 3, s.State.statHits);
+        }
 
         static SkirmishSession AtCatch(bool two = false)
         {

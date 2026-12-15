@@ -236,14 +236,14 @@ namespace Anseong.Skirmish
         {
             if (st.GruntAlive && st.finale != FinaleStep.None)
             {
-                // 마무리: 화면이 시키는 대로 한다. 멀면 걸어 들어가고, 막고, 가슴을 치고(1인 게임), 왼팔로 붙든 채 주먹을 낸다.
+                // 시연은 마지막 공격을 받아낸 뒤 왼팔을 내리고 오른 주먹으로 마친다.
                 var toBoss = st.gruntPosition - st.mech;
                 toBoss.y = 0f;
                 bool one = s.singlePlayer;
                 return new MechInput
                 {
                     move = one && !SkirmishSession.FinaleNear(st, s) ? toBoss.normalized : Vector3.zero,
-                    guard = st.finale == FinaleStep.Catch || one && st.finale == FinaleStep.Together,
+                    guard = st.finale == FinaleStep.Catch || one && !s.Exhibition && st.finale == FinaleStep.Together,
                     guardDirection = st.gruntPosition - st.mech, guardSide = Anseong.Pilot.PilotSide.Left,
                     aim = (SkirmishSession.GruntCenter(st, s) - SkirmishSession.Gun(st, s)).normalized,
                     // 사람이 주먹을 내는 빠르기(0.6초에 한 번)로 친다.
