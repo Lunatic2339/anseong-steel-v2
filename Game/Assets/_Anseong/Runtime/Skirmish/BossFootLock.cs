@@ -74,7 +74,9 @@ namespace Anseong.Skirmish
         /// 예전에는 걷는 동안 발을 통째로 풀어, 땅을 딛는 발이 초당 2~5m(옆걸음은 14~20m) 미끄러지고 걷기 시작할 때 디딘 발이 3m 끌렸다.
         /// </summary>
         [NonSerialized] public bool walking;
-        [NonSerialized] public bool charging, entering, landing;
+        [NonSerialized] public bool charging, entering, takingOff, landing;
+        [Min(0.1f), Tooltip("점프 중 이 높이(m) 아래에서 발목과 발끝을 지면과 나란히 맞추기 시작한다.")]
+        public float jumpLevelHeight = 11f;
         [Min(0.02f), Tooltip("걸을 때 들린 발이 묶인 자리에서 동작 자리로 넘어가는 시간(초). 한 걸음이 1초 안팎이라 차는 발(kickBlendSeconds)처럼 느리면 다 넘어가기 전에 디딘다.")]
         public float walkBlendSeconds = 0.12f;
         [Min(0.05f), Tooltip("걸을 때는 동작 속 발목이 이만큼(m) 들리면 놓는다(liftOff 대신, touchDown보다 커야 한다). 뒤꿈치가 들리는 동안 0.8m까지 땅 높이에 붙들었더니 " +
@@ -251,6 +253,22 @@ namespace Anseong.Skirmish
             }
             rebaseNext = false;
             ApplyFeet(root, dt);
+            if (takingOff || landing)
+            {
+                LevelForJump(left, root);
+                LevelForJump(right, root);
+            }
+        }
+
+        // 착지 틱에 발목을 한 번에 25도 꺾지 않도록 공중에서부터 발바닥을 편다.
+        // 동작이 정한 발끝의 수평 방향과 무릎의 궤적은 그대로 둔다.
+        void LevelForJump(Foot f, Transform root)
+        {
+            float height = f.foot.position.y - root.position.y - f.ankleHeight;
+            if (height >= jumpLevelHeight) return;
+            float k = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(touchDown, jumpLevelHeight, height));
+            f.foot.rotation = Quaternion.Slerp(f.foot.rotation, FlatRotation(f, FootForward(f, root)), k);
+            if (f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, k);
         }
 
         float ReleaseTime(Vector3 target, Vector3 from) =>
@@ -279,15 +297,25 @@ namespace Anseong.Skirmish
                 if (f.planted) offFeet = Mathf.Max(offFeet, Vector3.Angle(Flat(f.rotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward)), hipForward));
             if (spinSpeed > spinRate && offFeet > twist * 0.8f) spinning = true; else if (spinSpeed < spinRate * 0.5f) spinning = false;
             // 도는 동작에 걸음이 들어 있으면 풀지 않고 그 걸음을 따른다(축발은 박혀 돌고 다른 발이 돌아가 디딘다).
-            if (noSpin || pivot) spinning = false;
+            // 걷기 시작에 상체가 빠르게 돌아도 걷는 동작이 어느 발을 들지 정한다.
+            if (noSpin || pivot || walking) spinning = false;
             // 시간이 멈춰 있으면(dt = 0) 실행 중에는 그대로 두고, 에디터에서 사진을 찍을 때만 바로 맞춘다.
             float jump = Application.isPlaying ? 0f : 1f;
             spinFade = Mathf.MoveTowards(spinFade, spinning ? 0f : 1f, dt > 0f ? rate * 1.5f : jump);
             foreach (var f in new[] { left, right })
             {
-                f.weight = Mathf.MoveTowards(f.weight, f.want, dt > 0f ? rate : jump);
+                // 점프가 끝나기 전에 공격이 닿을 수도 있다. 아직 공중인 발을 그 아래 땅으로
+                // 끌어내리거나, 착지 전의 수평 좌표에 묶지 않는다.
+                float height = f.foot.position.y - root.position.y - f.ankleHeight;
+                bool airborne = landing && !f.planted && height > touchDown;
+                // 도약할 때도 동작이 발을 들기 전까지는 지지발이다. 두 발을 동시에 풀면
+                // 두 번째 점프의 왼발이 땅에 닿은 채 4m 끌린다.
+                bool supported = takingOff && f.planted && f.weight >= 1f && height < walkLiftOff;
+                float change = takingOff ? dt / Mathf.Max(0.02f, freeSeconds) : rate;
+                float desired = supported ? 1f : airborne ? 0f : f.want;
+                f.weight = Mathf.MoveTowards(f.weight, desired, dt > 0f ? change : jump);
                 if ((f.weight <= 0f && f.want <= 0f) || spinFade <= 0f) f.planted = false;
-                else if (f.want > 0f && !f.planted && spinFade > 0f) PlantHere(f, root);
+                else if (!airborne && f.want > 0f && !f.planted && spinFade > 0f) PlantHere(f, root);
             }
             // 동작이 넣은 걸음을 따른다: 동작 속 발이 들리면 따르고, 내려오면 내려놓은 자리에 평평하게 다시 묶는다.
             // 지금 발의 자리는 동작이 막 입힌 것이다(아래에서 다리를 굽히기 전). 들린 채 구간이 끝나도(공격이 막혀 다음 일격으로 건너뛰었다) 내려올 때까지 따른다:
@@ -365,7 +393,8 @@ namespace Anseong.Skirmish
             {
                 // 걸음을 따라 들린 발은 골반을 당기지 않는다(몸이 걸음을 이끈다). 들리는 만큼(free) 천천히 놓는다: 들리는 틱에 한 번에 놓으면
                 // 그동안 당겨져 있던 골반이 한 틱에 솟는다(걷기에서 1.9m, 2026-12-13).
-                if (!f.planted) continue;
+                // 발을 뗀 뒤에는 떠오른 몸을 방금 디뎠던 자리로 끌어내리지 않는다.
+                if (!f.planted || takingOff && f.weight < 1f) continue;
                 float leg = Vector3.Distance(f.upper.position, f.lower.position) + Vector3.Distance(f.lower.position, f.foot.position);
                 var to = f.at - f.upper.position;
                 float over = to.magnitude - leg * reach;

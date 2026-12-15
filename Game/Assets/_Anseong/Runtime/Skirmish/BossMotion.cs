@@ -2152,7 +2152,9 @@ namespace Anseong.Skirmish
             ApplyTravel(dead || (finale && st.finale == FinaleStep.Blow && deathOnBlow));
             // 발 고정: 걷는 동안, 몸이 뜨는 공격과 찌르기, 쓰러질 때는 풀어 둔다. 발차기는 차는 발만 푼다.
             bool attacking = telegraphing || step == GruntStep.Recover;
-            bool travels = attacking && (st.gruntAttack == GruntAttack.JumpSlam || st.gruntAttack == GruntAttack.Thrust)
+            // 뛰기 전에는 양발로 몸을 받치고 공중에서만 푼다. 착지할 때는 먼저 내려온 발부터 디딘다.
+            bool jump = attacking && st.gruntAttack == GruntAttack.JumpSlam;
+            bool travels = jump && step == GruntStep.Strike || attacking && st.gruntAttack == GruntAttack.Thrust
                            || st.gruntAttack == GruntAttack.Rush && step == GruntStep.Stagger;
             // 마무리의 일격: 쓰러짐 동작으로 섞이는 동안(blendBlow)은 발을 묶어 둔다. 방패에 누르던 내려치기(AN_slam)는 발 IK를 켠 동작이라 섞기가 끝나는 틱에
             // 발 IK가 한 번에 꺼지며 두 발이 한 틱에 6.6m 튀었다(2026-12-13, 일격 순간에 바로 풀어 둔 탓에 보였다). 섞인 뒤에 풀면 그 사이는 발 고정이 잇는다.
@@ -2176,8 +2178,13 @@ namespace Anseong.Skirmish
             feet.stray = pushedBack ? pushedStray : 0f;
             // 돌진의 달리기와 찌르기 사이에도 지지발은 땅에 남는다. 돌아서며 벨 때는 발도 함께 돈다.
             feet.charging = st.gruntAttack == GruntAttack.Rush && (step == GruntStep.Strike || step == GruntStep.Recover);
-            if (st.gruntAttack == GruntAttack.Throw && attacking) feet.noSpin = true;
-            feet.landing = whiffed && strikeAttack == GruntAttack.JumpSlam && step == GruntStep.Stagger;
+            // 골반을 빠르게 틀었다가 되돌리는 베기는 제자리 회전이 아니다. 잠깐 고정을 풀면
+            // 지지발이 동작 속 위치까지 미끄러졌다가 같은 자리에 되돌아온다.
+            if (attacking && (st.gruntAttack == GruntAttack.Throw || st.gruntAttack == GruntAttack.Swing ||
+                st.gruntAttack == GruntAttack.LowCut || st.gruntAttack == GruntAttack.Backhand || jump)) feet.noSpin = true;
+            feet.takingOff = jump && step == GruntStep.Strike;
+            feet.landing = jump && step == GruntStep.Recover ||
+                whiffed && strikeAttack == GruntAttack.JumpSlam && step == GruntStep.Stagger;
             feet.entering = st.gruntAttack == GruntAttack.Slide && step == GruntStep.Strike && rawSpeed > 0.5f;
             if (feet.charging || feet.entering || st.gruntAttack == GruntAttack.TurnCut && attacking)
             {
