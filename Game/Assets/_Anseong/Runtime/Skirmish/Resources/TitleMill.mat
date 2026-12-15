@@ -1,0 +1,76 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: TitleMill
+  m_Shader: {fileID: 4800000, guid: a87c2ad19ce3eb1428ea96d5b851fbdb, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _Brick:
+        m_Texture: {fileID: 2800000, guid: 669cc9c6335739f45af5f0c937d95344, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Concrete:
+        m_Texture: {fileID: 2800000, guid: 48e391eaf8cb4a4469d9f4ea9a0660b5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Door:
+        m_Texture: {fileID: 2800000, guid: bd9ad6ad4d5a43244aa18c8c9fd48e1a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Letters:
+        m_Texture: {fileID: 2800000, guid: 9fb78c8af261e6b439b2b57bc8c2374b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Mech:
+        m_Texture: {fileID: 2800000, guid: 36cc51d9def21de40a045141d99644ed, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Shutter:
+        m_Texture: {fileID: 2800000, guid: d4ea38490c1c3c74f9d2f700446552a4, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Steel:
+        m_Texture: {fileID: 2800000, guid: c3fb4fa8520b3a34b828521912c762a5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Stencil:
+        m_Texture: {fileID: 2800000, guid: 6e793938b4889a24d9fa14afd91cc73c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Trim:
+        m_Texture: {fileID: 2800000, guid: f7b21cd82c8630741be699559dc750bd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Window:
+        m_Texture: {fileID: 2800000, guid: 1f3b8ffc7324c284a9261eba43beb875, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Clock: 0
+    - _Returning: 0
+    m_Colors: []
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

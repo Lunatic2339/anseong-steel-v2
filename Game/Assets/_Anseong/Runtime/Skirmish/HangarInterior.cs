@@ -5,11 +5,10 @@ namespace Anseong.Skirmish
     // 한 번만 만들어 기존 격납고 메시로 묶는다. 치수는 좌석 기준 m.
     internal sealed class HangarInterior
     {
-        // 0~7은 TitleHangar의 영상, 골조, 글자다. 그 뒤의 면 번호는 HangarInterior.cginc와 맞춘다.
-        const int Door = 8, Circuit = 9, Plate = 10, Vent = 11;
-        const int Frame = 12, Alloy = 13, Paint = 14, Rubber = 15;
-        const int Amber = 16, White = 17, Stripe = 18, Monitor = 19, Fan = 20, Led = 21, Meter = 22;
-        const int Bay = 24, Air = 25, Service = 26, Logo = 27, Clear = 28, Danger = 29, Coolant = 30, Pump = 31;
+        // 면 번호는 HangarInterior.cginc에서 사용한다. 0은 정면 영상, 7은 제목 전용이다.
+        const int Floor = 1, Brick = 2, Roof = 3, Shutter = 4, Glass = 5, Door = 6;
+        const int Steel = 8, Ochre = 9, Rubber = 10, Enamel = 11, Electric = 12, Fan = 13;
+        const int Bulb = 14, Gap = 15, Signal = 16, Drawing = 17, Safety = 18, Concrete = 19, Red = 20;
         internal delegate void Surface(Vector3 center, Vector3 width, Vector3 height, int layer, float curve = 0);
         readonly Surface face;
         Vector3 origin, right, up, inward;
@@ -29,7 +28,7 @@ namespace Anseong.Skirmish
         void Panel(float x, float y, float d, float w, float h, int surface)
             => face(Point(x,y,d),right*w,up*h,surface);
 
-        void Box(float x, float y, float d, float w, float h, float depth, int front, int edge = Frame)
+        void Box(float x, float y, float d, float w, float h, float depth, int front, int edge = Steel)
         {
             Vector3 c = Point(x,y,d-depth*.5f), a = right*w, b = up*h, k = inward*depth;
             face(c + k*.5f, a, b, front);
@@ -60,15 +59,6 @@ namespace Anseong.Skirmish
         void Bar(float x0, float y0, float x1, float y1, float d, float radius, int surface)
             => Pipe(Point(x0,y0,d),Point(x1,y1,d),radius,surface,8);
 
-        void Lamp(float x, float y, float d, float w, bool warm = false)
-        {
-            Box(x,y,d,w,.125f,.094f,Plate);
-            Box(x,y,d+.014f,w-.082f,.076f,.021f,Rubber);
-            Panel(x,y,d+.017f,w-.12f,.044f,warm ? Amber : White);
-            for (int s=-1;s<=1;s+=2)
-                Box(x+s*(w*.5f-.093f),y,d+.023f,.022f,.086f,.013f,Frame);
-        }
-
         void Conduit(float start, float length, float height, float sag, float depth, float radius)
         {
             var p = Point(start,height,depth);
@@ -82,251 +72,236 @@ namespace Anseong.Skirmish
             }
         }
 
-        void ServiceBay(float x, bool live)
+
+        // 형강 기둥. 모서리만 살짝 빛을 받도록 플랜지를 분리한다.
+        void Column(float x)
         {
-            Box(x,.08f,.11f,1.69f,2.11f,.10f,Frame);
-            Box(x,.16f,.129f,1.50f,1.61f,.028f,Circuit);
-            Box(x,-1.11f,.18f,1.51f,.64f,.10f,Vent);
-            Box(x,.993f,.18f,1.60f,.135f,.09f,Plate);
-            Lamp(x,1.015f,.241f,.92f);
-            Box(x,-.49f,.29f,.95f,.405f,.20f,Plate);
-            Panel(x,-.455f,.295f,.78f,.20f,live ? Service : Pump);
-            for(int j=0;j<7;j++)
-                Panel(x-.33f+j*.11f,-.626f,.294f,.071f,.021f,live || j%3==0 ? Led : Rubber);
+            Box(x,.49f,.075f,.21f,4.30f,.073f,Steel,Steel);
+            Box(x,.49f,.204f,.065f,4.30f,.155f,Steel,Steel);
+            Box(x,.49f,.230f,.196f,4.30f,.041f,Steel,Steel);
+            Box(x,-1.392f,.298f,.374f,.456f,.298f,Concrete,Concrete);
+            Box(x,-1.146f,.263f,.292f,.054f,.264f,Steel,Steel);
+            for(int s=-1;s<=1;s+=2)
+                Box(x+s*.077f,-1.032f,.239f,.013f,.135f,.147f,Steel,Steel);
+        }
+
+        void Lamp(float x, float y, float d)
+        {
+            Vector3 c=Point(x,y,d);
+            Pipe(c+up*.064f,c+up*.409f,.011f,Rubber,8);
+            Box(x,y+.409f,d+.026f,.049f,.039f,d+.04f,Steel,Steel);
+            Pipe(c+up*.034f,c+up*.119f,.044f,Steel);
+            Pipe(c-up*.073f,c+up*.024f,.035f,Bulb);
+            // 프레스 갓과 철망의 그림자가 전구 앞을 가로지른다.
+            const int count=20;
+            for(int j=0;j<count;j++)
+            {
+                float a=j*2*Mathf.PI/count;
+                Vector3 radial=right*Mathf.Cos(a)+inward*Mathf.Sin(a);
+                Vector3 tangent=inward*Mathf.Cos(a)-right*Mathf.Sin(a);
+                for(int k=0;k<4;k++)
+                {
+                    float r=.052f+.022f*k, h=.066f-.015f*k;
+                    face(c+radial*r+up*h,tangent*(r+.012f)*.32f,radial*.022f-up*.015f,Enamel);
+                }
+                face(c+radial*.129f,tangent*.041f,up*.029f,Steel);
+                face(c+radial*.056f-up*.062f,tangent*.018f,up*.009f,Steel);
+                if(j%4==0)face(c+radial*.055f-up*.023f,tangent*.006f,up*.117f,Steel);
+            }
+        }
+
+        void Side(int side)
+        {
+            Wall(new Vector3(3.4f*side,0,0),-Vector3.forward*side,Vector3.up);
+            float mid=.60f*side;
+            Panel(mid,.48f,0,6.84f,4.30f,Brick);
+            Box(mid,-1.326f,.021f,6.84f,.59f,.038f,Concrete,Concrete);
+            Box(mid,-1.024f,.065f,6.84f,.046f,.08f,Steel);
+            Box(mid,1.55f,.047f,6.8f,.95f,.052f,Glass);
+            for(int s=-1;s<=1;s+=2)
+                Box(mid,1.55f+s*.495f,.118f,6.8f,.076f,.119f,Steel,Steel);
+            Box(mid,1.55f,.07f,6.8f,.033f,.041f,Steel,Steel);
+            for(int j=-6;j<=6;j++)
+                Box(mid+j*.523f,1.55f,.083f,.022f,.94f,.058f,Steel);
+            for(int i=0;i<4;i++) Column((2.62f-i*2.14f)*-side);
+            Bar(mid-3.3f,.955f,mid+3.3f,.955f,.299f,.023f,Rubber);
+            Conduit(mid-3.20f,2.1f,.956f,.317f,.312f,.016f);
+            Conduit(mid+1.07f,2.14f,.956f,.193f,.312f,.013f);
+            if(side<0) Workshop(); else Cooling();
+        }
+
+        // 정비대 위에는 실제 기체 외형도를 종이로 걸어 둔다.
+        void Workshop()
+        {
+            Lamp(.08f,.81f,.54f);
+            Box(-.352f,-.061f,.089f,1.46f,.936f,.082f,Enamel);
+            Box(-.352f,-.061f,.096f,1.414f,.892f,.011f,Steel);
+            Panel(-.49f,-.046f,.102f,.538f,.754f,Drawing);
+            for(int s=-1;s<=1;s+=2)
+                Box(-.49f+.22f*s,.305f,.108f,.033f,.027f,.01f,Rubber);
+            Box(.067f,-.075f,.142f,.422f,.685f,.036f,Electric,Steel);
+            Box(-.264f,-.698f,.734f,2.489f,.094f,.702f,Steel,Steel);
             for(int s=-1;s<=1;s+=2)
             {
-                Box(x+s*.79f,.08f,.19f,.056f,1.86f,.11f,Alloy);
-                Box(x+s*.79f,-.48f,.197f,.06f,.22f,.024f,Paint);
-                Bar(x+s*.646f,-.77f,x+s*.646f,.26f,.20f,.038f,Rubber);
-                Bar(x+s*.646f,.26f,x+s*.44f,.5f,.20f,.038f,Rubber);
-                Bar(x+s*.44f,.5f,x+s*.44f,.94f,.20f,.038f,Rubber);
+                Box(-.26f+s*1.098f,-1.161f,.647f,.074f,.907f,.075f,Enamel,Steel);
+                Box(-.26f+s*1.098f,-1.161f,.23f,.074f,.907f,.075f,Enamel,Steel);
             }
-        }
-
-        void Riser(float x)
-        {
-            Box(x,0,.08f,1.62f,2.85f,.073f,Vent);
-            for(int i=-2;i<=2;i++)
+            Box(-.979f,-1.135f,.615f,.744f,.763f,.55f,Enamel,Steel);
+            for(int i=0;i<4;i++)
             {
-                float a=x+.285f*i;
-                float radius=i==0 ? .119f : (i==-1 ? .099f : .073f);
-                int paint=i==1 ? Paint : (i<0 ? Alloy : Frame);
-                Bar(a,-1.58f,a,1.28f,.26f,radius,paint);
-                for(int j=0;j<4;j++)
-                {
-                    float y=-1.18f+j*.7f+(i%2)*.13f;
-                    Bar(a,y-.05f,a,y+.05f,.26f,radius+.024f,Frame);
-                    Bar(a,y-.023f,a,y+.023f,.26f,radius+.027f,Alloy);
-                }
+                Box(-.98f,-.866f-i*.172f,.626f,.676f,.142f,.022f,Enamel);
+                Box(-.98f,-.854f-i*.172f,.662f,.216f,.028f,.046f,Rubber);
             }
-            Box(x,1.22f,.415f,1.66f,.23f,.4f,Plate);
-            Box(x,-1.485f,.44f,1.72f,.25f,.4f,Plate);
-            Panel(x,-1.46f,.445f,1.5f,.072f,Stripe);
-            Box(x,.11f,.445f,1.32f,.575f,.265f,Frame);
-            Panel(x,.108f,.449f,1.25f,.52f,Plate);
-            for(int i=-1;i<=1;i++) Panel(x+.36f*i,.16f,.455f,.298f,.298f,Meter);
-            Panel(x,-.067f,.455f,.60f,.144f,Coolant);
-        }
-
-        void Diagnostics()
-        {
-            Box(0,0,.122f,1.82f,2.37f,.114f,Plate);
-            Box(0,-.022f,.25f,1.766f,.988f,.16f,Plate);
-            Box(0,-.022f,.263f,1.635f,.859f,.02f,Rubber);
-            Panel(0,-.022f,.267f,1.574f,.787f,Monitor);
-            Lamp(0,.73f,.224f,1.19f);
-            Panel(0,.968f,.128f,.88f,.208f,Logo);
-            Box(0,-.941f,.28f,1.656f,.59f,.24f,Vent);
-            Box(0,-.624f,.62f,1.72f,.115f,.517f,Plate);
-            for (int j=-1;j<=1;j++)
-            {
-                float x=j*.535f;
-                face(Point(x,-.519f,.46f),right*.51f,(up*.127f-inward*.312f),j==0 ? Vent : Circuit);
-                Panel(x,-.612f,.623f,.29f,.028f,j==0 ? Amber : Frame);
-            }
+            Box(.449f,-.557f,.541f,.46f,.192f,.262f,Red);
+            Box(.449f,-.497f,.561f,.475f,.032f,.301f,Steel);
+            Box(.449f,-.453f,.497f,.132f,.016f,.018f,Rubber);
             for(int s=-1;s<=1;s+=2)
             {
-                Box(s*.79f,-1.13f,.565f,.097f,.89f,.26f,Plate);
-                Box(s*.79f,-1.45f,.601f,.143f,.273f,.312f,Frame);
-                Box(s*.79f,-1.39f,.61f,.145f,.081f,.036f,Paint);
+                Box(.449f+s*.057f,-.469f,.497f,.016f,.032f,.018f,Steel);
+                Box(.449f+s*.15f,-.529f,.567f,.031f,.041f,.009f,Steel);
             }
-        }
-
-        void Ventilation()
-        {
-            Box(0,-.06f,.095f,1.773f,2.63f,.085f,Plate);
-            Box(0,.01f,.16f,1.68f,1.68f,.082f,Rubber);
-            Panel(0,.01f,.17f,1.65f,1.65f,Fan);
-            Panel(0,1.004f,.098f,.973f,.24f,Air);
-            Box(0,-1.11f,.21f,1.69f,.47f,.17f,Vent);
-            Lamp(0,-.87f,.254f,.765f,true);
-            // 보호망을 회전자와 떼어 두어 시점을 옆으로 옮길 때도 깊이가 남는다.
-            for(int r=0;r<3;r++)
-            {
-                float radius=.752f-r*.046f;
-                for(int i=0;i<48;i++)
-                {
-                    float a=(i+.5f)*Mathf.PI/24;
-                    var x=right*Mathf.Cos(a)+up*Mathf.Sin(a);
-                    var y=up*Mathf.Cos(a)-right*Mathf.Sin(a);
-                    face(Point(0,.01f,.213f)+x*radius,y*(radius*.132f),x*(r==0?.044f:.015f),r==0?Alloy:Rubber);
-                }
-            }
-            for(int j=0;j<6;j++)
-            {
-                float angle=(j+.5f)*Mathf.PI/3;
-                float x=Mathf.Cos(angle),y=Mathf.Sin(angle);
-                Bar(x*.127f,.01f+y*.127f,x*.758f,.01f+y*.758f,.217f,.015f,Frame);
-            }
-            for(int s=-1;s<=1;s+=2)
-                for(int t=-1;t<=1;t+=2)
-                {
-                    Box(s*.696f,t*.702f,.241f,.275f,.183f,.11f,Plate);
-                    Panel(s*.696f,t*.702f,.246f,.185f,.039f,Stripe);
-                }
-        }
-
-        void Sides(int side)
-        {
-            Wall(new Vector3(side*3.376f,0,-.58f),-side*Vector3.forward,Vector3.up);
-            if(side<0) Diagnostics(); else Ventilation();
-            ServiceBay(-side*2.14f,side<0);
-            Riser(side*2.14f);
-            // 천장을 따라가는 관 및 그 아래의 손잡이
+            // 작업대에 남은 짧은 강관들
             for(int j=0;j<3;j++)
             {
-                float y=1.268f+j*.117f;
-                Bar(-3.21f,y,3.21f,y,.385f,.05f,j==0?Paint:Alloy);
+                float d=.41f+j*.089f;
+                Bar(-.72f,-.607f,-.15f+j*.046f,-.607f,d,.042f,Steel);
             }
-            float start=side>0 ? -3.13f : 1.015f;
-            Conduit(start,2.12f,1.42f,.454f,.478f,.025f);
-            Conduit(start,2.12f,1.43f,.331f,.50f,.016f);
-            Conduit(start,1.57f,1.42f,.288f,.442f,.012f);
-            for (int i=-1;i<=2;i++)
-                Box(2.14f*i-1.07f,1.381f,.536f,.155f,.351f,.31f,Plate);
+            for(int j=0;j<3;j++)
+                Box(-1.172f,-.624f+j*.041f,.442f,.379f,.039f,.28f,Steel);
+            // 배전반과 바닥으로 내려가는 전선관
+            Box(-2.70f,-.014f,.233f,.82f,1.37f,.214f,Enamel,Steel);
+            Box(-2.70f,-.04f,.255f,.746f,1.204f,.033f,Enamel);
             for(int i=-1;i<=1;i++)
             {
-                float x=i*2.14f;
-                if(side<0 && i==0) continue;
-                Bar(x-.775f,-.704f,x+.775f,-.704f,.542f,.035f,Paint);
-                for (int s=-1;s<=1;s+=2)
-                {
-                    Bar(x+s*.775f,-1.55f,x+s*.775f,-.704f,.542f,.032f,Alloy);
-                    Box(x+s*.775f,-.705f,.587f,.102f,.097f,.098f,Frame);
-                    Box(x+s*.775f,-1.473f,.604f,.164f,.26f,.16f,Plate);
-                }
+                Box(-2.70f+i*.154f,.355f,.263f,.085f,.078f,.012f,Rubber);
+                Box(-2.70f+i*.154f,.356f,.269f,.041f,.037f,.009f,i==0 ? Signal : Red);
+                Bar(-2.70f+i*.13f,-1.602f,-2.70f+i*.13f,-.608f,.12f,.035f,Steel);
             }
+            for(int i=0;i<5;i++) Box(-2.69f,-.50f+i*.043f,.263f,.42f,.013f,.018f,Rubber);
+            Box(-2.389f,-.046f,.284f,.028f,.188f,.039f,Steel);
+            Bar(1.823f,-1.591f,1.823f,1.026f,.172f,.085f,Steel);
+            Bar(2.103f,-1.591f,2.103f,1.026f,.172f,.049f,Red);
         }
 
-        void Rear()
+        void Cooling()
         {
-            Wall(new Vector3(0,0,-3.985f),Vector3.left,Vector3.up);
-            Box(0,-.224f,.154f,3.24f,2.79f,.144f,Door);
-            Box(0,1.29f,.25f,3.27f,.30f,.243f,Plate);
-            Panel(0,1.294f,.254f,1.07f,.262f,Bay);
-            Box(0,1.507f,.34f,4.33f,.169f,.318f,Frame);
-            Lamp(0,1.505f,.36f,1.37f);
-            for(int s=-1;s<=1;s+=2)
+            Box(-1.36f,.267f,.071f,1.362f,.307f,.061f,Safety);
+            // 차광망 뒤에 있는 배기팬은 실내 설비와 같은 저채도 철제 외함을 쓴다.
+            Box(.702f,.246f,.118f,1.29f,1.327f,.109f,Steel);
+            Panel(.702f,.246f,.129f,1.207f,1.207f,Fan);
+            for(int i=-4;i<=4;i++)
             {
-                Box(s*.054f,-.18f,.202f,.087f,.45f,.062f,Plate);
-                for(int j=-1;j<=1;j++)
-                    Panel(s*.055f,-.18f+.066f*j,.205f,.039f,.027f,Amber);
+                Box(.702f+i*.132f,.246f,.154f,.009f,1.201f,.011f,Rubber);
+                Box(.702f,.246f+i*.132f,.165f,1.201f,.009f,.011f,Rubber);
+            }
+            for(int j=0;j<3;j++)
+            {
+                float y=-.684f-j*.323f;
+                float r=j==1 ? .143f : .108f;
+                int paint=j==2?Ochre:Steel;
+                Bar(-2.617f,y,3.822f,y,.373f,r,paint);
+                for(int k=0;k<4;k++)
+                {
+                    float x=-2.17f+1.82f*k+.16f*j;
+                    Bar(x-.045f,y,x+.045f,y,.373f,r+.031f,Steel);
+                    Bar(x-.011f,y,x+.011f,y,.373f,r+.034f,Rubber);
+                }
+            }
+            for(int j=0;j<3;j++) Box(-1.67f+j*2.14f,-1.091f,.578f,.072f,1.089f,.056f,Steel);
+            for(int j=0;j<4;j++) {
+                float y=.39f+.141f*j;
+                Bar(1.681f,y,3.855f,y,.19f,.041f,Steel);
             }
             for(int s=-1;s<=1;s+=2)
-            {
-                Box(s*1.73f,-.06f,.332f,.226f,3.113f,.33f,Plate);
-                Box(s*1.73f,-.088f,.36f,.126f,2.67f,.08f,Frame);
-                for(int j=-1;j<=1;j++)
-                {
-                    Box(s*1.73f,j*.87f-.04f,.378f,.063f,.579f,.042f,Amber);
-                    Box(s*1.73f,j*.87f+.362f,.402f,.182f,.103f,.062f,Alloy);
-                }
-                Box(s*2.474f,-.32f,.113f,.762f,2.57f,.1f,Vent);
-                for(int j=0;j<3;j++)
-                {
-                    float x=s*(2.279f+j*.213f);
-                    Bar(x,-1.52f,x,1.23f,.239f,.076f,j==1?Paint:Frame);
-                }
-                Box(s*2.476f,.12f,.344f,.791f,.95f,.256f,Circuit);
-                Box(s*2.476f,-1.36f,.41f,.886f,.49f,.35f,Plate);
-                Box(s*2.476f,1.191f,.352f,.86f,.269f,.35f,Frame);
-                Panel(s*2.476f,1.191f,.356f,.691f,.175f,Danger);
-                Lamp(s*1.19f,1.29f,.295f,.686f,true);
-                Box(s*1.952f,-.166f,.36f,.178f,.46f,.312f,Frame);
-                for(int j=-2;j<=2;j++) Panel(s*1.952f,-.166f+j*.057f,.363f,.094f,.02f,j==2?Led:Alloy);
-            }
+                Bar(2.644f+.469f*s,-.45f,2.644f+.469f*s,1.14f,.277f,.023f,Steel);
+            for(int j=0;j<6;j++) Bar(2.175f,-.432f+.282f*j,3.113f,-.432f+.282f*j,.277f,.017f,Steel);
         }
 
-        void Canopy()
+        void LoadingDoor()
         {
-            Wall(new Vector3(0,1.975f,-.58f),Vector3.right,Vector3.back);
-            for(int j=-1;j<=1;j++)
+            Wall(new Vector3(0,0,-4),Vector3.left,Vector3.up);
+            Panel(0,.47f,0,6.81f,4.27f,Brick);
+            const float doorX=-.48f;
+            Box(doorX,-.17f,.06f,3.225f,2.82f,.055f,Shutter);
+            Panel(doorX,-1.59f,.073f,3.19f,.063f,Gap);
+            Box(doorX,-1.53f,.116f,3.216f,.08f,.095f,Steel);
+            Box(doorX,1.317f,.359f,3.57f,.295f,.343f,Steel,Steel);
+            Lamp(doorX,1.58f,.42f);
+            for(int s=-1;s<=1;s+=2)
             {
-                float y=j*2.14f;
-                Box(0,y,.064f,1.555f,1.85f,.06f,Plate);
-                Box(0,y,.099f,1.336f,1.529f,.041f,Vent);
+                float edge=doorX+s*1.67f;
+                Box(edge,-.207f,.157f,.161f,2.83f,.154f,Steel);
+                Box(edge,-.207f,.206f,.055f,2.83f,.056f,Rubber);
+                Box(edge+s*.09f,-1.261f,.32f,.185f,.716f,.302f,Concrete,Concrete);
+                Box(edge+s*.09f,-1.033f,.321f,.19f,.223f,.305f,Ochre,Ochre);
+            }
+            Box(2.12f,-.568f,.079f,1.014f,2.11f,.067f,Door);
+            for(int s=-1;s<=1;s+=2)
+                Box(2.12f+s*.524f,-.564f,.117f,.047f,2.115f,.127f,Steel);
+            Box(2.12f,.51f,.128f,1.127f,.068f,.122f,Steel);
+            Box(1.736f,-.58f,.127f,.137f,.023f,.049f,Steel);
+            Lamp(2.12f,.77f,.30f);
+            Box(1.414f,-.216f,.116f,.14f,.256f,.092f,Enamel);
+            Panel(1.414f,-.169f,.118f,.052f,.043f,Signal);
+            for(int j=0;j<2;j++) Bar(-2.72f-j*.263f,-1.57f,-2.72f-j*.263f,2.59f,.169f,.078f,Steel);
+            Box(-2.46f,-.077f,.186f,.383f,.57f,.141f,Electric);
+            Conduit(-2.68f,2.22f,2.33f,.487f,.39f,.024f);
+        }
+
+        void Rafters()
+        {
+            Wall(new Vector3(0,2.6f,0),Vector3.right,Vector3.back);
+            Panel(0,.61f,0,6.84f,6.85f,Roof);
+            for(int j=-4;j<=4;j++) Box(j*.736f,.61f,.139f,.081f,6.69f,.139f,Steel);
+            // 수평 하현재와 가새. 크레인 레일과 낡은 전선만 머리 위에 남긴다.
+            for(int j=0;j<4;j++)
+            {
+                float z=2.62f-j*2.14f;
+                Wall(new Vector3(0,0,z),Vector3.right,Vector3.up);
+                Box(0,1.871f,.098f,6.78f,.135f,.20f,Steel);
+                Box(0,1.811f,.134f,6.78f,.031f,.274f,Steel);
+                Box(0,2.435f,.096f,6.8f,.122f,.18f,Steel);
+                for(int i=0;i<10;i++) {
+                    float x=-3.19f+.638f*i;
+                    Bar(x,1.92f+.45f*(i%2),x+.638f,2.37f-.45f*(i%2),.043f,.044f,Steel);
+                }
                 for(int s=-1;s<=1;s+=2)
-                {
-                    Box(s*1.85f,y,.08f,1.816f,1.85f,.07f,Plate);
-                    Box(s*1.684f,y,.201f,.405f,1.668f,.145f,Plate);
-                    Box(s*1.684f,y,.214f,.263f,1.533f,.06f,Rubber);
-                    for(int i=-1;i<=1;i+=2)
-                        Panel(s*1.684f+i*.052f,y,.218f,.064f,1.419f,White);
-                    for(int k=-1;k<=1;k+=2)
-                        Box(s*1.684f,y+.47f*k,.23f,.305f,.033f,.056f,Frame);
-                }
+                    Bar(s*2.69f,1.84f,s*3.188f,1.123f,.082f,.069f,Steel);
             }
+            Wall(new Vector3(0,0,.786f),Vector3.right,Vector3.up);
+            Box(0,1.962f,.239f,6.74f,.259f,.086f,Ochre);
             for(int s=-1;s<=1;s+=2)
-            {
-                for(int j=0;j<3;j++)
-                {
-                    float x=s*(.93f+.149f*j);
-                    Bar(x,-3.25f,x,3.35f,.348f,.062f,j==0 ? Frame : (j==1 ? Alloy : Paint));
-                }
-                for(int i=-1;i<=2;i++)
-                    Box(s*1.08f,-1.07f+i*2.14f,.435f,.529f,.137f,.239f,Plate);
-                Box(s*1.08f,-3.08f,.44f,.566f,.215f,.469f,Frame);
-                Box(s*1.08f,3.26f,.44f,.566f,.325f,.469f,Frame);
-            }
-            Wall(new Vector3(0,0,2.49f),Vector3.right,Vector3.up);
-            Box(0,1.792f,.16f,5.605f,.286f,.166f,Plate);
-            for(int s=-1;s<=1;s+=2)
-            {
-                Panel(s*2.018f,1.76f,.163f,1.044f,.067f,Stripe);
-                Lamp(s*1.032f,1.784f,.218f,.734f,true);
-                Box(s*2.951f,-1.168f,.209f,.406f,.677f,.282f,Plate);
-                Panel(s*2.95f,-.922f,.212f,.349f,.082f,Stripe);
-            }
-            Panel(0,1.795f,.166f,.998f,.246f,Bay);
+                Box(0,1.96f+.142f*s,.328f,6.74f,.048f,.323f,Steel);
+            Conduit(-3.04f,2.39f,1.971f,.508f,.344f,.021f);
+            Conduit(-3.04f,1.78f,1.971f,.379f,.326f,.012f);
         }
 
-        void Deck()
+        void Opening()
         {
-            Wall(new Vector3(0,-1.615f,-.58f),Vector3.right,Vector3.forward);
+            Wall(new Vector3(0,0,2.776f),Vector3.right,Vector3.up);
+            Box(0,2.14f,.134f,6.82f,1.028f,.14f,Brick);
+            Box(0,1.662f,.213f,6.79f,.162f,.263f,Steel);
+            Box(0,1.588f,.279f,6.81f,.034f,.314f,Steel);
+            Box(0,-1.604f,.117f,6.81f,.033f,.167f,Steel);
             for(int s=-1;s<=1;s+=2)
             {
-                for(int j=-3;j<=3;j++)
-                {
-                    float y=j*.9f;
-                    Box(s*2.24f,y,.007f,.246f,.863f,.01f,Vent);
-                    Box(s*2.012f,y,.013f,.102f,.407f,.016f,Frame);
-                    Panel(s*2.012f,y,.016f,.045f,.33f,Amber);
-                }
+                Box(s*3.17f,.129f,.134f,.491f,3.521f,.139f,Brick);
+                Box(s*2.975f,0,.225f,.155f,3.22f,.229f,Steel);
+                Box(s*2.92f,0,.286f,.055f,3.22f,.111f,Steel);
+                Box(s*3.08f,-1.225f,.341f,.409f,.79f,.334f,Concrete,Concrete);
+                Box(s*2.921f,-1.25f,.379f,.086f,.733f,.109f,Ochre);
             }
-            Panel(0,-2.884f,.003f,3.391f,.138f,Stripe);
-            // 뒤를 돌아보는 조종사 쪽을 향한다.
-            Panel(0,-2.515f,.003f,-1.368f,-.312f,Clear);
-            for (int s=-1;s<=1;s+=2)
-                Panel(s*1.348f,3.048f,.003f,1.151f,.079f,Stripe);
+            Conduit(1.52f,1.49f,1.644f,.265f,.309f,.012f);
+            Conduit(1.88f,1.235f,1.615f,.328f,.311f,.022f);
         }
 
         internal void Build()
         {
-            Sides(-1);
-            Sides(1);
-            Rear();
-            Canopy();
-            Deck();
+            face(new Vector3(0,-1.62f,-.61f),Vector3.right*6.84f,Vector3.forward*6.83f,Floor);
+            Side(-1); Side(1);
+            LoadingDoor();
+            Rafters();
+            Opening();
         }
     }
 }
