@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
     {
         const CameraEvent Pass = CameraEvent.AfterImageEffects;
         static readonly int Returning = Shader.PropertyToID("_Returning");
+        static readonly int Clock = Shader.PropertyToID("_Clock");
         public static string Movie => Path.Combine(Application.streamingAssetsPath, "title.mp4");
         VideoPlayer player;
         Camera attached;
@@ -23,7 +24,10 @@ namespace Anseong.Skirmish
         {
             var shader = Resources.Load<Shader>("AnseongTitleHangar");
             var letters = Resources.Load<Texture2D>("HangarLettering");
-            if (!shader || !shader.isSupported || !letters || !File.Exists(Movie))
+            var steel = Resources.Load<Texture2D>("HangarSteel");
+            var print = Resources.Load<Texture2D>("HangarPrint");
+            var mech = Resources.Load<Texture2D>("HangarMech");
+            if (!shader || !shader.isSupported || !letters || !steel || !print || !mech || !File.Exists(Movie))
             {
                 Debug.LogWarning("[Title] 격납고 자료가 없어 기존 대기 화면을 사용합니다.");
                 return null;
@@ -35,6 +39,9 @@ namespace Anseong.Skirmish
             title.commands = new CommandBuffer { name = "Anseong title hangar" };
             title.material = new Material(shader) { hideFlags = HideFlags.DontSave };
             title.material.SetTexture("_Letters", letters);
+            title.material.SetTexture("_Steel", steel);
+            title.material.SetTexture("_Print", print);
+            title.material.SetTexture("_Mech", mech);
             var p = title.player = root.AddComponent<VideoPlayer>();
             p.playOnAwake = false;
             p.source = VideoSource.Url;
@@ -69,6 +76,7 @@ namespace Anseong.Skirmish
                 player.Play();
             }
             material.SetFloat(Returning, returning ? 1f : 0f);
+            material.SetFloat(Clock, Time.unscaledTime);
             if (player.texture) material.mainTexture = player.texture;
         }
 
@@ -94,14 +102,19 @@ namespace Anseong.Skirmish
         {
             var points = new List<Vector3>();
             var layers = new List<Vector3>();
+            var normals = new List<Vector3>();
             var indices = new List<int>();
-            void Panel(Vector3 center, Vector3 width, Vector3 height, int layer)
+            void Panel(Vector3 center, Vector3 width, Vector3 height, int layer, float curve = 0)
             {
                 int i = points.Count;
                 points.Add(center - width / 2 - height / 2);
                 points.Add(center + width / 2 - height / 2);
                 points.Add(center + width / 2 + height / 2);
                 points.Add(center - width / 2 + height / 2);
+                // 배관은 인접한 면의 법선을 이어 얇은 광택도 원통을 따라 흐르게 한다.
+                var n = Vector3.Cross(width, height).normalized;
+                var t = width.normalized * curve;
+                normals.Add(n-t); normals.Add(n+t); normals.Add(n+t); normals.Add(n-t);
                 layers.Add(new Vector3(0, 0, layer)); layers.Add(new Vector3(1, 0, layer));
                 layers.Add(new Vector3(1, 1, layer)); layers.Add(new Vector3(0, 1, layer));
                 indices.Add(i); indices.Add(i+2); indices.Add(i+1);
@@ -152,8 +165,10 @@ namespace Anseong.Skirmish
             Beam(0,1.69f,2.5f,6.6f,0.09f,0.35f);
             Beam(0,-1.6f,2.67f,6.77f,0.05f,0.16f);
             Panel(new Vector3(-1.42f,0.1f,3.5f), Vector3.right * 2.94f, Vector3.up * 1.47f, 7);
+            new HangarInterior(Panel).Build();
             var mesh = new Mesh { name = "Hangar portal and lettering" };
             mesh.SetVertices(points);
+            mesh.SetNormals(normals);
             mesh.SetUVs(0,layers);
             mesh.SetTriangles(indices,0);
             mesh.UploadMeshData(true);

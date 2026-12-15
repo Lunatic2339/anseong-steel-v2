@@ -5,6 +5,10 @@ Shader "Anseong/TitleHangar"
         _MainTex ("Yard", 2D) = "black" {}
         _Letters ("Lettering", 2D) = "black" {}
         _Returning ("Show exit notice", Float) = 0
+        _Steel ("Workshop", 2D) = "gray" {}
+        _Print ("Markings", 2D) = "black" {}
+        _Mech ("Frame diagnostic", 2D) = "black" {}
+        _Clock ("Standby seconds", Float) = 0
     }
     SubShader
     {
@@ -23,6 +27,7 @@ Shader "Anseong/TitleHangar"
             struct Input
             {
                 float4 vertex : POSITION;
+                float3 normal : NORMAL;
                 float3 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -31,6 +36,7 @@ Shader "Anseong/TitleHangar"
                 float4 pos : SV_POSITION;
                 float3 uv : TEXCOORD0;
                 float3 local : TEXCOORD1;
+                float3 normal : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Interpolated vert(Input v)
@@ -40,6 +46,7 @@ Shader "Anseong/TitleHangar"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.local = v.vertex.xyz;
+                o.normal = v.normal;
                 o.uv = v.uv;
                 return o;
             }
@@ -55,6 +62,7 @@ Shader "Anseong/TitleHangar"
                 return lerp(lerp(hash(q),hash(q+float2(1,0)),t.x),
                             lerp(hash(q+float2(0,1)),hash(q+1),t.x),t.y);
             }
+            #include "HangarInterior.cginc"
             float4 frag(Interpolated i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -69,6 +77,8 @@ Shader "Anseong/TitleHangar"
                     float shade = smoothstep(.06,.56,length((t-float2(-.32,.04))*float2(.94,1)));
                     return float4(tex2D(_MainTex,saturate(.5+.5*t)).rgb * rim * lerp(.25,1,shade),1);
                 }
+                UNITY_BRANCH if (layer > 7.5)
+                    return float4(hardware(uv,p,round(layer),i.normal),1);
                 if (layer > 6.5)
                 {
                     float2 at = uv * float2(1,.75)+float2(0,.25);
@@ -99,7 +109,17 @@ Shader "Anseong/TitleHangar"
                     float3 concrete = lerp(float3(.016,.021,.029),float3(.28,.123,.021),paint);
                     concrete *= (.55+damp+ripple*.38)*(.34+.66*smoothstep(.002,.009,min(seam.x,seam.y)));
                     float light = (.08+.92*smoothstep(-2,2.8,p.z))*(1-.7*smoothstep(2.5,3.34,abs(p.x)));
-                    return float4((concrete+wet*(.05+.42*smoothstep(.32,.66,damp)))*light,1);
+                    float3 floorColor=(concrete+wet*(.05+.42*smoothstep(.32,.66,damp)))*light;
+                    float x=abs(p.x)+ripple*.052;
+                    float2 lane=float2(x-2.012,max(0,abs(frac((p.z+.58)/.9+.5)-.5)-.16));
+                    float pool=.14*exp(-length(lane)*8.);
+                    pool+=.142*exp(-length(float2((x-1.73)*1.62,(p.z+3.68)*.68))*2.15);
+                    pool+=.063*exp(-length(float2((x-2.67)*1.2,frac((p.z-2.63)/2.14+.5)-.5))*3.35);
+                    float rib=abs(frac((p.z+.58)/2.14+.5)-.5);
+                    float wash=exp(-abs(x-1.58-ripple*.21)*6.)*(1-smoothstep(.22,.48,rib));
+                    floorColor+=(float3(1,.36,.065)*pool+.079*wash*float3(.94,.98,1))*(.47+damp+ripple*.66);
+                    floorColor*=1-.62*smoothstep(2.42,3.29,x);
+                    return float4(floorColor,1);
                 }
                 float2 coord = layer > 3.5 || p.y > 1.98 ? p.xz : (layer > 2.5 || abs(p.x) > 3.37 ? p.zy : p.xy);
                 float3 steel = float3(.009,.014,.021);
@@ -115,6 +135,9 @@ Shader "Anseong/TitleHangar"
                 lamp += abs(frac((p.z-2.63)/2.14+.5)-.5)*1.85;
                 float3 glow = float3(.32,.079,.013)*exp(-lamp*4.6);
                 glow += float3(.12,.025,.006)*exp(-4*length(float2(max(abs(abs(p.x)-1.36)-.62,0),p.y-1.16)))*step(p.z,-3.75);
+                float accent = exp(-length(float2(abs(p.x)-1.68,p.y-1.756))*3.4);
+                glow+=float3(.114,.10,.082)*accent;
+                glow+=float3(.15,.052,.011)*exp(-length(float2(abs(p.x)-1.73,p.z+3.65))*3.9);
                 return float4((steel*(.3+.95*smoothstep(-3,3,p.z))+glow)*brushed,1);
             }
             ENDCG
