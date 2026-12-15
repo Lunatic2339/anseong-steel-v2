@@ -10,6 +10,41 @@ namespace Anseong.Tests
     {
         const string Folder = "Assets/_Anseong/Art/BossMecha/";
 
+        [TestCase(270f, 1f, 50)]
+        [TestCase(35f, -1f, 90)]
+        [TestCase(0f, 1f, 30)]
+        public void ShedFollowsTheSweepUntilOneEndHitsThenSlidesToRest(float yaw, float sign, int fps)
+        {
+            // 실제 촬영의 분리 직전 위치와 속도. 다른 방위와 반대쪽으로 쓸 때도 확인한다.
+            var facing = Quaternion.Euler(0f, yaw, 0f);
+            var side = facing * Vector3.right * sign;
+            var start = new Pose(new Vector3(30f, 30.16f, 40f), facing * Quaternion.Euler(0f, 34f, 12f));
+            var velocity = facing * new Vector3(sign * 33f, -73f, -2f);
+            const float ground = 4f, half = 5.5f;
+            var path = new ShedMotion(start, velocity, facing * Vector3.right, ground, half);
+            Assert.That(path.At(0f).position, Is.EqualTo(start.position));
+            Assert.That(Quaternion.Angle(path.At(0f).rotation, start.rotation), Is.LessThan(0.1f));
+            Assert.That(path.ContactTime, Is.InRange(0.35f, 0.85f));
+            var previous = start.position;
+            for (int tick = 1; tick < path.StopTime * fps; tick++)
+            {
+                var p = path.At((float)tick / fps).position;
+                Assert.That(Vector3.Dot(p - previous, side), Is.GreaterThanOrEqualTo(-0.0001f));
+                Assert.That(p.y, Is.LessThanOrEqualTo(previous.y + 0.0001f));
+                if (tick == 1) Assert.That(Vector3.Angle(p - previous, velocity), Is.LessThan(20f));
+                previous = p;
+            }
+            var hit = path.At(path.ContactTime);
+            Assert.That(path.ContactPoint.y, Is.EqualTo(ground));
+            Assert.That((hit.rotation * Vector3.forward).y, Is.LessThan(-0.5f));
+            Assert.That(Vector3.Distance(hit.position, path.At(path.ContactTime - 0.0001f).position), Is.LessThan(0.01f));
+            var rest = path.At(path.StopTime);
+            Assert.That(Vector3.Dot(rest.position - hit.position, side), Is.InRange(4f, 10f));
+            Assert.That((rest.rotation * Vector3.forward).y, Is.EqualTo(0f).Within(0.001f));
+            Assert.That(rest.position.y, Is.EqualTo(ground + half * 0.35f).Within(0.001f));
+            Assert.That(Vector3.Distance(path.At(10f).position, rest.position), Is.LessThan(0.001f));
+        }
+
         [Test]
         public void FingerCurlUsesThreeDistinctJointsAndLeavesThePalmRigid()
         {

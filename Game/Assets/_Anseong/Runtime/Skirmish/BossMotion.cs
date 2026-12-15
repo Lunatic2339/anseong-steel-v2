@@ -127,7 +127,13 @@ namespace Anseong.Skirmish
         float burstTime;
         bool burstHitting, lastCannonBroken, cannonLoose, cannonLanded;
         Transform cannonHome;
-        Vector3 cannonLocalPos, cannonVelocity, cannonSpin;
+        Vector3 cannonLocalPos, cannonLocalScale, lastShedPoint, shedSweep;
+        bool hasShedPoint;
+        ShedMotion shedMotion;
+        float shedElapsed;
+        public Vector3? ShedImpact { get; private set; }
+        public Vector3? ShedScrape => ShedImpact.HasValue && !cannonLanded
+            ? new Vector3(cannonMount.position.x, ShedImpact.Value.y, cannonMount.position.z) : (Vector3?)null;
         Quaternion cannonLocalRot;
         Material[] cannonMats;
         Color[] cannonBase;
@@ -171,35 +177,47 @@ namespace Anseong.Skirmish
             }
         }
 
-        /// <summary>막 전환에서 포가 팔을 떠난다: 그 자리에서 보스의 왼쪽 앞으로 날아가 땅에 떨어져 남는다.</summary>
-        void ReleaseCannon()
+        // 팔 보정까지 끝난 실제 두 화면 사이의 움직임을 읽는다. 에디터 촬영과 플레이 모두 같은 순서다.
+        void TrackShed(float dt)
         {
-            if (cannonLoose || cannonMount == null) return;
-            cannonHome = cannonMount.parent;
-            cannonLocalPos = cannonMount.localPosition; cannonLocalRot = cannonMount.localRotation;
-            cannonMount.SetParent(transform.parent, true);
-            cannonLoose = true; cannonLanded = false;
-            // 보스의 왼쪽 옆, 조금 뒤로 떨쳐 낸다(로봇 쪽으로 날아가지 않게).
-            cannonVelocity = -transform.right * 14f - transform.forward * 4f + Vector3.up * 10f;
-            cannonSpin = new Vector3(140f, 40f, 220f);
+            if (!shedPlaying || cannonLoose || cannonMount == null || dt <= 0f)
+            {
+                hasShedPoint = false;
+                return;
+            }
+            Vector3 point = cannonMount.position;
+            shedSweep = hasShedPoint ? Vector3.Lerp(shedSweep, (point - lastShedPoint) / dt, 1f - Mathf.Exp(-dt / 0.022f)) : Vector3.zero;
+            lastShedPoint = point;
+            hasShedPoint = true;
         }
 
-        /// <summary>날아가는 포: 중력을 받아 떨어지고, 땅에 닿으면 눕혀 둔다.</summary>
+        void DetachCannon()
+        {
+            cannonHome = cannonMount.parent;
+            cannonLocalPos = cannonMount.localPosition; cannonLocalRot = cannonMount.localRotation;
+            cannonLocalScale = cannonMount.localScale;
+            cannonMount.SetParent(transform.parent, true);
+            cannonLoose = true; cannonLanded = false;
+            ShedImpact = null;
+        }
+
+        void ReleaseCannon(float dt)
+        {
+            DetachCannon();
+            var pose = new Pose(cannonMount.position, cannonMount.rotation);
+            shedMotion = new ShedMotion(pose, hasShedPoint ? shedSweep : Vector3.zero, transform.right, transform.position.y, cannonHalfLength);
+            shedElapsed = 0f;
+            FlyCannon(dt); // 현재 붙어 있는 자세는 지난 프레임의 것. 분리 틱부터 이동한다.
+        }
+
         void FlyCannon(float dt)
         {
             if (!cannonLoose || cannonLanded || dt <= 0f) return;
-            cannonVelocity += Vector3.down * 9.8f * dt;
-            cannonMount.position += cannonVelocity * dt;
-            cannonMount.rotation = Quaternion.Euler(cannonSpin * dt) * cannonMount.rotation;
-            float ground = transform.position.y + cannonHalfLength * 0.35f;
-            if (cannonMount.position.y <= ground && cannonVelocity.y < 0f)
-            {
-                var p = cannonMount.position; p.y = ground; cannonMount.position = p;
-                var along = Vector3.ProjectOnPlane(cannonMount.forward, Vector3.up);
-                if (along.sqrMagnitude < 1e-4f) along = transform.right;
-                cannonMount.rotation = Quaternion.LookRotation(along.normalized, Vector3.up);
-                cannonLanded = true;
-            }
+            shedElapsed += dt;
+            var pose = shedMotion.At(shedElapsed);
+            cannonMount.SetPositionAndRotation(pose.position, pose.rotation);
+            if (shedElapsed >= shedMotion.ContactTime) ShedImpact = shedMotion.ContactPoint;
+            cannonLanded = shedElapsed >= shedMotion.StopTime;
         }
 
         /// <summary>
@@ -214,8 +232,9 @@ namespace Anseong.Skirmish
                 foreach (var t in animator.GetComponentsInChildren<Transform>(true)) if (t.name == "Boss cannon") cannonMount = t;
                 leftUpperArm = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.LeftUpperArm) : null;
             }
-            ReleaseCannon();
-            if (!cannonLoose) return;
+            if (cannonMount == null) return;
+            if (!cannonLoose) DetachCannon();
+            ShedImpact = null;
             var p = transform.position - transform.right * 14f - transform.forward * 4f;
             p.y = transform.position.y + cannonHalfLength * 0.35f;
             cannonMount.position = p;
@@ -231,6 +250,9 @@ namespace Anseong.Skirmish
             if (!cannonLoose || cannonMount == null || cannonHome == null) return;
             cannonMount.SetParent(cannonHome, false);
             cannonMount.localPosition = cannonLocalPos; cannonMount.localRotation = cannonLocalRot;
+            cannonMount.localScale = cannonLocalScale;
+            ShedImpact = null;
+            hasShedPoint = false;
             cannonLoose = cannonLanded = false;
         }
 
@@ -1830,7 +1852,7 @@ namespace Anseong.Skirmish
                 float wantRate = shedAt < shed.length * shedTo ? shedSpeed : shedRecoverSpeed;
                 shedRate = Mathf.MoveTowards(shedRate, wantRate, dt * 2f);
                 shedAt = Mathf.Min(shedAt + dt * shedRate, shed.length * Mathf.Max(shedTo, shedEnd));
-                if (shedAt >= shed.length * shedRelease) ReleaseCannon();
+                if (!cannonLoose && shedAt >= shed.length * shedRelease) ReleaseCannon(dt);
                 Set(shed, shedAt, false);
             }
             else if (breaker == BreakerStage.Roar && roar != null)
@@ -2418,6 +2440,7 @@ namespace Anseong.Skirmish
                 HoldNeck();
                 ApplyClearance();
                 AimCannon(dt);
+                TrackShed(dt);
                 PlaceSword();
                 TraceHits();
             }
@@ -2653,6 +2676,7 @@ namespace Anseong.Skirmish
             HoldNeck();
             ApplyClearance();
             AimCannon(Time.deltaTime);
+            TrackShed(Time.deltaTime);
             PlaceSword();
             TraceHits();
             Trace();

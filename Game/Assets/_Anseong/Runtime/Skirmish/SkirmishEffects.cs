@@ -39,6 +39,8 @@ namespace Anseong.Skirmish
         bool built;
         BossMotion bossMotion;
         int bossFootfalls, epoch = -1;
+        bool shedHit;
+        Vector3 lastScrape;
         float bossLookIn, mechWalked, chargeIn, damageIn;
         Vector3 lastMech;
         readonly List<ParticleSystem> all = new List<ParticleSystem>();
@@ -265,6 +267,23 @@ namespace Anseong.Skirmish
                     Dust(st.gruntPosition, 6f, 7); Ring(st.gruntPosition, 11f);
                     Debris(st.gruntPosition + Vector3.up, Vector3.up, 4, 9f, 0.5f);
                 }
+            }
+
+            // 떨쳐 낸 장비가 닿은 끝에서 한 번, 바닥을 긁는 동안 지나간 거리에 따라 작게 낸다.
+            if (bossMotion == null || !bossMotion.ShedImpact.HasValue) shedHit = false;
+            else if (!shedHit)
+            {
+                shedHit = true;
+                var at = bossMotion.ShedImpact.Value;
+                lastScrape = bossMotion.ShedScrape ?? at;
+                Dust(at, 5.8f, 13);
+                Debris(at + Vector3.up, Vector3.up, 9, 13f, 0.65f);
+            }
+            else if (bossMotion.ShedScrape is Vector3 scrape && (scrape - lastScrape).sqrMagnitude >= 4f)
+            {
+                Dust(scrape, 1.8f, 3);
+                Sparks(scrape + Vector3.up * 0.25f, (lastScrape - scrape).normalized + Vector3.up * 0.4f, 6, 8f);
+                lastScrape = scrape;
             }
 
             // 날아가는 포탄: 불이 꼬리처럼 남는다. 모으는 동안에는 포구에 빛이 맺힌다.
