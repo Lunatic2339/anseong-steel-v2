@@ -56,6 +56,32 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void WindowMatchesFilmThenGrowsToNativePerspectiveWithoutCropping()
+        {
+            var s = new SkirmishSettings();
+            const float aspect = 9f / 16f;
+            float halfHeight = Mathf.Tan(s.introVideoFov * .5f * Mathf.Deg2Rad);
+            float start = IntroScreen.WorldScale(s, aspect, 0);
+            Assert.That(start, Is.InRange(.45f,.46f));
+            Assert.AreEqual(start, IntroScreen.WorldScale(s, aspect, .3f));
+            float previous = start;
+            for (int i=0; i<=240; ++i)
+            {
+                float time = i / 60f;
+                float zoom = IntroScreen.WorldScale(s, aspect, time);
+                IntroScreen.Aperture(s, aspect, time, out var film, out var hole);
+                Assert.AreEqual(film.y, halfHeight * start, .00001f);
+                Assert.GreaterOrEqual(zoom, previous);
+                Assert.GreaterOrEqual(hole.x + .00001f, halfHeight / aspect * zoom);
+                Assert.GreaterOrEqual(hole.y + .00001f, halfHeight * zoom);
+                if (hole.w < 1f) Assert.AreEqual(1f, zoom);
+                previous = zoom;
+            }
+            Assert.AreEqual(1f, previous);
+            Assert.Zero(IntroScreen.MatchWeight(SkirmishSettings.IntroOpen));
+        }
+
+        [Test]
         public void ScrubAcrossCutThenRestart()
         {
             var clock = new IntroReviewClock();

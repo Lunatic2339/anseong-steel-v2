@@ -7,6 +7,9 @@ Shader "Anseong/IntroScreen"
     Properties
     {
         _MainTex ("Video", 2D) = "black" {}
+        _WindowLeft ("Wide view L", 2D) = "black" {}
+        _WindowRight ("Wide view R", 2D) = "black" {}
+        _WindowBounds ("Window", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -22,6 +25,8 @@ Shader "Anseong/IntroScreen"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             sampler2D _MainTex;
+            sampler2D _WindowLeft, _WindowRight;
+            float4 _WindowBounds, _EyeSplit;
             float4 _Fwd, _Right, _Up;   // 화면의 정면·오른쪽·위(월드, 길이 1)
             float4 _Screen;             // xy 영상의 고정 반폭·반높이(탄젠트), z 불투명도
             float4 _Hole;               // xy 창의 반폭·반높이(탄젠트, 닫히면 음수), z 창 가장자리를 녹이는 폭(탄젠트), w 둘레의 어둠(0~1)
@@ -55,17 +60,26 @@ Shader "Anseong/IntroScreen"
                 // 등 뒤 반구에는 화면도 창도 없다.
                 if (f <= 1e-4) t = float2(1e4, 1e4);
                 float2 px = fwidth(t);
-                // 영상이 사라진 뒤에는 검은 가장자리만 그린다. 창의 크기는 영상 UV에 영향을 주지 않는다.
+                // 영상은 고정한다. 다른 배율은 창 안의 실제 3D 장면에만 적용한다.
                 float hole = Inside(t, _Hole.xy, max(px, _Hole.zz));
                 float dark = _Hole.w * (1 - hole);
-                if (_Screen.z <= 0) return fixed4(0, 0, 0, dark);
                 float screen = Inside(t, _Screen.xy, px) * _Screen.z;
                 float2 uv = t / max(_Screen.xy, 1e-5) * 0.5 + 0.5;
-                float3 video = tex2D(_MainTex, saturate(uv)).rgb;
-                // 창이 닫혔을 때는 검정 위에 영상을 올린다. 전환 중에는 영상과 여백이 같은 경계를 공유한다.
+                float3 color = 0;
+                if (screen > 0) color = tex2D(_MainTex, saturate(uv)).rgb * screen;
                 float a = screen + dark * (_Hole.x < 0 ? 1 - screen : 1);
-                float3 c = video * screen / max(a, 1e-4);
-                return fixed4(c, a);
+                if (_WindowBounds.z > 0 && _Hole.x > 0 && a < 1)
+                {
+                    float2 wide = t / _WindowBounds.xy;
+                    float weight = (1-a) * _WindowBounds.z * saturate((1-max(abs(wide.x),abs(wide.y))) * 32);
+                    float2 sampleUV = saturate(wide * .5 + .5);
+                    // 멀티패스에서도 매 눈의 실제 월드 좌표로 해당 영상을 선택한다.
+                    float3 scene = dot(float4(_WorldSpaceCameraPos,1),_EyeSplit) > 0
+                        ? tex2D(_WindowRight,sampleUV).rgb : tex2D(_WindowLeft,sampleUV).rgb;
+                    color += scene * weight;
+                    a += weight;
+                }
+                return float4(color / max(a,1e-4), a);
             }
             ENDCG
         }

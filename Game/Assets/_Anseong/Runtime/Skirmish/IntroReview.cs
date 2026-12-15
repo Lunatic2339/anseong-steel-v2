@@ -149,7 +149,6 @@ namespace Anseong.Skirmish
             Controls(local);
             local.ExhibitionControls = true;
             local.Read(st.mech, SkirmishSession.GunnerAt(st, s));
-            local.FollowMech(st.mech, Time.deltaTime);
             var camera = Camera.main;
             if (!camera || !intro) return;
             if (local.MonitorStartAllowed || local.VrActive)
@@ -159,6 +158,7 @@ namespace Anseong.Skirmish
                 if (previous < 0f && clock.Seconds >= 0f || clock.Seconds < previous)
                     Debug.Log($"[IntroReview] t={clock.Seconds:F3} stage={st.stage} stereo={camera.stereoEnabled} eye={camera.transform.position}");
             }
+            local.FollowMech(st.mech, Time.deltaTime, filmMatch: IntroScreen.MatchWeight(clock.Seconds));
             st.stageTimer = s.IntroHandoff + clock.Seconds;
             st.gruntTimer = Mathf.Max(3f, s.IntroVideoTotal - st.stageTimer + 3f);
             view.MechPosition = st.mech;

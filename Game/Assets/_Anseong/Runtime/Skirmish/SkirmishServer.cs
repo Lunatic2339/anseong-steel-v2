@@ -380,7 +380,9 @@ namespace Anseong.Skirmish
             var smooth = Vector3.Lerp(mechBefore, session.State.mech, accumulator / Step);
             view.MechPosition = smooth;
             local.React(pending);
-            local.FollowMech(smooth, Time.deltaTime, session.State.sliding);
+            float filmMatch = intro && session.State.stage == SceneStage.Entrance && settings.IntroHandoff > 0f
+                ? IntroScreen.MatchWeight(session.State.stageTimer - settings.IntroHandoff) : 0f;
+            local.FollowMech(smooth, Time.deltaTime, session.State.sliding, filmMatch);
             Present(session.State, seat, WaitingText());
             if (Time.unscaledTime < nextSend) return;
             nextSend = Time.unscaledTime + 1f / Mathf.Max(1, sendRate);

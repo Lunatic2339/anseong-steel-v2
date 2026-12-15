@@ -237,8 +237,8 @@ namespace Anseong.Skirmish
         public float introVideoCut = 58f;
         [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도).")]
         public float introScreenDegrees = 64f;
-        [Range(30f, 100f), Tooltip("에디터에서 원본 영상과 비교하는 사진의 세로 화각(도). 게임 화면과 VR 시야에는 적용하지 않는다.")]
-        public float introVideoFov = 76.1f;
+        [Range(30f, 100f), Tooltip("원본 영상의 세로 촬영 화각(도). 영상과 이어지는 양안 화면의 첫 구도에 쓴다.")]
+        public float introVideoFov = 75.2f; // 58초 영상 좌우 창틀의 간격과 하단 가로대 높이로 맞춘 값
         /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
         [System.NonSerialized] public float introVideoSeconds;
         /// <summary>등장 영상 앞에 세상이 어두워지는 시간, 넘긴 뒤 화면이 세상으로 열리기까지, 열린 뒤 보스전까지 기다리는 시간(초).</summary>

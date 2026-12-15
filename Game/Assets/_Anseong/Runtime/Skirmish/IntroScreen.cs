@@ -5,7 +5,7 @@ using UnityEngine.Video;
 
 namespace Anseong.Skirmish
 {
-    /// <summary>영상과 검은 여백만 게임 카메라의 색 보정 뒤에 그린다. 창이 열리면 그 아래 양안 렌더가 그대로 보인다.</summary>
+    /// <summary>영상에서 같은 구도의 양안 장면으로 넘긴 뒤 창과 장면을 함께 넓혀 실제 시야로 잇는다.</summary>
     public class IntroScreen : MonoBehaviour
     {
         const float FadeIn = 0.5f, Leave = 0.5f, Sync = 0.5f;
@@ -21,6 +21,7 @@ namespace Anseong.Skirmish
         Mesh sphere;
         Texture2D still;
         CommandBuffer overlay;
+        readonly IntroWindow window = new IntroWindow();
         Camera attached;
         bool prepared, played, running, ended, cutSeen, ducked;
         bool cutOnBlack;
@@ -199,9 +200,17 @@ namespace Anseong.Skirmish
             up = Vector3.Cross(fwd, right);
         }
 
-        // 영상과 같은 크기의 창 안에서 먼저 양안 화면으로 넘긴다.
-        // 잠시 그 크기를 유지한 뒤 검은 여백만 걷는다. 카메라와 영상의 투영은 고정한다.
+        // 영상 자체와 헤드셋 투영은 고정한다. 창 안에 그린 실제 장면만 촬영 화각에서 원래 크기로 가까워진다.
         const float HandoffSeconds = 0.14f, OpenFrom = 0.45f;
+        internal const float FullScale = 3.1f;
+        public static float MatchWeight(float elapsed) => 1f - Smooth(Mathf.InverseLerp(OpenFrom, FullScale, elapsed));
+
+        public static float WorldScale(SkirmishSettings s, float aspect, float elapsed)
+        {
+            float film = Mathf.Tan(s.introScreenDegrees * .5f * Mathf.Deg2Rad) * aspect;
+            float shot = Mathf.Tan(s.introVideoFov * .5f * Mathf.Deg2Rad);
+            return Mathf.Lerp(1f, Mathf.Clamp01(film / shot), MatchWeight(elapsed));
+        }
 
         public static void Aperture(SkirmishSettings s, float aspect, float elapsed, out Vector4 screen, out Vector4 hole)
         {
@@ -212,12 +221,15 @@ namespace Anseong.Skirmish
             hole = new Vector4(width, height, 0f, 1f);
             if (elapsed <= OpenFrom) return;
 
-            // 각도로 보간해 좌우와 위아래로 부드럽게 연다. 옆이나 뒤를 보고 있어도 끝에 경계가 남지 않는다.
+            // 창을 장면보다 약간 더 빨리 열어 가장자리의 기둥을 계속 보여 준다.
+            // 두 투영 크기가 일치한 뒤 남은 주변 시야를 연다.
             float t = Mathf.InverseLerp(OpenFrom, SkirmishSettings.IntroOpen, elapsed);
-            float open = Smooth(t);
-            const float endAngle = 72f * Mathf.Deg2Rad;
-            hole.x = Mathf.Tan(Mathf.Lerp(halfAngle, endAngle, open));
-            hole.y = Mathf.Tan(Mathf.Lerp(Mathf.Atan(height), endAngle, open));
+            float open = 1f - MatchWeight(elapsed);
+            float wide = Mathf.Max(height, Mathf.Tan(s.introVideoFov * .5f * Mathf.Deg2Rad));
+            float rim = Smooth(Mathf.InverseLerp(FullScale, SkirmishSettings.IntroOpen, elapsed));
+            float end = Mathf.Max(Mathf.Tan(72f * Mathf.Deg2Rad), wide * 1.1f / aspect);
+            hole.x = Mathf.Lerp(Mathf.Lerp(width, wide * 1.07f / aspect, open), end, rim);
+            hole.y = Mathf.Lerp(Mathf.Lerp(height, wide * 1.28f, open), end, rim);
             hole.z = 0.12f * Smooth(t * 4f);
             hole.w = 1f - Smooth(Mathf.InverseLerp(0.75f, 1f, t));
         }
@@ -310,6 +322,7 @@ namespace Anseong.Skirmish
         void Draw(float clock, Texture frame, Vector3 eye, Camera camera = null)
         {
             float elapsed = clock - settings.IntroHandoff;
+            window.Prepare(camera ? camera : Camera.main, material, settings, aspect, elapsed);
             LightScene(Smooth(elapsed + 1f) * (1f - Smooth((elapsed - 3f) / 1.5f)));
             Aperture(settings, aspect, elapsed, out var screen, out var hole);
             if (elapsed < 0f && !cutSeen)
@@ -333,6 +346,7 @@ namespace Anseong.Skirmish
         /// <summary>등장 장면이 아닐 때: 하던 중이었으면 남은 어둠과 화면을 걷고 영상을 멈춘다.</summary>
         void Finish(Vector3 eye, float dt)
         {
+            window.Close();
             LightScene(0f);
             if (running)
             {
@@ -436,6 +450,7 @@ namespace Anseong.Skirmish
 
         public void Close()
         {
+            window.Close();
             LightScene(0f);
             Detach();
             if (ducked) { AudioListener.volume = 1f; ducked = false; }

@@ -319,7 +319,8 @@ namespace Anseong.Skirmish
         Vector3 lastRightLocal, lastLeftRelative;
         bool hasLastRight, hasLastLeft;
         readonly MechCameraFeel feel = new MechCameraFeel();
-        float eyeHeight = 1.6f;     // 조종사 눈높이(m). 헤드셋이면 정면을 맞출 때 잰다.
+        const float FilmEyeHeight = 1.6f;
+        float eyeHeight = FilmEyeHeight;     // 조종사 눈높이(m). 헤드셋이면 정면을 맞출 때 잰다.
         bool pilotView, pilotViewSet;
 
         public MechCameraFeel Feel => feel;
@@ -753,7 +754,7 @@ namespace Anseong.Skirmish
         /// 이번 프레임의 로봇 위치(틱 사이를 이은 값)로 P1의 눈을 다시 놓는다. 규칙을 돌린 뒤, 화면을 그리기 전에 부른다.
         /// 걸음·충격 반응은 여기서만 더한다(위치만, 회전 없음). 헤드셋에서는 눈이 아니라 조종석 틀에만 더한다.
         /// </summary>
-        public void FollowMech(Vector3 mechPosition, float dt, bool sliding = false)
+        public void FollowMech(Vector3 mechPosition, float dt, bool sliding = false, float filmMatch = 0f)
         {
             if (rig == null || Seat != SkirmishSeat.Mech) { feel.Reset(); return; }
             bool headset = VrActive || XRSettings.isDeviceActive;
@@ -763,7 +764,8 @@ namespace Anseong.Skirmish
             // 헤드셋: 시야는 게임이 움직이지 않는다(멀미, 선우 2026-11-27). 걸음·충격에는 조종석 틀만 움직인다.
             // 모니터: 고개가 없으니 눈과 조종석이 같이 움직인다.
             rig.position = headset ? eye + rigOffset : anchor;
-            PlaceCockpit(anchor, !MenuOpen);
+            // 촬영 때와 같은 높이에서 시작해 실제 착용자의 눈높이로 되돌린다. 머리 추적은 그대로 둔다.
+            PlaceCockpit(anchor + Vector3.up * ((eyeHeight - FilmEyeHeight) * filmMatch), !MenuOpen);
             // 발을 디딜 때마다 두 손에 묵직한 진동(짧은 떨림이 아니라 0.12초).
             if (feel.Stepped) Rumble(stepHaptic * feel.LastStepStrength, 0.12f);
         }
