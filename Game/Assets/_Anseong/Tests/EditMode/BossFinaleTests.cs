@@ -7,7 +7,7 @@ namespace Anseong.Tests
 {
     /// <summary>
     /// 보스전 마무리. 느린 시간 속에서 화면이 시키는 일을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 시연은 막고 세 번 친다. 일반 1인 모드는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
+    /// 1인 시연은 마지막 명중으로 끝난다. 일반 1인 모드는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
     /// 2인(꺼 둔 갈래): P1이 받아 내고, P2가 가슴을 터뜨리고, 둘이 같은 때에 넣는다.
     /// </summary>
     public class BossFinaleTests
@@ -47,40 +47,73 @@ namespace Anseong.Tests
 
         static MechInput Punch(int seq, bool guard = false) => new MechInput { punchSeq = seq, punchDamage = 25f, guard = guard };
 
-        [TestCase(0f)]
-        [TestCase(8f)]
-        public void 시연_마지막_5퍼센트는_막고_세_번_치면_끝난다(float pause)
+        static SkirmishSession ExhibitionOpening()
         {
             var settings = SkirmishSettings.BossAct1();
-            settings.intro = true;
-            settings.singlePlayer = true;
+            settings.intro = settings.singlePlayer = true;
             var s = new SkirmishSession(settings) { Solo = true };
             s.SetReady(true, true);
             s.Tick(Dt);
             s.SkipStage(); s.SkipStage();
-            Run(s, 3f, null);
-            s.SkipStage();
-            Run(s, 9f, null);
-            s.SkipStage();
-            Assert.IsTrue(Run(s, 30f, st => st.finale == FinaleStep.Catch));
-            float hp = s.State.gruntHp, hull = s.State.hull;
+            for (int i = 0; i < 9000; i++)
+            {
+                var st = s.State;
+                if (st.swordBroken && st.gruntStep == GruntStep.Stagger && !st.bossDriven) return s;
+                var input = SkirmishBots.Mech(st, settings);
+                s.SetMech(input);
+                s.Tick(Dt);
+            }
+            Assert.Fail("검 파손 뒤 반격 기회가 오지 않았다");
+            return s;
+        }
+
+        [TestCase(false, 0.05f)]
+        [TestCase(true, 0.05f)]
+        [TestCase(true, 0.14f)]
+        public void 시연_보스_HP를_소진한_손의_한_방으로_끝난다(bool left, float fraction)
+        {
+            var s = ExhibitionOpening();
+            var st = s.State;
+            s.Settings.finaleAfterSeconds = 0.01f;
+            s.Settings.grunt.finishStopSeconds = 0f;
+            s.Grunt.ForceHp(fraction * s.Grunt.MaxHp);
+            Run(s, 0.1f, null);
+            Assert.AreEqual(FinaleStep.None, st.finale, "시간이나 남은 체력만으로 마무리를 시작하지 않는다");
+            Assert.IsTrue(st.BossSmoking);
+            Assert.AreEqual(fraction <= 0.05f, st.FistsCharged);
+            int hits = st.statHits;
+            var strike = new MechInput { punchSeq = 9001, punchDamage = 100f, leftPunch = left };
+            Run(s, Dt, null, strike);
+            Assert.AreEqual(FinaleStep.Blow, st.finale);
+            Assert.AreEqual(0f, st.gruntHp);
+            Assert.IsFalse(st.FistsCharged);
+            Assert.AreEqual(hits + 1, st.statHits);
+            Assert.AreEqual(left, s.Events.Single(e => e.Kind == SkirmishEventKind.FinaleBlow).LeftPunch);
+            Assert.IsFalse(s.Events.Any(e => e.Kind == SkirmishEventKind.PunchHit || e.Kind == SkirmishEventKind.FinaleStarted));
+            Assert.Greater(st.slowMotion, 0f);
+            Assert.IsTrue(Run(s, s.Settings.finaleBlowSeconds + 1f, x => x.phase == SkirmishPhase.Cleared));
+            Assert.AreEqual(1, st.gruntsDown);
+            Assert.AreEqual(hits + 1, st.statHits);
+        }
+
+        [Test]
+        public void 시연_막는_중에_왼손_타격은_무시하고_손을_풀면_펀치가_된다()
+        {
+            var s = ExhibitionOpening();
             int hits = s.State.statHits;
-            Assert.AreEqual(0.05f, hp / s.Grunt.MaxHp, 0.0001f);
-            Assert.IsTrue(Run(s, 1f, st => st.finale == FinaleStep.Open, new MechInput { guard = true }));
-            Run(s, 0.6f, null, Punch(1));
-            Assert.AreEqual(FinaleStep.Open, s.State.finale);
-            Assert.AreEqual(hp * 2f / 3f, s.State.gruntHp, 0.01f, "같은 주먹은 한 번만 센다");
-            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Together, Punch(2)));
-            Assert.AreEqual(1, s.Events.Count(e => e.Kind == SkirmishEventKind.FinaleOpened));
-            Run(s, pause, null, Punch(2));
-            Assert.AreEqual(hp / 3f, s.State.gruntHp, 0.01f);
-            Assert.AreEqual(hull, s.State.hull);
-            Assert.IsTrue(Run(s, 0.1f, st => st.finale == FinaleStep.Blow, Punch(3)));
-            Assert.AreEqual(1, s.Events.Count(e => e.Kind == SkirmishEventKind.FinaleBlow));
-            Assert.AreEqual(0f, s.State.gruntHp);
-            Assert.AreEqual(hits + 3, s.State.statHits);
-            Assert.IsTrue(Run(s, settings.finaleBlowSeconds + 1f, st => st.phase == SkirmishPhase.Cleared));
-            Assert.AreEqual(hits + 3, s.State.statHits);
+            var strike = new MechInput { guard = true, punchSeq = 9001, leftPunch = true, punchDamage = 5f };
+            Run(s, Dt, null, strike);
+            Assert.IsTrue(s.State.shieldOpen);
+            strike.guard = false;
+            Run(s, Dt, null, strike);
+            Assert.IsFalse(s.State.shieldOpen);
+            Assert.AreEqual(hits, s.State.statHits);
+            strike.punchSeq++;
+            Run(s, Dt, null, strike);
+            Assert.IsTrue(s.Events.Single(e => e.Kind == SkirmishEventKind.PunchHit).LeftPunch);
+            Run(s, 0.3f, null, strike);
+            Assert.AreEqual(hits + 1, s.State.statHits);
+            Assert.AreEqual(FinaleStep.None, s.State.finale);
         }
 
         static SkirmishSession AtCatch(bool two = false)

@@ -326,8 +326,9 @@ namespace Anseong.Skirmish
             if (!left) Draw(Ladder, 425, 424, Silver, .9f, sx: -1);
             if (!right) Draw(Ladder, 1175, 424, Silver, .9f);
             LinkPulse();
-            Arm(-1, dt, leftHit, reset);
-            Arm(1, dt, rightHit, reset, s.Exhibition && st.finale == FinaleStep.Together);
+            bool charged = s.Exhibition && st.FistsCharged;
+            Arm(-1, dt, leftHit, reset, charged);
+            Arm(1, dt, rightHit, reset, charged);
             Dial(-1, st.hull / Mathf.Max(1, s.mechHull), bodyHit || leftHit || rightHit);
             Dial(1, st.shieldBroken ? 0 : st.guardEnergy, leftHit);
             if (st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead) Enemy(st, s, hp, opening);

@@ -253,6 +253,7 @@ namespace Anseong.Skirmish
             if (!settings.Exhibition && st.stage == SceneStage.Setup && stageBefore != SceneStage.Setup) local.BeginCalibration();
             stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
+            local.TwoFists = settings.Exhibition && st.swordBroken && st.phase == SkirmishPhase.Fighting && st.finale == FinaleStep.None;
             // 주먹이나 검이 실제로 닿았는지 보려면 입력 쪽이 보스의 몸통을 알아야 한다. 검이 있으면 검 길이만큼 더 닿는다.
             local.SetStrikeTarget(st.gruntIndex >= 0 && st.gruntHp > 0f, st.gruntPosition, st.gruntPosition + Vector3.up * settings.gruntHeight,
                 settings.gruntRadius, settings.swordDamage > 0f && !st.swordBroken ? settings.swordReach : settings.fistReach,
@@ -323,7 +324,7 @@ namespace Anseong.Skirmish
                     else if (e.Kind == SkirmishEventKind.MissileHit && e.Id == SkirmishSession.GruntTarget) countStrongHits++;
                     if (e.Kind == SkirmishEventKind.CannonShot || e.Kind == SkirmishEventKind.MechGunShot)
                         ShotRpc((byte)e.Kind, e.Id, e.From, e.To);
-                    else EventRpc((byte)e.Kind, e.Id, e.From, e.To);
+                    else EventRpc((byte)e.Kind, e.Id, e.From, e.To, e.LeftPunch);
                 }
             }
 
@@ -453,7 +454,7 @@ namespace Anseong.Skirmish
             else if (st.stage == SceneStage.Entrance) where = "보스 등장";
             else if (st.finale != FinaleStep.None)
                 where = "마무리: " + (st.finale == FinaleStep.Catch || st.finale == FinaleStep.Raise ? "막아서 받아내기" : st.finale == FinaleStep.Open ? "가슴 치기"
-                    : st.finale == FinaleStep.Together ? (settings.Exhibition ? "오른 주먹으로 마지막 한 방" : "왼팔로 붙들고 오른 주먹") : "쓰러지는 중");
+                    : st.finale == FinaleStep.Together ? "왼팔로 붙들고 오른 주먹" : "쓰러지는 중");
             else where = $"보스전 {st.act + 1}막  ·  보스 체력 {Mathf.CeilToInt(st.gruntHp)}  ·  기체 내구도 {Mathf.CeilToInt(st.hull)}";
             return where + "\nN 넘기기  ·  P 잠시 멈춤  ·  " + always;
         }
@@ -563,8 +564,8 @@ namespace Anseong.Skirmish
         }
 
         [Rpc(SendTo.NotServer)]
-        void EventRpc(byte kind, int id, Vector3 from, Vector3 to) =>
-            pending.Add(new SkirmishEvent { Kind = (SkirmishEventKind)kind, Id = id, From = from, To = to });
+        void EventRpc(byte kind, int id, Vector3 from, Vector3 to, bool leftPunch) =>
+            pending.Add(new SkirmishEvent { Kind = (SkirmishEventKind)kind, Id = id, From = from, To = to, LeftPunch = leftPunch });
 
         [Rpc(SendTo.NotServer, Delivery = RpcDelivery.Unreliable)]
         void ShotRpc(byte kind, int id, Vector3 from, Vector3 to) =>

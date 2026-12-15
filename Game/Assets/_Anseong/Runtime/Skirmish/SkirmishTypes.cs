@@ -158,7 +158,7 @@ namespace Anseong.Skirmish
 
     /// <summary>
     /// 보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 그것을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 시연에서는 마지막 공격을 받아낸 뒤 오른 주먹을 세 번 낸다. 세 번째가 충전된 일격이다.
+    /// 1인 시연은 HP를 0으로 만든 타격에서 바로 Blow로 간다.
     /// </summary>
     public enum FinaleStep : byte
     {
@@ -169,7 +169,7 @@ namespace Anseong.Skirmish
         Catch,
         /// <summary>1인: P1이 가슴을 주먹으로 여러 번 친다. 2인: P2가 가슴의 표시를 쏜다.</summary>
         Open,
-        /// <summary>시연은 오른 주먹만, 일반 1인은 막으며 오른 주먹. 2인은 P1의 주먹과 P2의 지시기를 함께 쓴다.</summary>
+        /// <summary>일반 1인은 막으며 오른 주먹. 2인은 P1의 주먹과 P2의 지시기를 함께 쓴다.</summary>
         Together,
         /// <summary>일격이 들어가 보스가 넘어가는 중.</summary>
         Blow,
@@ -182,6 +182,7 @@ namespace Anseong.Skirmish
         /// <summary>적 번호(0 = G3, 1 = G4) 또는 탄 번호.</summary>
         public int Id;
         public Vector3 From, To;
+        public bool LeftPunch;
     }
 
     [Serializable]
@@ -274,6 +275,8 @@ namespace Anseong.Skirmish
         public bool sliding, bossDriven;
         public int pursuit;
         public float bossDamage;
+        public bool BossSmoking => GruntAlive && gruntHp > 0f && bossDamage >= 0.85f;
+        public bool FistsCharged => BossSmoking && swordBroken && bossDamage >= 0.95f;
         /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
         public bool gruntBroken;
         /// <summary>막 전환의 단계(GruntDuel.BreakerStage). 화면이 동작을 고를 때 쓴다.</summary>
@@ -394,6 +397,8 @@ namespace Anseong.Skirmish
         public PilotSide guardSide;
         /// <summary>주먹을 낼 때마다 1씩 올린다. 값이 바뀐 틱에 한 번만 판정한다.</summary>
         public int punchSeq;
+        /// <summary>해당 번호의 타격이 왼손에서 나왔다. 검이 부러진 뒤에만 쓴다.</summary>
+        public bool leftPunch;
         /// <summary>그 주먹의 피해(잽 25, 훅 35).</summary>
         public float punchDamage;
         /// <summary>휘두른 세기에 따른 피해 배수. 0이면 1로 친다(자동 조작, 키보드).</summary>

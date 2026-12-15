@@ -39,7 +39,7 @@ namespace Anseong.Skirmish
         bool built;
         BossMotion bossMotion;
         int bossFootfalls, epoch = -1;
-        float bossLookIn, mechWalked, chargeIn;
+        float bossLookIn, mechWalked, chargeIn, damageIn;
         Vector3 lastMech;
         readonly List<ParticleSystem> all = new List<ParticleSystem>();
 
@@ -193,14 +193,30 @@ namespace Anseong.Skirmish
             if (!Application.isPlaying && dt > 0f)
                 foreach (var ps in all) ps.Simulate(dt, false, false, false);
 
-            // 두 번째 타격 뒤에는 오른 주먹을 따라 빛이 모인다. 기다려야 하는 충전 시간은 없다.
-            if (s.Exhibition && st.finale == FinaleStep.Together && arms != null)
+            // 보스의 남은 체력으로만 연출을 정한다. 큰 한 방으로 구간을 건너뛰어도 전투를 멈추지 않는다.
+            if (s.Exhibition && st.BossSmoking)
+            {
+                damageIn -= dt;
+                if (damageIn <= 0f)
+                {
+                    damageIn = 0.35f;
+                    var toward = SkirmishMath.Flat(st.mech - st.gruntPosition);
+                    var at = st.gruntPosition + Vector3.up * (s.gruntHeight * 0.68f)
+                        + toward * 4f + Vector3.Cross(Vector3.up, toward) * 4f;
+                    Puff(at, 3f, SmokeColor, Vector3.up * 5f, 1.2f);
+                    Embers(at, Vector3.up, 6, 7f);
+                }
+            }
+            else damageIn = 0f;
+            if (s.Exhibition && st.FistsCharged && arms != null)
             {
                 chargeIn -= dt;
-                if (chargeIn <= 0f && arms.RightFist(out var fist, out var forward, out _, out float length))
+                if (chargeIn <= 0f)
                 {
-                    chargeIn = 0.05f;
-                    ChargeFist(fist, forward, length);
+                    chargeIn = 0.07f;
+                    for (int hand = 0; hand < 2; hand++)
+                        if (arms.Fist(hand == 0, out var fist, out var forward, out _, out float length))
+                            ChargeFist(fist, forward, length);
                 }
             }
             else chargeIn = 0f;
@@ -304,7 +320,7 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.PunchHit:
                         if (s.Exhibition)
                         {
-                            if (st.finale == FinaleStep.Open)
+                            if (st.BossSmoking)
                             {
                                 Shavings(e.To, e.From - e.To, 24);
                                 Debris(e.To, e.From - e.To, 9, 18f, 0.8f);
@@ -339,7 +355,7 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.CannonShot: Sparks(e.To, e.From - e.To, 5, 18f); Flash(e.To, 1.6f, SparkColor); break;
                     case SkirmishEventKind.MissileHit:
                     case SkirmishEventKind.FurnaceHit: Explosion(e.To, 9f); break;
-                    // 시연에서 충전 직전의 불꽃은 PunchHit에서 냈다. 폭발은 마지막 한 방에만 쓴다.
+                    // 시연은 치명타 한 번에만 폭발한다.
                     case SkirmishEventKind.FinaleOpened when !s.Exhibition:
                     case SkirmishEventKind.FinaleBlow:
                         if (s.Exhibition)

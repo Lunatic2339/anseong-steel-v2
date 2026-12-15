@@ -1162,7 +1162,7 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>P1의 주먹이 몸통에 닿았을 때. damage는 잽 25, 훅 35 같은 원래 피해.</summary>
-        public PunchResult Punch(float damage)
+        public PunchResult Punch(float damage, bool deferFall = false)
         {
             if (Driven || Step == GruntStep.Approach || Step == GruntStep.Waiting || Step == GruntStep.Dead || Finishing) return PunchResult.OutOfReach;
             // 피하는 중에는 닿지 않는다.
@@ -1204,6 +1204,8 @@ namespace Anseong.Skirmish
             if (Hp <= 0f)
             {
                 Hp = 0f;
+                // 시연에서는 마지막 일격의 연출이 끝나면 세션이 Fall을 딱 한 번 부른다.
+                if (deferFall) { Halt(); return PunchResult.Finished; }
                 Finishing = true;
                 Stop = Settings.finishStopSeconds;
                 if (Stop <= 0f) Finish();

@@ -60,8 +60,39 @@ namespace Anseong.Skirmish
         Missed,
     }
 
+    /// <summary>왼손 방어를 풀며 내리거나 옆으로 옮긴 동작과, 새로 앞으로 뻗은 펀치를 구분한다.</summary>
+    public sealed class LeftPunchGate
+    {
+        float rest, travel;
+        bool ready;
+
+        public void Reset() { ready = false; rest = travel = 0f; }
+
+        public bool Tick(bool free, Vector3 delta, Vector3 forward, float dt, float speed)
+        {
+            // 추적이 끊겼다가 돌아온 프레임의 위치 차이를 펀치로 쓰지 않는다.
+            if (!free || dt <= 0f || dt > 0.1f || delta.sqrMagnitude > 144f * dt * dt)
+            {
+                Reset();
+                return false;
+            }
+            float advance = Vector3.Dot(delta, forward);
+            if (advance < speed * PunchSwing.EndRatio * dt)
+            {
+                travel = 0f;
+                rest += dt;
+                if (rest >= 0.05f) ready = true;
+                return false;
+            }
+            rest = 0f;
+            if (advance < delta.magnitude * 0.65f) { travel = 0f; return false; }
+            if (ready && advance >= speed * dt) travel += advance;
+            return travel >= 0.08f;
+        }
+    }
+
     /// <summary>
-    /// 오른손 휘두르기 한 번의 흐름(순수). 트리거를 쥔 채 손이 빠르게 앞으로 나가면 시작하고,
+    /// 한 손의 휘두르기 한 번의 흐름(순수). 공격 가능한 상태로 손이 빠르게 앞으로 나가면 시작하고,
     /// 그 사이에 닿으면 Hit, 닿지 못한 채 손이 느려지거나 시간이 지나면 Missed. 한 번 휘둘러 한 번만 친다.
     /// </summary>
     public class PunchSwing
@@ -76,7 +107,7 @@ namespace Anseong.Skirmish
 
         public void Reset() { swinging = landed = false; elapsed = 0f; }
 
-        /// <param name="held">오른 트리거를 쥐고 있다.</param>
+        /// <param name="held">이 손이 공격할 수 있는 상태다.</param>
         /// <param name="forwardSpeed">손이 앞으로 나가는 속도(m/s).</param>
         /// <param name="startSpeed">이 속도를 넘으면 휘두르기 시작.</param>
         /// <param name="touching">지금 주먹이나 검이 적에게 닿아 있다.</param>

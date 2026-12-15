@@ -50,7 +50,7 @@ namespace Anseong.Skirmish
         readonly Dictionary<int, Transform> shells = new Dictionary<int, Transform>();
         readonly List<int> stale = new List<int>();
         MaterialPropertyBlock block;
-        float cannonTracerUntil, mechTracerUntil, punchUntil;
+        float cannonTracerUntil, mechTracerUntil, punchUntil, leftPunchUntil;
 
         public Transform Mech => mech;
         /// <summary>규칙은 1초에 50번 돌고 화면은 더 자주 그리므로, 그 사이를 이은 위치를 서버가 넣는다. null이면 상태의 위치.</summary>
@@ -164,15 +164,23 @@ namespace Anseong.Skirmish
             for (int i = 0; events != null && i < events.Count; i++)
             {
                 bool finishing = s.Exhibition && events[i].Kind == SkirmishEventKind.FinaleBlow;
-                if (finishing) punchUntil = now + s.grunt.finishStopSeconds + 0.25f;
-                else if (events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced) punchUntil = now + 0.15f;
+                if (finishing || events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced)
+                {
+                    float until = now + (finishing ? s.grunt.finishStopSeconds + 0.25f : 0.15f);
+                    if (events[i].LeftPunch) leftPunchUntil = until;
+                    else punchUntil = until;
+                }
                 // 쳐냈다: 보스의 대검이 닿은 자리에서 더 크게 튕겨 돌아간다.
                 if (events[i].Kind == SkirmishEventKind.GruntPerfectBlock && bossMotion != null) bossMotion.Parried();
                 // 헛쳤다: 큰 공격(회전 베기, 뛰어 내려찍기)을 헛쳐 틈이 나면 대검이 땅에 박혔다가 뽑는다.
                 if (events[i].Kind == SkirmishEventKind.GruntWhiffed && bossMotion != null) bossMotion.Whiffed();
                 // 타격 멈춤: 꽂힌 순간 적(규칙 쪽)과 함께 로봇 오른팔도 선다. 튕길 때는 서지 않는다.
                 if (mechArms != null && (events[i].Kind == SkirmishEventKind.PunchHit || finishing))
-                    mechArms.HoldRight(st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds * (st.heavyHit ? 1.5f : 1f));
+                {
+                    float hold = st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds * (st.heavyHit ? 1.5f : 1f);
+                    if (events[i].LeftPunch) mechArms.HoldLeft(hold);
+                    else mechArms.HoldRight(hold);
+                }
             }
             // 임시 표현: 주먹을 낸 순간 오른팔이 앞으로 늘어난다.
             if (mechRightArm != null) mechRightArm.localScale = new Vector3(1f, 1f, now < punchUntil ? 1.6f : 1f);
@@ -189,8 +197,9 @@ namespace Anseong.Skirmish
                 bool duel = !inMovie && st.finale == FinaleStep.None && st.gruntBreaker == 0 && SkirmishSettings.IsBoss(s, st.gruntIndex);
                 bool incoming = duel && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
                 mechArms.SetPose(st.guarding, st.guardSide, now < punchUntil,
-                    incoming && st.guardSide == st.gruntSide ? st.gruntAttack : (GruntAttack?)null, lowerShield: duel);
-                mechArms.SetShield(st.shieldOpen, st.shieldBroken);
+                    incoming && st.guardSide == st.gruntSide ? st.gruntAttack : (GruntAttack?)null,
+                    lowerShield: duel && !(s.Exhibition && st.swordBroken), leftPunch: now < leftPunchUntil);
+                mechArms.SetShield(st.shieldOpen, st.shieldBroken, onGuard: s.Exhibition && st.swordBroken);
                 mechArms.SetSword(!st.swordBroken);
 #if UNITY_EDITOR
                 // 에디터에서 화면을 찍을 때는 LateUpdate가 돌지 않는다. 접촉 시험도 접힌 방패는 처음에 펴 둔다.

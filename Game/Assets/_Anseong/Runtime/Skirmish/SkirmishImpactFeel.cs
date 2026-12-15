@@ -20,7 +20,7 @@ namespace Anseong.Skirmish
             public float thud;
             /// <summary>손의 진동 세기(0~1)와 길이(초). rightOnly면 검을 쥔 오른손만.</summary>
             public float rumble, rumbleSeconds;
-            public bool rightOnly;
+            public bool rightOnly, leftOnly;
             /// <summary>화면 전체가 잠깐 서는 시간(실제 초). 0이면 서지 않는다.</summary>
             public float stop;
 
@@ -28,7 +28,7 @@ namespace Anseong.Skirmish
             {
                 if (other.shake > shake) { shake = other.shake; shakeSeconds = other.shakeSeconds; }
                 thud = Mathf.Max(thud, other.thud);
-                if (other.rumble > rumble) { rumble = other.rumble; rumbleSeconds = other.rumbleSeconds; rightOnly = other.rightOnly; }
+                if (other.rumble > rumble) { rumble = other.rumble; rumbleSeconds = other.rumbleSeconds; rightOnly = other.rightOnly; leftOnly = other.leftOnly; }
                 stop = Mathf.Max(stop, other.stop);
             }
         }
@@ -45,6 +45,13 @@ namespace Anseong.Skirmish
 
         /// <summary>사건 하나의 충격. 장면과 무관한 계산이다.</summary>
         public static Jolt For(SkirmishEvent e, SkirmishState st)
+        {
+            var jolt = Impact(e, st);
+            if (e.LeftPunch && jolt.rightOnly) { jolt.rightOnly = false; jolt.leftOnly = true; }
+            return jolt;
+        }
+
+        static Jolt Impact(SkirmishEvent e, SkirmishState st)
         {
             float near;
             switch (e.Kind)
@@ -145,7 +152,7 @@ namespace Anseong.Skirmish
             float amplitude = Mathf.Clamp01(jolt.rumble * scale);
             if (amplitude <= 0.01f || !Application.isPlaying || !XRSettings.isDeviceActive) return;
             if (!jolt.rightOnly) InputDevices.GetDeviceAtXRNode(XRNode.LeftHand).SendHapticImpulse(0, amplitude, jolt.rumbleSeconds);
-            InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0, amplitude, jolt.rumbleSeconds);
+            if (!jolt.leftOnly) InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0, amplitude, jolt.rumbleSeconds);
         }
     }
 }

@@ -38,7 +38,7 @@ namespace Anseong.Skirmish
         [SerializeField, Min(10f), Tooltip("조준선 길이(m).")] float lineLength = 250f;
         [SerializeField, Range(0.02f, 0.5f)] float mouseSensitivity = 0.12f;
         [SerializeField, Tooltip("이 자리를 자동 조작이 대신한다(혼자 구경·자동 시험용).")] bool useBot;
-        [SerializeField, Min(0.1f), Tooltip("오른손이 앞으로 이 속도(m/s)보다 빠르게 나가면 주먹.")] float punchSpeed = 1.5f;
+        [SerializeField, Min(0.1f), Tooltip("손이 앞으로 이 속도(m/s)보다 빠르게 나가면 주먹.")] float punchSpeed = 1.5f;
         [SerializeField, Min(0.05f), Tooltip("P2 숨기: 머리를 이만큼(m) 넘게 숙이면 숨은 것으로 본다.")] float hideDuck = 0.25f;
         [SerializeField, Min(0.05f), Tooltip("P2 숨기: 머리를 옆으로 이만큼(m) 넘게 비키면 숨은 것으로 본다.")] float hideSide = 0.4f;
         [SerializeField, Min(0.05f), Tooltip("주먹과 주먹 사이 최소 간격(초).")] float punchInterval = 0.35f;
@@ -84,7 +84,10 @@ namespace Anseong.Skirmish
         Vector3 rigOffset;
         int punchSeq;
         float nextPunchAt;
-        readonly PunchSwing swing = new PunchSwing();
+        readonly PunchSwing rightSwing = new PunchSwing(), leftSwing = new PunchSwing();
+        readonly LeftPunchGate leftGate = new LeftPunchGate();
+        bool lastPunchLeft;
+        public bool TwoFists { get; set; }
 
         // 개인 보정: 0 = 팔 뻗기를 기다림, 1 = 가드 자세를 기다림, 2 = 끝났거나 하지 않음.
         int calibrationStep = 2;
@@ -122,7 +125,7 @@ namespace Anseong.Skirmish
             calibrationStep++;
             if (calibrationStep >= 2) exo?.StartAuto(now);
         }
-        float swingPeak, punchPower = 1f;
+        float rightPeak, leftPeak, punchPower = 1f;
         bool hasTarget, requireContact;
         Vector3 targetBottom, targetTop;
         float targetRadius, targetReach;
@@ -141,10 +144,12 @@ namespace Anseong.Skirmish
         /// 보스전에서는 멀어도 휘두르기를 추적한다. 날아온 구조물은 쳐도 보스 몸에 닿지 않으면 명중하지 않는다.
         /// 마무리 등 동작 입력을 받는 장면은 종전의 거리 보조를 유지한다.
         /// </summary>
-        bool Swing(bool held, float forwardSpeed, float dt)
+        bool Swing(bool left, bool held, float forwardSpeed, float dt, ref float peak)
         {
             Vector3 fist = default, forward = default, shoulder = default; float arm = 0f;
-            bool byContact = contactHit && hasTarget && mechArms != null && mechArms.RightFist(out fist, out forward, out shoulder, out arm);
+            var swing = left ? leftSwing : rightSwing;
+            bool byContact = contactHit && hasTarget && mechArms != null && mechArms.Fist(left, out fist, out forward, out shoulder, out arm);
+            if (left && requireContact && !byContact) { swing.Reset(); return false; }
             float radius = targetRadius + contactMargin;
             if (byContact && !requireContact)
             {
@@ -159,17 +164,17 @@ namespace Anseong.Skirmish
                 return true;
             }
             bool touching = PunchContact.Touches(fist, forward, targetReach, targetBottom, targetTop, radius, out _);
-            if (!swing.Swinging) swingPeak = 0f;
-            swingPeak = Mathf.Max(swingPeak, forwardSpeed);
+            if (!swing.Swinging) peak = 0f;
+            peak = Mathf.Max(peak, forwardSpeed);
             var swung = swing.Tick(held, forwardSpeed, punchSpeed, touching, dt, swingSeconds);
             if (swung != SwingEvent.Hit) return false;
-            punchPower = Power(swingPeak);
+            punchPower = Power(peak);
             return true;
         }
 
         /// <summary>휘두른 빠르기에 따른 피해 배수. 겨우 넘긴 빠르기면 약하게, 그 세 배면 가장 세게.</summary>
         float Power(float speed) => 1f + powerSpread * (2f * Mathf.InverseLerp(punchSpeed, punchSpeed * 3f, speed) - 1f);
-        Vector3 lastRightLocal;
+        Vector3 lastRightLocal, lastLeftRelative;
         bool hasLastRight;
         readonly MechCameraFeel feel = new MechCameraFeel();
         float eyeHeight = 1.6f;     // 조종사 눈높이(m). 헤드셋이면 정면을 맞출 때 잰다.
@@ -336,6 +341,7 @@ namespace Anseong.Skirmish
             Vector3 rightDirection, leftDirection, move;
             bool rightHeld, leftHeld, cancel, guardHeld, punched = false, hide, mark = false, dash = false;
             var guardSide = PilotSide.Left;
+            bool punchedLeft = false;
             if (VrActive)
             {
                 var space = trackingSpace != null ? trackingSpace : rig;
@@ -366,20 +372,34 @@ namespace Anseong.Skirmish
                 // 스틱은 지금 바라보는 쪽 기준이다. 방향은 사람이 몸을 돌려 정하고, 게임은 시야를 돌리지 않는다(선우 2026-12-01).
                 move = Quaternion.Euler(0f, head.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
                 var rightLocal = rightPosition.ReadValue<Vector3>();
-                var leftWorld = space.TransformPoint(leftPosition.ReadValue<Vector3>());
+                var leftLocal = leftPosition.ReadValue<Vector3>();
+                var leftRelative = leftLocal - headPosition.ReadValue<Vector3>();
+                var leftWorld = space.TransformPoint(leftLocal);
                 var rightWorld = space.TransformPoint(rightLocal);
                 Place(rightHandMarker, rightWorld, rightDirection);
                 Place(leftHandMarker, leftWorld, leftDirection);
                 guardHeld = leftHeld;
                 // 왼손이 얼굴 가운데보다 왼쪽이면 왼쪽을, 오른쪽이면 오른쪽을 막는다.
                 guardSide = Vector3.Dot(leftWorld - head.position, head.right) < 0f ? PilotSide.Left : PilotSide.Right;
-                // 임시 주먹 판정: 오른 트리거를 쥔 채 손이 앞으로 빠르게 나감(자리 이동은 빼고 손의 움직임만 본다).
+                // 양손의 휘두르기는 따로 추적하고, 실제 타격 번호와 최소 간격은 공유한다.
                 if (hasLastRight && Time.deltaTime > 0f)
                 {
-                    var velocity = space.TransformDirection((rightLocal - lastRightLocal) / Time.deltaTime);
-                    float forward = Vector3.Dot(velocity, SkirmishMath.Flat(head.forward));
-                    punched = Swing(rightHeld, forward, Time.deltaTime);
+                    float dt = Time.deltaTime;
+                    var ahead = SkirmishMath.Flat(head.forward);
+                    var velocity = space.TransformDirection((rightLocal - lastRightLocal) / dt);
+                    punched = Swing(false, rightHeld, Vector3.Dot(velocity, ahead), dt, ref rightPeak);
+                    var delta = space.TransformDirection(leftRelative - lastLeftRelative);
+                    bool free = TwoFists && !leftHeld && !MenuOpen && !useBot && calibrationStep >= 2
+                        && leftPosition.controls.Count > 0 && leftLocal.sqrMagnitude > 0.0001f;
+                    bool extend = leftGate.Tick(free, delta, ahead, dt, punchSpeed);
+                    if (extend && !punched)
+                    {
+                        punchedLeft = Swing(true, true, Vector3.Dot(delta, ahead) / dt, dt, ref leftPeak);
+                        if (punchedLeft) { punched = true; leftGate.Reset(); }
+                    }
+                    else leftSwing.Reset();
                 }
+                lastLeftRelative = leftRelative;
                 lastRightLocal = rightLocal;
                 hasLastRight = true;
                 // 개인 보정(P1): 양손 트리거를 같이 당긴 순간의 자세를 받는다. 끝나기 전에는 트리거를 게임에 넘기지 않는다.
@@ -462,7 +482,10 @@ namespace Anseong.Skirmish
                 guardHeld = leftHeld || right || (keyboard != null && keyboard.qKey.isPressed);
                 guardSide = right ? PilotSide.Right : PilotSide.Left;
                 punched = mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked;
+                punchedLeft = TwoFists && !guardHeld && !punched && keyboard != null && keyboard.fKey.wasPressedThisFrame;
+                punched |= punchedLeft;
                 punchPower = 1f;
+                leftGate.Reset(); leftSwing.Reset(); rightSwing.Reset();
                 hasLastRight = false;
                 move = keyboard == null ? Vector3.zero : Quaternion.Euler(0f, SeatYaw + shownTurn + yaw, 0f) * new Vector3(
                     (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0), 0f,
@@ -485,7 +508,7 @@ namespace Anseong.Skirmish
                 mechArms.SetLocalPilot(Seat == SkirmishSeat.Mech && !useBot);
                 mechArms.SetPilotView(Seat == SkirmishSeat.Mech);
                 // 차폐판을 버튼으로 펴는 방식에서는 다 펴진 동안에만 막을 수 있다.
-                guardHeld &= ShieldBroken || mechArms.ShieldReady;
+                guardHeld &= TwoFists || ShieldBroken || mechArms.ShieldReady;
             }
 
             PlaceCockpit(anchor, Seat == SkirmishSeat.Mech && !menuOpen);
@@ -493,15 +516,16 @@ namespace Anseong.Skirmish
             if (punched && Time.unscaledTime >= nextPunchAt)
             {
                 punchSeq++;
+                lastPunchLeft = punchedLeft;
                 nextPunchAt = Time.unscaledTime + punchInterval;
             }
             Mech = new MechInput
             {
                 // 방패는 보고 있는 쪽을 덮는다(왼손 컨트롤러가 가리키는 방향이 아니다).
                 move = move, guard = guardHeld, guardDirection = GuardFacing(head.forward, head.up), fire = rightHeld, aim = rightDirection,
-                guardSide = guardSide, punchSeq = punchSeq, punchDamage = punchDamage, punchPower = punchPower,
+                guardSide = guardSide, punchSeq = punchSeq, leftPunch = lastPunchLeft, punchDamage = punchDamage, punchPower = punchPower,
                 shieldFolded = mechArms != null && mechArms.FoldedByPilot,
-                swinging = swing.Swinging,
+                swinging = rightSwing.Swinging || leftSwing.Swinging,
                 dash = dash,
             };
             Gunner = new GunnerInput { aim = rightDirection, fire = rightHeld, pointer = leftDirection, lockHeld = leftHeld, cancel = cancel, hide = hide, mark = mark };
@@ -552,7 +576,7 @@ namespace Anseong.Skirmish
                     for (int arm = 0; arm < 2; arm++)
                     {
                         var side = (PilotSide)arm;
-                        string command = SkirmishExoRules.CommandFor(e.Kind, side, exoCues);
+                        string command = SkirmishExoRules.CommandFor(e.Kind, side, exoCues, e.LeftPunch);
                         if (command == null) continue;
                         double now = Time.realtimeSinceStartupAsDouble;
                         buildingFeedback.PrioritizeCombat(side, command, now);
@@ -566,8 +590,8 @@ namespace Anseong.Skirmish
                 if (e.Kind == SkirmishEventKind.MechDashed) { Rumble(blockHaptic, 0.2f); continue; }
                 if (e.Kind == SkirmishEventKind.PunchHit)
                 {
-                    // 오른팔이 실제로 맞힌 순간에만 어깨를 통해 반동이 온다.
-                    feel.Impact(e.From - e.To + Vector3.Cross(Vector3.up, e.To - e.From) * 0.25f, cameraFeel.blockPush * 0.6f);
+                    // 실제로 맞힌 팔의 방향으로 반동이 온다.
+                    feel.Impact(e.From - e.To + Vector3.Cross(Vector3.up, e.To - e.From) * (e.LeftPunch ? -0.25f : 0.25f), cameraFeel.blockPush * 0.6f);
                     continue;
                 }
                 if (!hit && !blocked) continue;

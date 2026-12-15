@@ -59,7 +59,8 @@ namespace Anseong.Skirmish
         bool handsTracked, guarding, punching, localPilot;
         bool shieldOpen = true, shieldBroken, menuOpen;
         FieldInfo shieldInputBlocked;
-        float holdRightUntil;
+        float holdRightUntil, holdLeftUntil;
+        bool leftPunching, guardShield;
         Renderer shieldRenderer;
         [SerializeField, Tooltip("이 PC의 조종사가 방패를 들고 있는 동안 조종사 화면에서만 방패에 입히는 비치는 재질. 방패가 보스를 가리지 않게 한다. 비면 그대로 둔다.")]
         Material shieldGhost;
@@ -94,7 +95,7 @@ namespace Anseong.Skirmish
             return true;
         }
         /// <summary>방패가 반 넘게 펴져 있고 부서지지 않았다(판정 상자를 켤 때). 방패는 블렌드 셰이프로 펴고 접어서 렌더러 범위로는 알 수 없다.</summary>
-        public bool ShieldUp => shield != null && !shieldBroken && (shieldRenderer == null || shieldRenderer.enabled)
+        public bool ShieldUp => shield != null && !shieldBroken && (!guardShield || shieldOpen) && (shieldRenderer == null || shieldRenderer.enabled)
                                 && (shieldProgress == null || (float)shieldProgress.GetValue(shield) >= 0.5f);
 
         public void Bind(Transform bodyRoot, Arm leftArm, Arm rightArm, Component shieldController)
@@ -136,9 +137,9 @@ namespace Anseong.Skirmish
                                      && shieldDeployed != null && !(bool)shieldDeployed.GetValue(shield);
 
         /// <summary>교전 상태에서 온 차폐판 상태. 조종사가 버튼으로 직접 다루는 PC가 아니면 이 값대로 펴고 접는다. 부서지면 숨긴다.</summary>
-        public void SetShield(bool open, bool broken)
+        public void SetShield(bool open, bool broken, bool onGuard = false)
         {
-            shieldOpen = open; shieldBroken = broken;
+            shieldOpen = open; shieldBroken = broken; guardShield = onGuard;
         }
 
         [SerializeField, Tooltip("오른손에 든 검(있으면). 부러지면 숨긴다.")] Renderer sword;
@@ -260,6 +261,8 @@ namespace Anseong.Skirmish
             if (seconds > 0f) holdRightUntil = Mathf.Max(holdRightUntil, Time.time + seconds);
         }
 
+        public void HoldLeft(float seconds) => holdLeftUntil = Mathf.Max(holdLeftUntil, Time.time + seconds);
+
         /// <summary>헤드셋의 두 손(월드)과 눈 위치, 몸 정면(XR Origin 회전).</summary>
         public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
         {
@@ -317,19 +320,23 @@ namespace Anseong.Skirmish
 
         /// <summary>오른 주먹의 자리와 정면(월드), 오른 어깨, 팔 길이. 주먹이나 검이 적에게 실제로 닿았는지 볼 때 쓴다.</summary>
         public bool RightFist(out Vector3 fist, out Vector3 forward, out Vector3 shoulder, out float armLength)
+            => Fist(false, out fist, out forward, out shoulder, out armLength);
+
+        public bool Fist(bool isLeft, out Vector3 fist, out Vector3 forward, out Vector3 shoulder, out float armLength)
         {
             fist = forward = shoulder = default; armLength = 0f;
-            if (right.hand == null || right.upper == null || right.solver == null) return false;
-            fist = right.hand.position;
-            forward = right.hand.TransformDirection(right.fistForwardLocal).normalized;
+            var arm = isLeft ? left : right;
+            if (arm == null || arm.hand == null || arm.upper == null || arm.solver == null) return false;
+            fist = arm.hand.position;
+            forward = arm.hand.TransformDirection(arm.fistForwardLocal).normalized;
             // 검을 쥐고 있으면 손잡이 자리에서 날이 뻗은 쪽을 준다(주먹 정면이 아니다).
-            if (HoldingSword && swordGripKnown)
+            if (!isLeft && HoldingSword && swordGripKnown)
             {
                 fist = right.hand.TransformPoint(swordGripLocal);
                 forward = right.hand.TransformDirection(swordAlongLocal).normalized;
             }
-            shoulder = right.upper.position;
-            armLength = right.solver.Bind.Total;
+            shoulder = arm.upper.position;
+            armLength = arm.solver.Bind.Total;
             return true;
         }
 
@@ -338,11 +345,12 @@ namespace Anseong.Skirmish
         static readonly Vector3 IdleShield = new Vector3(0.16f, -0.74f, 0.04f);
         bool restShield;
 
-        public void SetPose(bool isGuarding, PilotSide side, bool isPunching, GruntAttack? incoming = null, bool lowerShield = false)
+        public void SetPose(bool isGuarding, PilotSide side, bool isPunching, GruntAttack? incoming = null, bool lowerShield = false, bool leftPunch = false)
         {
             guarding = isGuarding; guardSide = side; punching = isPunching;
             incomingCut = isGuarding && incoming.HasValue && GruntDuel.DirectionalCut(incoming.Value) ? incoming : null;
             restShield = lowerShield;
+            leftPunching = leftPunch;
         }
 
         // 같은 오른쪽에서도 내려치기는 머리 위에서, 반대쪽 가로 베기는 오른팔 아래에서 들어온다.
@@ -396,10 +404,13 @@ namespace Anseong.Skirmish
             if (!swordSeated) SeatSword();
             if (shield != null)
             {
-                bool byButton = shieldMode == ShieldMode.Button && localPilot && !shieldBroken;
+                bool byButton = !guardShield && shieldMode == ShieldMode.Button && localPilot && !shieldBroken;
                 shieldLocalInput?.SetValue(shield, byButton);
                 shieldInputBlocked?.SetValue(shield, menuOpen);
                 if (!byButton) shieldSetDeployed?.Invoke(shield, new object[] { shieldOpen && !shieldBroken });
+                // 기본 전개 시간 1.33초를 주먹 전투 중에는 약 0.13초로 줄인다. Update에서 이미 1배 진행한다.
+                if (guardShield && Application.isPlaying && (shieldOpen ? !ShieldReady : shieldProgress != null && (float)shieldProgress.GetValue(shield) > 0f))
+                    shieldAdvance?.Invoke(shield, new object[] { 9f * dt });
                 // 에디터에서 찍을 때는 방패의 Update가 돌지 않아 접힌 채로 남는다(판정 상자도 꺼진다). 펴고 접기를 바로 끝낸다.
                 if (snap && !Application.isPlaying) shieldAdvance?.Invoke(shield, new object[] { 10f });
                 if (shieldRenderer != null && shieldRenderer.enabled == shieldBroken) shieldRenderer.enabled = !shieldBroken;
@@ -434,8 +445,9 @@ namespace Anseong.Skirmish
                 }
             }
             var guard = guardSide == PilotSide.Left ? guardLeftPose : guardRightPose;
-            Solve(left, -1f, handsTracked ? leftHandLocal : default,
-                guarding ? GuardTarget(incomingCut, guardSide, guard) : restShield ? IdleShield : readyPose, dt, snap);
+            if (snap || guarding || !left.started || Time.time >= holdLeftUntil)
+                Solve(left, -1f, handsTracked ? leftHandLocal : default,
+                    guarding ? GuardTarget(incomingCut, guardSide, guard) : leftPunching ? punchPose : restShield ? IdleShield : readyPose, dt, snap);
             RollShield(dt, snap);
             if (snap || !right.started || Time.time >= holdRightUntil)
                 Solve(right, 1f, handsTracked ? rightHandLocal : default, punching ? punchPose : readyPose, dt, snap);

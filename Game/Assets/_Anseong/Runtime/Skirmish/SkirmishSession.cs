@@ -553,7 +553,7 @@ namespace Anseong.Skirmish
             st.guarding = mech.guard;
             st.guardDirection = SkirmishMath.Flat(mech.guardDirection);
             st.guardSide = mech.guardSide;
-            st.shieldOpen = !st.shieldBroken && !mech.shieldFolded;
+            st.shieldOpen = !st.shieldBroken && (s.Exhibition && st.swordBroken ? st.guarding : !mech.shieldFolded);
         }
 
         /// <summary>
@@ -650,6 +650,7 @@ namespace Anseong.Skirmish
             lastPunchSeq = mech.punchSeq;
             // 입력 번호는 착용자를 바꿔도 이어진다. 새 판에서 지난 휘두르기를 다시 쓰지 않는다.
             if (s.Exhibition && st.stage == SceneStage.None) punched = false;
+            if (mech.leftPunch && (!s.Exhibition || !st.swordBroken || st.guarding)) punched = false;
             if (Intro(punched, dt)) return;
             if (s.grunts == null || s.grunts.Length == 0) return;
             if (Finale(punched) || !finaleComing && EndAct()) return;
@@ -704,7 +705,11 @@ namespace Anseong.Skirmish
             if (s.Exhibition && previousBreaker != BreakerStage.Clash && grunt.BreakerAt == BreakerStage.Clash)
                 Push(home - grunt.Position, st.guarding ? 3f : 6f, true);
             FollowWithHeli(dt);
-            if (punched) grunt.Punch((s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage) * (mech.punchPower > 0f ? mech.punchPower : 1f));
+            if (punched)
+            {
+                float damage = s.swordDamage > 0f && !st.swordBroken ? s.swordDamage : mech.punchDamage;
+                grunt.Punch(damage * (mech.punchPower > 0f ? mech.punchPower : 1f), deferFall: NaturalFinish);
+            }
             TickDrones(dt);
             // 서 있는 적: 로봇이 정해진 선을 지나면 큰 탄을 한 번 겨눈다.
             float line = s.grunts[st.gruntIndex].shellWhenRobotPassesZ;
@@ -751,7 +756,7 @@ namespace Anseong.Skirmish
             var wave = Settings.grunts[st.gruntIndex];
             float target = wave.acts != null && st.act < wave.acts.Length
                 ? ActHp(st.act)
-                : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
+                : NaturalFinish ? 0f : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
             grunt.ForceHp(target);
         }
 
@@ -792,7 +797,7 @@ namespace Anseong.Skirmish
             // 막마다 템포가 다를 수 있다(뒤로 갈수록 빨라진다).
             grunt.Tempo = acts != null && st.act > 0 && st.act <= acts.Length && acts[st.act - 1].tempo > 0f ? acts[st.act - 1].tempo : wave.spec.tempo;
             // 한 방에 선을 넘겨도 체력은 다음 막의 선(마지막 막은 싸움이 끝나는 선)에서 멈춘다.
-            grunt.HpFloor = more ? ActHp(st.act) : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
+            grunt.HpFloor = more ? ActHp(st.act) : NaturalFinish ? 0f : wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
             droneTimer = DroneInterval;
         }
 
@@ -849,20 +854,37 @@ namespace Anseong.Skirmish
             }
         }
 
-        void FinaleNext(FinaleStep step, SkirmishEventKind kind)
+        bool NaturalFinish => Settings.Exhibition && State.gruntIndex >= 0 && Settings.grunts[State.gruntIndex].finale;
+
+        // 시연은 실제 명중을 그 자리에서 필살기로 바꾼다. 대검 예고나 추가 입력을 기다리지 않는다.
+        void FinishHit(bool leftPunch)
+        {
+            var st = State;
+            grunt.Halt();
+            st.shells.Clear();
+            slide = default;
+            st.sliding = false;
+            st.lockTarget = -1;
+            st.weakTimer = st.lockProgress = 0f;
+            st.slowMotion = Mathf.Max(st.slowMotion, 0.25f);
+            finaleTimer = Settings.finaleBlowSeconds;
+            FinaleNext(FinaleStep.Blow, SkirmishEventKind.FinaleBlow, leftPunch);
+        }
+
+        void FinaleNext(FinaleStep step, SkirmishEventKind kind, bool leftPunch = false)
         {
             var st = State;
             st.finale = step;
             st.finaleProgress = 0f;
             st.finaleMech = st.finaleGunner = false;
             finaleWait = finaleWind = 0f;
-            Emit(kind, (int)step, FinaleChest, MechChest);
+            Emit(kind, (int)step, FinaleChest, MechChest, leftPunch);
         }
 
         /// <summary>
         /// 보스전 마무리: 체력이 끝 선까지 내려가거나 맞붙은 지 finaleAfterSeconds가 지나면 시작한다.
         /// 시간이 느려지고, 보스는 공격하지 않으며, 화면이 알려 주는 일을 해내야 넘어간다. 여기서는 지지 않는다.
-        /// 1인 시연: 마지막 대검을 막은 뒤 오른 주먹 세 번. 두 번째에 충전되고 세 번째 타격으로 남은 체력이 다 닳는다.
+        /// 1인 시연은 실제 타격이 체력을 소진하면 Blow의 쓰러지는 시간만 쓴다.
         /// 일반 1인 모드에서는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
         /// 2인: P1이 막아 받아 냄 → P2가 가슴의 표시를 쏴서 터뜨림 → P1의 주먹과 P2의 지시기 버튼이 같은 때에 → 쓰러짐.
         /// 마무리 중이면 true(이 틱에 보스의 보통 규칙을 돌리지 않는다).
@@ -873,6 +895,11 @@ namespace Anseong.Skirmish
             if (actEnded || grunt == null || !grunt.Alive || st.gruntIndex < 0) return false;
             var wave = s.grunts[st.gruntIndex];
             if (!wave.finale) return false;
+            if (s.Exhibition && st.finale == FinaleStep.None)
+            {
+                if (grunt.Hp > 0f) return false;
+                FinishHit(false); // 운영자가 마지막 막을 넘겼을 때
+            }
             if (st.finale == FinaleStep.None)
             {
                 // 처음 다가오는 동안은 기다린다. 막 전환의 달려오기(Breaker)는 다르다: 운영자가 넘기면 그 사이에도 마무리로 간다(아니면 막이 그냥 끝나 버린다).
@@ -927,15 +954,8 @@ namespace Anseong.Skirmish
                     {
                         if (punched && near)
                         {
-                            int hits = s.FinaleOpenHits;
-                            int done = Mathf.RoundToInt(st.finaleProgress * hits) + 1;
-                            st.finaleProgress = Mathf.Clamp01((float)done / hits);
-                            // 시연은 마지막 한 방까지 남은 HP를 균등하게 나눈다. 보스의 쓰러짐은 Blow가 끝난 뒤에만 처리한다.
-                            if (s.Exhibition)
-                            {
-                                int remaining = hits + 1 - done;
-                                grunt.ForceHp(grunt.Hp * remaining / (remaining + 1));
-                            }
+                            int hits = Mathf.Max(1, s.finaleOpenPunches);
+                            st.finaleProgress = Mathf.Clamp01((Mathf.RoundToInt(st.finaleProgress * hits) + 1f) / hits);
                             Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, FinaleChest);
                         }
                     }
@@ -950,22 +970,12 @@ namespace Anseong.Skirmish
                     break;
                 }
                 case FinaleStep.Together:
-                    if (s.Exhibition)
-                    {
-                        // 이미 충전된 주먹이다. 방어 유지나 충전 대기 없이 다음 주먹으로 끝낸다.
-                        st.finaleMech = punched && near;
-                        st.finaleGunner = near;
-                    }
-                    else
-                    {
-                        if (punched && near) finaleWind = s.finaleWindSeconds;
-                        finaleWind -= real;
-                        st.finaleMech = finaleWind > 0f;
-                        st.finaleGunner = one ? st.guarding && near : gunner.lockHeld;
-                    }
+                    if (punched && near) finaleWind = s.finaleWindSeconds;
+                    finaleWind -= real;
+                    st.finaleMech = finaleWind > 0f;
+                    st.finaleGunner = one ? st.guarding && near : gunner.lockHeld;
                     if ((st.finaleMech && st.finaleGunner) || auto)
                     {
-                        if (s.Exhibition) grunt.ForceHp(0f);
                         finaleTimer = s.finaleBlowSeconds;
                         FinaleNext(FinaleStep.Blow, SkirmishEventKind.FinaleBlow);
                         st.finaleMech = st.finaleGunner = true;
@@ -1002,7 +1012,7 @@ namespace Anseong.Skirmish
             var st = State;
             if (grunt == null || !grunt.Alive || st.gruntIndex < 0) return false;
             var wave = Settings.grunts[st.gruntIndex];
-            if (wave.endAtHp <= 0f) return false;
+            if (NaturalFinish || wave.endAtHp <= 0f) return false;
             // 혼자 할 때는 체력이 낮게 시작하므로 끝도 같은 비율로 낮춘다.
             float end = wave.endAtHp * grunt.MaxHp / Mathf.Max(1f, wave.spec.hp);
             if (grunt.Hp > end) return false;
@@ -1396,8 +1406,11 @@ namespace Anseong.Skirmish
                     st.slowMotion = Settings.breakSlowSeconds;
                     Emit(SkirmishEventKind.SwordBroken, -1, center, MechGun);
                     break;
-                case GruntEventKind.PunchHit: Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, center); break;
-                case GruntEventKind.PunchBounced: Emit(SkirmishEventKind.PunchBounced, st.gruntIndex, MechChest, center); break;
+                case GruntEventKind.PunchHit:
+                    if (NaturalFinish && grunt.Hp <= 0f) FinishHit(mech.leftPunch);
+                    else Emit(SkirmishEventKind.PunchHit, st.gruntIndex, MechChest, center, mech.leftPunch);
+                    break;
+                case GruntEventKind.PunchBounced: Emit(SkirmishEventKind.PunchBounced, st.gruntIndex, MechChest, center, mech.leftPunch); break;
                 case GruntEventKind.GuardClosed: Emit(SkirmishEventKind.GuardClosed, st.gruntIndex, center, center); break;
                 case GruntEventKind.GuardBroken: Emit(SkirmishEventKind.GuardBroken, st.gruntIndex, center, center); break;
                 case GruntEventKind.Down:
@@ -1953,8 +1966,8 @@ namespace Anseong.Skirmish
             Emit(SkirmishEventKind.Cleared, -1, st.mech, st.mech);
         }
 
-        void Emit(SkirmishEventKind kind, int id, Vector3 from, Vector3 to) =>
-            Events.Add(new SkirmishEvent { Kind = kind, Id = id, From = from, To = to });
+        void Emit(SkirmishEventKind kind, int id, Vector3 from, Vector3 to, bool leftPunch = false) =>
+            Events.Add(new SkirmishEvent { Kind = kind, Id = id, From = from, To = to, LeftPunch = leftPunch });
     }
 
     /// <summary>교전 판정에 쓰는 기하 계산. 순수 함수.</summary>

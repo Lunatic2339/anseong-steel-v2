@@ -165,10 +165,10 @@ namespace Anseong.Skirmish
                 // 첫 성공까지만 조작을 붙인다. 검이 부러진 뒤에는 같은 오른손으로 한 번 더 알려 준다.
                 if (st.statHits == (st.swordBroken ? hitsAtBreak : 0))
                     return st.swordBroken
-                        ? (Headset ? "오른손 트리거를 쥐고 앞으로 펀치!" : "왼쪽 클릭으로 펀치!")
+                        ? (Headset ? "왼손은 트리거를 놓고, 오른손은 쥐고 펀치!" : "왼손 F  ·  오른손 왼쪽 클릭")
                         : (Headset ? "오른손 트리거를 쥐고 베어라!" : "왼쪽 클릭으로 베어라!");
                 if (useGlass && st.gruntTimer > 0f) return ""; // 유리창의 '반격' 표시로 충분하다.
-                return st.swordBroken ? "지금! 오른 주먹으로 쳐라" : "지금! 오른팔로 베어라";
+                return st.swordBroken ? "지금! 어느 손이든 펀치!" : "지금! 오른팔로 베어라";
             }
             bool teachBlock = st.statBlocks == 0;
             string block = teachBlock ? (Headset ? "왼손 트리거를 쥐고 막아라" : "Q나 E로 막아라") : "왼팔로 막아라";
@@ -207,7 +207,7 @@ namespace Anseong.Skirmish
                 string cue = DemoCue(st, useGlass);
                 if (cue.Length > 0) Say(cue, 0.25f);
                 else if (st.stage == SceneStage.Entrance && saidStage != st.stage) Say("전방에 적 기체 출현!", 2f);
-                else if (st.swordBroken && !saidBroken) Say("검이 부러졌다! 이제 오른 주먹이다", 2f);
+                else if (st.swordBroken && !saidBroken) Say("검 파손! 이제 양손으로 펀치!", 2f);
                 saidStage = st.stage;
                 saidBroken = st.swordBroken;
                 return;
@@ -737,11 +737,11 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>마무리에서 이 자리의 사람이 지금 할 일. 자기 차례가 아니면 동료가 무엇을 하는지 작은 글씨로 알린다.</summary>
-        void Prompt(SkirmishState st, bool mech, SkirmishSettings s)
+        void Prompt(SkirmishState st, bool mech)
         {
             if (Title(st, mech)) return;
             if (Setup(st, mech)) return;
-            bool on = st.finale >= (exhibition ? FinaleStep.Raise : FinaleStep.Catch)
+            bool on = !exhibition && st.finale >= FinaleStep.Catch
                 && st.finale <= FinaleStep.Together && st.phase == SkirmishPhase.Fighting;
             Active(prompt, on);
             if (!on) return;
@@ -767,25 +767,10 @@ namespace Anseong.Skirmish
                         big = "왼팔을 들어 막아라!"; small = Headset ? "왼손 트리거를 당기고 있어라" : "Q를 누르고 있어라";
                         break;
                     case FinaleStep.Open:
-                        if (exhibition)
-                        {
-                            mine = true;
-                            int hit = Mathf.RoundToInt(st.finaleProgress * s.FinaleOpenHits);
-                            big = hit == 0 ? "가슴을 쳐라!" : "장갑이 갈라졌다!";
-                            small = $"{hit} / {s.FinaleOpenHits + 1}   " + (Headset ? "오른손 트리거를 쥐고 앞으로 펀치" : "왼쪽 클릭으로 펀치");
-                            break;
-                        }
                         mine = true; bar = true;
                         big = "가슴을 쳐라!"; small = Headset ? "오른손 트리거를 쥐고 앞으로 내질러라. 터질 때까지" : "마우스 왼쪽 버튼. 터질 때까지";
                         break;
                     case FinaleStep.Together:
-                        if (exhibition)
-                        {
-                            mine = true;
-                            big = "마지막 한 방!";
-                            small = $"{s.FinaleOpenHits} / {s.FinaleOpenHits + 1}   오른팔 충전 완료" + (Headset ? " · 한 번 더 펀치" : " · 왼쪽 클릭");
-                            break;
-                        }
                         mine = true; lamps = true;
                         big = st.finaleGunner ? "오른 주먹을 꽂아라!" : "왼팔로 붙들어라!";
                         small = Headset ? "왼손 트리거를 당긴 채로, 오른 주먹을 앞으로" : "Q를 누른 채로 마우스 왼쪽 버튼";
@@ -1009,7 +994,7 @@ namespace Anseong.Skirmish
                 }
             }
 
-            Prompt(st, mech, s);
+            Prompt(st, mech);
             Result(st, mech, dt);
             // 등장 영상: 0.5초에 걸쳐 어두워지고, 끝나면 다시 0.5초에 걸쳐 밝아진다.
             // 보스가 걸어 나오는 등장에서는 가리지 않는다(조종석에서 그대로 본다). 어둠과 틀은 걸어 나오지 않는 장면에만 쓴다.

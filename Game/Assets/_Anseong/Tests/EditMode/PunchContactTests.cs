@@ -1,4 +1,6 @@
 using Anseong.Skirmish;
+using Anseong.Haptics;
+using Anseong.Pilot;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -7,6 +9,39 @@ namespace Anseong.Tests
     /// <summary>주먹이나 검이 적의 몸에 실제로 닿았는지, 휘두르기 한 번이 한 대로만 쳐지는지.</summary>
     public class PunchContactTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void 타격한_쪽_손에_진동과_저항이_간다(bool left)
+        {
+            var impact = new SkirmishEvent { Kind = SkirmishEventKind.PunchHit, LeftPunch = left };
+            var jolt = SkirmishImpactFeel.Sum(new[] { impact }, new SkirmishState { swordBroken = true }, false);
+            Assert.AreEqual(left, jolt.leftOnly);
+            Assert.AreEqual(!left, jolt.rightOnly);
+            var cues = new ExoCueSettings();
+            foreach (var kind in new[] { SkirmishEventKind.PunchHit, SkirmishEventKind.PunchBounced, SkirmishEventKind.FinaleBlow })
+            {
+                Assert.AreEqual(left, SkirmishExoRules.CommandFor(kind, PilotSide.Left, cues, left) != null);
+                Assert.AreEqual(!left, SkirmishExoRules.CommandFor(kind, PilotSide.Right, cues, left) != null);
+            }
+        }
+
+        [Test]
+        public void 방패를_내리거나_옆으로_옮기거나_추적이_튀어도_펀치가_되지_않는다()
+        {
+            var gate = new LeftPunchGate();
+            bool Move(Vector3 delta, bool free = true) => gate.Tick(free, delta, Vector3.forward, 0.02f, 1.5f);
+            var jab = Vector3.forward * 0.04f;
+            for (int i = 0; i < 6; i++) Assert.IsFalse(Move(jab, false));
+            for (int i = 0; i < 6; i++) Assert.IsFalse(Move(jab));
+            for (int i = 0; i < 5; i++) Assert.IsFalse(Move(Vector3.down * 0.05f));
+            for (int i = 0; i < 5; i++) Assert.IsFalse(Move(Vector3.right * 0.06f + jab));
+            Assert.IsFalse(Move(Vector3.forward));
+            Assert.IsFalse(Move(jab));
+            for (int i = 0; i < 3; i++) Assert.IsFalse(Move(Vector3.zero));
+            Assert.IsFalse(Move(jab));
+            Assert.IsTrue(Move(jab));
+        }
+
         static readonly Vector3 Bottom = new Vector3(0f, 0f, 20f), Top = new Vector3(0f, 35f, 20f);
 
         [Test]

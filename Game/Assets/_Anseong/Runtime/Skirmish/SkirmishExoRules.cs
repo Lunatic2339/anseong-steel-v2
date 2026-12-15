@@ -41,18 +41,18 @@ namespace Anseong.Skirmish
             }
         }
 
-        public static string CommandFor(SkirmishEventKind kind, PilotSide arm, ExoCueSettings s)
+        public static string CommandFor(SkirmishEventKind kind, PilotSide arm, ExoCueSettings s, bool leftPunch = false)
         {
-            bool left = arm == PilotSide.Left, right = arm == PilotSide.Right;
+            bool left = arm == PilotSide.Left;
+            bool strikingArm = arm == (leftPunch ? PilotSide.Left : PilotSide.Right);
             switch (kind)
             {
-                // 칼·주먹이 들어감: 오른팔.
+                // 실제 타격한 팔만 잡아 준다.
                 case SkirmishEventKind.PunchHit:
-                    return right ? Max(s.hitMs) : null;
-                // 틈 밖이라 대검에 튕김, 마무리 일격: 칼이 닿은 것이라 오른팔을 더 길게.
+                    return strikingArm ? Max(s.hitMs) : null;
                 case SkirmishEventKind.PunchBounced:
                 case SkirmishEventKind.FinaleBlow:
-                    return right ? Max(s.guardMs) : null;
+                    return strikingArm ? Max(s.guardMs) : null;
                 // 방패로 받음: 왼팔.
                 case SkirmishEventKind.GruntBlocked:
                 case SkirmishEventKind.ShellBlocked:
