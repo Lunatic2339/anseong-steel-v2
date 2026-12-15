@@ -78,6 +78,106 @@ namespace Anseong.EditorTools
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
+        // v066 양쪽 팔의 원래 판을 따라 두 경계까지의 거리를 기록한다.
+        // 장갑을 추가할 때 만든 정점은 마모 지도와 정점색을 그대로 사용한다.
+        internal static void FinishSleeve(Mesh mesh, Mesh source)
+        {
+            bool hand = source.name.EndsWith("Hand", StringComparison.Ordinal);
+            bool upper = !hand && !source.name.EndsWith("ForeArm", StringComparison.Ordinal);
+            var points = source.vertices;
+            var colors = mesh.colors32;
+            var uv = new Vector2[mesh.vertexCount];
+            if (source.uv2.Length != 0 || colors.Length != mesh.vertexCount)
+                throw new InvalidOperationException("Unexpected v066 sleeve attributes");
+
+            // 손등, 손목, 전완 덮개는 한 메시 안에서 서로 분리되어 있다.
+            // 같은 위치의 UV 이음새를 함께 묶되 다른 부품을 가로질러 색이 번지지 않게 한다.
+            var groups = new Dictionary<Vector3,int>();
+            int[] parent = new int[points.Length];
+            int Find(int i)
+            {
+                while (parent[i] != i) i = parent[i];
+                return i;
+            }
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (!groups.TryGetValue(points[i], out int id)) groups[points[i]] = id = i;
+                parent[i] = id;
+            }
+            var triangles = source.triangles;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int root = Find(triangles[i]);
+                parent[Find(triangles[i+1])] = root;
+                parent[Find(triangles[i+2])] = root;
+            }
+            float min = points.Min(p => Mathf.Abs(p.x)), max = points.Max(p => Mathf.Abs(p.x));
+            int outer = Find(Array.FindIndex(points,p => Mathf.Abs(p.x) == max));
+            int inner = Find(Array.FindIndex(points,p => Mathf.Abs(p.x) == min));
+            bool cover = source.name.EndsWith("RightForeArm", StringComparison.Ordinal);
+            if (outer == inner && (hand || cover))
+                throw new InvalidOperationException("Expected separate v066 armor pieces: " + source.name);
+            // 어깨 덮개 아래에 있는 상완과 팔꿈치 축은 같은 본을 사용한다.
+            int bicep = -1;
+            if (upper)
+            {
+                int anchor = Array.FindIndex(points, p => p.y < 73 && p.z < -9);
+                if (anchor < 0) throw new InvalidOperationException("No upper arm on " + source.name);
+                bicep = Find(anchor);
+            }
+            for (int i = 0; i < points.Length; i++)
+            {
+                int piece = Find(i);
+                var p = points[i];
+                float x = Mathf.Abs(p.x), y = p.y, z = p.z;
+                float length = y - .19f*(x - 25) - .25f*(z + 1);
+                void Coat(float seam, float edge, byte first, byte second, float strength)
+                {
+                    uv[i] = new Vector2(seam, edge);
+                    colors[i] = new Color32(first, second, (byte)Mathf.RoundToInt(255*strength), 13);
+                }
+                if (upper)
+                {
+                    if (piece != bicep) continue;
+                    float height = y + .27f*(x - 20);
+                    float amount = Mathf.InverseLerp(77.3f, 73.8f, y)*Mathf.InverseLerp(15, 17.5f, x);
+                    // 팔꿈치 위 점등부와 그 주변의 원래 음영을 남긴다.
+                    if (x > 19) amount *= Mathf.InverseLerp(.85f, 2.2f, Mathf.Abs(z + 4.5f));
+                    Coat(height - 71.18f, height - 67.95f, 116, 163, .89f*amount);
+                }
+                else if (hand && piece == outer)
+                {
+                    // 손등과 손가락 사이의 검은 고무 부분은 열어 둔다.
+                    float h = x - 25.05f + .12f*(y - 45) + .13f*(z - 1);
+                    Coat(h, y - 42.86f - .13f*(z - 1), 63, 151, .94f);
+                }
+                else if (hand && piece == inner)
+                {
+                    // 회전부의 가공된 띠는 손목 축에 수직이다.
+                    Coat(length - 50.28f, 52.10f - length, 52, 162, .94f);
+                }
+                else if (!hand && piece == inner)
+                {
+                    // 손목에서 팔꿈치로 이어지는 기존 두 면의 접합선.
+                    float seam = y - .29f*(x - 23) - .22f*(z - 1) - 58.24f;
+                    float reach = Mathf.InverseLerp(18, 21, x + .26f*(y - 55))*Mathf.InverseLerp(65, 62, y);
+                    reach *= Mathf.InverseLerp(66.5f, 63.8f, length);
+                    uv[i] = new Vector2(seam, length - 52.68f);
+                    // 뒷면의 기존 청록색 표시등을 기준으로 한 가로 및 깊이 좌표.
+                    byte Pack(float pos) => (byte)Mathf.RoundToInt(Mathf.Clamp01(.5f + pos/20)*255);
+                    colors[i] = new Color32(Pack(x+.33f*(y - 54.36f) - 21.54f),
+                        Pack(z+.29f*(y - 55)), (byte)Mathf.RoundToInt(248*reach), 18);
+                }
+                else if (cover && piece == outer)
+                {
+                    float seam = z + .29f*(y - 55) - .27f;
+                    Coat(seam, length - 50.17f, 155, 111, .94f);
+                }
+            }
+            mesh.uv2 = uv;
+            mesh.colors32 = colors;
+        }
+
         // 두 팔이 공유하는 단일 채널 마모 지도. 판 경계와 고정구는 실제 형상과 같은 좌표에서 그린다.
         sealed class Patina
         {
@@ -252,6 +352,7 @@ namespace Anseong.EditorTools
                 mesh.boneWeights = weights.ToArray();
                 mesh.SetTriangles(indices, 0);
                 mesh.RecalculateBounds();
+                FinishSleeve(mesh, source);
                 return mesh;
             }
 

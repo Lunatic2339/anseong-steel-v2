@@ -68,7 +68,7 @@ Shader "Anseong/MechArmor"
                 paint *= lerp(half3(1,1,1), half3(0.67h,0.735h,0.81h), glove);
                 o.Metallic = lerp(_Metallic, 0.27h + 0.16h * panel, mask);
                 o.Smoothness = lerp(_Glossiness, 0.42h + 0.135h * panel, mask);
-                // 알파 0은 얼굴과 흉갑 도색, 중간값은 손과 팔의 추가 판금, 1은 원본이다.
+                // 정점 알파는 0이 얼굴과 흉갑, 13/255와 18/255가 팔 도장, 0.1~0.95가 덧판, 1이 원본이다.
                 half finish = IN.color.a;
                 bool trim = finish > 0.1h && finish < 0.95h;
                 if (trim)
@@ -92,7 +92,7 @@ Shader "Anseong/MechArmor"
                 half3 contrast = clamp((baseColor-coarse) / (baseColor+coarse+0.04h),-0.35h,0.35h);
                 if (!trim) paint *= 1.0h + contrast * (closeUp * _PanelStrength * 0.72h);
 
-                // 얼굴과 흉갑에만 별도 UV를 쓴다. 빨강은 측면과 뒷면으로 갈수록 낮아지는 도색 비율이다.
+                // 얼굴과 흉갑은 UV2로 전용 도색을 읽는다. 빨강은 측면과 뒷면으로 갈수록 낮아지는 도색 비율이다.
                 half2 lens = 0;
                 UNITY_BRANCH if (finish < 0.02h && IN.color.r > 0)
                 {
@@ -104,6 +104,46 @@ Shader "Anseong/MechArmor"
                     o.Metallic = lerp(o.Metallic, 0.10h + ink.g*.55h, opacity);
                     o.Smoothness = lerp(o.Smoothness, 0.32h + ink.g*.21h, opacity);
                     lens = half2(ink.b, opacity);
+                }
+
+                // UV2는 기존 금속판의 경계까지의 거리다. 화면에서 멀어지면 픽셀 폭에 맞춰 이음새를 거른다.
+                if (finish > 0.03h && finish < 0.08h)
+                {
+                    float2 d = IN.uv2_ArmorPrint;
+                    float2 aa = max(fwidth(d), 0.006);
+                    half2 over = saturate(d / aa + 0.5);
+                    half level = lerp(IN.color.r, IN.color.g, over.x);
+                    // 전완 뒷면은 RG에 저장한 로컬 좌표로 기존 표시등의 번지는 가장자리를 다시 그린다.
+                    if (finish > .06h)
+                    {
+                        float2 side = (IN.color.rg - .5) * 20;
+                        float2 at = float2(d.y - 3.49, side.x);
+                        float2 pixel = max(fwidth(at), .008);
+                        half rear = saturate(-side.y - 3.4);
+                        half dark = saturate((.52 - at.y) / pixel.y + .5) * rear;
+                        half under = saturate((-1.20 - at.y) / pixel.y + .5) * saturate(side.y + 3.75);
+                        level = lerp(lerp(.70h,.62h,over.x),.26h,max(dark,under));
+                        float2 lightEdge = float2(.66,.175) - abs(at);
+                        half2 lit = saturate(lightEdge / pixel + .5) * saturate(float2(1.32,.35)/pixel);
+                        half2 socket = saturate((lightEdge + .17) / pixel + .5);
+                        level = lerp(level,.12h,socket.x*socket.y*rear);
+                        half2 fade = saturate((lightEdge + .70) / pixel + .5);
+                        lens = half2(lit.x*lit.y*.78h, rear*fade.x*fade.y);
+                    }
+                    level = lerp(0.205h, level, over.y);
+                    float2 w = float2(.027, .042);
+                    float2 gap = saturate((w - abs(d)) / aa + .5) * saturate(2*w / aa);
+                    float2 lip = saturate((w*.62 - abs(d-w*1.85)) / aa + .5) * saturate(1.24*w / aa);
+                    half recess = max(gap.x*over.y, gap.y);
+                    half rim = max(lip.x*over.y, lip.y);
+                    half shade = .155h + 1.38h * sqrt(saturate(coarse.g));
+                    half occlusion = 1 - saturate(min(abs(d.x)*3.7, abs(d.y)*2.8));
+                    shade *= 1.0h - .24h*occlusion*occlusion;
+                    half bare = saturate(.75h - level + rim);
+                    half3 lacquer = half3(.86h,.925h,1) * (level * level * shade + rim*.27h);
+                    paint = lerp(paint, lerp(lacquer,half3(.009h,.013h,.017h),recess),IN.color.b);
+                    o.Metallic = lerp(o.Metallic, .19h + .48h*bare, IN.color.b);
+                    o.Smoothness = lerp(o.Smoothness, .45h + .23h*bare - .3h*recess, IN.color.b);
                 }
 
                 // 원본과 덧판은 UV 밀도가 다르다. 뼈가 움직여도 같은 금속 결이 따라가도록 각 UV를 쓴다.
