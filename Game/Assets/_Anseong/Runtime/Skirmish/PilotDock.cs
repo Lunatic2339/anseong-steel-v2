@@ -7,7 +7,7 @@ namespace Anseong.Skirmish
     // 영상 패스보다 먼저 등록하고, 영상의 첫 암전이 끝날 때까지 뒤에 남겨 맵 노출을 막는다.
     internal sealed class PilotDock : MonoBehaviour
     {
-        const CameraEvent Pass = CameraEvent.AfterImageEffects;
+        CameraEvent pass;
         PilotDockArt art;
         PilotDisplay display;
         CommandBuffer buffer;
@@ -71,11 +71,13 @@ namespace Anseong.Skirmish
                 Hide();
                 return;
             }
-            if (attached != camera)
+            var next = PilotScreen.Pass(camera);
+            if (attached != camera || pass != next)
             {
                 Detach();
                 attached = camera;
-                attached.AddCommandBuffer(Pass,buffer);
+                pass = next;
+                attached.AddCommandBuffer(pass,buffer);
             }
             int step = SkirmishLocalInput.CalibrationStep;
             // 트리거가 눌린 프레임에는 입력 처리 중 단계가 바뀔 수 있다.
@@ -113,7 +115,7 @@ namespace Anseong.Skirmish
 
         void Detach()
         {
-            if (attached) attached.RemoveCommandBuffer(Pass,buffer);
+            if (attached) attached.RemoveCommandBuffer(pass,buffer);
             attached = null;
         }
 

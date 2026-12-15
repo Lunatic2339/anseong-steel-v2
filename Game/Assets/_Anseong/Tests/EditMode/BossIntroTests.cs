@@ -14,28 +14,57 @@ namespace Anseong.Tests
     {
         const float Dt = 0.02f;
 
-        [TestCase(true, false, false)]
-        [TestCase(false, true, false)]
-        [TestCase(false, false, true)]
-        public void 대기_중에_오른손_버튼을_새로_눌러야_보정이_시작된다(bool a, bool grip, bool trigger)
+        static TitleAim Point(float x, float y)
+        {
+            var seat = new Vector3(-95, 31, 125);
+            var facing = Quaternion.Euler(0, 90, 0);
+            var hand = new Vector3(.18f, -.3f, .4f);
+            return TitleAim.Project(new Ray(seat + facing * hand, facing * (new Vector3(x,y,3.5f)-hand)), seat, facing);
+        }
+
+        [Test]
+        public void 시작_판정은_돌아간_좌석에서도_버튼과_같은_경계다()
+        {
+            Assert.IsTrue(Point(-1.42f, -.43f).Hover);
+            Assert.IsTrue(Point(-2.03f, -.56f).Hover);
+            Assert.IsTrue(Point(-.81f, -.30f).Hover);
+            Assert.IsFalse(Point(-2.06f, -.43f).Hover);
+            Assert.IsFalse(Point(-.78f, -.43f).Hover);
+            Assert.IsFalse(Point(-1.42f, -.57f).Hover);
+            Assert.IsFalse(Point(-1.42f, -.29f).Hover);
+            Assert.IsFalse(TitleAim.Project(new Ray(Vector3.zero, Vector3.back), Vector3.zero, Quaternion.identity).Valid);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void 시작은_가리킨_손으로_버튼_위에서_새로_당겨야_한다(bool left)
         {
             var buttons = new ExhibitionButtons();
-            bool Press(bool waiting) => buttons.StartPressed(waiting, a, grip, trigger);
-            Assert.IsFalse(Press(false));
-            Assert.IsFalse(Press(true), "이미 쥔 채 화면이 열렸다");
-            Assert.IsFalse(buttons.StartPressed(true, false, false, false));
-            Assert.IsTrue(Press(true));
-            Assert.IsFalse(Press(true));
-            Assert.IsFalse(Press(false));
-            Assert.IsFalse(Press(true), "메뉴나 결과 안내가 사라진 뒤에도 한 번 놓는다");
+            var hit = Point(-1.42f, -.43f);
+            var miss = Point(0, 0);
+            bool Press(TitleAim aim, float pull, float other = 0) => left
+                ? buttons.StartPressed(aim, pull, miss, other, .5f)
+                : buttons.StartPressed(miss, other, aim, pull, .5f);
+            Assert.IsFalse(Press(hit, 1));
+            Assert.IsFalse(Press(hit, 0, 1), "반대쪽 트리거");
+            Assert.IsFalse(Press(miss, 1));
+            Assert.IsFalse(Press(hit, 1), "당긴 채 버튼으로 들어왔다");
+            Assert.IsFalse(Press(hit, 0));
+            Assert.IsTrue(Press(hit, .6f));
+            Assert.IsFalse(Press(hit, .4f));
+            Assert.IsFalse(Press(hit, .6f), "문턱에서 흔들려도 다시 눌리지 않는다");
+            Assert.IsFalse(Press(hit, 0));
+            Assert.IsFalse(Press(default, 0));
+            Assert.IsFalse(Press(hit, 1), "추적이 끊겼다 돌아오면 다시 놓아야 한다");
         }
 
         [Test]
         public void 시작과_보정_각_단계_사이에_트리거를_모두_놓는다()
         {
             var buttons = new ExhibitionButtons();
-            Assert.IsFalse(buttons.StartPressed(true, false, true, false));
-            Assert.IsTrue(buttons.StartPressed(true, true, true, false), "그립을 계속 잡아도 A로 시작할 수 있다");
+            var hit = Point(-1.42f,-.43f);
+            Assert.IsFalse(buttons.StartPressed(default,0,hit,0,.5f));
+            Assert.IsTrue(buttons.StartPressed(default,0,hit,1,.5f));
             buttons.RequireRelease();
             Assert.IsFalse(buttons.ConfirmPose(true, false, true));
             Assert.IsFalse(buttons.ConfirmPose(true, true, true));

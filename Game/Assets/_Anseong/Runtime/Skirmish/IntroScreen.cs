@@ -9,7 +9,7 @@ namespace Anseong.Skirmish
     public class IntroScreen : MonoBehaviour
     {
         const float FadeIn = 0.5f, Leave = 0.5f, Sync = 0.5f;
-        const CameraEvent Overlay = CameraEvent.AfterImageEffects;
+        CameraEvent overlayPass;
         static readonly int MainTexId = Shader.PropertyToID("_MainTex"), FwdId = Shader.PropertyToID("_Fwd"),
             RightId = Shader.PropertyToID("_Right"), UpId = Shader.PropertyToID("_Up"),
             ScreenId = Shader.PropertyToID("_Screen"), HoleId = Shader.PropertyToID("_Hole");
@@ -167,6 +167,7 @@ namespace Anseong.Skirmish
                     // 전시판은 처음부터 한 번 재생하고 디코더의 skipOnDrop에 맡긴다.
                     if (!s.Exhibition && Mathf.Abs((float)player.time - want) > Sync) player.time = want;
                     if (!player.isPlaying) player.Play();
+                    if (!played) Debug.Log($"[Intro] 재생 시작 · {overlayPass}");
                     played = true;
                 }
             }
@@ -353,7 +354,7 @@ namespace Anseong.Skirmish
 
         public void Detach()
         {
-            if (attached != null) attached.RemoveCommandBuffer(Overlay, overlay);
+            if (attached != null) attached.RemoveCommandBuffer(overlayPass, overlay);
             attached = null;
         }
 
@@ -364,11 +365,13 @@ namespace Anseong.Skirmish
             if (screen.z <= 0f && hole.w <= 0f) { Detach(); return; }
             if (camera == null) camera = attached != null ? attached : Camera.main;
             if (camera == null) return;
-            if (camera != attached)
+            var next = PilotScreen.Pass(camera);
+            if (camera != attached || overlayPass != next)
             {
                 Detach();
                 attached = camera;
-                attached.AddCommandBuffer(Overlay, overlay);
+                overlayPass = next;
+                attached.AddCommandBuffer(overlayPass, overlay);
             }
             material.SetTexture(MainTexId, frame);
             material.SetVector(FwdId, fwd);

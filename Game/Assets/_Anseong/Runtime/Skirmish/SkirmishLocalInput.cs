@@ -11,15 +11,23 @@ namespace Anseong.Skirmish
     /// <summary>대기 화면에 들어오기 전부터 쥔 버튼과 두 단계 사이에 놓지 않은 트리거는 새 입력이 아니다.</summary>
     public sealed class ExhibitionButtons
     {
-        int previous = 7;
+        bool leftReady, rightReady;
         bool released;
 
-        public bool StartPressed(bool available, bool primary, bool grip, bool trigger)
+        // 각 손은 자기 조준점만 누를 수 있다. 바깥에서 당겨 들어오거나 추적을 되찾은 경우에도 새 클릭을 요구한다.
+        public bool StartPressed(TitleAim left, float leftTrigger, TitleAim right, float rightTrigger, float threshold)
         {
-            int held = (primary ? 1 : 0) | (grip ? 2 : 0) | (trigger ? 4 : 0);
-            bool pressed = available && (held & ~previous) != 0;
-            previous = available ? held : 7;
-            return pressed;
+            bool Click(TitleAim aim, float pull, ref bool ready)
+            {
+                if (!aim.Valid) { ready = false; return false; }
+                if (pull <= threshold * .5f) ready = true;
+                if (!ready || pull < threshold) return false;
+                ready = false;
+                return aim.Hover;
+            }
+            bool a = Click(left, leftTrigger, ref leftReady);
+            bool b = Click(right, rightTrigger, ref rightReady);
+            return a || b;
         }
 
         public void RequireRelease() => released = false;
@@ -104,20 +112,26 @@ namespace Anseong.Skirmish
             return up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.forward;
         }
 
-        InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary, rightPrimary, rightGrip;
+        InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary, rightTip, leftTip;
         InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
         InputAction headTracking, rightTracking, leftTracking;
         readonly ExhibitionButtons buttons = new ExhibitionButtons();
         XRManagerSettings startedXR;
+        bool xrStarting;
+        public bool MonitorStartAllowed => !xrStarting && startedXR == null && !VrActive && !XRSettings.isDeviceActive;
 
         // 공용 프로젝트의 XR 자동 시작은 꺼져 있다. 전시판에서 직접 연 로더만 종료한다.
         public System.Collections.IEnumerator StartExhibitionXR()
         {
+            xrStarting = true;
             yield return null; // 그래픽 초기화와 자동 시연 옵션 처리가 끝난 뒤에 연다.
+            xrStarting = false;
             if (useBot || !isActiveAndEnabled || Application.isBatchMode) yield break;
             var manager = XRGeneralSettings.Instance?.Manager;
             if (manager == null || manager.activeLoader != null) yield break;
+            xrStarting = true;
             yield return manager.InitializeLoader();
+            xrStarting = false;
             if (manager.activeLoader == null)
             {
                 Debug.LogWarning("[Skirmish] OpenXR 연결 실패. PC 입력을 사용합니다. PC Link 연결 후 다시 실행하세요.");
@@ -131,10 +145,26 @@ namespace Anseong.Skirmish
 
         static bool Tracked(InputAction state) => state.controls.Count == 0 || TrackingStateRules.IsPoseTracked(state.ReadValue<int>());
 
-        public bool StartPressed(bool waiting) => buttons.StartPressed(
-            waiting && VrActive && !MenuOpen && !useBot && Seat == SkirmishSeat.Mech &&
-            rightPosition.controls.Count > 0 && Tracked(headTracking) && Tracked(rightTracking),
-            rightPrimary.IsPressed(), rightGrip.ReadValue<float>() >= triggerPress, rightTrigger.ReadValue<float>() >= triggerPress);
+        public bool StartPressed(TitleHangar title, bool waiting)
+        {
+            bool active = waiting && title && title.Presented && VrActive && !MenuOpen && !useBot &&
+                          Seat == SkirmishSeat.Mech && Tracked(headTracking);
+            TitleAim Aim(InputAction state, InputAction tip, InputAction grip, InputAction pointer, InputAction rotation)
+            {
+                if (!active || grip.controls.Count == 0 || !Tracked(state)) return default;
+                var space = trackingSpace != null ? trackingSpace : rig;
+                var origin = (tip.controls.Count != 0 ? tip : grip).ReadValue<Vector3>();
+                var orientation = Rotation(pointer, rotation);
+                if (!ArmCalibration.Finite(origin) || !ArmCalibration.ValidRotation(orientation)) return default;
+                return title.Project(new Ray(space.TransformPoint(origin), space.rotation * orientation * Vector3.forward));
+            }
+
+            var left = Aim(leftTracking, leftTip, leftPosition, leftPointer, leftRotation);
+            var right = Aim(rightTracking, rightTip, rightPosition, rightPointer, rightRotation);
+            if (title) title.SetPointers(left, right);
+            return buttons.StartPressed(left, active ? leftTrigger.ReadValue<float>() : 0f,
+                right, active ? rightTrigger.ReadValue<float>() : 0f, triggerPress);
+        }
         float yaw, pitch;
         public float MonitorPitch => pitch;
         bool recentered;
@@ -407,7 +437,7 @@ namespace Anseong.Skirmish
             const string R = "<XRController>{RightHand}/", L = "<XRController>{LeftHand}/";
             rightRotation = Action(R + "deviceRotation"); rightPointer = Action(R + "pointerRotation");
             rightPosition = Action(R + "devicePosition"); rightTrigger = Action(R + "trigger"); rightSecondary = Action(R + "secondaryButton");
-            rightPrimary = Action(R + "primaryButton"); rightGrip = Action(R + "grip");
+            rightTip = Action(R + "pointerPosition"); leftTip = Action(L + "pointerPosition");
             headTracking = Action("<XRHMD>/trackingState");
             rightTracking = Action(R + "trackingState"); leftTracking = Action(L + "trackingState");
             leftRotation = Action(L + "deviceRotation"); leftPointer = Action(L + "pointerRotation");
@@ -426,7 +456,7 @@ namespace Anseong.Skirmish
             if (startedXR != null && startedXR.activeLoader != null) startedXR.DeinitializeLoader();
             startedXR = null;
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
-                         rightPrimary, rightGrip, headTracking, rightTracking, leftTracking,
+                         rightTip, leftTip, headTracking, rightTracking, leftTracking,
                          leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();
             exo?.Dispose();

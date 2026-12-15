@@ -77,6 +77,8 @@ namespace Anseong.Net
 
         /// <summary>지금(또는 마지막으로 시작한) 실행 방식.</summary>
         public SessionMode Mode => mode;
+        // 1인 전시 씬이 Awake에서 지정한다. 명시한 -mode와 다른 씬의 운영 메뉴는 그대로 둔다.
+        internal bool SoloByDefault { get; set; }
         /// <summary>이 PC에서 마지막으로 고른 방식(시작 화면이 미리 골라 둔다).</summary>
         public SessionMode LastMode { get; private set; }
         public string Address => address;
@@ -130,6 +132,11 @@ namespace Anseong.Net
                 return;
             }
             if (argIp != null) address = argIp;
+            if (SoloByDefault)
+            {
+                if (!Begin(SessionMode.SoloBothArms, address)) SetWaiting(true);
+                return;
+            }
             if (Application.isEditor && editorSkipStartScreen && Begin(mode, address)) return;
             SetWaiting(true);
         }
