@@ -67,6 +67,8 @@ namespace Anseong.Skirmish
         /// 도는 동안에도 발을 풀지 않는다. 디딘 발은 자리는 박힌 채 발 방향만 동작을 따라 돈다(축발로 돌기). 발 고정이 스스로 옮겨 디디지 않는다(동작의 걸음이 이끈다).
         /// </summary>
         [NonSerialized] public bool pivot;
+        // 돌진에서 돌아 베기로 넘어가며 들려 있던 왼발을 다음 축발 자리로 가져가는 정도.
+        [NonSerialized] public float turnPlant;
         [Min(30f), Tooltip("축발로 돌 때 발 방향이 동작을 따라 도는 빠르기의 한도(도/초). 몸은 한 바퀴를 1.1초에 돈다(초당 330도).")] public float pivotTurnRate = 720f;
         /// <summary>
         /// 걷기·옆걸음·달리기 동작을 트는 중(<see cref="BossMotion"/>이 켠다, 2026-12-13). 두 발 다 동작 자리 그대로 따르되(<see cref="Follow.Absolute"/>)
@@ -253,21 +255,30 @@ namespace Anseong.Skirmish
             }
             rebaseNext = false;
             ApplyFeet(root, dt);
-            if (takingOff || landing)
-            {
-                LevelForJump(left, root);
-                LevelForJump(right, root);
-            }
+            LevelForGround(left, root);
+            LevelForGround(right, root);
         }
 
         // 착지 틱에 발목을 한 번에 25도 꺾지 않도록 공중에서부터 발바닥을 편다.
         // 동작이 정한 발끝의 수평 방향과 무릎의 궤적은 그대로 둔다.
-        void LevelForJump(Foot f, Transform root)
+        void LevelForGround(Foot f, Transform root)
         {
+            bool jumping = takingOff || landing;
+            if (!jumping && !(f.lifted && f.releaseTime > 0f)) return;
+            float start = jumping ? jumpLevelHeight : f.ankleHeight + touchDown;
             float height = f.foot.position.y - root.position.y - f.ankleHeight;
-            if (height >= jumpLevelHeight) return;
-            float k = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(touchDown, jumpLevelHeight, height));
-            f.foot.rotation = Quaternion.Slerp(f.foot.rotation, FlatRotation(f, FootForward(f, root)), k);
+            if (jumping && height >= start) return;
+            float k = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(touchDown, start, height));
+            var flat = FlatRotation(f, FootForward(f, root));
+            if (jumping) f.foot.rotation = Quaternion.Slerp(f.foot.rotation, flat, k);
+            else
+            {
+                // 걸을 때는 발을 드는 높이에 맞춰 발끝이 땅을 파고들지 않는 각도까지만 기울인다.
+                // 걸음 초반 발목이 빠르게 솟아도 보정이 갑자기 풀리지 않는다.
+                float length = f.toes != null ? Vector3.Distance(f.foot.position, f.toes.position) : f.ankleHeight;
+                float tilt = Mathf.Atan2(Mathf.Max(0f, height), Mathf.Max(0.01f, length)) * Mathf.Rad2Deg;
+                f.foot.rotation = Quaternion.RotateTowards(flat, f.foot.rotation, tilt);
+            }
             if (f.toes != null) f.toes.localRotation = Quaternion.Slerp(f.toes.localRotation, f.toesRest, k);
         }
 
@@ -327,6 +338,15 @@ namespace Anseong.Skirmish
                 // 뒷걸음이나 축을 바꾸는 도중에는 다른 발을 먼저 디딘다. 달릴 때만 두 발이 같이 뜬다.
                 bool supported = !walking || charging || !support.Stepping && !support.lifted;
                 var anim = f.foot.position;
+                // GS_slash_4는 보스가 전진하며 등을 보일 때 오른발이 왼쪽으로 돌아 나간다.
+                // 돌진에서 들린 왼발을 그대로 내리면 오른쪽 정강이가 그 발목을 통과한다.
+                // 디디기 전 공중에서만, 돌아선 뒤의 왼쪽 고관절 아래를 향해 발을 옮긴다.
+                if (f == left && turnPlant > 0f && f.lifted && !f.relative)
+                {
+                    float halfWidth = Flat(right.upper.position - left.upper.position).magnitude * 0.5f;
+                    float across = Vector3.Dot(anim - root.position, root.right);
+                    anim += root.right * (Mathf.Max(0f, halfWidth - across) * turnPlant);
+                }
                 float height = anim.y - (root.position.y + f.ankleHeight);
                 // 골반 기준으로 잰다: 게임은 무게 중심을 제자리에 두므로 도는 동안 골반이 초당 15m로 맴돌아, 동작 속에서 디딘 발도 땅 위로는 그만큼 움직인다.
                 f.animAt = anim; f.animHeight = height;
@@ -356,7 +376,9 @@ namespace Anseong.Skirmish
                         }
                     }
                 }
-                else if (!f.lifted && supported && follow != Follow.None && f.planted && !f.Stepping && height > (walking ? walkLiftOff : liftOff))
+                // 축발은 느릴 때 liftOff 아래에서 디딘다. 그보다 낮은 walkLiftOff로 떼면
+                // 두 높이 사이에서 매 틱 디뎠다 떼기를 반복해 골반까지 떨린다.
+                else if (!f.lifted && supported && follow != Follow.None && f.planted && !f.Stepping && height > (walking && !pivot ? walkLiftOff : liftOff))
                 {
                     // 걷기로 넘어갈 때 이미 디딘 발과 동작 속 발이 멀리 떨어져 있으면
                     // 발을 한꺼번에 풀지 않는다. 다음 공격을 들어도 이 걸음은 같은 속도로 끝낸다.
@@ -440,7 +462,25 @@ namespace Anseong.Skirmish
                     f.stepTime += dt / Mathf.Max(0.05f, duration);
                     float k = Mathf.Clamp01(f.stepTime);
                     float ease = k * k * (3f - 2f * k);
-                    f.at = Vector3.Lerp(f.stepFrom, f.stepTo, ease) + Vector3.up * (stepHeight * Mathf.Sin(Mathf.PI * k));
+                    // 제자리에서 자세를 바꿀 때 디딜 곳이 축발과 겹치면 들린 발만 바깥으로 보낸다.
+                    // 2막 전환에서 몸을 돌리는 동안 양쪽 정강이 장갑이 서로 들어갔다.
+                    var target = f.stepTo;
+                    if (!f.chasing && other.planted && !other.lifted)
+                    {
+                        var gap = Flat(target - other.at);
+                        // 발끝이 반대쪽을 보면 두 뒤꿈치가 마주 온다. 한 방향일 때보다 그만큼 더 벌린다.
+                        var stepToe = f.stepToRotation * (Quaternion.Inverse(f.restInRoot) * Vector3.forward);
+                        var supportToe = other.rotation * (Quaternion.Inverse(other.restInRoot) * Vector3.forward);
+                        float heels = Flat(stepToe * f.ankleHeight - supportToe * other.ankleHeight).magnitude;
+                        float shortfall = Flat(right.upper.position - left.upper.position).magnitude + heels - gap.magnitude;
+                        if (shortfall > 0f)
+                        {
+                            var away = Flat(f.stepFrom - other.at).normalized;
+                            var outward = (gap.normalized + away * 0.8f).normalized;
+                            target += outward * shortfall;
+                        }
+                    }
+                    f.at = Vector3.Lerp(f.stepFrom, target, ease) + Vector3.up * (stepHeight * Mathf.Sin(Mathf.PI * k));
                     f.rotation = Quaternion.Slerp(f.stepFromRotation, f.stepToRotation, ease);
                     if (k >= 1f) { f.stepTime = -1f; f.chasing = false; Steps++; }
                     continue;
@@ -449,6 +489,7 @@ namespace Anseong.Skirmish
                 // 다른 발이 땅에 있을 때 그 자리로 한 걸음 옮겨 딛는다.
                 if (walking)
                 {
+                    if (f == left && turnPlant > 0f) continue;
                     if (f.weight < 0.99f || f.lifted || f.free > 0f || other.Stepping || other.lifted || other.free > 0f || f.animHeight > touchDown) continue;
                     if (Vector3.Distance(Flat(f.at), Flat(f.animAt)) < (entering ? walkStray * 0.45f : walkStray)) continue;
                     f.stepFrom = f.at; f.stepFromRotation = f.rotation;

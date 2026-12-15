@@ -111,6 +111,84 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void TurnCutKeepsSlowFeetBetweenWalkAndPivotThresholdsPlanted()
+        {
+            WithFeet((feet, root) =>
+            {
+                feet.walking = feet.pivot = true;
+                feet.followLeft = feet.followRight = BossFootLock.Follow.Absolute;
+                var at = feet.left.at;
+                for (int i = 0; i < 12; i++)
+                {
+                    feet.left.foot.position = at + Vector3.up * ((feet.walkLiftOff + feet.liftOff) * 0.5f);
+                    feet.Apply(root, 0.02f);
+                    Assert.IsFalse(feet.left.lifted);
+                    Assert.IsFalse(feet.right.lifted);
+                }
+                feet.left.foot.position = at + Vector3.up * (feet.liftOff + 0.2f);
+                feet.Apply(root, 0.02f);
+                Assert.IsTrue(feet.left.lifted);
+            });
+        }
+
+        [Test]
+        public void TurnCutRedirectsOnlyTheAirborneFoot()
+        {
+            WithFeet((feet, root) =>
+            {
+                feet.walking = feet.pivot = true;
+                feet.followLeft = feet.followRight = BossFootLock.Follow.Absolute;
+                feet.turnPlant = 1f;
+                var support = feet.right.at;
+                var plant = feet.left.at;
+                feet.Apply(root, 0.02f);
+                Assert.AreEqual(plant, feet.left.at);
+                feet.left.lifted = true;
+                feet.left.free = 1f;
+                feet.left.foot.position = plant;
+                feet.Apply(root, 0.02f);
+                Assert.IsFalse(feet.left.lifted);
+                Assert.Greater(Vector3.Dot(feet.left.at - root.position, root.right), 0f);
+                Assert.AreEqual(support, feet.right.at);
+            });
+        }
+
+        [Test]
+        public void RepositionStepLeavesRoomForTheSupportLeg()
+        {
+            WithFeet((feet, root) =>
+            {
+                var support = feet.left.at;
+                var foot = feet.right;
+                foot.stepTime = 0.99f;
+                foot.stepFrom = foot.at;
+                foot.stepFromRotation = foot.rotation;
+                foot.stepToRotation = Quaternion.AngleAxis(180f, Vector3.up) * foot.rotation;
+                foot.stepTo = support;
+                feet.Apply(root, 0.02f);
+                Assert.AreEqual(support, feet.left.at);
+                Assert.Greater(Vector3.Distance(foot.at, support), Vector3.Distance(feet.left.upper.position, feet.right.upper.position));
+            });
+        }
+
+        static void WithFeet(System.Action<BossFootLock, Transform> check)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "BossMecha.fbx");
+            if (asset == null) Assert.Ignore("보스 모델이 없는 프로젝트");
+            var model = Object.Instantiate(asset);
+            try
+            {
+                var feet = new BossFootLock { blendSeconds = 0.02f };
+                model.transform.localScale = Vector3.one * 14f;
+                feet.Bind(model.GetComponent<Animator>(), model.transform);
+                feet.Want(true, true);
+                feet.Apply(model.transform, 0.02f);
+                check(feet, model.transform);
+            }
+            finally { Object.DestroyImmediate(model); }
+        }
+
+        [Test]
         public void WithoutClipsItDoesNothingAndLeavesArmsToThePuppet()
         {
             var go = new GameObject("Boss motion test");

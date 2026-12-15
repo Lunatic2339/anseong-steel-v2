@@ -63,6 +63,7 @@ namespace Anseong.Skirmish
         public float blendStanceTwist = 1f;
         float[] eased;
         GruntStep shownStep;
+        float flurryArc, flurryPeak;
 
         [Header("동작")]
         public AnimationClip idle;
@@ -2186,6 +2187,9 @@ namespace Anseong.Skirmish
             feet.landing = jump && step == GruntStep.Recover ||
                 whiffed && strikeAttack == GruntAttack.JumpSlam && step == GruntStep.Stagger;
             feet.entering = st.gruntAttack == GruntAttack.Slide && step == GruntStep.Strike && rawSpeed > 0.5f;
+            // 돌진에서 들고 있던 왼발을 회전할 때 디딜 위치로 옮긴다. 실제로 디딘 뒤에는 옮기지 않는다.
+            feet.turnPlant = st.gruntAttack == GruntAttack.TurnCut && step == GruntStep.Rise && turnCut.Has && ShownClip == turnCut.clip
+                ? Mathf.SmoothStep(0f, 1f, Mathf.Sqrt(Mathf.Clamp01(ShownAt / 0.04f))) : 0f;
             if (feet.charging || feet.entering || st.gruntAttack == GruntAttack.TurnCut && attacking)
             {
                 feet.followLeft = feet.followRight = BossFootLock.Follow.Absolute;
@@ -2200,6 +2204,13 @@ namespace Anseong.Skirmish
             // 지금 동작으로 부드럽게 넘어간다.
             if (current != shown)
             {
+                // 난무의 두 전환에서 두 자세를 곧장 섞으면 팔뚝 장갑이 얼굴을 지나간다.
+                // 힘을 싣기 전과 넷째를 거둔 뒤에만 어깨를 돌아가게 한다.
+                bool flurry = freeLeftArm && st.gruntLine == BossLine.Flurry && !dead && !finale && breaker == BreakerStage.None;
+                bool fromHigh = flurry && chainBeat == 0 && step == GruntStep.Rise && shown >= 0 && clips[shown] == stanceHigh.clip;
+                bool toIdle = flurry && st.gruntBeat == 4 && step == GruntStep.Idle && ShownClip == idle && shown >= 0 &&
+                    chains != null && Array.Exists(chains, c => c != null && c.line == BossLine.Flurry && c.clip == clips[shown]);
+                flurryPeak = fromHigh ? 59f : toIdle ? 70f : 0f;
                 // 맞아서 튕겨날 때는 빨리, 주저앉았다가 일어설 때는 천천히, 서 있기와 걷기 사이도 천천히. 그 밖에는 기본값.
                 bool intoStagger = step == GruntStep.Stagger && shownStep != GruntStep.Stagger;
                 bool outOfStagger = shownStep == GruntStep.Stagger && step != GruntStep.Stagger;
@@ -2241,6 +2252,9 @@ namespace Anseong.Skirmish
                 eased[i] = weights[i] * weights[i] * (3f - 2f * weights[i]);
                 total += eased[i];
             }
+            // 섞기가 시작하고 끝날 때는 각도와 각속도가 모두 0이다. 도중에 끊겨도 한꺼번에 풀지 않는다.
+            float arc = flurryPeak > 0f && current >= 0 ? Mathf.Sin(Mathf.PI * weights[current]) : 0f;
+            flurryArc = Mathf.MoveTowards(flurryArc, flurryPeak * arc * arc, dt > 0f ? 360f * dt : 360f);
             bool ikNow = false;
             for (int i = 0; i < weights.Length; i++)
             {
@@ -3098,6 +3112,8 @@ namespace Anseong.Skirmish
         {
             float want = 0f;
             var upper = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightUpperArm) : null;
+            if (upper != null && flurryArc > 0.001f)
+                upper.rotation = Quaternion.AngleAxis(flurryArc, transform.up + transform.right * 0.5f) * upper.rotation;
             // 헛쳐 박힌 대검을 쥐고 주저앉은 동안(MS_ground_strike)도 비킨다: 오른팔뚝이 오른허벅지 속으로 4m 들어간 채 2.8초 있었다(2026-12-12).
             bool stuck = whiffStuck.Has && ShownClip == whiffStuck.clip;
             // 자세가 무너져 대검을 땅에 짚고 꿇은 동안(AN_break, AN_break_rise)도: 짚은 칼날이 오른정강이에 붙어 2.5초 있었다(2026-12-12).
