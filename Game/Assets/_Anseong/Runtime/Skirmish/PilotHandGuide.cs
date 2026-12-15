@@ -74,20 +74,36 @@ namespace Anseong.Skirmish
             return Hint.Ready;
         }
 
-        // v066 포즈의 원점은 손목. 그립 중심을 손 안에 놓고 팔꿈치만 추정한다.
+        // 보정 판정과 저장에는 Read가 받은 그립 원본을 그대로 쓴다.
         internal void Pose(out Matrix4x4 fist, out Matrix4x4 forearm, float armor)
         {
-            var wrist = grip - rotation * new Vector3(-side*.017f,.008f,.068f);
-            var elbow = new Vector3(side * (.365f + Mathf.Max(0, Mathf.Abs(wrist.x)-.3f)*.42f),
-                Mathf.Min(-.49f, wrist.y-.125f), .005f);
-            Vector3 forward = (wrist-elbow).normalized, up = rotation * Vector3.up;
-            if (Mathf.Abs(Vector3.Dot(up,forward)) > .975f) up = Vector3.Cross(forward,rotation*Vector3.right);
-            fist = Matrix4x4.TRS(wrist,rotation,Vector3.one);
-            forearm = Matrix4x4.TRS(wrist,Quaternion.LookRotation(forward,up),
-                new Vector3(1,1,Mathf.Clamp(Vector3.Distance(wrist,elbow)/.23f,.74f,1.1f)));
+            PilotGlovePose.Solve(side, grip, rotation, out fist, out forearm);
             properties.SetFloat(Scan,Time.unscaledTime);
             properties.SetFloat(Link,tip == Hint.Linked ? 1 : Ready ? Mathf.SmoothStep(0,1,(Time.unscaledTime-since)/.32f) : 0);
             properties.SetFloat(Solid,armor);
+        }
+    }
+
+    /// <summary>격납고의 보정용 장갑에만 적용하는 손목 자세. 좌표는 조종사 정면 기준이다.</summary>
+    public static class PilotGlovePose
+    {
+        public static void Solve(int side, Vector3 grip, Quaternion rotation, out Matrix4x4 fist, out Matrix4x4 forearm)
+        {
+            // 그립의 방향은 손목의 방향과 다르다. 팔의 축은 손 위치로 정하고 축을 따라 돌린 각도는 양쪽에 같이 준다.
+            var elbow = new Vector3(side * (.365f + Mathf.Max(0, Mathf.Abs(grip.x)-.3f)*.42f),
+                Mathf.Min(-.49f, grip.y-.125f), .005f);
+            var axis = (grip - elbow).normalized;
+            var right = rotation * Vector3.right;
+            var up = Vector3.ProjectOnPlane(rotation * Vector3.up, axis) + Vector3.Cross(axis, right);
+            if (up.sqrMagnitude < .0001f) up = Vector3.Cross(axis, right);
+            var arm = Quaternion.LookRotation(axis, up);
+
+            // 기울임은 부드럽게 최대 8도까지만 남긴다. v066의 두 메시 원점은 한 손목이고 그립은 주먹 안에 고정한다.
+            var lean = Vector3.ProjectOnPlane(rotation * Vector3.forward, axis);
+            var hand = Quaternion.FromToRotation(axis, axis + .14f * lean) * arm;
+            var wrist = grip - hand * new Vector3(-side*.017f,.008f,.068f);
+            fist = Matrix4x4.TRS(wrist, hand, Vector3.one);
+            forearm = Matrix4x4.TRS(wrist, arm, new Vector3(1,1,Mathf.Clamp(Vector3.Distance(wrist,elbow)/.23f,.74f,1.1f)));
         }
     }
 }
