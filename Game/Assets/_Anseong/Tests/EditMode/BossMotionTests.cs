@@ -111,17 +111,77 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void KickLeansAwayFromTheKneeWithoutMovingTheStrikingFoot()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "BossMecha.fbx");
+            var clip = AssetDatabase.LoadAllAssetsAtPath(Folder + "Motions/ST_2.fbx")
+                .OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview"));
+            if (asset == null || clip == null) Assert.Ignore("보스 또는 발차기 동작이 없는 프로젝트");
+            var settings = SkirmishSettings.BossAct1();
+            var state = new SkirmishState { gruntHp = 100f, gruntStep = GruntStep.Idle };
+            (Vector3 foot, float distance) Sample(bool adjust)
+            {
+                var model = Object.Instantiate(asset);
+                try
+                {
+                    var animator = model.GetComponent<Animator>();
+                    var motion = model.AddComponent<BossMotion>();
+                    Transform Bone(HumanBodyBones id) => animator.GetBoneTransform(id);
+                    motion.Bind(animator, null, Vector3.forward, Vector3.up, null, 20f);
+                    motion.BindNeck(Bone(HumanBodyBones.Neck), Bone(HumanBodyBones.Head));
+                    // 대기 슬롯으로 같은 클립의 정확히 같은 시점을 비교한다.
+                    motion.idle = clip;
+                    motion.armClearLegs = adjust;
+                    motion.Show(state, settings, clip.length * 0.19f);
+                    Assert.That(motion.ShownAt, Is.EqualTo(0.19f).Within(0.001f));
+                    var knee = Bone(HumanBodyBones.RightLowerLeg);
+                    var head = Bone(HumanBodyBones.Head);
+                    return (Bone(HumanBodyBones.RightFoot).position, Vector3.Distance(knee.position, head.position));
+                }
+                finally { Object.DestroyImmediate(model); }
+            }
+            var raw = Sample(false);
+            var pose = Sample(true);
+            Assert.Less(Vector3.Distance(raw.foot, pose.foot), 0.001f);
+            Assert.Greater(pose.distance, raw.distance);
+        }
+
+        [Test]
+        public void FullyExtendedSupportLegLiftsBeforeSliding()
+        {
+            WithFeet((feet, root) =>
+            {
+                feet.pull = 0f;
+                var f = feet.left;
+                var hip = f.upper.position;
+                float length = Vector3.Distance(hip, f.lower.position) + Vector3.Distance(f.lower.position, f.foot.position);
+                float height = hip.y - f.at.y;
+                float reach = length + 0.1f;
+                f.at = hip - Vector3.up * height + root.forward * Mathf.Sqrt(reach * reach - height * height);
+                var target = f.at;
+                feet.Apply(root, 0.02f);
+                var offset = f.foot.position - target;
+                Assert.Greater(offset.y, 0.05f);
+                Assert.Less(Vector3.ProjectOnPlane(offset, Vector3.up).magnitude, 0.01f);
+            });
+        }
+
+        [Test]
         public void StumblingFootLevelsWhileLoadedAndReleasesForTheFall()
         {
             WithFeet((feet, root) =>
             {
-                feet.Want(false, false);
                 feet.falling = 1f;
                 var f = feet.left;
+                float ground = root.position.y + f.ankleHeight;
+                feet.Apply(root, 0.02f);
+                Assert.GreaterOrEqual(f.foot.position.y - ground, 0.054f);
+                feet.Want(false, false);
                 var tipped = Quaternion.AngleAxis(35f, root.right) * f.foot.rotation;
                 f.foot.rotation = tipped;
                 feet.Apply(root, 0.02f);
                 Assert.IsTrue(feet.IsFlat(f, root));
+                Assert.GreaterOrEqual(f.foot.position.y - ground, 0.054f);
                 feet.falling = 0f;
                 f.foot.rotation = tipped;
                 feet.Apply(root, 0.02f);

@@ -354,6 +354,23 @@ namespace Anseong.Skirmish
                     float across = Vector3.Dot(anim - root.position, root.right);
                     anim += root.right * (Mathf.Max(0f, halfWidth - across) * turnPlant);
                 }
+                // 옆걸음을 마치고 전후진으로 바꿀 때 디딘 발 앞코를 밟지 않도록 옮기는 발의 궤적만 벌린다.
+                if (walking && !pivot && !charging && !entering && f.lifted && support.planted && !support.lifted && !support.Stepping)
+                {
+                    var along = support.rotation * (Quaternion.Inverse(support.restInRoot) * Vector3.forward);
+                    var outward = f == left ? -root.right : root.right;
+                    var heel = Flat(anim);
+                    var other = Flat(support.at);
+                    var toe = FootForward(f, root) * f.ankleHeight * 1.45f;
+                    var otherToe = Flat(along) * support.ankleHeight * 1.45f;
+                    BossMotion.ClosestOnSegments(heel, heel + toe, other, other + otherToe, out var a, out var b);
+                    float need = 1.9f * f.ankleHeight - (a - b).magnitude;
+                    if (need > 0f)
+                    {
+                        var away = ((a - b).normalized + outward).normalized;
+                        anim += away * Mathf.Min(need * 1.1f, 2.6f);
+                    }
+                }
                 float height = anim.y - (root.position.y + f.ankleHeight);
                 // 골반 기준으로 잰다: 게임은 무게 중심을 제자리에 두므로 도는 동안 골반이 초당 15m로 맴돌아, 동작 속에서 디딘 발도 땅 위로는 그만큼 움직인다.
                 f.animAt = anim; f.animHeight = height;
@@ -553,11 +570,15 @@ namespace Anseong.Skirmish
             }
         }
 
+        // 넘어지기 시작하면 앞코 장갑의 모서리가 평소 발바닥보다 5.4cm 낮다.
+        // 디딘 발과 풀린 발의 기준을 맞춰 뒤로 물러설 때도 앞코가 땅에 걸리지 않게 한다.
+        float GroundHeight(Foot f, Transform root) => root.position.y + f.ankleHeight + 0.065f * falling;
+
         /// <summary>묶지 않은 발: 동작 속 발이 땅 아래로 내려가 있으면 그 자리 위 땅 높이로 받친다(발 방향과 발가락은 동작 그대로). 묶인 발을 맞출 때도 땅 아래로는 내리지 않으므로
         /// 묶고 푸는 동안 높이가 이어진다. 땅 위에 있으면 동작 그대로 둔다.</summary>
         void AboveGround(Foot f, Transform root, Vector3 hipForward, float dt)
         {
-            float ground = root.position.y + f.ankleHeight;
+            float ground = GroundHeight(f, root);
             var c = f.foot.position;
             // 달리면서 두 동작이 섞일 때 공중에 있는 무릎도 같은 방향 제한을 받는다.
             if (charging && dt > 0f)
@@ -589,13 +610,13 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>다리 두 마디를 굽혀 발목을 target에 놓고 발을 rotation으로 돌린다. 무릎이 굽는 쪽은 동작의 것을 따른다.</summary>
-        static void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward, float maxKneeTurn, bool flattenToes, float softReach = 0f, bool guideKnee = false)
+        void Solve(Foot f, Vector3 target, Quaternion rotation, float w, Transform root, Vector3 hipForward, float maxKneeTurn, bool flattenToes, float softReach = 0f, bool guideKnee = false)
         {
             Vector3 a = f.upper.position, b = f.lower.position, c = f.foot.position;
             var animated = f.foot.rotation;
             var goal = Vector3.Lerp(c, target, w);
             // 묶인 발은 땅 아래로 내려가지 않는다(동작끼리 섞이는 동안 발이 땅에 1m 묻혔다, 2026-12-11).
-            goal.y = Mathf.Max(goal.y, root.position.y + f.ankleHeight);
+            goal.y = Mathf.Max(goal.y, GroundHeight(f, root));
             float ab = Vector3.Distance(a, b), bc = Vector3.Distance(b, c);
             var reachTo = goal - a;
             float d = Mathf.Clamp(reachTo.magnitude, Mathf.Abs(ab - bc) + 0.01f, ab + bc - 0.01f);
@@ -609,6 +630,20 @@ namespace Anseong.Skirmish
                     d = Mathf.Lerp(d, limit - zone * Mathf.Exp(-excess / zone), softReach * softReach);
             }
             var direction = reachTo.sqrMagnitude > 1e-8f ? reachTo.normalized : Vector3.down;
+            // 완전히 디딘 발이 다리 길이의 한계에 닿으면 먼저 수직으로 뗀다.
+            // 옆으로 끌지 않고, 발이 들린 뒤에는 원래 방향으로 부드럽게 이어 간다.
+            float over = reachTo.magnitude - d;
+            if (flattenToes && over > 0f && over < 1.1f && direction.y < -0.45f)
+            {
+                var horizontal = Flat(reachTo);
+                float depth = d * d - horizontal.sqrMagnitude;
+                if (depth > 0f)
+                {
+                    var vertical = (horizontal - Vector3.up * Mathf.Sqrt(depth)) / d;
+                    float pin = Mathf.SmoothStep(1f, 0f, over / 1.1f) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.45f, -0.65f, direction.y));
+                    direction = Vector3.Slerp(direction, vertical, pin);
+                }
+            }
             var leg = c - a;
             var legDirection = leg.sqrMagnitude > 1e-8f ? leg.normalized : Vector3.down;
             var pole = (b - a) - Vector3.Project(b - a, legDirection);

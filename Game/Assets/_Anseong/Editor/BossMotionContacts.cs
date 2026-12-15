@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Anseong.EditorTools
 {
-    /// <summary>돌진부터 회전 베기까지와 난무의 게임의 접촉 판정을 그대로 돌린다. 장면을 저장하지 않는다.</summary>
+    /// <summary>발차기, 방패 깨기, 회전, 난무, 돌진의 실제 접촉 판정을 기록한다. 장면을 저장하지 않는다.</summary>
     public static class BossMotionContacts
     {
         const float Dt = 0.02f;
@@ -28,11 +28,12 @@ namespace Anseong.EditorTools
                 if (motion == null) throw new InvalidOperationException("보스가 없다");
                 int trial = 0;
                 var rows = new List<string> { "line,mode,tick,attack,beat,step,verdict,kind,part,x,y,z,hull,clip" };
-                foreach (var line in new[] { BossLine.Rush, BossLine.Flurry })
+                foreach (var line in new[] { BossLine.Rush, BossLine.Flurry, BossLine.PushCut, BossLine.ShieldBreak, BossLine.SweepEnd })
                 foreach (var fullStance in new[] { false, true })
                 foreach (var mode in new[] { "open", "guard", "parry", "guardAfterRush", "parryAfterRush" })
                 {
-                    if (line == BossLine.Flurry ? mode.EndsWith("AfterRush") : fullStance) continue;
+                    if (line != BossLine.Rush && mode.EndsWith("AfterRush")) continue;
+                    if (fullStance && GruntDuel.StanceOf(line) == BossStance.Mid) continue;
                     string run = fullStance ? mode + "Full" : mode;
                     var custom = SkirmishSettings.BossAct1OnMap();
                     custom.droneEvery = 0f;

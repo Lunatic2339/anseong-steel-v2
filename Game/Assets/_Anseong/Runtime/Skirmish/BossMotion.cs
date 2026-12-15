@@ -1321,7 +1321,8 @@ namespace Anseong.Skirmish
                 float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, u));
                 float clearance = elbow == HumanBodyBones.LeftLowerArm ? 3.05f : 2.8f;
                 SetHeight(a, b, ground + clearance * scale, weight);
-                SetHeight(b, c, ground + 2.55f * scale, weight);
+                float wristHeight = wrist == HumanBodyBones.LeftHand ? 2.76f : 2.55f;
+                SetHeight(b, c, ground + wristHeight * scale, weight);
             }
             RestArm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, 0.69f, 0.79f);
             RestArm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, 0.65f, 0.745f);
@@ -1588,6 +1589,7 @@ namespace Anseong.Skirmish
             else output.SetSourcePlayable(mixer);
             weights = new float[clips.Count];
             eased = new float[clips.Count];
+            poseNames = clips.ConvertAll(c => c.name).ToArray();
             times = new float[clips.Count];
             if (Application.isPlaying) graph.Play();
         }
@@ -2334,10 +2336,12 @@ namespace Anseong.Skirmish
             // 섞기가 시작하고 끝날 때는 각도와 각속도가 모두 0이다. 도중에 끊겨도 한꺼번에 풀지 않는다.
             float arc = flurryPeak > 0f && current >= 0 ? Mathf.Sin(Mathf.PI * weights[current]) : 0f;
             flurryArc = Mathf.MoveTowards(flurryArc, flurryPeak * arc * arc, dt > 0f ? 360f * dt : 360f);
+            leanBack = clearLeft = clearRight = Vector3.zero;
             bool ikNow = false;
             for (int i = 0; i < weights.Length; i++)
             {
                 float mixWeight = total > 0f ? eased[i] / total : (i == current ? 1f : 0f);
+                if (mixWeight > 0f) AddClearance(i, mixWeight);
                 mixer.SetInputWeight(i, mixWeight);
                 players[i].SetTime(times[i]);
                 if (mixWeight > 0f && footIk != null && i < footIk.Length && footIk[i]) ikNow = true;
@@ -2390,6 +2394,7 @@ namespace Anseong.Skirmish
                 ArcEntry();
                 MeetBlade(dt);
                 HoldNeck();
+                ApplyClearance();
                 AimCannon(dt);
                 PlaceSword();
                 TraceHits();
@@ -2624,6 +2629,7 @@ namespace Anseong.Skirmish
             ArcEntry();
             MeetBlade(Time.deltaTime);
             HoldNeck();
+            ApplyClearance();
             AimCannon(Time.deltaTime);
             PlaceSword();
             TraceHits();
@@ -2789,6 +2795,145 @@ namespace Anseong.Skirmish
         float armLag;
         bool armHistory;
         Quaternion previousUpper, previousLower, previousWrist;
+
+        // 사람 동작을 넓은 어깨와 두꺼운 장갑에 옮길 때 필요한 보정. 클립마다 개별 재생 시간을
+        // 사용하고 실제 섞는 비율을 곱해 연타가 끊겨도 이전 자세가 서서히 빠지게 한다.
+        string[] poseNames;
+        Vector3 leanBack, clearRight, clearLeft;
+
+        static float Window(float u, float start, float full, float release, float end) =>
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, full, u)) *
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(end, release, u));
+
+        void AddClearance(int i, float weight)
+        {
+            float u = times[i] / Mathf.Max(0.01f, clips[i].length);
+            float Span(float a, float b, float c, float d) => weight * Window(u, a, b, c, d);
+            switch (poseNames[i])
+            {
+                // 내려찍은 뒤에는 오른팔이 가슴 앞을 돌아 나가며 다음 동작으로 이어진다.
+                case "ST_1":
+                    clearRight += new Vector3(0f, 14f, 13f) * Span(0.364f, 0.397f, 0.498f, 0.574f);
+                    clearLeft.z -= 12f * Span(0.45f, 0.5f, 0.54f, 0.61f);
+                    break;
+                case "ST_3":
+                    clearRight += new Vector3(0f, 14f, 13f) * (Span(0.304f, 0.32f, 0.377f, 0.419f)
+                        + Span(0.824f, 0.847f, 0.918f, 0.967f));
+                    break;
+                case "AN_jumpslam":
+                    clearRight += new Vector3(0f, 14f, 13f) * Span(0.545f, 0.576f, 0.785f, 0.89f);
+                    break;
+                case "ST_2":
+                    // 오른 무릎이 오를 때 허리를 뒤로 젖히고 지지발 쪽으로 기댄다. 발차기 궤적은 유지한다.
+                    leanBack += new Vector3(-43f, 15f, 20f) * Span(0.045f, 0.142f, 0.246f, 0.34f);
+                    clearRight += new Vector3(0f, 16f, 17f) * Span(0.078f, 0.142f, 0.289f, 0.35f);
+                    clearRight.z += 16f * Span(0.778f, 0.803f, 0.86f, 0.95f);
+                    break;
+                case "ST_4":
+                    clearLeft.z -= 16f * Span(0.13f, 0.19f, 0.33f, 0.4f);
+                    clearRight.y += 17f * Span(0.323f, 0.344f, 0.411f, 0.49f);
+                    break;
+                case "ST_5":
+                    clearLeft.x += 18f * Span(0.269f, 0.311f, 0.344f, 0.39f);
+                    clearLeft.y -= 17f * Span(0.74f, 0.776f, 0.807f, 0.85f);
+                    clearRight += new Vector3(12f, 17f, -16f) * Span(0.647f, 0.703f, 0.741f, 0.762f);
+                    break;
+                case "ST_6":
+                    clearLeft += new Vector3(18f, 0f, -15f) * Span(0.38f, 0.415f, 0.438f, 0.472f);
+                    break;
+                case "AN_spin":
+                    clearRight += new Vector3(0f, 17f, -18f) * Span(0.34f, 0.495f, 0.625f, 0.77f);
+                    break;
+                case "GS_slash_4":
+                    clearRight += new Vector3(10f, 23f, -12f) * Span(0.12f, 0.241f, 0.33f, 0.412f);
+                    clearRight.y += 13f * Span(0.443f, 0.46f, 0.492f, 0.54f);
+                    break;
+                case "GS_blocking_1":
+                    clearRight.y += 13f * Span(0.63f, 0.84f, 1f, 1.1f);
+                    break;
+                case "MS_stance_low":
+                    clearLeft += new Vector3(-16f, 0f, -16f) * Span(0.08f, 0.18f, 1f, 1.1f);
+                    break;
+                case "AC_stance_high":
+                    clearLeft.z -= 16f * Span(0.16f, 0.225f, 0.55f, 0.65f);
+                    break;
+                case "AN_break":
+                    clearRight += new Vector3(14f, 33f, -9f) * Span(0.10f, 0.32f, 0.566f, 0.82f);
+                    clearLeft.z -= 16f * Span(0.26f, 0.41f, 1f, 1.1f);
+                    break;
+                case "AN_break_rise":
+                    clearRight += new Vector3(0f, 32f, 0f) * Span(0.005f, 0.16f, 0.39f, 0.53f);
+                    clearLeft.z -= 16f * Span(-0.1f, 0f, 0.05f, 0.24f);
+                    break;
+                case "MS_cannon_fire":
+                case "MS_cannon_charged3":
+                case "GS_turn_1":
+                case "GS_walk_1":
+                    clearRight.z += 11f * weight;
+                    break;
+                case "GS_walk_2":
+                    clearRight += new Vector3(-13f, 0f, 12f) * weight;
+                    clearLeft.z -= 9f * weight;
+                    break;
+                case "MS_throw":
+                    clearRight.z += 26f * weight;
+                    clearRight.x -= 17f * Span(0.20f, 0.295f, 0.375f, 0.47f);
+                    clearLeft.z -= 21f * Span(-0.1f, 0f, 0.035f, 0.095f);
+                    break;
+                case "MX_react_death_backward":
+                    clearLeft.z -= 21f * Span(0.135f, 0.217f, 0.269f, 0.334f);
+                    break;
+                case "AN_slam":
+                    if (lastFinale == FinaleStep.None)
+                    {
+                        clearRight += new Vector3(0f, 14f, 13f) * Span(0.545f, 0.59f, 0.795f, 0.91f);
+                        break;
+                    }
+                    clearRight += new Vector3(0f, 12f, 11f) * Span(0.48f, 0.55f, 0.7f, 0.88f);
+                    clearLeft.z += 18f * (Span(0.17f, 0.295f, 0.49f, 0.62f) - Span(0f, 0.05f, 0.10f, 0.17f));
+                    break;
+            }
+        }
+
+        void ApplyClearance()
+        {
+            if (!armClearLegs || animator == null || !animator.isHuman) return;
+            void Turn(HumanBodyBones id, Vector3 degrees, Transform keep)
+            {
+                if (degrees.sqrMagnitude < 0.0001f) return;
+                var pivot = animator.GetBoneTransform(id);
+                if (pivot == null) return;
+                var rotation = keep != null ? keep.rotation : Quaternion.identity;
+                pivot.rotation = Quaternion.AngleAxis(degrees.magnitude, transform.TransformDirection(degrees.normalized)) * pivot.rotation;
+                if (keep != null) keep.rotation = rotation;
+            }
+            // 시선과 손목 방향을 따로 보존해 얼굴이 하늘을 보거나 손끝이 함께 휘지 않게 한다.
+            Turn(HumanBodyBones.Spine, leanBack, head);
+            Turn(HumanBodyBones.LeftUpperArm, clearLeft, null);
+            Turn(HumanBodyBones.RightUpperArm, clearRight, hand);
+
+            // 발을 들어 올릴 때 손목의 기울기를 일부 되돌려 손끝이 머리 옆을 지나게 한다.
+            if (hand != null && head != null && leanBack.sqrMagnitude > 0.01f)
+            {
+                var along = hand.TransformDirection(bladeAxis);
+                var away = Vector3.ProjectOnPlane(hand.position - head.position, along);
+                if (away.sqrMagnitude > 0.001f)
+                    hand.rotation = Quaternion.AngleAxis(leanBack.magnitude * 0.23f, Vector3.Cross(along, away)) * hand.rotation;
+            }
+
+            // 어깨 장갑은 쇄골 축으로만 돌리고 팔의 월드 회전은 복원한다. 팔 길이와 접촉점은 유지한다.
+            void RollShoulder(HumanBodyBones shoulderId, HumanBodyBones armId, float angle)
+            {
+                var shoulder = animator.GetBoneTransform(shoulderId);
+                var arm = animator.GetBoneTransform(armId);
+                if (shoulder == null || arm == null) return;
+                var keep = arm.rotation;
+                shoulder.rotation = Quaternion.AngleAxis(angle, arm.position - shoulder.position) * shoulder.rotation;
+                arm.rotation = keep;
+            }
+            RollShoulder(HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, -18f);
+            RollShoulder(HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, 16f);
+        }
 
         void SettleArm(float dt)
         {
@@ -3085,7 +3230,7 @@ namespace Anseong.Skirmish
         /// <summary>왼팔을 다리에서 비킨 각도(도, 확인용).</summary>
         public float ArmClearAngle => armClearAngle;
 
-        static void ClosestOnSegments(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 c1, out Vector3 c2)
+        internal static void ClosestOnSegments(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2, out Vector3 c1, out Vector3 c2)
         {
             Vector3 d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2;
             float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
