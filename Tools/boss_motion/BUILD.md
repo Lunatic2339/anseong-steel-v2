@@ -4,7 +4,7 @@ Windows PowerShell에서 저장소 루트를 기준으로 실행한다. Unity 60
 
 ## 1. 18개 클립과 Unity 데이터
 
-`pattern01.py`에 첫 검 패턴, `arrival.py`에 전체판의 등장, `travel.py`에 단축판의 등장과 공통 대기·이동·돌진, `ranged.py`에 원거리 공격, `act_two.py`에 2막 공격, `reactions.py`에 피격·막 전환·엔딩 키가 있다. 1부터 세는 30fps 설계 키를 `bake.py`가 기본 `BossMecha.fbx`의 145개 뼈에서 60fps로 다시 계산한다.
+`pattern01.py`에 첫 검 패턴, `arrival.py`에 전체판의 등장, `travel.py`에 단축판의 등장과 공통 대기·이동·돌진, `ranged.py`에 원거리 공격, `act_two.py`에 2막 공격, `reactions.py`에 피격·막 전환·엔딩 키가 있다. `support.py`에서 양손의 잡는 위치를 계산한다. `bake.py`의 `carry`가 손을 붙이고 떼는 구간을 정하며 `raise_grip`은 두 번째 내려찍기에서 두 손이 따라갈 지점과 방향을 정한다. 1부터 세는 30fps 설계 키를 `bake.py`가 기본 `BossMecha.fbx`의 145개 뼈에서 60fps로 다시 계산한다.
 
 **같은 이름의 결과를 덮어쓴다.** 직접 고친 Blender 파일은 별도 이름으로 저장한다. 아래 순서는 첫 검 패턴 `cross`까지 모두 새로 굽는다.
 
@@ -25,12 +25,16 @@ python Tools/boss_motion/pack.py
 if ($LASTEXITCODE -ne 0) { throw 'Foundry pack failed' }
 python Tools/boss_motion/pack.py --verify
 if ($LASTEXITCODE -ne 0) { throw 'Foundry verification failed' }
+foreach ($clip in 'walk','ready','cross') {
+    Invoke-FoundryBlender check_grip $clip
+}
 ```
 
 - `SourceAssets/BossMotion/Foundry/<clip>.blend`에 클립이, `Game/Logs/Foundry/<clip>/`에 검사 기록이 남는다. `probe quick`은 변형된 밑창에서 오차를 재고 `plant`는 `sole-offsets.json`으로 발 위치를 보정한다.
 - `verify.json`에서 접지 높이와 수평 오차, 전체 최저점, 손잡이를 제외한 검날과 몸체·왼팔 장비의 교차를 확인한다. 시작과 끝 자세가 다른 `hurt`와 두 판의 등장·막 전환·엔딩은 반복 연결 검사에서 제외한다. 팔다리의 도달 한계 초과는 `reach.json`과 콘솔의 `MAX extension`에서 양수가 있는지 따로 본다. 외장 전체의 상호 관통과 Unity에서 섞이는 자세는 별도 확인이 필요하다.
-- `pack.py`는 `take.json`과 `timing.json`에서 뼈·장비의 위치와 회전·방향을 16비트로 양자화하고 피격·반격·연출 시점과 함께 `AS02` 형식의 `Foundry.bytes`로 저장한다. `cross/take.json`이 없을 때만 `Game/Logs/BossNew01/take.json`과 `travel.py`의 타이밍을 쓴다. 이 경우 첫 검 패턴 원본은 `SourceAssets/BossMotion/01/Pattern01.blend`다.
+- `pack.py`는 `take.json`과 `timing.json`에서 뼈·장비의 위치와 회전·방향을 16비트로 양자화하고 피격·반격·연출 시점과 함께 `AS02` 형식의 `Foundry.bytes`로 저장한다. 검 동작 `cross`에는 양손 자세를 포함한 `Game/Logs/Foundry/cross/take.json`을 사용한다. 한 손으로 제작한 첫 시안은 `SourceAssets/BossMotion/01/Pattern01.blend`에 따로 보존한다.
 - `pack.py --verify`는 18개 클립의 검사 결과와 프레임 수를 점검하고 다시 계산한 데이터와 Unity 파일의 모든 바이트를 비교한다. 파일을 쓰지 않는다.
+- `check_grip.py`는 전진·대기·두 번째 내려찍기에서 양쪽 장갑과 검, 왼팔 장비의 접촉을 따로 측정한다. `Game/Logs/Foundry/<clip>/grip.json`을 확인한다. 이 검사는 Blender에서 구운 포즈 기준이며 Unity에서 동작을 섞는 구간은 영상으로 검토한다.
 - `pack.py`가 `reactions.tip`을 호출해 `fall`과 `collapse` 후반의 기울기와 무릎 접지를 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT`와 `_COLLAPSE_LIFT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 기존 B07 충돌, 플레이어, 카메라는 Unity에서 확인한다.
 
 ## 2. 테스트와 Windows 빌드
@@ -58,7 +62,7 @@ Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu
 
 ## 3. 조종석 촬영과 영상
 
-`FoundryReview`는 자동 플레이를 60Hz로 계산해 30fps로 촬영한다. 그래픽이 필요하므로 `-nographics`를 빼고 실행한다. 기본은 약 3분 8초 분량의 전체판이다.
+`FoundryReview`는 자동 플레이를 60Hz로 계산해 30fps로 촬영한다. 그래픽이 필요하므로 `-nographics`를 빼고 실행한다. 기본은 약 2분 11초 분량의 전체판이다.
 
 ```powershell
 $env:FOUNDRY_FILM = 'yes'
@@ -90,6 +94,22 @@ $env:FOUNDRY_QUICK = 'no'
 `reel.py`는 1440×900 JPEG와 상위 폴더의 `eye.tsv`로 한글 안내와 챕터를 포함한 무음 영상을 만든다. 마지막 행의 완료 표시와 인코딩 후 프레임 수를 확인한다. 새로 촬영한 기록의 두 번째 열은 전투 상태이고 마지막 열은 재생할 클립이다. 전체판에서는 `arrival`, `break`, `fall` 상태에 각각 `wake`, `clash`, `collapse`를 쓴다.
 
 전신 촬영은 `FOUNDRY_WIDE=yes`로 `FoundryReview`를 다시 실행하면 `body/`와 `body.tsv`에 따로 저장된다. 일부 장면만 빠르게 보려면 `FOUNDRY_FILM=no`로 실행해 `probe/`를 확인한다.
+
+### 이동과 내려찍기 비교
+
+전체판 촬영 전에 이전 판의 MP4와 같은 촬영에서 나온 `eye.tsv`를 별도 폴더에 복사한다. 전체판 촬영 뒤에 실행할 때는 출력 파일에 새 이름을 지정한다. 이전 영상에는 원래 조종석 영상에 붙인 자막 띠만 잘라낸다. 도착 직전까지 양쪽 모두 30fps 원속도를 유지한다.
+
+```powershell
+$films='SourceAssets/BossMotion/Foundry'
+python -B Tools/boss_motion/compare_walk.py "$films/Archive/BeforeGait/Foundry_Full.mp4" "$films/Foundry_Full.mp4" -o "$films/Walk_Comparison_New.mp4"
+$env:FOUNDRY_FILM='yes'
+$env:FOUNDRY_QUICK='no'
+$env:FOUNDRY_STRIDE='yes'
+try {
+    Invoke-FoundryUnity -force-d3d11 -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryReview -logFile Logs/Foundry/strideDetail.log
+} finally { $env:FOUNDRY_STRIDE='no' }
+ffmpeg -n -framerate 30 -start_number 123 -i 'Game/Logs/Foundry/long/stride/f%04d.jpg' -frames:v 512 -vf 'scale=in_range=full:out_range=tv,format=yuv420p,setsar=1' -c:v libx264 -crf 18 -movflags +faststart "$films/Foundry_Footwork_New.mp4"
+```
 
 ## 이전 단일 시안 재현
 

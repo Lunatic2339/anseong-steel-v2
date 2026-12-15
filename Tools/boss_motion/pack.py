@@ -7,7 +7,6 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import reactions
-import travel
 
 root = Path(__file__).resolve().parents[2]
 out = root / "Game/Assets/_Anseong/Art/BossMecha/Foundry.bytes"
@@ -57,11 +56,11 @@ names = None
 write("i", len(takes))
 for key in takes:
     p = base / key
-    if key == "cross" and not (p / "take.json").exists():
-        p = base.parent / "BossNew01"
-        timings = travel.clips()[key]
-    else:
-        timings = json.loads((p / "timing.json").read_text())
+    # The earlier single-handed study in BossNew01 has the same timeline
+    # as cross. Never silently substitute it for the two-handed performance.
+    if not (p / "take.json").is_file():
+        raise FileNotFoundError(f"Bake the Foundry clip '{key}' before packing. See BUILD.md.")
+    timings = json.loads((p / "timing.json").read_text())
     poses = json.loads((p / "take.json").read_text())["poses"]
     duration = (len(poses) - 1) / 60
     assert abs(timings.get("duration", duration) - duration) < 1e-5, key

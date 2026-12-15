@@ -19,6 +19,8 @@ def shifted(f,body,hand,left,direction=(0,0,0)):
             v[start+k]+=x
     return (f,*v)
 
+STRIDE_METRES = 12.6  # One complete left/right cycle. Match FoundryDuel.WalkCycles.
+
 def gait(f,dx,dz):
     # Stance is half the cycle at exactly the negative velocity of the moving root.
     # Swing ends with the same tangential velocity, so there is no planted-foot jerk.
@@ -27,23 +29,38 @@ def gait(f,dx,dz):
         u=(t+phase)%1
         q=max(0.,2*u-1)
         s=.25-u+q*q*(3-2*q)
-        a=s*9/13.796
-        return (.55+sign*dx*a, (.227 if sign>0 else -.182)+dz*a, .105*sin(q*pi)**2)
+        a=s*STRIDE_METRES/(35/2.537)
+        # Both boots pass the same neutral point. Only a true sidestep needs
+        # extra room on the inside for the armoured ankles to clear each other.
+        width=.585 if dx else .36
+        height=(.125 if dx else .158)*sin(q*pi)**2*(1+.23*cos(q*pi))
+        return (width+sign*dx*a, .052+dz*a, height)
     return sole(0,1),sole(.5,-1)
+
+def boost_feet(f):
+    # Lift the trailing leg first. Change the split in flight, then extend
+    # the leading foot to meet the yard just before the torso absorbs impact.
+    u=max(0.,min(1.,(f-12)/41))
+    flight=sin(pi*u)**2
+    tail=sin(pi*u**.81)**2
+    return ((.565-.184*flight,.348-.235*flight,.177*flight),
+            (.565-.153*tail,-.242-.188*tail,.259*tail))
 
 def walk(dx,dz):
     poses=[]
-    for f in (1,5,9,13,17,22,26,30,34,38,43):
+    for f in (1,4,8,11,15,19,22,25,29,32,36,40,43):
         a=2*pi*(f-1)/42
-        side=sin(a)
-        w=cos(a-.32)
-        z=.023*cos(2*a-2.35)
-        # Carry the wrist with the forward weight shift. Keep the tip ahead
-        # of the chest even when the arm swings back on the planted side.
+        side=sin(a)*(.081 if dx else .048)
+        w=dz*cos(a-.16)
+        z=(.028 if dx else .037)-.03*cos(2*a-.72)
+        # The advancing hip follows the leg. The opposite shoulder carries
+        # the weapon forward, with a small delay as the new foot takes load.
+        carry=dz*cos(a-.42)
         poses.append(shifted(f,
-         (.124*side,-.021+dz*.035,-.07+z,6*w,7*w,5.2+z*43,3.8*side,-1.5*w,1.8),
-         (.086*side,.017+dz*.035+.049*w,-.052+z-.023*side),(.074*side,-.093*w,-.055+z+.018*side),
-         (-.017*w,.157+.041*w,.036*side)))
+         (.042+side,-.016+dz*.028,z,10-6.8*w,6+5.4*carry,2.3+dz*1.6+1.1*cos(2*a),2+side*31,.8*w,1.1),
+         (.044+side*.68,.033+dz*.035+.078*carry,z-.008-.016*w),
+         (.044+side*.7,-.048-.124*carry,z-.02+.024*w),
+         (-.017*carry,.21+.052*carry,-.05+.031*sin(a))))
     return {'poses': poses,'step': static(43),'direction': (dx,dz)}
 
 def clips():

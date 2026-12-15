@@ -93,6 +93,11 @@ namespace Anseong.Skirmish
             }
             power*=.94f+.06f*Mathf.Sin(68*time);
             Vector3 jet=cam*new Vector3(0,-.67f,.74f);
+            if(d.Clip=="boost")
+            {
+                var travel=arena.TransformDirection(d.WalkDirection.x,0,d.WalkDirection.y);
+                jet=(Vector3.down*.82f-travel*.58f).normalized;
+            }
             Vector3 center=rig.Back+jet*power*4;
             Stretch(port,center+cam*Vector3.right*5.1f,jet,1.55f*power,10.7f*power);
             Stretch(starboard,center-cam*Vector3.right*5.1f,jet,1.55f*power,10.7f*power);

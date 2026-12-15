@@ -288,8 +288,7 @@ namespace Anseong.Skirmish
                 float kick=Mathf.Exp(-18*(elapsed-impactAt))*1.3f;
                 if(extended && duel.Clip=="walk")
                 {
-                    float distance=duel.WalkDistance;
-                    float beat=Mathf.Repeat(distance,4.5f);
+                    float beat=Mathf.Repeat(duel.WalkCycles*2,1)*6.3f;
                     kick+=.21f*Mathf.Exp(-beat*2)*Mathf.Sin(beat*4)*Mathf.Clamp01(29/to.magnitude);
                 }
                 eye.fieldOfView=90;
@@ -379,7 +378,7 @@ namespace Anseong.Skirmish
             switch(duel.Clip)
             {
                 case "arrival":return "기동";
-                case "boost":return "추진 이동";
+                case "boost":return Vector2.Dot(duel.Facing,duel.WalkDirection)>.64f?"추진 접근":"추진 이탈";
                 case "ready":return "다음 공격 준비";
                 case "walk":
                     if(duel.Intro)return "전장 진입";

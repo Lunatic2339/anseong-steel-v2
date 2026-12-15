@@ -21,7 +21,7 @@ def cue(row):
     highlight = GREEN
     if intro:
         tag = "등장"
-        text = "기동    /    시선 고정" if clip == "arrival" else "전장 진입"
+        text = {"arrival":"기동    /    시선 고정", "boost":"추진 접근"}.get(clip,"착지    /    간격 좁히기")
     elif take == "clash":
         tag, highlight = "막 전환", AMBER
     elif take == "collapse":
@@ -71,7 +71,7 @@ def cue(row):
             "내려찍기" if clip == "cross" else "올려베기"
         )
     elif clip == "boost":
-        text = "추진 이동    /    거리 벌리기"
+        text = "추진 이동    /    간격 좁히기" if text == "추진 접근" else "추진 이동    /    거리 벌리기"
     elif clip == "jump":
         text = "도약 준비" if t < 1.5 else "도약 내려찍기"
     elif clip == "lunge":
@@ -170,7 +170,7 @@ def main():
             10,
             0,
         ]
-        assert 180 * FPS <= len(rows) <= 240 * FPS
+        assert 120 * FPS <= len(rows) <= 150 * FPS
     for i, row in enumerate(rows):
         assert i == int(row[0]) and (work / f"eye/f{i:04}.jpg").is_file(), i
     OUT.mkdir(parents=True, exist_ok=True)

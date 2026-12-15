@@ -139,7 +139,8 @@ namespace Anseong.EditorTools
             bool film=Environment.GetEnvironmentVariable("FOUNDRY_FILM")=="yes";
             bool wide=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="yes";
             bool extended=Environment.GetEnvironmentVariable("FOUNDRY_QUICK")!="yes";
-            string dir=FoundryLog+(extended?"long/":"")+(film?wide?"body":"eye":"probe");
+            bool stride=film && extended && Environment.GetEnvironmentVariable("FOUNDRY_STRIDE")=="yes";
+            string dir=FoundryLog+(extended?"long/":"")+(stride?"stride":film?wide?"body":"eye":"probe");
             Directory.CreateDirectory(dir);
             // Re-simulate every tick, including the prefix of an interrupted recording.
             int start=0;
@@ -175,6 +176,15 @@ namespace Anseong.EditorTools
             }
             void Render(int frame)
             {
+                if(stride)
+                {
+                    // Pan from the open yard so the landing and departure stay in view.
+                    foreach(var part in stage.robot.GetComponentsInChildren<Renderer>(true))part.enabled=false;
+                    var target=stage.boss.position+Vector3.up*22;
+                    var from=stage.transform.TransformPoint(-35,19,-15);
+                    camera.fieldOfView=57;
+                    camera.transform.SetPositionAndRotation(from,Quaternion.LookRotation(target-from));
+                }
                 foreach(var (original,copy,mesh) in frozen)
                 {
                     if(!original.enabled||!original.gameObject.activeInHierarchy) continue;
@@ -198,7 +208,7 @@ namespace Anseong.EditorTools
             var advance=shield?shield.GetType().GetMethod("Advance"):null;
             using var timings=new StreamWriter(dir+".tsv");
             int last=-1,frames=0,ending=0;
-            int frameLimit=extended?30*260:2450;
+            int frameLimit=stride?636:extended?30*260:2450;
             for(int f=0;f<frameLimit;f++)
             {
                 bool third=wide||(!extended&&!film&&f%24==0);
@@ -216,7 +226,7 @@ namespace Anseong.EditorTools
                 if(d.Finished && ++ending>=28)break;
             }
             camera.targetTexture=null;rt.Release();
-            if(!stage.Duel.Finished)throw new Exception("Showcase did not finish");
+            if(!stride&&!stage.Duel.Finished)throw new Exception("Showcase did not finish");
             Debug.Log(MethodTag+"complete "+frames);
         }
     }

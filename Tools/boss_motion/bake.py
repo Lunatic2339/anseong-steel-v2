@@ -15,6 +15,7 @@ from mathutils import Matrix, Quaternion, Vector
 source = Path(__file__).resolve().parent
 sys.path.insert(0, str(source))
 sys.dont_write_bytecode = True
+import support
 import travel
 
 
@@ -234,6 +235,62 @@ channels = [
 assert all(len(r) == len(channels) + 1 for r in POSES)
 keys = controller("01 | Torso and arms", channels, POSES)
 foot = controller("02 | Lead foot", ["width", "advance", "lift"], STEP)
+
+
+def ramp(f, a, b):
+    u = max(0.0, min(1.0, (f - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+
+
+# Both wrists follow a single keyed grip during the second beat. The support
+# hand closes on the recovery from the sweep and comes off with the rebound.
+if clip == "cross":
+    raise_grip = controller(
+        "03 | Shared grip",
+        ["side", "reach", "height", "pitch", "angle", "collar"],
+        [(sample_index(i), *k) for i, *k in [
+            (81,-.29,.83,1.68,  6,  .43,  0),
+            (97,-.12,.78,1.78, 44,  .04,  1),
+            (109,-.04,.70,1.95,72, -.15,  5),
+            (118, .00,.61,2.13,89, -.18, 11),
+            (132,-.02,.46,2.46,116,-.16, 20),
+            (138,-.03,.44,2.49,121,-.14, 22),
+            (144,-.03,.55,2.40,102,-.09, 20),
+            (148,-.06,.76,2.12, 58,-.06, 14),
+            (151,-.08,.91,1.76,  6,-.04,  6),
+            (154,-.08,.91,1.72,  1,-.03,  5),
+            (160,-.12,.84,1.99, 44,-.23, 12),
+            (168,-.24,.63,2.09, 58,-.44, 11),
+            (182,-.36,.42,1.71, 21,-.80,  6),
+        ]],
+    )
+
+
+def carry(v, f):
+    weight = float(clip in ("walk", "back", "left", "right", "boost", "ready"))
+    prop = ()
+    if clip == "wake":
+        weight = ramp(f, 122, 162)
+    elif clip == "arrival":
+        weight = ramp(f, 34, 58)
+    elif clip == "cross" and 81 <= f <= 182:
+        weight = ramp(f, 81, 105) * (1 - ramp(f, 160, 182))
+        x, y, z, pitch, angle, shrug = raise_grip()
+        pitch = d(pitch)
+        c, s = math.cos(pitch), math.sin(pitch)
+        prop = ((v[0]+x,v[1]+y,z), (angle,c,s), (.1,s,-c))
+        v = list(v)
+        for i, key_value in [(4, .25*v[4]), (21, 34), (22, shrug),
+                             (23,-.52), (24, 35), (25, shrug)]:
+            v[i] += (key_value-v[i])*weight
+    elif clip in ("cross", "lunge"):
+        weight = 1 - ramp(f, 9, 34)
+        weight += ramp(f, (END+1)*.5-32, (END+1)*.5)
+    elif clip in ("ranged", "jump", "shoulder"):
+        weight = 1 - ramp(f, 1, 21) + ramp(f, (END+1)*.5-23, (END+1)*.5)
+    return (weight, *support.apply(v, weight, *prop))
+
+
 poses = []
 reach = []
 offsets = [[0, 0, 0, 0, 0, 0]] * END
@@ -242,11 +299,15 @@ if "plant" in sys.argv:
 for frame in range(1, END + 1):
     scene.frame_set(frame)
     v = keys()
+    f = (frame + 1) * 0.5
+    weight, v, support_axis, support_edge = carry(v, f)
     side, adv, height, yaw, twist, lean, bank, look, dip = v[:9]
     col, fore, lift = foot()
     back = (0.565, -0.242, 0.0)
     if "direction" in spec:
         (col, fore, lift), back = travel.gait((frame + 1) * 0.5, *spec["direction"])
+    elif clip == "boost":
+        (col, fore, lift), back = travel.boost_feet((frame + 1) * 0.5)
     hp = V((side, -adv, height))
     turn = q(Z, twist)
     base = q(Z, yaw) @ q(X, lean * 0.24) @ q(Y, bank * 0.42)
@@ -284,12 +345,18 @@ for frame in range(1, END + 1):
             ftPos = V((-back[0], -back[1], 0.176575 + back[2] - offsets[frame - 1][1]))
             footRot = q(Z, -11.3)
             collar, shrug, xyz, pole = v[21], v[22], v[9:12], (-0.89, -0.47, v[23])
+        # Keep the knees tracking over the toes during travel. The wider
+        # asymmetric braced stance belongs to the attack and recovery takes.
+        knee_out = 0.38
+        if "direction" in spec:
+            knee_out = 0.19 if spec["direction"][0] else 0.095
+            footRot = q(Z, sign * 2.0)
         # In stance, compensate for the residual skin weights on the rigid boots.
         k = 2 if sign > 0 else 4
         ftPos.x -= offsets[frame - 1][k]
         ftPos.y -= offsets[frame - 1][k + 1]
         leg1, leg2, err, actual = ik(
-            P[th], P[sh], P[ft], hipPos, ftPos, F + X * (sign * 0.38)
+            P[th], P[sh], P[ft], hipPos, ftPos, F + X * (sign * knee_out)
         )
         key(th, leg1, base)
         key(sh, leg2, leg1)
@@ -316,7 +383,10 @@ for frame in range(1, END + 1):
             localz = (P[hand] - P[lower]).normalized()
             down = dot_hand(axis, turn @ V((1, 0.08, -0.47)))
             ar2 = align(localz, dot_hand(localz, -Z), axis, down)
-            cannon = actual - axis * (1.5 / 13.8) + down * (2.1 / 13.8)
+            cannon = actual - axis * (1.5 / 13.8) + down * (2.1 / 13.8 + .06 * weight)
+            if clip == "cross":
+                # Tuck the forearm plate clear of the right glove as both wrists roll.
+                cannon -= axis * (.045 * ramp(f, 138, 148) * (1 - ramp(f, 161, 171)))
             cannonF = axis.copy()
             cannonU = -down
             # Keep roll tied to the forearm when it passes through vertical.
@@ -326,6 +396,9 @@ for frame in range(1, END + 1):
                 roll = math.atan2(axis.dot(tangent.cross(home)), tangent.dot(home))
             blade = Quaternion(axis, roll) @ tangent
             wr = align(a, b, blade, axis)
+            if weight > 0.0:
+                hold = align(a, b, fromvec(support_axis), fromvec(support_edge))
+                wr = wr.slerp(hold, weight)
         errors.append(err)
         key(upper, ar1, cr)
         key(lower, ar2, ar1)

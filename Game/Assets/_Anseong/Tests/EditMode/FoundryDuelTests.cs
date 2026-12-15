@@ -174,8 +174,42 @@ namespace Anseong.Tests
             Assert.Greater(largestBoost, 10f);
             Assert.AreEqual(1, order.FindAll(k => k == "break").Count);
             Assert.AreEqual(1, order.FindAll(k => k == "ranged").Count);
-            Assert.AreEqual(2, order.FindAll(k => k == "boost").Count);
+            Assert.AreEqual(3, order.FindAll(k => k == "boost").Count);
             if (!follow) Assert.AreEqual(2, order.FindAll(k => k == "shoulder").Count);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void 첫_진입은_앞으로_한번에_걷고_공격_직전에_멈춘다(bool extended)
+        {
+            var d = new FoundryDuel(Sample, extended);
+            var clips = new List<string>();
+            float peak = 0f, distance = 0f, progress = 0f;
+            int serial = -1;
+            for (int i = 0; i < 600 && d.Clip != "cross"; i++)
+            {
+                if (serial != d.Serial)
+                {
+                    serial = d.Serial;
+                    clips.Add(d.Clip);
+                }
+                if (d.Clip == "walk")
+                {
+                    Assert.Greater(Vector2.Dot(d.WalkDirection, d.Facing), .95f);
+                    Assert.GreaterOrEqual(d.WalkProgress, progress);
+                    Assert.GreaterOrEqual(d.WalkDistance, distance);
+                    progress = d.WalkProgress;
+                    distance = d.WalkDistance;
+                    peak = Mathf.Max(peak, d.WalkSpeed);
+                    if (d.WalkRemaining <= Dt) Assert.Less(d.WalkSpeed, 1f);
+                }
+                d.Tick(Dt, Vector2.zero, false, false);
+            }
+            CollectionAssert.AreEqual(extended ? new[] { "arrival", "boost", "walk" } : new[] { "arrival", "walk" }, clips);
+            Assert.AreEqual("cross", d.Clip);
+            Assert.That(peak, Is.InRange(8.7f, 9.51f));
+            Assert.That(distance, Is.EqualTo(extended ? 12f : 14f).Within(.2f));
+            Assert.Greater(progress, .99f);
         }
 
         [TestCase(15)]
@@ -193,6 +227,7 @@ namespace Anseong.Tests
             int frame = 0, openFrames = 0, counters = 0, shots = 0, serial = -1;
             float intro = 0f, clash = 0f, second = 0f, collapse = 0f;
             float closest = float.PositiveInfinity;
+            float walkPeak = 0f, longestWalk = 0f, alignment = 1f;
             var attacks = new List<string>();
             while (frame < hz * 220 && !d.Finished)
             {
@@ -218,8 +253,15 @@ namespace Anseong.Tests
                 if (!d.Forced) player = FoundryDuel.ClampPlayer(player + velocity * dt, d.Boss);
                 openFrames = d.CounterWindow ? openFrames + 1 : 0;
                 bool counter = d.CounterOpen && openFrames * dt > .64f;
+                Vector2 before = d.Boss;
                 d.Tick(dt, player, !dodge && d.NextHit < .46f, counter);
                 frame++;
+                if (d.Clip == "walk" && serial == d.Serial)
+                {
+                    walkPeak = Mathf.Max(walkPeak, (d.Boss - before).magnitude / dt);
+                    longestWalk = Mathf.Max(longestWalk, d.WalkDistance);
+                    alignment = Mathf.Min(alignment, Mathf.Abs(Vector2.Dot(d.WalkDirection, d.Facing)));
+                }
                 closest = Mathf.Min(closest, (d.Boss - player).magnitude);
                 if (ranged && (d.Blocked || d.Struck || d.Whiffed))
                 {
@@ -235,12 +277,15 @@ namespace Anseong.Tests
             Assert.AreEqual(8, counters);
             Assert.AreEqual(2, shots);
             CollectionAssert.AreEqual(new[] { "cross", "lunge", "cross", "lunge", "shoulder", "jump", "shoulder", "jump" }, attacks);
-            Assert.That(intro, Is.InRange(14f, 16f));
-            Assert.That(clash - intro, Is.InRange(66f, 74f));
+            Assert.That(walkPeak, Is.InRange(9f, 9.51f));
+            Assert.That(longestWalk, Is.InRange(10f, 13f));
+            Assert.Greater(alignment, .8f);
+            Assert.That(intro, Is.InRange(9f, 10f));
+            Assert.That(clash - intro, Is.InRange(44f, 47f));
             Assert.That(second - clash, Is.InRange(15f, 17f));
-            Assert.That(collapse - second, Is.InRange(66f, 74f));
+            Assert.That(collapse - second, Is.InRange(44f, 47f));
             Assert.That(frame * dt - collapse, Is.InRange(14f, 16f));
-            Assert.That(frame * dt, Is.InRange(183f, 198f));
+            Assert.That(frame * dt, Is.InRange(128f, 132f));
             Assert.GreaterOrEqual(closest, 18.49f);
             Assert.Less(d.Boss.x, -8f);
             Assert.Greater((d.Boss - player).magnitude, 35f);

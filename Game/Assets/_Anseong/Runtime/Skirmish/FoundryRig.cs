@@ -18,7 +18,10 @@ namespace Anseong.Skirmish
         readonly float scale = 35f / 2.537f;
         int serial = -1;
         bool hasPose;
-        float gait, blendLength;
+        float blendLength;
+        bool approaching, backwards;
+        readonly int[] thighs=new int[2];
+        readonly Vector3[] startFeet=new Vector3[2];
         public void Reset() { hasPose=false; serial=-1; }
 
         struct Joint
@@ -80,6 +83,8 @@ namespace Anseong.Skirmish
             for (int i=0;i<joints;i++)
             {
                 string id = r.ReadString();
+                if(id.StartsWith("thigh_stretch_l_",StringComparison.Ordinal))thighs[0]=i;
+                if(id.StartsWith("thigh_stretch_r_",StringComparison.Ordinal))thighs[1]=i;
                 bones[i] = hierarchy[id];
                 bind[i] = rest[id].rotation;
             }
@@ -124,6 +129,39 @@ namespace Anseong.Skirmish
         public Vector3 Back => Chest - root.forward*3.6f;
         public Vector3 Tip => blade.position + blade.forward*12;
 
+        // Keep the supporting boot fixed as the root turns and advances. The
+        // baked bend plane determines which way the knee flexes; rotate both
+        // twist helpers with each segment so the armour follows the solved leg.
+        void Land(int leg, Vector3 target)
+        {
+            int i=thighs[leg];
+            Vector3 hip=shown[i].p, knee=shown[i+1].p, foot=shown[i+2].p;
+            float upper=(knee-hip).magnitude, lower=(foot-knee).magnitude;
+            Vector3 line=target-hip;
+            float length=line.magnitude;
+            if(length<.01f||length>upper+lower-.001f)return;
+            Vector3 axis=line/length;
+            Vector3 pole=Vector3.ProjectOnPlane(knee-hip,(foot-hip).normalized);
+            float along=(upper*upper-lower*lower+length*length)/(2*length);
+            Vector3 bend=hip+axis*along+Vector3.ProjectOnPlane(pole,axis).normalized*
+                Mathf.Sqrt(Mathf.Max(0,upper*upper-along*along));
+            var a=Quaternion.FromToRotation(knee-hip,bend-hip);
+            var b=Quaternion.FromToRotation(foot-knee,target-bend);
+            void Move(int index,Vector3 src,Vector3 dst,Quaternion turn)
+            {
+                var joint=shown[index];
+                shown[index]=new Joint(dst+turn*(joint.p-src),turn*joint.q);
+            }
+            Move(i,hip,hip,a);
+            Move(i+1,knee,bend,b);
+            Move(i+2,foot,target,Quaternion.identity);
+            Move(i+3,foot,target,Quaternion.identity);
+            Move(i+4,knee,bend,b);
+            Move(i+5,knee,bend,b);
+            Move(i+6,hip,hip,a);
+            Move(i+7,hip,hip,a);
+        }
+
         public void Apply(FoundryDuel d, Transform arena)
         {
             string id=d.Take;
@@ -131,33 +169,48 @@ namespace Anseong.Skirmish
             {
                 Array.Copy(shown,previous,shown.Length);
                 serial=d.Serial;
-                blendLength=d.Countered?.12f:d.Extended && (id=="walk"||id=="ready")?.42f:.25f;
-                gait=0;
+                blendLength=d.Countered?.12f:id=="walk"?.24f:id=="ready"?.36f:.28f;
+                approaching=id=="boost" && Vector2.Dot(d.Facing,d.WalkDirection)>.64f;
+                backwards=Vector2.Dot(d.Facing,d.WalkDirection)<0;
+                if(id=="walk" && hasPose)
+                {
+                    for(int i=0;i<2;i++)startFeet[i]=root.position+root.rotation*previous[thighs[i]+2].p*scale;
+                }
             }
             float t=d.Time;
             var take=clips[id];
             Take lateral=null;
             float sideways=0;
             float lift=0;
+            float landing=0,steps=0;
+            var facing=d.Facing;
             if(id=="walk")
             {
                 var local=d.WalkDirection;
-                var forward=Vector2.Dot(local,d.Facing);
-                float right=local.x*(-d.Facing.y)+local.y*d.Facing.x;
+                var towards=backwards?-local:local;
+                float turn=Mathf.SmoothStep(0,1,Mathf.Min(d.Time,d.WalkRemaining)/.36f);
+                facing=Vector2.Lerp(facing,towards,.73f*turn).normalized;
+                var forward=Vector2.Dot(local,facing);
+                float right=local.x*(-facing.y)+local.y*facing.x;
                 sideways=Mathf.Abs(right)/(Mathf.Abs(forward)+Mathf.Abs(right)+.0001f);
                 take=clips[forward>=0?"walk":"back"];
                 lateral=clips[right>=0?"right":"left"];
-                gait=d.WalkDistance/9f;
-                t=Mathf.Repeat(gait,1)*take.timing.duration;
+                // End on double support, even when the player changes the approach distance.
+                steps=d.WalkCycles;
+                t=Mathf.Repeat(steps+(backwards?.5f:0),1)*take.timing.duration;
             }
             if(id=="jump")
             {
                 float u=Mathf.InverseLerp(1.5f,take.timing.hits[0],t);
                 lift=24*u*(1-u);
             }
-            if(id=="boost") lift=1.35f*Mathf.Sin(Mathf.PI*Mathf.InverseLerp(.36f,1.74f,t));
+            if(id=="boost")
+            {
+                lift=1.9f*Mathf.Sin(Mathf.PI*Mathf.InverseLerp(.36f,1.74f,t));
+                if(approaching)landing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.05f,1.72f,t));
+            }
             var position=arena.TransformPoint(d.Boss.x,lift,d.Boss.y);
-            var rotation=arena.rotation*Quaternion.LookRotation(new Vector3(d.Facing.x,0,d.Facing.y));
+            var rotation=arena.rotation*Quaternion.LookRotation(new Vector3(facing.x,0,facing.y));
             root.SetPositionAndRotation(position,rotation);
             // A failed sequence keeps its follow-through and skips the deflected arc and the opening.
             var hits=take.timing.hits;
@@ -167,6 +220,8 @@ namespace Anseong.Skirmish
             {
                 Joint sample=take.Sample(t,n);
                 if(lateral!=null) sample=Joint.Mix(sample,lateral.Sample(t,n),sideways);
+                if(landing>0 && n>=thighs[0] && n<bones.Length)
+                    sample=Joint.Mix(sample,clips["walk"].frames[0][n],landing);
                 if(through)
                 {
                     float at=hits[hits.Length-1];
@@ -177,6 +232,25 @@ namespace Anseong.Skirmish
                 }
                 if(blend<1) sample=Joint.Mix(previous[n],sample,blend);
                 shown[n]=sample;
+            }
+            if(hasPose && id=="walk" && d.WalkLength>=6f && d.WalkLength<=15f)
+            {
+                Vector2 end=d.Boss+d.WalkDirection*(d.WalkLength-d.WalkDistance);
+                var goal=arena.TransformPoint(end.x,0,end.y);
+                var finalYaw=arena.rotation*Quaternion.LookRotation(new Vector3(d.Facing.x,0,d.Facing.y));
+                for(int i=0;i<2;i++)
+                {
+                    int ankle=thighs[i]+2;
+                    float swing=Mathf.SmoothStep(0,1,2*steps-((i==0)^backwards?1:0));
+                    Vector3 dst=goal+finalYaw*clips["ready"].frames[0][ankle].p*scale;
+                    Vector3 p=Quaternion.Inverse(rotation)*(Vector3.Lerp(startFeet[i],dst,swing)-position)/scale;
+                    p.y=shown[ankle].p.y;
+                    Land(i,p);
+                }
+            }
+            for(int n=0;n<shown.Length;n++)
+            {
+                Joint sample=shown[n];
                 var world=position+rotation*(sample.p+Vector3.up*.024f)*scale;
                 var q=rotation*sample.q;
                 if(n<bones.Length) bones[n].SetPositionAndRotation(world,q);

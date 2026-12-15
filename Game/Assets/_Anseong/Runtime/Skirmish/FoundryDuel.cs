@@ -23,13 +23,15 @@ namespace Anseong.Skirmish
         public const float ShotEnd = 2.53f;
         const float MinDistance = 18.5f;
         const float LaunchDistance = 35f;
-        const float WalkSpeed = 7f;
+        const float CruiseSpeed = 9f;
+        const float MaxWalkSpeed = 9.5f;
+        const float WalkAcceleration = 26f;
         const float PlayerFront = 12f;
 
         readonly Func<string, Timing> timing;
         Timing motion;
         Vector2 from, goal, player, retreat;
-        float length, launch;
+        float length, launch, walkRamp;
         bool dashed, practiceStep;
         Leg[] route;
         int leg;
@@ -45,6 +47,11 @@ namespace Anseong.Skirmish
         public Vector2 Facing { get; private set; } = Vector2.down;
         public Vector2 WalkDirection => (goal - from).normalized;
         public float WalkDistance => (Boss - from).magnitude;
+        public float WalkLength => (goal - from).magnitude;
+        public float WalkRemaining => Clip == "walk" ? Mathf.Max(0f, length - Time) : 0f;
+        public float WalkSpeed => Clip == "walk" ? WalkAcceleration * Mathf.Min(walkRamp, Mathf.Min(Time, WalkRemaining)) : 0f;
+        public float WalkProgress => Clip == "walk" ? Stride() : 0f;
+        public float WalkCycles => WalkProgress * Mathf.Max(1,Mathf.RoundToInt(WalkLength / 12.6f));
         public int Act { get; private set; } = 1;
         public float Health { get; private set; } = 100f;
         public int Round => Mathf.Clamp(1 + (int)((Act == 1 ? 100f - Health : 40f - Health) / CounterDamage),
@@ -147,17 +154,29 @@ namespace Anseong.Skirmish
             }
         }
 
-        static Leg Step(float side, float range, float speed = 3.95f) => new Leg("walk", side, range, speed);
+        static Leg Step(float side, float range, float speed = CruiseSpeed) => new Leg("walk", side, range, speed);
         static Leg Boost(float side, float range) => new Leg("boost", side, range);
         static readonly Leg Brace = new Leg("ready"), Fire = new Leg("ranged");
-        static readonly Leg[] Approach = { Step(-8f, 37f, 4.9f), Step(4.5f, 21f, 4.7f) };
-        static readonly Leg[] FirstSalvo = { Step(-16f, 34f), Boost(17f, 35f), Fire };
-        static readonly Leg[] Flank = { Step(17f, 36f), Step(-7f, 34f), Brace, Step(-9f, 21f) };
-        static readonly Leg[] WallRun = { Step(-17f, 32f), Boost(-3f, 42f), Step(16f, 34f, 3.5f), Brace };
-        static readonly Leg[] CloseIn = { Step(18f, 34f, 5.5f), Step(3f, 26f), Step(0f, 19.5f) };
-        static readonly Leg[] FirstLeap = { Step(-17f, 31f), Boost(14f, 38f), Step(18f, 33f), Brace };
-        static readonly Leg[] Reversal = { Step(12f, 33f), Step(-14f, 29f), Fire, Step(-7f, 19.5f) };
-        static readonly Leg[] LastLeap = { Step(8f, 29f), Step(16f, 34f), Boost(-18f, 36f), Brace };
+        // 전진할 때는 한 번에 간격을 좁힌다. 큰 방향 전환은 추진기로, 다음 공격의 짧은 거리 조정만 걸음으로 한다.
+        static readonly Leg[] Approach = { Boost(-3f, 33f), Step(-1f, 21f, 8.8f) };
+        static readonly Leg[] FirstSalvo = { Boost(-18f, 35f), Fire };
+        static readonly Leg[] Flank = { Step(-11f, 32f, 7.8f), Brace, Step(-6f, 21f) };
+        static readonly Leg[] WallRun = { Boost(16f, 34f), Brace };
+        static readonly Leg[] CloseIn = { Boost(21f, 31f), Step(10f, 19.5f, MaxWalkSpeed) };
+        static readonly Leg[] FirstLeap = { Boost(-16f, 35f), Brace };
+        static readonly Leg[] Reversal = { Step(-13f, 31f, 8.2f), Fire, Step(-5f, 19.5f, MaxWalkSpeed) };
+        static readonly Leg[] LastLeap = { Boost(-18f, 36f), Brace };
+
+        void WalkTo(Vector2 target, float speed)
+        {
+            Enter("walk");
+            goal = target;
+            float distance = (goal - from).magnitude;
+            // 짧은 보정 걸음은 최고 속도에 닿기 전에 감속한다.
+            float peak = Mathf.Min(speed, Mathf.Sqrt(distance * WalkAcceleration));
+            walkRamp = peak / WalkAcceleration;
+            length = distance / peak + walkRamp;
+        }
 
         void Stage(Leg[] sequence)
         {
@@ -181,11 +200,13 @@ namespace Anseong.Skirmish
                 float dz = Mathf.Sqrt(next.range * next.range - dx * dx);
                 var target = new Vector2(x, Mathf.Clamp(player.y + dz, 14f, 47f));
                 if (Act == 2 && Round == 4 && next.clip == "boost") target = LaunchPoint();
-                float distance = (target - Boss).magnitude;
-                if (distance < 1f) continue;
-                Enter(next.clip);
-                goal = target;
-                if (next.clip == "walk") length = Mathf.Max(.7f, distance / next.speed);
+                if ((target - Boss).sqrMagnitude < 1f) continue;
+                if (next.clip == "walk") WalkTo(target, next.speed);
+                else
+                {
+                    Enter(next.clip);
+                    goal = target;
+                }
                 return;
             }
             route = null;
@@ -215,9 +236,7 @@ namespace Anseong.Skirmish
                 Enter(Pattern);
                 return;
             }
-            Enter("walk");
-            goal = desired;
-            length = Mathf.Max(.5f, (goal - from).magnitude / WalkSpeed);
+            WalkTo(desired, CruiseSpeed);
         }
 
         void FinishClip()
@@ -248,12 +267,8 @@ namespace Anseong.Skirmish
                     return;
                 case "break":
                     Act = 2;
-                    if (Extended)
-                    {
-                        Stage(CloseIn);
-                        return;
-                    }
-                    break;
+                    Stage(CloseIn);
+                    return;
                 case "shoulder":
                     if (AllBlocked) practiceStep = true;
                     break;
@@ -313,8 +328,7 @@ namespace Anseong.Skirmish
         // 평지에서는 첫걸음과 마지막 걸음만 가감속하고 가운데는 일정한 보폭을 유지한다.
         float Stride()
         {
-            if (!Extended) return Ease(0f, length);
-            float edge = Mathf.Min(.52f, length * .45f);
+            float edge = walkRamp;
             float since = Mathf.Min(Time, length - Time);
             float p = (since < edge ? .5f * since * since / edge : since - .5f * edge) / (length - edge);
             return Time <= length * .5f ? p : 1f - p;
@@ -328,7 +342,8 @@ namespace Anseong.Skirmish
             else switch (Clip)
             {
                 case "walk":
-                    next = Vector2.Lerp(from, goal, Stride());
+                    // 플레이어가 길을 막았다가 빠져도 남은 거리를 한 프레임에 따라잡지 않는다.
+                    next = Vector2.MoveTowards(Boss, Vector2.Lerp(from, goal, Stride()), MaxWalkSpeed * dt);
                     break;
                 case "boost":
                     next = Vector2.Lerp(from, goal, Ease(.36f, length - .36f));
