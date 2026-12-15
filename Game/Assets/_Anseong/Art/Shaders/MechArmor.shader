@@ -14,6 +14,8 @@ Shader "Anseong/MechArmor"
         [Toggle(_GAUNTLET_FINISH)] _UseGauntlet ("Use gauntlet finish", Float) = 0
         [NoScaleOffset] _GauntletMask ("Forearm and glove finish", 2D) = "black" {}
         [NoScaleOffset] _DetailAlbedoMap ("Plate wear (linear)", 2D) = "gray" {}
+        [NoScaleOffset] _PanelDetail ("Rolled steel (normal XY, wear, gloss)", 2D) = "gray" {}
+        _PanelStrength ("Plate surface", Range(0,1.5)) = 0
         _EmissionMap ("Emission", 2D) = "black" {}
         [HDR] _EmissionColor ("Emission color", Color) = (0,0,0,1)
         _SkyFill ("Cool skylight", Range(0,1)) = 0.32
@@ -33,7 +35,9 @@ Shader "Anseong/MechArmor"
 
         sampler2D _MainTex, _BumpMap, _EmissionMap;
         #if defined(_GAUNTLET_FINISH)
-            sampler2D _GauntletMask, _DetailAlbedoMap;
+            sampler2D _GauntletMask, _DetailAlbedoMap, _PanelDetail;
+            float4 _MainTex_TexelSize;
+            half _PanelStrength;
         #endif
         half4 _Color, _EmissionColor;
         half _BumpScale, _Metallic, _Glossiness, _SkyFill, _EdgeFill;
@@ -50,7 +54,8 @@ Shader "Anseong/MechArmor"
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
-            half3 paint = tex2D(_MainTex, IN.uv_MainTex).rgb * _Color.rgb;
+            half3 baseColor = tex2D(_MainTex, IN.uv_MainTex).rgb;
+            half3 paint = baseColor * _Color.rgb;
             o.Metallic = _Metallic;
             o.Smoothness = _Glossiness;
             #if defined(_GAUNTLET_FINISH)
@@ -72,12 +77,28 @@ Shader "Anseong/MechArmor"
                     o.Smoothness = (finish < 0.35h ? 0.31h : 0.43h) + wear * 0.24h;
                 }
             #endif
-            o.Albedo = paint;
             #if defined(_NORMALMAP)
                 o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_MainTex), _BumpScale);
             #else
                 o.Normal = half3(0,0,1);
             #endif
+            #if defined(_GAUNTLET_FINISH)
+                // 원본 도색은 UV 한 칸당 4096픽셀이다. 확대되는 범위 안에서만 이웃 명암을 복원한다.
+                float2 footprint = fwidth(IN.uv_MainTex) * _MainTex_TexelSize.zw;
+                half closeUp = saturate(1.35h - max(footprint.x,footprint.y));
+                half3 coarse = tex2Dlod(_MainTex,float4(IN.uv_MainTex,0,1.25)).rgb;
+                half3 contrast = clamp((baseColor-coarse) / (baseColor+coarse+0.04h),-0.35h,0.35h);
+                if (!trim) paint *= 1.0h + contrast * (closeUp * _PanelStrength * 0.72h);
+
+                // 원본과 덧판은 UV 밀도가 다르다. 뼈가 움직여도 같은 금속 결이 따라가도록 각 UV를 쓴다.
+                float2 scale = trim ? float2(3.7,1.85) : float2(64,64);
+                half4 steel = tex2D(_PanelDetail, IN.uv_MainTex * scale) - 0.5h;
+                half gain = _PanelStrength * (trim ? (finish > 0.75h ? 0.0h : 0.68h) : 1.0h);
+                paint *= 1.0h + steel.b * (1.08h * gain);
+                o.Smoothness = saturate(o.Smoothness + steel.a * (0.49h * gain));
+                o.Normal = normalize(o.Normal + half3(steel.rg * (0.26h * gain),0));
+            #endif
+            o.Albedo = paint;
             #if !defined(UNITY_PASS_FORWARDADD) && !defined(UNITY_PASS_META)
             half3 n = WorldNormalVector(IN, o.Normal);
             n *= rsqrt(max(0.0001h, dot(n,n)));
