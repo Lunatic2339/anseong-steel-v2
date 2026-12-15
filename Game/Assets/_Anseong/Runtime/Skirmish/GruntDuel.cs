@@ -550,6 +550,8 @@ namespace Anseong.Skirmish
         float chainLeft;
         bool swordCounter;
         int perfectRun;
+        bool missedGuard;
+        bool deferShieldBreak;
 
         public GruntStep Step { get; private set; }
         public Vector3 Position { get; private set; }
@@ -986,7 +988,7 @@ namespace Anseong.Skirmish
             postureQuiet += dt;
             if (Step != GruntStep.Stagger) postureBroke = false;
             if (Exhibition == null && postureQuiet > Spec.postureHold) Posture = Mathf.Max(0f, Posture - Spec.postureDecay * dt);
-            if (Spec.postureBreak > 0f && Posture >= Spec.postureBreak && (Step == GruntStep.Idle || Step == GruntStep.Recover) && !Breaker && !Finishing)
+            if (!deferShieldBreak && Spec.postureBreak > 0f && Posture >= Spec.postureBreak && (Step == GruntStep.Idle || Step == GruntStep.Recover) && !Breaker && !Finishing)
                 BreakPosture();
 
             // 대비: P1이 팔을 휘두르기 시작하는 것을 보면 옆으로 빠진다. 지칠수록(자세가 쌓일수록) 못 피한다.
@@ -1234,6 +1236,7 @@ namespace Anseong.Skirmish
 
         void BreakPosture()
         {
+            deferShieldBreak = false;
             Posture = 0f;
             postureBroke = true;
             postureResting = Spec.postureRest;
@@ -1244,6 +1247,17 @@ namespace Anseong.Skirmish
             // 무릎 꿇는 0.5초 동안 5m 밀려났고, 땅에 묶인 발 위로 몸만 미끄러져 무릎 꿇은 다리가 앞으로 7m 뻗었다(2026-12-12). 헛침과 같이 밀지 않는다.
             wasStaggered = true;
             Emit(GruntEventKind.GuardBroken);
+        }
+
+        // 일반 막기와 정확한 막기를 섞어도 된다. 별도 판정인 포탄 발사를 근접 막기 실패로 세지 않는다.
+        bool CompletesGuard(bool chained) =>
+            !chained && (!Spec.comboFlow || !missedGuard);
+
+        void GuardReaction(bool chained, float recover, bool perfect, float opening)
+        {
+            if (CompletesGuard(chained)) Enter(GruntStep.Stagger, opening);
+            else Enter(GruntStep.Recover, recover);
+            Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
         }
 
         // 방패를 계속 들어도 막을 수 있다. 내려 쉬거나 쳐내면 자세를 무너뜨리는 힘을 회복한다.
@@ -1262,13 +1276,16 @@ namespace Anseong.Skirmish
                 GuardEnergy = Mathf.Max(0f, GuardEnergy - Exhibition.guardCost);
             }
 
-            bool fullLine = perfectRun >= 2 && perfectRun == chainIndex && !chained;
-            if (Spec.postureBreak > 0f && (Posture >= Spec.postureBreak || fullLine))
+            bool complete = CompletesGuard(chained);
+            bool fullLine = perfectRun >= 2 && perfectRun == chainIndex && complete;
+            // 중간에 게이지가 차도 다음 틱의 자동 무릎 꿇기가 남은 일격을 취소하지 않게 한다.
+            deferShieldBreak = !complete && Spec.postureBreak > 0f && Posture >= Spec.postureBreak;
+            if (complete && Spec.postureBreak > 0f && (Posture >= Spec.postureBreak || fullLine))
             {
                 planned.Clear();
                 BreakPosture();
             }
-            else if (chained) Enter(GruntStep.Recover, recover);
+            else if (!complete) Enter(GruntStep.Recover, recover);
             else Enter(GruntStep.Stagger, Mathf.Max(3f, Settings.staggerSeconds) + (perfect ? Settings.perfectBonus : 0f));
 
             swordCounter = perfect && Step == GruntStep.Stagger;
@@ -1279,6 +1296,7 @@ namespace Anseong.Skirmish
         {
             postureQuiet = 0f;
             if (postureResting > 0f) return;
+            if (amount > 0f) deferShieldBreak = false;
             Posture = Mathf.Min(Spec.postureBreak, Posture + Mathf.Max(0f, amount));
         }
 
@@ -2039,6 +2057,7 @@ namespace Anseong.Skirmish
                 Attack = planned.Dequeue();
                 if ((int)Attack < 31) seenThisAct |= 1 << (int)Attack;
                 follow = Spec.comboFlow && chainIndex > 0;
+                if (!follow) missedGuard = false;
                 chainIndex++;
             }
             else for (int tries = 0; tries < attacks.Length; tries++)
@@ -2280,9 +2299,7 @@ namespace Anseong.Skirmish
                     // 한 단계만 모은 것(흰빛)은 닿는 순간 쳐내면 튕겨난다. 두 단계부터(붉은빛)는 쳐낼 수 없다.
                     if (ChargeLevel <= 1 && guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
-                        planned.Clear();
-                        Enter(GruntStep.Stagger, Spec.bigStagger);
-                        Emit(GruntEventKind.PerfectBlocked);
+                        GuardReaction(chained, recover, true, Spec.bigStagger);
                         return;
                     }
                     // 많이 모을수록 세다(한 단계 0.75배, 두 단계 1배, 세 단계 1.25배). 맞히거나 막혔으면 줄이 이어진다(돌아서며 가로 베기).
@@ -2301,9 +2318,7 @@ namespace Anseong.Skirmish
                     if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, false); return; }
                     if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
-                        planned.Clear();
-                        Enter(GruntStep.Stagger, s.staggerSeconds + s.perfectBonus);
-                        Emit(GruntEventKind.PerfectBlocked);
+                        GuardReaction(chained, recover, true, s.staggerSeconds + s.perfectBonus);
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
@@ -2317,9 +2332,7 @@ namespace Anseong.Skirmish
                     if (Exhibition != null && guarding) { ExhibitionBlock(chained, recover, false); return; }
                     if (guarding && JustInTime(guardHeldFor <= s.perfectWindow))
                     {
-                        planned.Clear();
-                        Enter(GruntStep.Stagger, Spec.bigStagger);
-                        Emit(GruntEventKind.PerfectBlocked);
+                        GuardReaction(chained, recover, true, Spec.bigStagger);
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
@@ -2331,8 +2344,7 @@ namespace Anseong.Skirmish
                     // 딱 맞춰 막아야만 틈이 난다. 미리 막고 있으면 피해만 없다.
                     if (guarding && (JustInTime(guardHeldFor <= s.perfectWindow) || Shaken))
                     {
-                        Enter(GruntStep.Stagger, Spec.bigStagger);
-                        Emit(GruntEventKind.PerfectBlocked);
+                        GuardReaction(chained, recover, true, Spec.bigStagger);
                         return;
                     }
                     Enter(GruntStep.Recover, s.recoverSeconds * Tempo);
@@ -2343,17 +2355,7 @@ namespace Anseong.Skirmish
             {
                 bool perfect = JustInTime(guardHeldFor <= s.perfectWindow) || Shaken;
                 if (Exhibition != null) { ExhibitionBlock(chained, recover, perfect); return; }
-                // 연속기의 가운데: 그냥 막아서는 끊기지 않는다. 다음 일격이 이어진다.
-                if (chained && !perfect)
-                {
-                    Enter(GruntStep.Recover, recover);
-                    Emit(GruntEventKind.Blocked);
-                    return;
-                }
-                // 딱 맞춰 막으면 연속기가 그 자리에서 끊긴다.
-                if (perfect && Spec.comboFlow) planned.Clear();
-                Enter(GruntStep.Stagger, s.staggerSeconds + (perfect ? s.perfectBonus : 0f));
-                Emit(perfect ? GruntEventKind.PerfectBlocked : GruntEventKind.Blocked);
+                GuardReaction(chained, recover, perfect, s.staggerSeconds + (perfect ? s.perfectBonus : 0f));
                 return;
             }
             Enter(GruntStep.Recover, recover);
@@ -2375,6 +2377,8 @@ namespace Anseong.Skirmish
 
         void Emit(GruntEventKind kind, float amount = 0f)
         {
+            if (Spec.brain && (kind == GruntEventKind.RobotHit || kind == GruntEventKind.Whiffed || kind == GruntEventKind.ThrustPassed))
+                missedGuard = true;
             if (kind == GruntEventKind.RobotHit || kind == GruntEventKind.Whiffed) perfectRun = 0;
             if ((kind == GruntEventKind.PerfectBlocked || Exhibition != null && (kind == GruntEventKind.Blocked || kind == GruntEventKind.GuardBroken))
                 && FistCounterDistance > 0f && Step == GruntStep.Stagger)

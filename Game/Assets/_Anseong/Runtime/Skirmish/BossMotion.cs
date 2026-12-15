@@ -2116,41 +2116,29 @@ namespace Anseong.Skirmish
                 case GruntStep.Recover:
                     if (move == null || !move.Has) { Arms(); break; }
                     recoverTime += dt;
-                    // 회복이 끝날 때 동작도 끝에 와 있게 한다(남은 구간이 길면 그만큼 빨리 튼다). 주저앉은 채 서 있기로 튀지 않게.
-                    // 방패에 막혔다(틈 없이 이어 간다): 칼이 방패를 지나가지 않고 온 길로 튕겼다가 거둬들인다.
-                    // 몸에 맞았으면 튕기지 않고 끝까지 휘두른다(2026-12-09 선우: 고심해서 만든 때리는 동작이 칼 하나에 막혀 안 보인다. 적어도 맞을 때는 끝까지 보여야 한다).
-                    bool shielded = strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip == move.clip;
-                    // 회전 베기는 온 길로 튕겨 든 자리까지 돌아가면 한 바퀴를 거꾸로 되감는다(패턴 5 셋째가 방패에 닿은 뒤 0.9초에 300도, 2026-12-11).
-                    // 조금만 되튕긴 뒤(Bounced가 spinBounceSeconds까지만) 그 자리에서 이어 거둔다: 아래 몸에 맞았을 때의 길로 간다.
-                    bool spinBack = shielded && strikeAttack == GruntAttack.Sweep;
-                    if (shielded && !spinBack)
+                    // 크게 튕기는 반응은 전부 막아 Stagger에 들어갔을 때만 재생한다.
+                    // 중간 막기는 접촉 자세에서 곧바로 다음 준비 자세로 섞는다. 방패를 통과하거나 거꾸로 되감지 않는다.
+                    float until = Mathf.Max(move.hit, move.end);
+                    if (strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip == move.clip)
                     {
-                        Set(move.clip, move.clip.length * Bounced(recoverTime, recoverTotal, true), false);
+                        if (chainAt >= 0 && chainAlt[chainAt] >= 0)
+                        {
+                            // 거두기 끝부분은 계속 앞으로 재생해 다음 박자 직전 자세가 굳지 않게 한다.
+                            float tail = Mathf.Min((until - move.hit) * 0.25f,
+                                recoverTotal / Mathf.Max(0.01f, move.clip.length));
+                            float at = Mathf.Lerp(until - tail, until, recoverTime / recoverTotal);
+                            if (lastStep != GruntStep.Recover) Rejoin(chainAt, at);
+                            else Set(move.clip, move.clip.length * at, false);
+                        }
+                        else Set(idle, loopTime, true);
+                        if (lastStep != GruntStep.Recover) blendOverride = Mathf.Min(chainRejoinBlend, recoverTotal);
                         break;
                     }
-                    float until = Mathf.Max(move.hit, move.end);
-                    // 칼이 다 내려오기 전에 로봇에 닿아 판정이 났으면(닿음 판정) 내려오던 자리에서 이어 간다. 치는 자세로 건너뛰지 않는다.
+                    // 몸에 먼저 닿았으면 내려치던 자리에서 끝까지 이어 간다.
                     float start = strikeClip == move.clip && strikeShown >= 0f ? Mathf.Min(strikeShown, move.hit) : move.hit;
                     float elapsed = recoverTime, recoverLeft = recoverTotal;
-                    if (spinBack)
-                    {
-                        float bounceFor = Mathf.Min(BounceTime, recoverTotal * bounceRoom);
-                        if (recoverTime < bounceFor)
-                        {
-                            Set(move.clip, move.clip.length * Bounced(recoverTime, bounceFor), false);
-                            break;
-                        }
-                        // 튕긴 자리에서 버틴다(다음 일격이나 서 있기로 섞여 넘어간다). 예전에는 그 자리에서 이어 앞으로 휘둘러, 칼이 0.2초 뒤로 갔다가
-                        // 서고 다시 한 틱에 4m씩 같은 자리(방패)를 지나 앞으로 갔다(패턴 5 셋째, 2026-12-13 선우: 양옆으로 막 튄다).
-                        Set(move.clip, move.clip.length * Bounced(bounceFor, bounceFor), false);
-                        break;
-                    }
                     float rest = move.clip.length * (until - start);
-                    // 줄 파일의 일격: 규칙의 거두는 단계가 줄 파일 속 거두는 움직임의 길이라, 그 시간에 딱 맞춰 튼다(끝이 곧 다음 일격을 드는 움직임의 시작).
-                    // 몸에 맞아 판정이 일찍 났으면 남은 내려치기도 거두는 단계에 들어 있다(규칙이 그만큼 늘인다): 그 시간에 맞춰 끝까지 휘두른다.
-                    // 막힌 회전 베기는 되튕긴 뒤 제 빠르기보다 느리게 틀지 않는다(남은 것이 짧으면 끝 자세에서 선다).
-                    float quick = spinBack ? Mathf.Max(1f, rest / recoverLeft)
-                        : chainAt >= 0 || strikeTouch == TouchKind.Body ? rest / Mathf.Max(0.05f, recoverLeft)
+                    float quick = chainAt >= 0 || strikeTouch == TouchKind.Body ? rest / Mathf.Max(0.05f, recoverLeft)
                         : s.grunt.recoverSeconds > 0.01f ? Mathf.Max(1f, rest / s.grunt.recoverSeconds) : 1f;
                     // 줄의 마지막 일격과 낱 동작: 거두는 움직임이 길면(팀원 B의 모아 베기는 닿은 뒤 2.1초 동안 깊이 웅크렸다 일어선다) 거두는 단계(1초쯤)에 몰아 틀지 않는다.
                     // 몰아 틀었더니 남은 내려치기가 0.06초, 일어서기가 0.1초에 끝났다(패턴 4, 2026-12-11). recoverMaxRate배까지만 빨리 틀고, 남은 것은 이어지는 서 있는 단계에서 제 빠르기로 마저 튼다.
@@ -2244,8 +2232,8 @@ namespace Anseong.Skirmish
                         Set(parry.clip, parry.clip.length * ParryAt(parry, pt, ptotal), false);
                         break;
                     }
-                    // 방패에 막혀 튕겨났다(쳐내지 않았다): 다른 동작으로 바꾸지 않고, 칼이 온 길로 튕긴 뒤 내려치기를 시작한 자리 쪽으로 천천히 거둔다
-                    // (줄 가운데에서 막혔을 때와 같은 길). 튕겨나는 비틀거림(GS_impact_5)을 틀었더니 1.6초 동안 대검이 제 머리와 몸통을 지나가고
+                    // 마지막을 일반 막기로 끝내면 칼이 온 길로 튕긴 뒤 내려치기를 시작한 자리 쪽으로 천천히 거둔다.
+                    // 튕겨나는 비틀거림(GS_impact_5)을 틀었더니 1.6초 동안 대검이 제 머리와 몸통을 지나가고
                     // 포가 왼허벅지에 박혔다(2026-12-12). 틈이 끝나면 서 있기로 천천히 일어선다(blendRise).
                     if (!parried && strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f && strikeClip != null)
                     {
@@ -3167,11 +3155,11 @@ namespace Anseong.Skirmish
             if (armCounter && clip != null && current >= 0 && current < times.Length
                 && CounterBeat(clip, times[current] / Mathf.Max(0.01f, clip.length), step, move, attack, out var kind, out float windup, out float strike, out float windupAt, out float strikeAt))
             {
-                // 방패에 막혀 되돌아가거나(거두는 단계) 쳐내져 튕겨날 때(같은 동작을 거꾸로 트는 휘청임)는 동작의 시간이 거꾸로 간다.
-                bool bounced = strikeClip == clip && ((step == GruntStep.Recover && strikeTouch == TouchKind.Shield && strikeTouchAt >= 0f) || step == GruntStep.Stagger);
+                // 마지막 막기 뒤 휘청이며 같은 동작을 거꾸로 틀 때만 팔 보정도 되감는다.
+                bool bounced = strikeClip == clip && step == GruntStep.Stagger;
                 if (bounced)
                 {
-                    float back = step == GruntStep.Stagger ? staggerTime / Mathf.Max(0.05f, staggerTotal) : recoverTime / Mathf.Max(0.05f, recoverTotal);
+                    float back = staggerTime / Mathf.Max(0.05f, staggerTotal);
                     windup = 0f;
                     strike = armStrikeHeld * (1f - Smooth01(back));
                     strikeAt = armStrikeAtHeld;

@@ -306,7 +306,7 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 조금_모은_돌진은_흰빛이고_닿는_순간_쳐내면_튕겨난다()
+        public void 흰빛_돌진을_쳐내도_이어지는_가로_베기까지_막아야_튕겨난다()
         {
             var g = Boss();
             bool red = false;
@@ -322,8 +322,13 @@ namespace Anseong.Tests
             }
             Assert.IsFalse(red, "끝까지 흰빛");
             Assert.IsTrue(seen.Any(e => e.Kind == GruntEventKind.PerfectBlocked));
+            Assert.AreEqual(GruntStep.Recover, g.Step);
+            Assert.AreEqual(1, g.PlannedLeft);
+            for (float t = 0f; t < 15f && g.Step != GruntStep.Stagger; t += Dt)
+                g.Tick(Dt, Robot, true, g.Side);
+            Assert.AreEqual(GruntAttack.TurnCut, g.Attack);
+            Assert.AreEqual(0, g.PlannedLeft);
             Assert.AreEqual(GruntStep.Stagger, g.Step);
-            Assert.AreEqual(0, g.PlannedLeft, "줄이 끊긴다");
         }
 
         [Test]

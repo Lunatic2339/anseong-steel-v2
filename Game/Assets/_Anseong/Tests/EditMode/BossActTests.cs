@@ -462,24 +462,67 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 연속기를_딱_맞춰_막으면_그_자리에서_끊긴다()
+        public void 정확히_막아도_마지막까지_이어지고_모두_막아야_한번만_튕긴다()
         {
-            var spec = ThinkingSpec(5);
-            spec.attacks = new[] { GruntAttack.Slam, GruntAttack.Swing };
-            spec.lure = 0f;
-            var g = new GruntDuel(Robot + Vector3.forward * 22f, spec, null);
-            int parried = 0;
-            for (float t = 0f; t < 60f; t += Dt)
+            var g = Boss(ThinkingSpec(), true);
+            g.Force(GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Backhand);
+            for (int i = 0; i < 3; i++)
             {
-                bool striking = g.Step == GruntStep.Strike;
-                // 닿기 0.15초 전에 막는다.
-                g.Tick(Dt, Robot, striking && g.ImpactIn <= 0.15f, g.Side);
-                if (!striking || g.Step == GruntStep.Strike) continue;
-                Assert.AreEqual(GruntStep.Stagger, g.Step);
-                Assert.AreEqual(0, g.PlannedLeft);
-                parried++;
+                RunUntil(g, x => x.Step == GruntStep.Strike && x.ImpactIn <= 0.12f);
+                RunUntil(g, x => x.Step != GruntStep.Strike, true, g.Side);
+                Assert.IsTrue(Has(g, GruntEventKind.PerfectBlocked));
+                Assert.AreEqual(i < 2 ? GruntStep.Recover : GruntStep.Stagger, g.Step);
+                Assert.AreEqual(2 - i, g.PlannedLeft);
             }
-            Assert.Greater(parried, 5);
+        }
+
+        [TestCase(false, -1)]
+        [TestCase(false, 0)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, -1)]
+        [TestCase(true, 0)]
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        public void 방패에_막힌_일격은_모두_막은_묶음의_끝에서만_틈이_난다(bool exhibition, int missed)
+        {
+            var g = Boss(ThinkingSpec(), true);
+            if (exhibition) g.BeginExhibition(SkirmishSettings.BossAct1());
+            g.ContactRules = true;
+            g.Force(GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Backhand);
+            for (int i = 0; i < 3; i++)
+            {
+                RunUntil(g, x => x.Step == GruntStep.Strike);
+                bool blocked = i != missed;
+                g.Touch(new BossTouch { blade = blocked ? TouchKind.Shield : TouchKind.Body });
+                g.Tick(Dt, Robot, i != 1, g.Side);
+                Assert.IsTrue(Has(g, !blocked ? GruntEventKind.RobotHit
+                    : i == 1 ? GruntEventKind.Blocked : GruntEventKind.PerfectBlocked));
+                Assert.AreEqual(i == 2 && missed < 0 ? GruntStep.Stagger : GruntStep.Recover, g.Step);
+                Assert.AreEqual(2 - i, g.PlannedLeft);
+            }
+            g.Force(GruntAttack.Slam);
+            RunUntil(g, x => x.Step == GruntStep.Strike);
+            g.Touch(new BossTouch { blade = TouchKind.Shield });
+            g.Tick(Dt, Robot, false, g.Side);
+            Assert.AreEqual(GruntStep.Stagger, g.Step, "새 단타에 직전 묶음의 결과가 남았다.");
+        }
+
+        [Test]
+        public void 시연_네번_연속_쳐내도_세번째에_게이지가_차서_끊기지_않는다()
+        {
+            var g = Boss(ThinkingSpec(), true);
+            g.BeginExhibition(SkirmishSettings.BossAct1());
+            g.ContactRules = true;
+            g.Force(GruntAttack.Swing, GruntAttack.Slam, GruntAttack.Swing, GruntAttack.Slam);
+            for (int i = 0; i < 4; i++)
+            {
+                RunUntil(g, x => x.Step == GruntStep.Strike);
+                g.Touch(new BossTouch { blade = TouchKind.Shield });
+                g.Tick(Dt, Robot, true, g.Side);
+                Assert.AreEqual(i == 3 ? GruntStep.Stagger : GruntStep.Recover, g.Step);
+                Assert.AreEqual(i == 3, g.Broken);
+            }
         }
 
         [Test]
