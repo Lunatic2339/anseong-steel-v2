@@ -36,7 +36,16 @@ Shader "Anseong/MechArmor"
         #endif
         half4 _Color, _EmissionColor;
         half _BumpScale, _Metallic, _Glossiness, _SkyFill, _EdgeFill;
-        struct Input { float2 uv_MainTex; float3 worldPos; float3 worldNormal; INTERNAL_DATA };
+        struct Input
+        {
+            float2 uv_MainTex;
+            float3 worldPos;
+            float3 worldNormal;
+            #if defined(_GAUNTLET_FINISH)
+                fixed4 color : COLOR;
+            #endif
+            INTERNAL_DATA
+        };
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
@@ -51,6 +60,15 @@ Shader "Anseong/MechArmor"
                 paint *= lerp(half3(1,1,1), half3(0.67h,0.735h,0.81h), glove);
                 o.Metallic = lerp(_Metallic, 0.27h + 0.16h * panel, mask);
                 o.Smoothness = lerp(_Glossiness, 0.42h + 0.135h * panel, mask);
+                // 추가 판금에만 정점색을 쓴다. 원본의 무색 정점과 다른 부위는 그대로 둔다.
+                half finish = IN.color.a;
+                bool trim = finish > 0.1h && finish < 0.95h;
+                if (trim)
+                {
+                    paint = IN.color.rgb * IN.color.rgb;
+                    o.Metallic = finish < 0.35h ? 0.13h : 0.54h;
+                    o.Smoothness = finish < 0.35h ? 0.34h : 0.51h;
+                }
             #endif
             o.Albedo = paint;
             #if defined(_NORMALMAP)
@@ -70,7 +88,11 @@ Shader "Anseong/MechArmor"
             o.Emission = half3(0.54h,0.76h,1.0h) * (paint * (_SkyFill * sky) + _EdgeFill * glint);
             #endif
             #if defined(_EMISSION)
-                o.Emission += tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb;
+                half3 glow = tex2D(_EmissionMap, IN.uv_MainTex).rgb * _EmissionColor.rgb;
+                #if defined(_GAUNTLET_FINISH)
+                    if (trim) glow = finish > 0.75h ? half3(0.06h,0.54h,0.55h) : 0;
+                #endif
+                o.Emission += glow;
             #endif
             o.Alpha = 1;
         }
