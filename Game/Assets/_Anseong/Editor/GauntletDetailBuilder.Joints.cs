@@ -38,9 +38,9 @@ namespace Anseong.EditorTools
                 }
 
                 // v066의 굽혀진 각 마디가 뻗는 방향. 폭과 판의 안착 높이는 원본 표면에서 구한다.
-                Cap("Thumb1", -.16f, -.95f, .25f);
-                Cap("Thumb2", -.49f, -.83f, .28f);
-                Cap("Thumb3", -.22f, -.98f, .02f);
+                Cap("Thumb1", -.49f, -.86f, .15f);
+                Cap("Thumb2", -.63f, -.74f, .24f);
+                Cap("Thumb3", -.13f, -.99f, -.07f);
                 Cap("Index1", -.24f, -.93f, .29f);
                 Cap("Index2", -.67f, -.74f, .08f);
                 Cap("Index3", -.83f, -.55f, -.12f);
@@ -57,7 +57,7 @@ namespace Anseong.EditorTools
 
             void FingerCap(Mesh mesh, Vector3 u, bool thumb, char segment)
             {
-                var outside = thumb ? new Vector3(-.35f,0,1) : new Vector3(1,-.4f,0);
+                var outside = thumb ? new Vector3(-.11f,0,1) : new Vector3(1,-.4f,0);
                 var v = Vector3.Cross(outside,u).normalized;
                 var n = Vector3.Cross(u,v);
                 var bounds = new Bounds();
@@ -71,25 +71,41 @@ namespace Anseong.EditorTools
                     first = false;
                 }
                 var center = u*bounds.center.x + v*bounds.center.y + n*bounds.max.z;
-                float length = bounds.size.x * (thumb ? .29f : .345f);
-                float width = Mathf.Min(.78f,bounds.size.y * (segment=='3' ? .32f : .365f));
+                float length = bounds.size.x * (segment=='2' ? .33f : .36f);
+                float width = bounds.size.y * (segment=='3' ? .35f : .40f);
+                if (thumb)
+                {
+                    // 엄지의 회전구가 인접 마디와 겹친다. 구를 제외한 평평한 부분에만 올린다.
+                    center = segment=='1' ? new Vector3(23.25f,47.11f,5.07f) :
+                             segment=='2' ? new Vector3(21.84f,45.94f,5.88f) : new Vector3(20.24f,42.43f,6.18f);
+                    length = segment=='1' ? .76f : segment=='2' ? .98f : 1.02f;
+                    width = segment=='1' ? .61f : .73f;
+                }
                 Vector3 At(Vector2 p, float z) => Mirror(center + u*(p.x*length) + v*(p.y*width) + n*z);
 
                 // 탄성 받침, 어두운 옆면, 빛을 받는 경사면, 손끝 쪽으로 좁아지는 금속판.
-                var outline = Shape(-1,-.61f, -.78f,-1, .60f,-.94f, 1,-.55f, 1,.55f, .60f,.94f, -.78f,1, -1,.61f);
+                var outline = segment=='1' ?
+                    Shape(-1,-.76f, -.83f,-1, .64f,-.92f, 1,-.48f, 1,.48f, .64f,.92f, -.83f,1, -1,.76f) :
+                    Shape(-1,-.46f, -.58f,-1, .72f,-.79f, 1,-.44f, 1,.44f, .72f,.79f, -.58f,1, -1,.46f);
                 var paint = segment=='1' ? Glove : segment=='2' ? Steel : Inlay;
                 for (int i=0; i<outline.Length; i++)
                 {
                     var a = outline[i];
                     var b = outline[(i+1)%outline.Length];
-                    Face(At(a,-.56f), At(b,-.56f), At(b,-.11f), Seal, At(a,-.11f));
-                    Face(At(a,-.11f), At(b,-.11f), At(b*.91f,.04f), Inlay, At(a*.91f,.04f));
-                    Face(At(a*.91f,.04f), At(b*.91f,.04f), At(b*.72f,.15f), segment=='3' ? Steel : Edge, At(a*.72f,.15f));
-                    Face(At(a*.72f,.15f), At(b*.72f,.15f), At(Vector2.zero,.15f), paint);
+                    var rim = segment=='3' ? Steel : i==1 || i==5 ? Glove : Edge;
+                    Face(At(a,-.57f), At(b,-.57f), At(b,-.22f), Seal, At(a,-.22f));
+                    Face(At(a,-.22f), At(b,-.22f), At(b*.89f,.04f), Inlay, At(a*.89f,.04f));
+                    Face(At(a*.89f,.04f), At(b*.89f,.04f), At(b*.79f,.115f), rim, At(a*.79f,.115f));
+                    Face(At(a*.79f,.115f), At(b*.79f,.115f), At(Vector2.zero,.146f), paint);
                 }
-                if (segment=='3') return;
-                Face(At(new Vector2(-.42f,-.46f),.158f), At(new Vector2(-.26f,-.46f),.158f),
-                    At(new Vector2(-.26f,.46f),.158f), Seal, At(new Vector2(-.42f,.46f),.158f));
+                if (segment!='1' || thumb) return;
+                // 첫 마디만 손등의 평행 홈을 이어받는다.
+                for (int j=0; j<2; j++)
+                {
+                    float x = -.56f + .21f*j;
+                    Face(At(new Vector2(x,-.43f),.152f), At(new Vector2(x+.09f,-.43f),.152f),
+                        At(new Vector2(x+.21f,.43f),.152f), Inlay, At(new Vector2(x+.12f,.43f),.152f));
+                }
             }
 
             void ElbowBearing()
