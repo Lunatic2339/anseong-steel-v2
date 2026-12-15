@@ -1019,6 +1019,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2741416516977671657}
   - component: {fileID: 3941552025848652100}
+  - component: {fileID: 3609252909909314062}
   m_Layer: 0
   m_Name: v066_mixamorig_RightArm
   m_TagString: Untagged
@@ -1093,7 +1094,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 4300000, guid: 73387856f0e38d04ca02c903b7e9c8b4, type: 2}
+  m_Mesh: {fileID: 4300000, guid: 28c21e81ef14cfe48b60dd7c1146c810, type: 2}
   m_Bones:
   - {fileID: 4911848197966438447}
   - {fileID: 6591533659253700197}
@@ -1159,6 +1160,20 @@ SkinnedMeshRenderer:
     m_Center: {x: 19.79987, y: 76.80668, z: -4.5164356}
     m_Extent: {x: 7.8369455, y: 14.550779, z: 8.007812}
   m_DirtyAABB: 0
+--- !u!114 &3609252909909314062
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 293645787641187449}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: 28c21e81ef14cfe48b60dd7c1146c810, type: 2}
+  original: {fileID: 4300000, guid: 73387856f0e38d04ca02c903b7e9c8b4, type: 2}
 --- !u!1 &297865439518213272
 GameObject:
   m_ObjectHideFlags: 0
@@ -12585,6 +12600,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3070642749953935187}
   - component: {fileID: 1267535655921893182}
+  - component: {fileID: 7690344934834543527}
   m_Layer: 0
   m_Name: v066_mixamorig_LeftArm
   m_TagString: Untagged
@@ -12659,7 +12675,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 4300000, guid: 8b0610462e649fb4e9eb301e51339b45, type: 2}
+  m_Mesh: {fileID: 4300000, guid: e13bf1d5c40ef3541a65d31e8cb42423, type: 2}
   m_Bones:
   - {fileID: 4911848197966438447}
   - {fileID: 6591533659253700197}
@@ -12725,6 +12741,20 @@ SkinnedMeshRenderer:
     m_Center: {x: -19.79987, y: 76.80668, z: -4.5164356}
     m_Extent: {x: 7.8369455, y: 14.550779, z: 8.007812}
   m_DirtyAABB: 0
+--- !u!114 &7690344934834543527
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4883767494793839011}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a6162fddc892fb46814601180602a3c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anseong.Runtime::Anseong.Skirmish.HitMeshSource
+  detailed: {fileID: 4300000, guid: e13bf1d5c40ef3541a65d31e8cb42423, type: 2}
+  original: {fileID: 4300000, guid: 8b0610462e649fb4e9eb301e51339b45, type: 2}
 --- !u!1 &4895511886264350126
 GameObject:
   m_ObjectHideFlags: 0

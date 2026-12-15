@@ -13,7 +13,7 @@ namespace Anseong.EditorTools
         const string Model = "Assets/RobotDelivery_v066/Prefabs/Robot_v066_Shield_35m.prefab";
         const string Original = "Assets/LocalTests/HandFixV066/Meshes/";
         const string Folder = "Assets/_Anseong/Art/Gauntlets";
-        static readonly string[] Parts = { "RightHand", "LeftHand", "RightForeArm", "LeftForeArm" };
+        static readonly string[] Parts = { "RightHand", "LeftHand", "RightForeArm", "LeftForeArm", "RightArm", "LeftArm" };
 
         static string Name(string part) => "v066_mixamorig_" + part;
         internal static Mesh Read(string part, bool detailed)
@@ -232,11 +232,12 @@ namespace Anseong.EditorTools
                     Knuckles();
                     FingerPlates(skin);
                 }
-                else
+                else if (skin.name.EndsWith("ForeArm"))
                 {
                     Forearm();
                     ElbowBearing();
                 }
+                else UpperArm();
                 // 메시 자체를 갱신해야 인덱스와 스키닝된 정점 버퍼가 함께 저장된다.
                 var mesh = existing ? existing : new Mesh();
                 mesh.Clear(false);
@@ -256,6 +257,7 @@ namespace Anseong.EditorTools
 
             Vector3 Vertex(Vector2 p, float depth)
             {
+                if (upper) return UpperPoint(p,depth);
                 if (ridge) return new Vector3(25.78f + (p.y-82)/Units, 61.05f - (p.x-225)/Units, depth);
                 return new Vector3(left ? -depth : depth, 55 - (p.x - 407.5f) / Units, -1 - (p.y - 229.2f) / Units);
             }
@@ -268,7 +270,7 @@ namespace Anseong.EditorTools
                 var tangent = new Vector4(dir.x, dir.y, dir.z, left ? -1 : 1);
                 void Add(Vector3 v)
                 {
-                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(fitting ? JointUV(v) : Patina.Texcoord(v, ridge));
+                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(upper ? UpperUV(v) : fitting ? JointUV(v) : Patina.Texcoord(v, ridge));
                     colors.Add(color); weights.Add(joint);
                 }
                 int i = points.Count;
@@ -304,7 +306,7 @@ namespace Anseong.EditorTools
             void Plate(Func<Vector2, float> surface, Vector2[] p, float top, float depth, float bevel,
                 Color32 paint, Color32 rim, Color32 side)
             {
-                if (depth > 20 || (top < 1 && depth > 1)) wear?.Stamp(p, depth > 20);
+                if (!upper && (depth > 20 || (top < 1 && depth > 1))) wear?.Stamp(p, depth > 20);
                 var inset = Inset(p, bevel);
                 Vector3 At(Vector2 v, float z) => Vertex(v, surface(v) + z / Units);
                 for (int i = 0; i < p.Length; i++)
