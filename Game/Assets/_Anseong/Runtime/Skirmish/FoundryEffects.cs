@@ -8,7 +8,15 @@ namespace Anseong.Skirmish
     /// <summary>Fixed pools. The presentation follows the same clock as the attack and replay.</summary>
     internal sealed class FoundryEffects : IDisposable
     {
-        readonly Transform arena, root, shot, charge, port, starboard, tracer;
+        readonly Transform arena, root, shot, charge, tracer, dust, shadow;
+        readonly Transform[] jets=new Transform[2];
+        readonly Material[] fire=new Material[2];
+        readonly Material dustTone, shadowTone;
+        readonly Light[] wash=new Light[2];
+        static readonly int Power=Shader.PropertyToID("_Power"), Clock=Shader.PropertyToID("_Clock");
+        Vector3 takeoff, touchdown;
+        float ringStart=-10;
+        int launched=-1, landed=-1;
         readonly Transform[] sparks=new Transform[46], chips=new Transform[11];
         readonly List<Material> materials=new List<Material>();
         readonly Light glow;
@@ -18,7 +26,7 @@ namespace Anseong.Skirmish
         int grind;
         Vector3 shardStart;
         Quaternion shardFacing;
-        public FoundryEffects(Transform arena,Shader shader)
+        public FoundryEffects(Transform arena,Shader shader,Shader exhaust)
         {
             this.arena=arena;
             root=new GameObject("Foundry sparks").transform;
@@ -43,12 +51,36 @@ namespace Anseong.Skirmish
             }
             var white=Tone(new Color(3f,2.2f,.94f));
             var ember=Tone(new Color(2f,.38f,.046f));
-            var blue=Tone(new Color(.19f,1.46f,2.5f));
             var slate=Tone(new Color(.21f,.285f,.31f));
             var silver=Tone(new Color(.64f,.77f,.8f));
             shot=Part("Pulse",white);charge=Part("Chamber",ember);
             tracer=Part("Wake",ember,PrimitiveType.Capsule);
-            port=Part("Port jet",blue);starboard=Part("Starboard jet",blue);
+            Material Layer(int mode)
+            {
+                var m=new Material(exhaust);
+                m.SetFloat("_Mode",mode);
+                materials.Add(m);
+                return m;
+            }
+            for(int i=0;i<2;i++)
+            {
+                fire[i]=Layer(i);
+                jets[i]=Part("Booster plume",fire[i],PrimitiveType.Quad);
+                var light=new GameObject("Engine light").AddComponent<Light>();
+                light.transform.SetParent(root,false);
+                light.type=LightType.Point;
+                light.color=new Color(1,.43f,.13f);
+                light.range=12;
+                light.intensity=0;
+                wash[i]=light;
+            }
+            dustTone=Layer(2);
+            shadowTone=Layer(3);
+            dust=Part("Air wash",dustTone,PrimitiveType.Quad);
+            shadow=Part("Airborne shadow",shadowTone,PrimitiveType.Quad);
+            dust.rotation=shadow.rotation=Quaternion.Euler(90,0,0);
+            dust.localScale=new Vector3(46,46,1);
+            shadow.localScale=new Vector3(28,24,1);
             for(int i=0;i<sparks.Length;i++)sparks[i]=Part("Spark",i%4==0?white:ember,PrimitiveType.Cube);
             for(int i=0;i<chips.Length;i++)chips[i]=Part("Fragment",i%2==0?slate:silver,PrimitiveType.Cube);
             glow=new GameObject("Reflected light").AddComponent<Light>();
@@ -60,6 +92,8 @@ namespace Anseong.Skirmish
         public void Clear()
         {
             burst=fracture=-100;
+            ringStart=-10;
+            launched=landed=-1;
             fired=fractured=crashed=false;
             grind=0;
         }
@@ -78,7 +112,9 @@ namespace Anseong.Skirmish
             bool breaking=d.Clip=="break";
             var timing=rig.Timing(d.Extended?"clash":"break");
             float power=0;
-            if(d.Clip=="boost")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-.18f)/1.73f));
+            bool boost=d.Clip=="boost", leap=d.Clip=="jump";
+            if(boost)power=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.43f,t))
+                *(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.54f,1.93f,t)));
             else if(d.Clip=="lunge")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-.99f)/1.34f));
             else if(d.Clip=="jump")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-1.26f)/1.29f));
             else if(breaking)
@@ -91,16 +127,48 @@ namespace Anseong.Skirmish
                 float flame=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(5.87f,6.40f,t));
                 power=Mathf.Max(0,flame)*(.4f+.25f*Mathf.Cos(46*t));
             }
-            power*=.94f+.06f*Mathf.Sin(68*time);
-            Vector3 jet=cam*new Vector3(0,-.67f,.74f);
-            if(d.Clip=="boost")
+            power=Mathf.Max(0,power)*(.96f+.04f*Mathf.Sin(68*time));
+            Vector3 travel=boost ? arena.TransformDirection(d.WalkDirection.x,0,d.WalkDirection.y) : rig.Forward;
+            for(int i=0;i<2;i++)
             {
-                var travel=arena.TransformDirection(d.WalkDirection.x,0,d.WalkDirection.y);
-                jet=(Vector3.down*.82f-travel*.58f).normalized;
+                int sign=i==0?-1:1;
+                Vector3 socket=rig.Exhaust(sign);
+                Vector3 outside=rig.Right*sign;
+                Vector3 jet=(outside*.88f+Vector3.down*.83f-travel*.38f).normalized;
+                float span=(boost||leap?24f:16f)*Mathf.Sqrt(power);
+                jets[i].gameObject.SetActive(span>.01f);
+                wash[i].intensity=power*8;
+                if(span<=.01f)continue;
+                fire[i].SetFloat(Clock,time);
+                fire[i].SetFloat(Power,power);
+                jets[i].SetPositionAndRotation(socket+jet*(span*.5f),Quaternion.FromToRotation(Vector3.up,jet));
+                jets[i].localScale=new Vector3(10*power,span,1);
+                wash[i].transform.position=socket+outside*4-jet*1.2f;
             }
-            Vector3 center=rig.Back+jet*power*4;
-            Stretch(port,center+cam*Vector3.right*5.1f,jet,1.55f*power,10.7f*power);
-            Stretch(starboard,center-cam*Vector3.right*5.1f,jet,1.55f*power,10.7f*power);
+            Vector3 ground=arena.TransformPoint(d.Boss.x,.085f,d.Boss.y);
+            shadow.gameObject.SetActive(d.FlightHeight>.01f);
+            shadow.position=ground;
+            shadowTone.SetFloat(Power,Mathf.Clamp01(d.FlightHeight*.45f));
+            if(boost||leap)
+            {
+                if(launched!=d.Serial && t>=(boost?.32f:1.44f))
+                {
+                    launched=d.Serial;
+                    ringStart=time;
+                    takeoff=ground;
+                }
+                if(landed!=d.Serial && t>=(boost?1.74f:rig.Timing("jump").hits[0]))
+                {
+                    landed=d.Serial;
+                    ringStart=time;
+                    touchdown=ground;
+                }
+            }
+            float phase=Mathf.Clamp01((time-ringStart)/.74f);
+            dust.gameObject.SetActive(phase<1);
+            dust.position=landed==launched?touchdown:takeoff;
+            dustTone.SetFloat(Clock,1-(1-phase)*(1-phase));
+            dustTone.SetFloat(Power,1-phase*phase);
             bool ranged=d.Clip=="ranged";
             float build=ranged && t<FoundryDuel.ShotStart ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(.6f,1.58f,t)):0;
             Stretch(charge,rig.Muzzle,Vector3.up,2.58f*build,2.58f*build);

@@ -52,6 +52,19 @@ namespace Anseong.Skirmish
         public float WalkSpeed => Clip == "walk" ? WalkAcceleration * Mathf.Min(walkRamp, Mathf.Min(Time, WalkRemaining)) : 0f;
         public float WalkProgress => Clip == "walk" ? Stride() : 0f;
         public float WalkCycles => WalkProgress * Mathf.Max(1,Mathf.RoundToInt(WalkLength / 12.6f));
+        public bool Inbound => Clip=="boost" && (Intro || (Act==2 && Round==1));
+        public float FlightHeight
+        {
+            get
+            {
+                if(Clip!="boost" && Clip!="jump")return 0;
+                bool leap=Clip=="jump";
+                float u=leap ? Mathf.InverseLerp(1.5f,motion.hits[0],Time)
+                             : Mathf.InverseLerp(.36f,1.74f,Time);
+                float apex=leap?12f:Inbound?10.5f:6.3f;
+                return 4*apex*u*(1-u);
+            }
+        }
         public int Act { get; private set; } = 1;
         public float Health { get; private set; } = 100f;
         public int Round => Mathf.Clamp(1 + (int)((Act == 1 ? 100f - Health : 40f - Health) / CounterDamage),

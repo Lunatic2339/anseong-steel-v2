@@ -212,6 +212,55 @@ namespace Anseong.Tests
             Assert.Greater(progress, .99f);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void 추진과_도약은_방향별_높이에_도달하고_접지_시점에_끝난다(bool extended)
+        {
+            // Foundry.bytes의 도약은 60 Hz 기준 170번째 간격에서 첫 타가 닿는다.
+            const float jumpHit = 170f / 60f;
+            var d = new FoundryDuel(clip => clip == "jump"
+                ? Attack(6.6f, 3.7f, 316f / 60f, jumpHit)
+                : Sample(clip), extended);
+            int forward = 0, retreats = 0, jumps = 0;
+            float groundLift = 0f;
+
+            float HeightAt(float time)
+            {
+                d.Tick(time - d.Time, Vector2.zero, true, false);
+                return d.FlightHeight;
+            }
+
+            for (int i = 0; i < 2000 && !d.Finished; i++)
+            {
+                bool jump = d.Clip == "jump";
+                if ((jump || d.Clip == "boost") && d.Time < .2f)
+                {
+                    float launch = jump ? 1.5f : .36f;
+                    float land = jump ? jumpHit : 1.74f;
+                    bool closing = d.Intro || (d.Act == 2 && d.Round == 1);
+                    float peak = jump ? 12f : closing ? 10.5f : 6.3f;
+                    if (jump) jumps++;
+                    else if (closing) forward++;
+                    else retreats++;
+
+                    Assert.That(HeightAt(launch), Is.EqualTo(0f).Within(.001f));
+                    Assert.Greater(HeightAt(launch + .04f), 0f);
+                    Assert.That(HeightAt((launch + land) * .5f), Is.EqualTo(peak).Within(.01f));
+                    Assert.Greater(HeightAt(land - .04f), 0f);
+                    Assert.That(HeightAt(land + .001f), Is.EqualTo(0f).Within(.001f));
+                    if (jump) Assert.IsTrue(d.Blocked);
+                }
+                else if (!jump && d.Clip != "boost")
+                    groundLift = Mathf.Max(groundLift, Mathf.Abs(d.FlightHeight));
+                d.Tick(.1f, Vector2.zero, true, d.CounterOpen);
+            }
+            Assert.IsTrue(d.Finished);
+            Assert.AreEqual(0f, groundLift);
+            Assert.AreEqual(extended ? 2 : 1, forward);
+            Assert.AreEqual(extended ? 4 : 2, retreats);
+            Assert.AreEqual(extended ? 2 : 1, jumps);
+        }
+
         [TestCase(15)]
         [TestCase(30)]
         [TestCase(60)]

@@ -19,7 +19,7 @@ namespace Anseong.Skirmish
         int serial = -1;
         bool hasPose;
         float blendLength;
-        bool approaching, backwards;
+        bool backwards;
         readonly int[] thighs=new int[2];
         readonly Vector3[] startFeet=new Vector3[2];
         public void Reset() { hasPose=false; serial=-1; }
@@ -126,7 +126,13 @@ namespace Anseong.Skirmish
         public Vector3 Chest => bones[8].position;
         public Vector3 Head => bones[11].position;
         public Vector3 Grip => blade.position - blade.forward*13;
-        public Vector3 Back => Chest - root.forward*3.6f;
+        public Vector3 Exhaust(int sign)
+        {
+            var torso=bones[8].rotation*Quaternion.Inverse(bind[8]);
+            return Chest+torso*new Vector3(sign*5.05f,3.6f,-5.24f);
+        }
+        public Vector3 Right => root.right;
+        public Vector3 Forward => root.forward;
         public Vector3 Tip => blade.position + blade.forward*12;
 
         // Keep the supporting boot fixed as the root turns and advances. The
@@ -170,7 +176,6 @@ namespace Anseong.Skirmish
                 Array.Copy(shown,previous,shown.Length);
                 serial=d.Serial;
                 blendLength=d.Countered?.12f:id=="walk"?.24f:id=="ready"?.36f:.28f;
-                approaching=id=="boost" && Vector2.Dot(d.Facing,d.WalkDirection)>.64f;
                 backwards=Vector2.Dot(d.Facing,d.WalkDirection)<0;
                 if(id=="walk" && hasPose)
                 {
@@ -181,7 +186,7 @@ namespace Anseong.Skirmish
             var take=clips[id];
             Take lateral=null;
             float sideways=0;
-            float lift=0;
+            float lift=d.FlightHeight;
             float landing=0,steps=0;
             var facing=d.Facing;
             if(id=="walk")
@@ -199,16 +204,7 @@ namespace Anseong.Skirmish
                 steps=d.WalkCycles;
                 t=Mathf.Repeat(steps+(backwards?.5f:0),1)*take.timing.duration;
             }
-            if(id=="jump")
-            {
-                float u=Mathf.InverseLerp(1.5f,take.timing.hits[0],t);
-                lift=24*u*(1-u);
-            }
-            if(id=="boost")
-            {
-                lift=1.9f*Mathf.Sin(Mathf.PI*Mathf.InverseLerp(.36f,1.74f,t));
-                if(approaching)landing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.05f,1.72f,t));
-            }
+            if(d.Inbound)landing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.05f,1.72f,t));
             var position=arena.TransformPoint(d.Boss.x,lift,d.Boss.y);
             var rotation=arena.rotation*Quaternion.LookRotation(new Vector3(facing.x,0,facing.y));
             root.SetPositionAndRotation(position,rotation);

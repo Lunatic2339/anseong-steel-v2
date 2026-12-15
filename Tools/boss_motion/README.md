@@ -13,11 +13,23 @@
 
 ## 접근과 양손 동작
 
-[첫 접근 비교](../../SourceAssets/BossMotion/Foundry/Walk_Comparison.mp4) · [조종석에서 첫 반격과 이탈까지](../../SourceAssets/BossMotion/Foundry/Foundry_Opening.mp4) · [전신 확인](../../SourceAssets/BossMotion/Foundry/Foundry_Footwork.mp4)
+[첫 접근 비교](../../SourceAssets/BossMotion/Foundry/Walk_Flight_Comparison.mp4) · [조종석에서 첫 반격과 이탈까지](../../SourceAssets/BossMotion/Foundry/Foundry_Opening.mp4) · [전신 확인](../../SourceAssets/BossMotion/Foundry/Foundry_Footwork.mp4)
 
 - 전체판 자동 시연에서는 처음 약 28m를 추진으로 이동하고 12m를 두 걸음으로 마무리한다. 첫 이동부터 공격 준비까지 9.07초에서 3.83초로 줄었다. 비교 영상에서는 먼저 도착한 쪽만 정지한다.
-- 양쪽 발목 간격은 직진 보행 원본 기준 약 15.2m에서 9.9m로 줄였다. 한 쪽 발이 다른 쪽을 지나가도록 앞뒤 중심을 맞췄다. 게임에서는 실제 이동 거리에 맞춰 걸음을 조정하며 다음 공격을 준비할 때 다시 넓게 디딘다.
+- 양쪽 발목 간격은 직진 보행 원본 기준 약 15.2m에서 9.9m로 줄였다. 한쪽 발이 다른 쪽을 지나가도록 앞뒤 중심을 맞췄다. 게임에서는 실제 이동 거리에 맞춰 걸음을 조정하며 다음 공격을 준비할 때 다시 넓게 디딘다.
 - 대기·이동 중에는 오른손으로 손잡이를 쥐고 왼손이 끝을 받친다. 첫 사선 베기에서 손을 뗐다가 두 번째 내려찍기 직전에 다시 잡는다. 낮은 돌진 베기는 한 손으로 크게 휘두른다.
+
+## 추진 높이와 조종석 시야
+
+[정면 접근·측면 이탈·도약 12.6초](../../SourceAssets/BossMotion/Foundry/Foundry_Propulsion.mp4) · [추진 높이 변경 전후](../../SourceAssets/BossMotion/Foundry/Lift_Comparison.mp4)
+
+| 구간 | 기체가 올라가는 높이 | 동작 |
+| --- | --- | --- |
+| 첫 접근과 막 전환 직후 | 10.5m | 고도를 올린 뒤 발을 내밀어 착지한다. |
+| 이탈과 측면 이동 | 6.3m | 짧은 호를 그려 다음 공격의 거리를 만든다. |
+| 2막 도약 공격 | 12m | 첫 타 시점에 지면으로 돌아온다. |
+
+높이는 기체 기준점의 이동량이다. 다리를 접거나 펴면 발바닥이 지면에서 떨어지는 높이는 달라진다. 조종석 높이는 그대로 두었다. 전용 추진기 뼈가 없어 등판 양쪽 끝을 분사 위치로 잡았고, 상체 회전에 맞춰 따라간다. 바닥에 비치는 그림자와 이륙·착지 때 퍼지는 먼지로 지면과의 거리를 보여준다.
 
 ## 먼저 해보기
 

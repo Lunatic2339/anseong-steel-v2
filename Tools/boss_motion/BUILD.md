@@ -37,6 +37,8 @@ foreach ($clip in 'walk','ready','cross') {
 - `check_grip.py`는 전진·대기·두 번째 내려찍기에서 양쪽 장갑과 검, 왼팔 장비의 접촉을 따로 측정한다. `Game/Logs/Foundry/<clip>/grip.json`을 확인한다. 이 검사는 Blender에서 구운 포즈 기준이며 Unity에서 동작을 섞는 구간은 영상으로 검토한다.
 - `pack.py`가 `reactions.tip`을 호출해 `fall`과 `collapse` 후반의 기울기와 무릎 접지를 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT`와 `_COLLAPSE_LIFT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 기존 B07 충돌, 플레이어, 카메라는 Unity에서 확인한다.
 
+`FoundryDuel.FlightHeight`에서 수직 궤적을 계산한다. `FoundryRig.Exhaust`는 등판 양끝을 가슴 기준점으로 변환한다. `FoundryEffects`는 이 지점에서 분사광을 그리며, `BossMotionFoundry.cs`가 시연용 씬 사본에 `Art/Shaders/FoundryExhaust.shader`를 직접 연결한다. 원본 맵에 효과용 오브젝트를 배치하지 않는다.
+
 ## 2. 테스트와 Windows 빌드
 
 Unity는 `Game`에서 `Tools/unity-turn.sh`를 거쳐 실행한다. 같은 PowerShell 세션에서 아래 함수를 촬영에도 쓴다.

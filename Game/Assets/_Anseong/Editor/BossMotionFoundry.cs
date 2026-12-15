@@ -67,8 +67,9 @@ namespace Anseong.EditorTools
             stage.eyeOffset=new SerializedObject(input).FindProperty("mechEye").vector3Value;
             stage.library=AssetDatabase.LoadAssetAtPath<TextAsset>(FoundryData);
             stage.unlit=Shader.Find("Unlit/Color");
+            stage.exhaust=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/FoundryExhaust.shader");
             Debug.Log(MethodTag+"origin "+stage.transform.position+" facing "+facing.eulerAngles+" eye "+stage.eyeOffset+" camera "+camera.name+" loader "+loader+" library "+stage.library?.name);
-            if(!stage.library||!stage.unlit)throw new InvalidDataException("Missing foundry asset");
+            if(!stage.library||!stage.unlit||!stage.exhaust)throw new InvalidDataException("Missing foundry asset");
             if(withMap)OpenMapForCapture(camera);
             return stage;
         }
@@ -180,9 +181,10 @@ namespace Anseong.EditorTools
                 {
                     // Pan from the open yard so the landing and departure stay in view.
                     foreach(var part in stage.robot.GetComponentsInChildren<Renderer>(true))part.enabled=false;
-                    var target=stage.boss.position+Vector3.up*22;
+                    var target=stage.boss.position;
+                    target.y=stage.transform.position.y+24.5f;
                     var from=stage.transform.TransformPoint(-35,19,-15);
-                    camera.fieldOfView=57;
+                    camera.fieldOfView=67;
                     camera.transform.SetPositionAndRotation(from,Quaternion.LookRotation(target-from));
                 }
                 foreach(var (original,copy,mesh) in frozen)
