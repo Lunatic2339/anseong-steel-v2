@@ -322,6 +322,8 @@ namespace Anseong.Skirmish
             {
                 running = false;
                 leaving = Mathf.Max(shownScreen.z, shownHole.w);
+                if (settings.Exhibition && UnityEngine.XR.XRSettings.isDeviceActive)
+                    StartCoroutine(LogWorldView());
             }
             if (leaving > 0f)
             {
@@ -343,6 +345,27 @@ namespace Anseong.Skirmish
             Detach();
             shownScreen = shownHole = Vector4.zero;
             Listen(1f);
+        }
+
+        // 영상이 걷힌 뒤 한 번만 기록한다. isVisible은 그리기 대상에 들어갔다는 뜻이며 눈별 출력 확인은 별도다.
+        System.Collections.IEnumerator LogWorldView()
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return new WaitForEndOfFrame();
+            if (running) yield break;
+            var cam = Camera.main;
+            if (!cam) { Debug.LogWarning("[VRWorld] 전환 뒤 주 카메라 없음"); yield break; }
+            int active = 0, visible = 0;
+            if (cockpit != null)
+                foreach (var r in cockpit)
+                    if (r && r.enabled && r.gameObject.activeInHierarchy)
+                    {
+                        active++;
+                        if (r.isVisible) visible++;
+                    }
+            Debug.Log($"[VRWorld] mode={UnityEngine.XR.XRSettings.stereoRenderingMode} stereo={cam.stereoEnabled} " +
+                $"eye={cam.transform.position} forward={cam.transform.forward} mask={cam.cullingMask} " +
+                $"cockpit={visible}/{active} introAttached={attached != null} cameras={Camera.allCamerasCount}");
         }
 
         public void ReturnToTitle()

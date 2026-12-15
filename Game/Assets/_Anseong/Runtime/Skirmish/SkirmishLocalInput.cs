@@ -129,6 +129,11 @@ namespace Anseong.Skirmish
             if (useBot || !isActiveAndEnabled || Application.isBatchMode) yield break;
             var manager = XRGeneralSettings.Instance?.Manager;
             if (manager == null || manager.activeLoader != null) yield break;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            // 전시판은 로더가 눈별 출력 대상을 만들기 전에 설정한다. 에디터의 공용 XR 자산은 바꾸지 않는다.
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vrSinglePass") < 0)
+                UnityEngine.XR.OpenXR.OpenXRSettings.Instance.renderMode = UnityEngine.XR.OpenXR.OpenXRSettings.RenderMode.MultiPass;
+#endif
             xrStarting = true;
             yield return manager.InitializeLoader();
             xrStarting = false;
@@ -140,7 +145,7 @@ namespace Anseong.Skirmish
             if (!isActiveAndEnabled) { manager.DeinitializeLoader(); yield break; }
             startedXR = manager;
             manager.StartSubsystems();
-            Debug.Log("[Skirmish] 전시판 XR 시작 " + manager.activeLoader.name);
+            Debug.Log($"[Skirmish] 전시판 XR 시작 {manager.activeLoader.name} · {XRSettings.stereoRenderingMode} · {SystemInfo.graphicsDeviceType}");
         }
 
         static bool Tracked(InputAction state) => state.controls.Count == 0 || TrackingStateRules.IsPoseTracked(state.ReadValue<int>());
@@ -168,6 +173,7 @@ namespace Anseong.Skirmish
         float yaw, pitch;
         public float MonitorPitch => pitch;
         bool recentered;
+        Vector3 centeredHead;
         Vector3 rigOffset;
         int punchSeq;
         float nextPunchAt;
@@ -425,6 +431,10 @@ namespace Anseong.Skirmish
         /// <summary>운영자가 착용자 정면을 다시 맞출 때.</summary>
         public void Recenter() => recentered = false;
 
+        // XROrigin은 추적 기준에 따라 Camera Offset을 옮길 수 있다. 손과 머리를 같은 좌표계에서 계산한다.
+        public static Vector3 SeatOffset(Transform root, Transform space, Vector3 neutralHead)
+            => root.position - space.TransformPoint(neutralHead);
+
         static InputAction Action(string binding)
         {
             var action = new InputAction(type: InputActionType.Value, binding: binding);
@@ -491,19 +501,21 @@ namespace Anseong.Skirmish
             if (VrActive)
             {
                 var space = trackingSpace != null ? trackingSpace : rig;
-                if (!recentered && Tracked(headTracking))
+                var headLocal = headPosition.ReadValue<Vector3>();
+                var orientation = headRotation.ReadValue<Quaternion>();
+                if (!recentered && Tracked(headTracking) && ArmCalibration.Finite(headLocal) && ArmCalibration.ValidRotation(orientation))
                 {
                     // 지금 보는 쪽을 자리의 정면(P1은 북쪽 +Z)으로, 지금 머리 위치를 자리의 눈 위치로.
-                    var headLocal = headPosition.ReadValue<Vector3>();
-                    float headYaw = headRotation.ReadValue<Quaternion>().eulerAngles.y;
+                    float headYaw = orientation.eulerAngles.y;
                     rig.rotation = Quaternion.Euler(0f, SeatYaw - headYaw, 0f);
-                    rigOffset = -(rig.rotation * headLocal);
-                    eyeHeight = Mathf.Clamp(headLocal.y, 1f, 2.1f);
+                    centeredHead = headLocal;
+                    eyeHeight = Mathf.Clamp(-SeatOffset(rig, space, centeredHead).y, 1f, 2.1f);
                     recentered = true;
                 }
+                if (recentered) rigOffset = SeatOffset(rig, space, centeredHead);
                 rig.position = anchor + rigOffset;
                 // 숨기(P2): 정면을 맞췄을 때의 머리 자리에서 아래로 숙였거나 옆으로 비켰는가.
-                var lean = rig.rotation * headPosition.ReadValue<Vector3>() + rigOffset;
+                var lean = space.TransformVector(headLocal - centeredHead);
                 hide = lean.y < -hideDuck || Mathf.Abs(Vector3.Dot(lean, Quaternion.Euler(0f, SeatYaw, 0f) * Vector3.right)) > hideSide;
                 rightDirection = space.rotation * (Rotation(rightPointer, rightRotation) * Vector3.forward);
                 leftDirection = space.rotation * (Rotation(leftPointer, leftRotation) * Vector3.forward);

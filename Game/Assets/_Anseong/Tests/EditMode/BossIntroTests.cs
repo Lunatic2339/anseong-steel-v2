@@ -14,6 +14,26 @@ namespace Anseong.Tests
     {
         const float Dt = 0.02f;
 
+        [TestCase(0f, 1.64f)]
+        [TestCase(1.1176f, .06f)]
+        public void 추적_원점이_달라도_양안_중심은_조종석에_놓이고_몸을_숙일_수_있다(float floor, float height)
+        {
+            var root = new GameObject("XR Origin").transform;
+            try
+            {
+                var space = new GameObject("Camera Offset").transform;
+                space.SetParent(root, false);
+                space.localPosition = Vector3.up * floor;
+                root.SetPositionAndRotation(new Vector3(90, 30, 632), Quaternion.Euler(0, 77, 0));
+                var neutral = new Vector3(.5f, height, -.7f);
+                var seat = new Vector3(100.97f, 30.76f, 632);
+                root.position = seat + SkirmishLocalInput.SeatOffset(root, space, neutral);
+                Assert.Less(Vector3.Distance(space.TransformPoint(neutral), seat), .001f);
+                Assert.Less(Vector3.Distance(space.TransformPoint(neutral + Vector3.down * .25f), seat + Vector3.down * .25f), .001f);
+            }
+            finally { Object.DestroyImmediate(root.gameObject); }
+        }
+
         static TitleAim Point(float x, float y)
         {
             var seat = new Vector3(-95, 31, 125);
