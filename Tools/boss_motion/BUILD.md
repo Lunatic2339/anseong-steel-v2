@@ -64,9 +64,12 @@ Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu
 $env:FOUNDRY_FILM = 'yes'
 $env:FOUNDRY_WIDE = 'no'
 $env:FOUNDRY_QUICK = 'no'
-Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryReview -logFile Logs/Foundry/film-full.log
+$env:FOUNDRY_FROM = '0'
+Invoke-FoundryUnity -force-d3d11 -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryReview -logFile Logs/Foundry/film-full.log
 python Tools/boss_motion/reel.py
 ```
+
+동일한 씬과 동작의 촬영이 중간에 멈추면 `FOUNDRY_FROM`에 다시 찍을 첫 프레임 번호를 넣는다. 예를 들어 72초부터는 `'2160'`이다. 전투는 처음부터 다시 계산하고 앞에서 이미 저장된 JPEG만 건너뛴다. 이어 찍은 뒤에는 값을 `'0'`으로 되돌린다.
 
 55초 단축판을 따로 촬영할 때는 다음을 실행한다.
 

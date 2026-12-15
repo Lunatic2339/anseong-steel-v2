@@ -106,6 +106,13 @@ namespace Anseong.EditorTools
             bool extended=Environment.GetEnvironmentVariable("FOUNDRY_QUICK")!="yes";
             string dir=FoundryLog+(extended?"long/":"")+(film?wide?"body":"eye":"probe");
             Directory.CreateDirectory(dir);
+            // Re-simulate every tick, including the prefix of an interrupted recording.
+            int start=0;
+            if(film && int.TryParse(Environment.GetEnvironmentVariable("FOUNDRY_FROM"),out int resume))
+            {
+                for(;start<resume;start++)
+                    if(!File.Exists(Path.Combine(dir,$"f{start:D4}.jpg")))break;
+            }
             var stage=PrepareFoundry(true);
             stage.extended=extended;
             stage.Begin();
@@ -141,11 +148,11 @@ namespace Anseong.EditorTools
                     copy.enabled=true;
                     original.enabled=false;
                 }
-                if(frame==0)for(int i=0;i<5;i++)camera.Render();
+                if(frame==start)for(int i=0;i<5;i++)camera.Render();
                 camera.Render();
                 RenderTexture.active=rt;
-                image.ReadPixels(new Rect(0,0,w,h),0,0);
-                image.Apply();
+                // JPEG compression reads CPU pixels. Avoid uploading a new texture per frame.
+                image.ReadPixels(new Rect(0,0,w,h),0,0,false);
                 File.WriteAllBytes(Path.Combine(dir,$"f{frame:D4}.jpg"),image.EncodeToJPG(95));
                 RenderTexture.active=null;
                 foreach(var (original,copy,mesh) in frozen)
@@ -167,7 +174,7 @@ namespace Anseong.EditorTools
                 var d=stage.Duel;
                 if(last!=d.Serial){Debug.Log(MethodTag+f+" "+d.Clip+" "+d.Boss+" hp "+d.Health);last=d.Serial;}
                 timings.WriteLine(FormattableString.Invariant($"{f}\t{d.Clip}\t{d.Time:F4}\t{d.Act}\t{d.Health}\t{d.Boss.x:F3}\t{d.Boss.y:F3}\t{stage.Pilot.x:F3}\t{stage.Pilot.y:F3}\t{stage.Cue}\t{d.HitIndex}\t{d.GuardFailed}\t{d.Intro}\t{d.Round}\t{d.Take}"));
-                if(film || f%(extended&&!d.Forced?45:12)==0 || d.Blocked || d.Countered) Render(f);
+                if(f>=start && (film || f%(extended&&!d.Forced?45:12)==0 || d.Blocked || d.Countered)) Render(f);
                 frames=f+1;
                 if(d.Finished && ++ending>=28)break;
             }
