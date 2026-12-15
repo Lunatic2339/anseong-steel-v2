@@ -69,6 +69,7 @@ namespace Anseong.Skirmish
         [NonSerialized] public bool pivot;
         // 돌진에서 돌아 베기로 넘어가며 들려 있던 왼발을 다음 축발 자리로 가져가는 정도.
         [NonSerialized] public float turnPlant;
+        [NonSerialized] public float falling;
         [Min(30f), Tooltip("축발로 돌 때 발 방향이 동작을 따라 도는 빠르기의 한도(도/초). 몸은 한 바퀴를 1.1초에 돈다(초당 330도).")] public float pivotTurnRate = 720f;
         /// <summary>
         /// 걷기·옆걸음·달리기 동작을 트는 중(<see cref="BossMotion"/>이 켠다, 2026-12-13). 두 발 다 동작 자리 그대로 따르되(<see cref="Follow.Absolute"/>)
@@ -264,13 +265,19 @@ namespace Anseong.Skirmish
         void LevelForGround(Foot f, Transform root)
         {
             bool jumping = takingOff || landing;
-            if (!jumping && !(f.lifted && f.releaseTime > 0f)) return;
+            if (!jumping && falling <= 0f && !(f.lifted && f.releaseTime > 0f)) return;
             float start = jumping ? jumpLevelHeight : f.ankleHeight + touchDown;
             float height = f.foot.position.y - root.position.y - f.ankleHeight;
             if (jumping && height >= start) return;
             float k = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(touchDown, start, height));
             var flat = FlatRotation(f, FootForward(f, root));
-            if (jumping) f.foot.rotation = Quaternion.Slerp(f.foot.rotation, flat, k);
+            // 뒤로 물러설 때 발목만 지면 위에 있으면 장갑 앞코가 땅을 뚫는다. 넘어지면 발끝도 함께 들린다.
+            if (falling > 0f)
+            {
+                k = falling * Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(0f, 5f, height));
+                f.foot.rotation = Quaternion.Slerp(f.foot.rotation, flat, k);
+            }
+            else if (jumping) f.foot.rotation = Quaternion.Slerp(f.foot.rotation, flat, k);
             else
             {
                 // 걸을 때는 발을 드는 높이에 맞춰 발끝이 땅을 파고들지 않는 각도까지만 기울인다.

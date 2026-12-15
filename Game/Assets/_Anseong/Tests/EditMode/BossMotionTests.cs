@@ -111,6 +111,62 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void StumblingFootLevelsWhileLoadedAndReleasesForTheFall()
+        {
+            WithFeet((feet, root) =>
+            {
+                feet.Want(false, false);
+                feet.falling = 1f;
+                var f = feet.left;
+                var tipped = Quaternion.AngleAxis(35f, root.right) * f.foot.rotation;
+                f.foot.rotation = tipped;
+                feet.Apply(root, 0.02f);
+                Assert.IsTrue(feet.IsFlat(f, root));
+                feet.falling = 0f;
+                f.foot.rotation = tipped;
+                feet.Apply(root, 0.02f);
+                Assert.Less(Quaternion.Angle(f.foot.rotation, tipped), 0.1f);
+            });
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WindupAndRecoveryProgressWithoutRewindingAndFinishOnTime(bool windup)
+        {
+            var go = new GameObject("Boss timing");
+            var idle = new AnimationClip();
+            var action = new AnimationClip { name = windup ? "AC_stance_high" : "AN_break_rise" };
+            try
+            {
+                foreach (var clip in new[] { idle, action })
+                    clip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 2f, 0f));
+                var motion = go.AddComponent<BossMotion>();
+                motion.Bind(go.AddComponent<Animator>(), null, Vector3.forward, Vector3.up, null, 20f);
+                motion.idle = motion.kneel = idle;
+                motion.kneelSpeed = motion.kneelRiseSpeed = 1f;
+                motion.kneelRise = action;
+                motion.stanceHigh = new BossMotion.Move { clip = action, start = 0.15f, ready = 0.5f, holdUntil = 0.5f };
+                var settings = SkirmishSettings.BossAct1();
+                var state = new SkirmishState { gruntHp = 100f, gruntStep = windup ? GruntStep.Idle : GruntStep.Stagger,
+                    gruntLine = BossLine.Flurry, gruntBroken = !windup };
+                int frames = windup ? 125 : 250;
+                float previous = -1f;
+                for (int frame = 0; frame <= frames; frame++)
+                {
+                    state.gruntTimer = (frames - frame) * 0.02f;
+                    motion.Show(state, settings, 0.02f);
+                    if (motion.ShownClip != action) continue;
+                    Assert.GreaterOrEqual(motion.ShownAt, previous);
+                    if (previous >= 0f) Assert.Less(motion.ShownAt - previous, 0.025f);
+                    previous = motion.ShownAt;
+                    if (!windup && frame == frames - 50) Assert.That(previous, Is.InRange(0.34f, 0.43f));
+                }
+                Assert.That(previous, Is.EqualTo(windup ? 0.5f : 1f).Within(0.002f));
+            }
+            finally { Object.DestroyImmediate(go); Object.DestroyImmediate(action); Object.DestroyImmediate(idle); }
+        }
+
+        [Test]
         public void TurnCutKeepsSlowFeetBetweenWalkAndPivotThresholdsPlanted()
         {
             WithFeet((feet, root) =>

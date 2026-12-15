@@ -1287,9 +1287,88 @@ namespace Anseong.Skirmish
             feet.walking = gait;
         }
 
+        // 뒤로 쓰러질 때 사람의 등과 보스의 등판 두께가 다르다. 장갑의 바깥 면을 기준으로
+        // 허벅지, 등판 순으로 체중을 받는다. 넘어지는 거리와 게임상의 위치는 바꾸지 않는다.
+        static readonly AnimationCurve FallLift = new AnimationCurve(
+            Pace(0.525f, 0f, 0f), Pace(0.55f, 0.24f, 6f), Pace(0.567f, 0.89f, 88f),
+            Pace(0.588f, 2.56f, 0f), Pace(0.608f, 2.58f, 4f), Pace(0.63f, 2.98f, 0f),
+            Pace(0.65f, 2.52f, -26f), Pace(0.68f, 1.68f, 0f), Pace(0.73f, 2.09f, 0f),
+            Pace(0.76f, 2.11f, 0f), Pace(0.81f, 1.75f, 0f), Pace(0.865f, 2.1f, 0f), Pace(0.94f, 2.19f, 0f));
+
+        void SettleFall()
+        {
+            if (!deathOnBlow || death == null || ShownClip != death || !animator.isHuman) return;
+            float u = ShownAt;
+            if (u < 0.525f) return;
+            var pelvis = animator.GetBoneTransform(HumanBodyBones.Hips);
+            var spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+            if (pelvis == null || spine == null || head == null) return;
+            float scale = humanScale / 19.4f;
+            pelvis.position += Vector3.up * (FallLift.Evaluate(u) * scale);
+            var axis = Vector3.Cross(head.position - spine.position, Vector3.up);
+            float tilt = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.605f, 0.695f, u));
+            spine.rotation = Quaternion.AngleAxis(16f * tilt, axis) * spine.rotation;
+
+            // 등판이 먼저 받치고 팔은 차례로 떨어진다. 어깨와 팔꿈치를 돌려 뼈 길이를 유지한다.
+            if (u < 0.65f) return;
+            float ground = transform.position.y;
+            void RestArm(HumanBodyBones arm, HumanBodyBones elbow, HumanBodyBones wrist, float start, float end)
+            {
+                var a = animator.GetBoneTransform(arm);
+                var b = animator.GetBoneTransform(elbow);
+                var c = animator.GetBoneTransform(wrist);
+                if (a == null || b == null || c == null) return;
+                float weight = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, u));
+                float clearance = elbow == HumanBodyBones.LeftLowerArm ? 3.05f : 2.8f;
+                SetHeight(a, b, ground + clearance * scale, weight);
+                SetHeight(b, c, ground + 2.55f * scale, weight);
+            }
+            RestArm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, 0.69f, 0.79f);
+            RestArm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, 0.65f, 0.745f);
+
+            // 누운 뒤에는 발바닥 대신 뒤꿈치 모서리가 닿는다.
+            void RestHeel(BossFootLock.Foot f, float height)
+            {
+                if (!f.Bound) return;
+                float y = ground + height * scale;
+                if (f.foot.position.y < y) SetHeight(f.upper, f.foot, y, Mathf.InverseLerp(0.72f, 0.76f, u));
+            }
+            RestHeel(feet.left, Mathf.Lerp(5.53f, 4.92f, Mathf.InverseLerp(0.78f, 0.86f, u)));
+            RestHeel(feet.right, Mathf.Lerp(5.5f, 5.12f, Mathf.InverseLerp(0.9f, 0.98f, u)));
+
+            // 팔이 내려앉은 뒤에도 쥔 손이 하늘을 향해 버티지 않도록 아래팔부터 바깥으로 눕힌다.
+            var forearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            if (hand == null || forearm == null || u <= 0.71f) return;
+            float relax = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.71f, 0.85f, u));
+            var rest = transform.TransformDirection(new Vector3(-1f, -0.022f, -0.1f));
+            var turn = Quaternion.FromToRotation(hand.TransformDirection(bladeAxis), rest);
+            var delta = Quaternion.Slerp(Quaternion.identity, turn, relax);
+            var target = delta * hand.rotation;
+            delta.ToAngleAxis(out float angle, out Vector3 direction);
+            var roll = (hand.position - forearm.position).normalized;
+            forearm.rotation = Quaternion.AngleAxis(angle * Vector3.Dot(direction, roll), roll) * forearm.rotation;
+            hand.rotation = target;
+        }
+
+        static void SetHeight(Transform parent, Transform end, float y, float weight)
+        {
+            if (weight <= 0f) return;
+            Vector3 segment = end.position - parent.position;
+            Vector3 along = Vector3.ProjectOnPlane(segment, Vector3.up);
+            if (along.sqrMagnitude < 0.0001f) return;
+            float length = segment.magnitude;
+            float height = Mathf.Clamp(y - parent.position.y, -0.97f * length, 0.97f * length);
+            var target = along.normalized * Mathf.Sqrt(length * length - height * height) + Vector3.up * height;
+            var rotation = end.rotation;
+            parent.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(segment, target), weight) * parent.rotation;
+            end.rotation = rotation;
+        }
+
         void LockFeet(float dt)
         {
+            feet.falling = deathOnBlow && death != null && ShownClip == death ? Mathf.InverseLerp(0.53f, 0.49f, ShownAt) : 0f;
             feet.Apply(transform, dt);
+            SettleFall();
             // 옮겨 디딘 발도 발소리와 먼지를 낸다.
             if (feet.Steps != feetSteps) { Footfalls += feet.Steps - feetSteps; feetSteps = feet.Steps; }
         }
@@ -2328,6 +2407,21 @@ namespace Anseong.Skirmish
         bool IsStanceClip(AnimationClip clip) =>
             clip != null && (clip == stanceLow.clip || clip == stanceHigh.clip || clip == stanceTwist.clip);
 
+        // 준비 시간과 다음 일격 시점은 그대로 두고 동작 안에서 빠르기만 나눈다.
+        // x는 경과 시간, y는 클립에서 보여 줄 지점(각 0~1), 기울기는 그 지점의 상대 배속.
+        static Keyframe Pace(float x, float y, float rate) => new Keyframe(x, y, rate, rate);
+
+        // AC_stance_high의 손목이 뒤집히는 구간은 길게, 자세를 잡은 뒤 버티는 구간은 짧게.
+        static readonly AnimationCurve HighTiming = new AnimationCurve(
+            Pace(0f, 0f, 0.55f), Pace(0.128f, 0.135f, 0.94f), Pace(0.262f, 0.236f, 0.68f),
+            Pace(0.344f, 0.31f, 0.72f), Pace(0.415f, 0.345f, 0.32f), Pace(0.507f, 0.38f, 0.354f),
+            Pace(0.566f, 0.414f, 0.94f), Pace(0.77f, 0.684f, 1.56f), Pace(0.91f, 0.89f, 1.42f), Pace(1f, 1f, 0.4f));
+
+        // AN_break_rise는 골반이 초반에 거의 다 올라간다. 체중을 받으며 무릎을 펴는 데 시간을 더 쓴다.
+        static readonly AnimationCurve RiseTiming = new AnimationCurve(
+            Pace(0f, 0f, 0.25f), Pace(0.055f, 0.049f, 1.43f), Pace(0.12f, 0.152f, 1f), Pace(0.2f, 0.218f, 0.58f),
+            Pace(0.45f, 0.34f, 0.52f), Pace(0.60f, 0.443f, 0.84f), Pace(0.84f, 0.79f, 1.9f), Pace(1f, 1f, 0.25f));
+
         bool Stance(SkirmishState st, float dt)
         {
             var stance = GruntDuel.StanceOf(st.gruntLine);
@@ -2351,7 +2445,10 @@ namespace Anseong.Skirmish
             }
             if (stanceSettleLeft > 0f) { stanceSettleLeft -= dt; Set(m.clip, from, false); return true; }
             stanceTime = Mathf.Min(stanceTime + dt * (stanceTime < enter ? stanceRate : m.holdSpeed), length * Mathf.Max(m.ready, m.holdUntil));
-            Set(m.clip, stanceTime, false);
+            float pose = stanceTime;
+            if (m == stanceHigh && stanceTime < enter)
+                pose = Mathf.Lerp(from, enter, HighTiming.Evaluate(Mathf.InverseLerp(from, enter, stanceTime)));
+            Set(m.clip, pose, false);
             return true;
         }
 
@@ -2448,7 +2545,9 @@ namespace Anseong.Skirmish
             float left = st.gruntTimer;
             if (kneelRise != null && left <= up && kneelTime > down * 0.5f)
             {
-                Set(kneelRise, (up - left) * kneelRiseSpeed, false);
+                float progress = Mathf.InverseLerp(up, 0f, left);
+                if (kneelHold == null) progress = RiseTiming.Evaluate(progress);
+                Set(kneelRise, progress * kneelRise.length, false);
                 return;
             }
             if (kneelTime < down) { Set(kneel, kneelTime * kneelSpeed, false); return; }
@@ -2462,8 +2561,10 @@ namespace Anseong.Skirmish
                 float u = flinchAge / kneelFlinchSeconds;
                 if (u < 1f)
                 {
-                    flinchNow = u < 0.2f ? Mathf.Lerp(flinchFrom, 1f, Ease(u / 0.2f)) : 1f - Ease((u - 0.2f) / 0.8f);
-                    Set(kneel, Mathf.Max(0f, kneel.length - kneelFlinch * flinchNow), false);
+                    // 끝의 정지 자세를 빨리 지나고 몸이 들리는 곳에서 감속한다. 연타는 직전 진행률을 잇는다.
+                    flinchNow = u < 0.28f ? Mathf.Lerp(flinchFrom, 1f, Ease(u / 0.28f)) : 1f - Ease((u - 0.28f) / 0.72f);
+                    float amount = flinchNow * (2f - flinchNow);
+                    Set(kneel, Mathf.Max(0f, kneel.length - kneelFlinch * amount), false);
                     return;
                 }
                 flinchAge = -1f; flinchNow = 0f;
