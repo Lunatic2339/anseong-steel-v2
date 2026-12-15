@@ -1,0 +1,134 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Anseong.Skirmish
+{
+    // 대기 화면과 마찬가지로 전시용 조종사 카메라의 마지막 패스만 바꾼다.
+    // 영상 패스보다 먼저 등록하고, 영상의 첫 암전이 끝날 때까지 뒤에 남겨 맵 노출을 막는다.
+    internal sealed class PilotDock : MonoBehaviour
+    {
+        const CameraEvent Pass = CameraEvent.AfterImageEffects;
+        PilotDockArt art;
+        PilotDisplay display;
+        CommandBuffer buffer;
+        Camera attached;
+        PilotHandGuide left, right;
+        bool active;
+        int sampledStep;
+        float linkedAt = -1;
+        internal bool Active => active;
+        internal bool Tracked => left.Tracked && right.Tracked;
+        internal bool Aligned => left.Ready && right.Ready;
+
+        internal static PilotDock Create(Transform parent)
+        {
+            var data = Resources.Load<PilotDockArt>("PilotDock");
+            if (!data || !data.Ready)
+            {
+                Debug.LogWarning("[Pilot] 보정용 격납고 자료가 없어 기본 보정 화면을 사용합니다.");
+                return null;
+            }
+            var root = new GameObject("Pilot calibration");
+            root.transform.SetParent(parent,false);
+            var dock = root.AddComponent<PilotDock>();
+            dock.art = data;
+            dock.left = new PilotHandGuide(-1);
+            dock.right = new PilotHandGuide(1);
+            dock.display = new PilotDisplay();
+            dock.buffer = new CommandBuffer { name = "Anseong pilot calibration" };
+            return dock;
+        }
+
+        internal void Begin()
+        {
+            left.Reset(); right.Reset();
+            linkedAt = -1;
+            sampledStep = 0;
+            active = true;
+        }
+
+        internal void Track(int step, Vector3 eye, Quaternion facing, bool leftTracked, Pose a, bool rightTracked, Pose b)
+        {
+            sampledStep = step;
+            var inv = Quaternion.Inverse(facing);
+            left.Read(step,leftTracked,inv*(a.position-eye),inv*a.rotation);
+            right.Read(step,rightTracked,inv*(b.position-eye),inv*b.rotation);
+        }
+
+        internal void Lost()
+        {
+            left.Read(0,false,default,default);
+            right.Read(0,false,default,default);
+        }
+
+        internal void Present(Camera camera, SkirmishState st, Vector3 seat, float yaw, bool paused)
+        {
+            if (!active) return;
+            bool entering = st.stage == SceneStage.Entrance && st.stageTimer < SkirmishSettings.IntroLead;
+            if (!camera || st.phase != SkirmishPhase.Fighting ||
+                (st.stage != SceneStage.None && st.stage != SceneStage.Setup && !entering))
+            {
+                Hide();
+                return;
+            }
+            if (attached != camera)
+            {
+                Detach();
+                attached = camera;
+                attached.AddCommandBuffer(Pass,buffer);
+            }
+            int step = SkirmishLocalInput.CalibrationStep;
+            // 트리거가 눌린 프레임에는 입력 처리 중 단계가 바뀔 수 있다.
+            if (sampledStep != step)
+            {
+                sampledStep = step;
+                left.ChangeStep(step); right.ChangeStep(step);
+            }
+            if (step == 2 && linkedAt < 0) linkedAt = Time.time;
+            float armor = linkedAt < 0 ? 0 : Mathf.SmoothStep(0,1,(Time.time-linkedAt)/.45f);
+            var facing = Quaternion.Euler(0,yaw,0);
+            var frame = Matrix4x4.TRS(camera.transform.position,facing,Vector3.one);
+            buffer.Clear();
+            buffer.ClearRenderTarget(true,true,Color.black);
+            buffer.DrawMesh(art.interior,Matrix4x4.TRS(seat,facing,Vector3.one),art.mill,0,0);
+            left.Pose(out var lh,out var la,armor);
+            right.Pose(out var rh,out var ra,armor);
+            // 먼저 두 팔의 가장 가까운 면을 구해, 투명한 손가락 뒤로 자기 메시가 겹치지 않게 한다.
+            for (int pass=0; pass<2; pass++)
+            {
+                if (left.Tracked)
+                {
+                    buffer.DrawMesh(art.leftHand,frame*lh,art.glove,0,pass,left.properties);
+                    buffer.DrawMesh(art.leftArm,frame*la,art.glove,0,pass,left.properties);
+                }
+                if (right.Tracked)
+                {
+                    buffer.DrawMesh(art.rightHand,frame*rh,art.glove,0,pass,right.properties);
+                    buffer.DrawMesh(art.rightArm,frame*ra,art.glove,0,pass,right.properties);
+                }
+            }
+            display.Build(step,left,right,paused);
+            buffer.DrawMesh(display.mesh,frame,art.guide,0,0);
+        }
+
+        void Detach()
+        {
+            if (attached) attached.RemoveCommandBuffer(Pass,buffer);
+            attached = null;
+        }
+
+        internal void Hide()
+        {
+            active = false;
+            Detach();
+            buffer?.Clear();
+        }
+
+        void OnDisable() => Hide();
+        void OnDestroy()
+        {
+            buffer?.Release();
+            if (display != null) Destroy(display.mesh);
+        }
+    }
+}

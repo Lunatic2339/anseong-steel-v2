@@ -95,7 +95,11 @@ namespace Anseong.Skirmish
             Application.runInBackground = true;
             NetSkirmishState.From(new SkirmishSession(settings).State, Vector3.forward, Vector3.forward).CopyTo(shown);
             // 등장 영상: 파일이 있으면 미리 열어 둔다(길이를 알면 등장 장면이 영상으로 바뀐다).
-            if (settings.Exhibition) title = TitleHangar.Create(transform);
+            if (settings.Exhibition)
+            {
+                title = TitleHangar.Create(transform);
+                if (local) local.Dock = PilotDock.Create(transform);
+            }
             intro = IntroScreen.Begin(settings);
             if (intro && local) intro.BindCockpit(local.CockpitRoot);
         }
@@ -165,6 +169,7 @@ namespace Anseong.Skirmish
                 NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
             }
             if (title) title.Hide();
+            if (local && local.Dock) local.Dock.Hide();
             watching = false;
             session = null;
         }
@@ -292,6 +297,7 @@ namespace Anseong.Skirmish
                     if (title) title.Hide();
                     if (intro) intro.PrepareMovie();
                     local.BeginCalibration();
+                    if (local.Dock && SkirmishLocalInput.CalibrationStep < 2) local.Dock.Begin();
                     videoWait = 0f;
                 }
                 session.SetReady(true, true);
@@ -421,6 +427,7 @@ namespace Anseong.Skirmish
         void OnDisable()
         {
             if (title) title.Hide();
+            if (local && local.Dock) local.Dock.Hide();
             // 멈춘 채로 장면이 닫혀도 다음 장면까지 멈춰 있지 않게.
             if (Time.timeScale == 0f) Time.timeScale = 1f;
             AudioListener.pause = false;
@@ -496,6 +503,7 @@ namespace Anseong.Skirmish
         {
             swordNoticeUntil = 0f;
             session.Reset();
+            if (local.Dock) local.Dock.Hide();
             if (settings.Exhibition && intro) intro.ReturnToTitle();
             stageBefore = SceneStage.None;
             mechBefore = session.State.mech;
@@ -537,6 +545,8 @@ namespace Anseong.Skirmish
             if (st.heliMoved) settings.gunnerPost = st.heliPost;
             view.Show(st, settings, pending, mechAim, gunnerAim, Time.time);
             if (effects != null) effects.Show(st, settings, pending, Time.deltaTime, view.MechArms);
+            if (local.Dock && local.Dock.Active)
+                local.Dock.Present(Camera.main, st, st.mech + local.MechEyeWorld, settings.mechYaw, Paused);
             if (intro != null)
             {
                 var eye = Camera.main != null ? Camera.main.transform.position : st.mech;

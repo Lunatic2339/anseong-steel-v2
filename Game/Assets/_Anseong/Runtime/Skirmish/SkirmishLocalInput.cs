@@ -181,6 +181,7 @@ namespace Anseong.Skirmish
         int calibrationStep = 2;
         /// <summary>이 PC의 조종사가 지금 해야 하는 보정 단계(화면 안내가 읽는다). 2 = 할 것 없음.</summary>
         public static int CalibrationStep { get; private set; } = 2;
+        internal PilotDock Dock { get; set; }
         /// <summary>방금 보정 자세가 맞지 않아 다시 해야 한다.</summary>
         public static bool CalibrationRetry { get; private set; }
         public static bool CalibrationRelease { get; private set; }
@@ -531,11 +532,23 @@ namespace Anseong.Skirmish
                 hasLastLeft = canStrike && leftValid;
                 lastRightLocal = rightLocal;
                 hasLastRight = canStrike && rightValid;
+                // 포인터가 아닌 컨트롤러 그립을 그린다. 표시와 저장이 같은 프레임의 자세를 쓴다.
+                bool guiding = Dock && Dock.Active;
+                // 리센터할 때 rig에는 실제 방에서의 머리 회전 보정값도 들어간다.
+                // 전시판의 표시·기록·보정 뒤 매핑은 모두 같은 조종석 정면을 쓴다.
+                var pilotFacing = Dock && Seat == SkirmishSeat.Mech ? Quaternion.Euler(0,SeatYaw,0) : rig.rotation;
+                if (guiding)
+                {
+                    var leftGripWorld = space.rotation * leftRotation.ReadValue<Quaternion>();
+                    Dock.Track(calibrationStep, head.position, pilotFacing,
+                        leftValid && Tracked(headTracking), new Pose(leftWorld, leftGripWorld),
+                        rightValid, new Pose(rightWorld, rightGripWorld));
+                }
                 // 개인 보정(P1): 양손 트리거를 같이 당긴 순간의 자세를 받는다. 끝나기 전에는 트리거를 게임에 넘기지 않는다.
                 // 포스피드백 장치도 같은 자세에서 보정한다: 그 팔의 어깨→손 거리를 보내고, 장치가 줄을 감아 팽팽해지는 각도를 잴 때까지 기다린다.
                 if (calibrationStep < 2 && Seat == SkirmishSeat.Mech && mechArms != null && !useBot)
                 {
-                    bool tracked = !MenuOpen && rightValid && leftValid;
+                    bool tracked = !MenuOpen && rightValid && leftValid && (!guiding || Dock.Tracked);
                     double now = Time.realtimeSinceStartupAsDouble;
                     if (exoCalibrating)
                     {
@@ -548,14 +561,14 @@ namespace Anseong.Skirmish
                     }
                     else if (buttons.ConfirmPose(tracked, leftHeld, rightHeld))
                     {
-                        bool ok = calibrationStep == 0
-                            ? mechArms.CalibrateReach(head.position, rig.rotation, leftWorld, rightWorld, rightGripWorld)
-                            : mechArms.CalibrateGuard(head.position, rig.rotation, leftWorld, rightWorld);
+                        bool ok = (!guiding || Dock.Aligned) && (calibrationStep == 0
+                            ? mechArms.CalibrateReach(head.position, pilotFacing, leftWorld, rightWorld, rightGripWorld)
+                            : mechArms.CalibrateGuard(head.position, pilotFacing, leftWorld, rightWorld));
                         CalibrationRetry = !ok;
                         if (ok)
                         {
-                            float leftArm = mechArms.ShoulderToHand(PilotSide.Left, head.position, rig.rotation, leftWorld);
-                            float rightArm = mechArms.ShoulderToHand(PilotSide.Right, head.position, rig.rotation, rightWorld);
+                            float leftArm = mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld);
+                            float rightArm = mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld);
                             if (exo != null && exo.Calibrate(calibrationStep + 1, leftArm, rightArm, now))
                             {
                                 exoCalibrating = true;
@@ -570,7 +583,7 @@ namespace Anseong.Skirmish
                 if (mechArms != null && Seat == SkirmishSeat.Mech && !useBot)
                 {
                     // 몸이 돌아가 있으면 그만큼 돌린 틀에서 손을 본다: 사람이 보스 쪽으로 뻗은 손이 로봇에서도 보스 쪽으로 간다.
-                    var facing = rig.rotation * bodyTurn;
+                    var facing = pilotFacing * bodyTurn;
                     mechArms.SetHands(head.position, facing, leftWorld, rightWorld,
                         SwordFight && trackSword && rightValid ? rightGripWorld : default);
                     // 포스피드백 장치: 보정을 마친 뒤 두 팔의 어깨→손 거리를 보낸다. 장치가 팔을 펴기 시작하면 미리 풀고, 굽히면 늘어진 만큼 빨리 감는다.
@@ -587,6 +600,7 @@ namespace Anseong.Skirmish
             }
             else
             {
+                if (Dock && Dock.Active) Dock.Lost();
                 var keyboard = Keyboard.current;
                 var mouse = Mouse.current;
                 rig.SetPositionAndRotation(anchor, Quaternion.Euler(0f, SeatYaw + shownTurn, 0f));
