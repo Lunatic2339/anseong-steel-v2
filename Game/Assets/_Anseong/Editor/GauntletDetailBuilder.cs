@@ -7,8 +7,8 @@ using UnityEngine;
 
 namespace Anseong.EditorTools
 {
-    /// <summary>v066의 원본 네 조각에서 손등과 전완 외장만 다시 만든다. 기존 본, UV, 재질 슬롯을 그대로 쓴다.</summary>
-    public static class GauntletDetailBuilder
+    /// <summary>v066의 원본에서 손과 전완 외장을 다시 만든다. 기존 본, UV, 재질 슬롯을 그대로 쓴다.</summary>
+    public static partial class GauntletDetailBuilder
     {
         const string Model = "Assets/RobotDelivery_v066/Prefabs/Robot_v066_Shield_35m.prefab";
         const string Original = "Assets/LocalTests/HandFixV066/Meshes/";
@@ -41,7 +41,7 @@ namespace Anseong.EditorTools
                     if (skin.sharedMesh != raw && skin.sharedMesh != saved)
                         throw new InvalidOperationException("Unexpected model source on " + part);
                     var shell = new Shell(raw, part.StartsWith("Left"), wear);
-                    var mesh = shell.Build(part.EndsWith("Hand"), saved);
+                    var mesh = shell.Build(skin, saved);
                     if (saved == null)
                     {
                         AssetDatabase.CreateAsset(mesh, path);
@@ -180,7 +180,7 @@ namespace Anseong.EditorTools
             }
         }
 
-        sealed class Shell
+        sealed partial class Shell
         {
             // 도면은 정면으로 본 오른손 외측. 가로축은 팔꿈치에서 손끝, 세로축은 엄지에서 새끼손가락.
             // 왼쪽은 외측 축과 삼각형 순서를 함께 뒤집는다. 단위는 원본 로컬 좌표 한 칸당 26.35.
@@ -194,7 +194,7 @@ namespace Anseong.EditorTools
             readonly List<int> indices;
             readonly List<Color32> colors;
             readonly List<BoneWeight> weights;
-            readonly BoneWeight joint;
+            BoneWeight joint;
 
             // MechArmor의 정점 알파는 바탕, 금속, 표시등을 구분한다.
             static readonly Color32 Seal = new Color32(44, 49, 54, 60);
@@ -225,10 +225,18 @@ namespace Anseong.EditorTools
                     throw new InvalidOperationException("Expected one rigid v066 part " + mesh.name);
             }
 
-            public Mesh Build(bool hand, Mesh existing)
+            public Mesh Build(SkinnedMeshRenderer skin, Mesh existing)
             {
-                if (hand) Knuckles();
-                else Forearm();
+                if (skin.name.EndsWith("Hand"))
+                {
+                    Knuckles();
+                    FingerPlates(skin);
+                }
+                else
+                {
+                    Forearm();
+                    ElbowBearing();
+                }
                 // 메시 자체를 갱신해야 인덱스와 스키닝된 정점 버퍼가 함께 저장된다.
                 var mesh = existing ? existing : new Mesh();
                 mesh.Clear(false);
@@ -260,7 +268,7 @@ namespace Anseong.EditorTools
                 var tangent = new Vector4(dir.x, dir.y, dir.z, left ? -1 : 1);
                 void Add(Vector3 v)
                 {
-                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(Patina.Texcoord(v, ridge));
+                    points.Add(v); normals.Add(normal); tangents.Add(tangent); uv.Add(fitting ? JointUV(v) : Patina.Texcoord(v, ridge));
                     colors.Add(color); weights.Add(joint);
                 }
                 int i = points.Count;
