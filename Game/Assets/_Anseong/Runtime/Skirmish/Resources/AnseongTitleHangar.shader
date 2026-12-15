@@ -5,6 +5,7 @@ Shader "Anseong/TitleHangar"
         _MainTex ("Yard", 2D) = "black" {}
         _Letters ("Lettering", 2D) = "black" {}
         _Returning ("Show exit notice", Float) = 0
+        _ControllerStart ("Controller start button", Float) = 0
         _Steel ("Workshop", 2D) = "gray" {}
         _Brick ("Sortie walls", 2D) = "gray" {}
         _Trim ("Roof and beam steel", 2D) = "gray" {}
@@ -29,7 +30,7 @@ Shader "Anseong/TitleHangar"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             sampler2D _MainTex, _Letters;
-            float _Returning;
+            float _Returning, _ControllerStart;
             struct Input
             {
                 float4 vertex : POSITION;
@@ -91,6 +92,15 @@ Shader "Anseong/TitleHangar"
                     float shadow = tex2D(_Letters,at+float2(-.002,.005)).a;
                     if (uv.y < .27)
                     {
+                        if (_ControllerStart > .5)
+                        {
+                            // HangarLettering의 ANSEONG 첫 글자를 A 버튼 안에 놓고 '시작'을 옆으로 당긴다.
+                            float2 key = (uv-float2(.415,.139))*float2(2,1);
+                            float glyph = tex2D(_Letters,float2(.2245,.5542)+key*float2(.42,.63)).a;
+                            float disc = 1-smoothstep(.058,.063,length(key));
+                            letter = uv.x < .475 ? float4(lerp(float3(1,.46,.11),float3(.01,.01,.01),glyph),disc)
+                                                  : tex2D(_Letters,at+float2(.089,0));
+                        }
                         float2 edge = abs(uv-float2(.5,.139)) - float2(lerp(.211,.325,_Returning),.091);
                         float box = max(edge.x,edge.y);
                         float outline = 1-smoothstep(.001,.005,abs(box));

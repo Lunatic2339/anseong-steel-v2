@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
     {
         const CameraEvent Pass = CameraEvent.AfterImageEffects;
         static readonly int Returning = Shader.PropertyToID("_Returning");
+        static readonly int ControllerStart = Shader.PropertyToID("_ControllerStart");
         static readonly int Clock = Shader.PropertyToID("_Clock");
         public static string Movie => Path.Combine(Application.streamingAssetsPath, "title.mp4");
         VideoPlayer player;
@@ -55,7 +56,7 @@ namespace Anseong.Skirmish
             return title;
         }
 
-        public void Show(Camera camera, Vector3 seat, float yaw, bool returning)
+        public void Show(Camera camera, Vector3 seat, float yaw, bool returning, bool controller = false)
         {
             if (failed || !camera) { Hide(); return; }
             if (camera != attached)
@@ -69,6 +70,7 @@ namespace Anseong.Skirmish
                 player.Play();
             }
             material.SetFloat(Returning, returning ? 1f : 0f);
+            material.SetFloat(ControllerStart, controller && !returning ? 1f : 0f);
             material.SetFloat(Clock, Time.unscaledTime);
             if (player.texture) material.mainTexture = player.texture;
         }

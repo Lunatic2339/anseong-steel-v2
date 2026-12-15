@@ -4,9 +4,37 @@ using Anseong.Pilot;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using UnityEngine.XR.Management;
 
 namespace Anseong.Skirmish
 {
+    /// <summary>대기 화면에 들어오기 전부터 쥔 버튼과 두 단계 사이에 놓지 않은 트리거는 새 입력이 아니다.</summary>
+    public sealed class ExhibitionButtons
+    {
+        int previous = 7;
+        bool released;
+
+        public bool StartPressed(bool available, bool primary, bool grip, bool trigger)
+        {
+            int held = (primary ? 1 : 0) | (grip ? 2 : 0) | (trigger ? 4 : 0);
+            bool pressed = available && (held & ~previous) != 0;
+            previous = available ? held : 7;
+            return pressed;
+        }
+
+        public void RequireRelease() => released = false;
+        public bool WaitingForRelease => !released;
+
+        public bool ConfirmPose(bool available, bool left, bool right)
+        {
+            if (!available) released = false;
+            else if (!left && !right) released = true;
+            if (!released || !left || !right) return false;
+            released = false;
+            return true;
+        }
+    }
+
     /// <summary>
     /// 이 PC 한 사람의 입력을 교전 입력으로 바꾼다. 헤드셋이 켜져 있으면 컨트롤러, 아니면 키보드·마우스(개발 확인용, VR 검증 아님).
     /// 자리에 맞춰 XR Origin을 메카 눈높이 또는 공중포대 조종석에 놓고, 처음 추적될 때 "정면 = 북쪽"으로 맞춘다.
@@ -76,8 +104,37 @@ namespace Anseong.Skirmish
             return up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.forward;
         }
 
-        InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary;
+        InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary, rightPrimary, rightGrip;
         InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
+        InputAction headTracking, rightTracking, leftTracking;
+        readonly ExhibitionButtons buttons = new ExhibitionButtons();
+        XRManagerSettings startedXR;
+
+        // 공용 프로젝트의 XR 자동 시작은 꺼져 있다. 전시판에서 직접 연 로더만 종료한다.
+        public System.Collections.IEnumerator StartExhibitionXR()
+        {
+            yield return null; // 그래픽 초기화와 자동 시연 옵션 처리가 끝난 뒤에 연다.
+            if (useBot || !isActiveAndEnabled || Application.isBatchMode) yield break;
+            var manager = XRGeneralSettings.Instance?.Manager;
+            if (manager == null || manager.activeLoader != null) yield break;
+            yield return manager.InitializeLoader();
+            if (manager.activeLoader == null)
+            {
+                Debug.LogWarning("[Skirmish] OpenXR 연결 실패. PC 입력을 사용합니다. PC Link 연결 후 다시 실행하세요.");
+                yield break;
+            }
+            if (!isActiveAndEnabled) { manager.DeinitializeLoader(); yield break; }
+            startedXR = manager;
+            manager.StartSubsystems();
+            Debug.Log("[Skirmish] 전시판 XR 시작 " + manager.activeLoader.name);
+        }
+
+        static bool Tracked(InputAction state) => state.controls.Count == 0 || TrackingStateRules.IsPoseTracked(state.ReadValue<int>());
+
+        public bool StartPressed(bool waiting) => buttons.StartPressed(
+            waiting && VrActive && !MenuOpen && !useBot && Seat == SkirmishSeat.Mech &&
+            rightPosition.controls.Count > 0 && Tracked(headTracking) && Tracked(rightTracking),
+            rightPrimary.IsPressed(), rightGrip.ReadValue<float>() >= triggerPress, rightTrigger.ReadValue<float>() >= triggerPress);
         float yaw, pitch;
         public float MonitorPitch => pitch;
         bool recentered;
@@ -88,14 +145,45 @@ namespace Anseong.Skirmish
         readonly LeftPunchGate leftGate = new LeftPunchGate();
         bool lastPunchLeft;
         public bool TwoFists { get; set; }
+        bool swordFight, compareLocked;
+        [SerializeField, Tooltip("1막 검을 팔 뻗기 때 잰 오른손 회전으로 조종하고 옆·위아래 움직임도 받는다. 끄면 손목 고정과 전방 속도만 쓴다.")]
+        bool trackSword = true;
+        public bool SwordFight
+        {
+            get => swordFight;
+            set
+            {
+                if (swordFight == value) return;
+                swordFight = value;
+                ResetRightSwing();
+                compareLocked = false;
+            }
+        }
+        public bool CompareSwordPressed => VrActive && leftPrimary.WasPressedThisFrame();
+        public string SwordModeLabel => trackSword ? "검  ·  손목 회전" : "기존  ·  손목 고정";
+
+        void ResetRightSwing()
+        {
+            previousBlade = false;
+            hasLastRight = false;
+            rightSwing.Reset();
+            rightPeak = 0f;
+        }
+
+        public void ToggleSwordControl()
+        {
+            trackSword = !trackSword;
+            ResetRightSwing();
+            compareLocked = true;
+        }
 
         // 개인 보정: 0 = 팔 뻗기를 기다림, 1 = 가드 자세를 기다림, 2 = 끝났거나 하지 않음.
         int calibrationStep = 2;
-        bool calibrationHeld;
         /// <summary>이 PC의 조종사가 지금 해야 하는 보정 단계(화면 안내가 읽는다). 2 = 할 것 없음.</summary>
         public static int CalibrationStep { get; private set; } = 2;
         /// <summary>방금 보정 자세가 맞지 않아 다시 해야 한다.</summary>
         public static bool CalibrationRetry { get; private set; }
+        public static bool CalibrationRelease { get; private set; }
         /// <summary>포스피드백 장치가 같은 보정 자세에서 줄을 감아 맞추는 중이다. 조종사는 자세를 그대로 둔다(화면 안내가 읽는다).</summary>
         public static bool CalibrationDeviceWait { get; private set; }
         bool exoCalibrating;
@@ -107,7 +195,8 @@ namespace Anseong.Skirmish
             // 보정 도중 추적이 끊겨도 완료로 처리하지 않는다. PC 시연은 처음부터 보정이 없다.
             calibrationStep = VrActive && Seat == SkirmishSeat.Mech && mechArms != null && !useBot ? 0 : 2;
             CalibrationStep = calibrationStep; CalibrationDeviceWait = false;
-            calibrationHeld = true; CalibrationRetry = false; exoCalibrating = false;
+            buttons.RequireRelease(); CalibrationRelease = CalibrationRetry = false; exoCalibrating = false;
+            ResetRightSwing(); leftSwing.Reset(); leftGate.Reset();
             if (mechArms != null) mechArms.ClearCalibration();
             if (!useBot) exo?.StopAll(Time.realtimeSinceStartupAsDouble);
         }
@@ -115,7 +204,7 @@ namespace Anseong.Skirmish
         /// <summary>운영자가 보정을 건너뛴다(팔 길이는 어림값으로). 장치는 전에 한 보정이 남아 있으면 그것으로 따라간다.</summary>
         public void SkipCalibration()
         {
-            CalibrationStep = calibrationStep = 2; CalibrationDeviceWait = false; CalibrationRetry = false; exoCalibrating = false;
+            CalibrationStep = calibrationStep = 2; CalibrationDeviceWait = false; CalibrationRelease = CalibrationRetry = false; exoCalibrating = false;
             if (!useBot) exo?.StartAuto(Time.realtimeSinceStartupAsDouble);
         }
 
@@ -129,6 +218,8 @@ namespace Anseong.Skirmish
         bool hasTarget, requireContact;
         Vector3 targetBottom, targetTop;
         float targetRadius, targetReach;
+        bool previousBlade;
+        Vector3 previousGrip, previousTip;
 
         /// <summary>
         /// 칠 수 있는 적의 몸통(아래 끝, 위 끝, 반지름)과 주먹 앞으로 더 닿는 길이(검이면 검 길이). 매 프레임 진행 쪽이 넣는다.
@@ -144,12 +235,14 @@ namespace Anseong.Skirmish
         /// 보스전에서는 멀어도 휘두르기를 추적한다. 날아온 구조물은 쳐도 보스 몸에 닿지 않으면 명중하지 않는다.
         /// 마무리 등 동작 입력을 받는 장면은 종전의 거리 보조를 유지한다.
         /// </summary>
-        bool Swing(bool left, bool held, float forwardSpeed, float dt, ref float peak)
+        bool Swing(bool left, bool held, float speed, float dt, ref float peak)
         {
             Vector3 fist = default, forward = default, shoulder = default; float arm = 0f;
             var swing = left ? leftSwing : rightSwing;
             bool byContact = contactHit && hasTarget && mechArms != null && mechArms.Fist(left, out fist, out forward, out shoulder, out arm);
-            if (left && requireContact && !byContact) { swing.Reset(); return false; }
+            bool blade = !left && SwordFight && trackSword;
+            if (blade && (!held || !byContact)) previousBlade = false;
+            if ((left || blade) && requireContact && !byContact) { swing.Reset(); return false; }
             float radius = targetRadius + contactMargin;
             if (byContact && !requireContact)
             {
@@ -159,14 +252,22 @@ namespace Anseong.Skirmish
             if (!byContact)
             {
                 swing.Reset();
-                if (!held || forwardSpeed < punchSpeed) return false;
-                punchPower = Power(forwardSpeed);
+                if (!held || speed < punchSpeed) return false;
+                punchPower = Power(speed);
                 return true;
             }
             bool touching = PunchContact.Touches(fist, forward, targetReach, targetBottom, targetTop, radius, out _);
+            if (blade && held)
+            {
+                var grip = fist - targetBottom;
+                var tip = grip + forward * targetReach;
+                if (!touching && previousBlade && (swing.Swinging || speed >= punchSpeed))
+                    touching = PunchContact.SweptBlade(previousGrip, previousTip, grip, tip, targetTop - targetBottom, radius);
+                previousGrip = grip; previousTip = tip; previousBlade = true;
+            }
             if (!swing.Swinging) peak = 0f;
-            peak = Mathf.Max(peak, forwardSpeed);
-            var swung = swing.Tick(held, forwardSpeed, punchSpeed, touching, dt, swingSeconds);
+            peak = Mathf.Max(peak, speed);
+            var swung = swing.Tick(held, speed, punchSpeed, touching, dt, swingSeconds);
             if (swung != SwingEvent.Hit) return false;
             punchPower = Power(peak);
             return true;
@@ -175,7 +276,7 @@ namespace Anseong.Skirmish
         /// <summary>휘두른 빠르기에 따른 피해 배수. 겨우 넘긴 빠르기면 약하게, 그 세 배면 가장 세게.</summary>
         float Power(float speed) => 1f + powerSpread * (2f * Mathf.InverseLerp(punchSpeed, punchSpeed * 3f, speed) - 1f);
         Vector3 lastRightLocal, lastLeftRelative;
-        bool hasLastRight;
+        bool hasLastRight, hasLastLeft;
         readonly MechCameraFeel feel = new MechCameraFeel();
         float eyeHeight = 1.6f;     // 조종사 눈높이(m). 헤드셋이면 정면을 맞출 때 잰다.
         bool pilotView, pilotViewSet;
@@ -301,6 +402,9 @@ namespace Anseong.Skirmish
             const string R = "<XRController>{RightHand}/", L = "<XRController>{LeftHand}/";
             rightRotation = Action(R + "deviceRotation"); rightPointer = Action(R + "pointerRotation");
             rightPosition = Action(R + "devicePosition"); rightTrigger = Action(R + "trigger"); rightSecondary = Action(R + "secondaryButton");
+            rightPrimary = Action(R + "primaryButton"); rightGrip = Action(R + "grip");
+            headTracking = Action("<XRHMD>/trackingState");
+            rightTracking = Action(R + "trackingState"); leftTracking = Action(L + "trackingState");
             leftRotation = Action(L + "deviceRotation"); leftPointer = Action(L + "pointerRotation");
             leftPosition = Action(L + "devicePosition"); leftTrigger = Action(L + "trigger"); leftPrimary = Action(L + "primaryButton");
             leftStick = Action(L + "thumbstick");
@@ -314,7 +418,10 @@ namespace Anseong.Skirmish
 
         void OnDisable()
         {
+            if (startedXR != null && startedXR.activeLoader != null) startedXR.DeinitializeLoader();
+            startedXR = null;
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
+                         rightPrimary, rightGrip, headTracking, rightTracking, leftTracking,
                          leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();
             exo?.Dispose();
@@ -334,7 +441,9 @@ namespace Anseong.Skirmish
             if (rig == null || head == null) return;
             exo?.Tick(Time.realtimeSinceStartupAsDouble);
             var anchor = Seat == SkirmishSeat.Mech ? mechPosition + MechEyeWorld : gunnerPost;
+            bool wasVr = VrActive;
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
+            if (VrActive && !wasVr) Recenter();
             shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * Time.deltaTime) : 0f;
             var bodyTurn = Quaternion.Euler(0f, shownTurn, 0f);
 
@@ -345,7 +454,7 @@ namespace Anseong.Skirmish
             if (VrActive)
             {
                 var space = trackingSpace != null ? trackingSpace : rig;
-                if (!recentered)
+                if (!recentered && Tracked(headTracking))
                 {
                     // 지금 보는 쪽을 자리의 정면(P1은 북쪽 +Z)으로, 지금 머리 위치를 자리의 눈 위치로.
                     var headLocal = headPosition.ReadValue<Vector3>();
@@ -376,22 +485,40 @@ namespace Anseong.Skirmish
                 var leftRelative = leftLocal - headPosition.ReadValue<Vector3>();
                 var leftWorld = space.TransformPoint(leftLocal);
                 var rightWorld = space.TransformPoint(rightLocal);
-                Place(rightHandMarker, rightWorld, rightDirection);
-                Place(leftHandMarker, leftWorld, leftDirection);
+                var rightGripWorld = space.rotation * rightRotation.ReadValue<Quaternion>();
+                bool rightValid = rightPosition.controls.Count > 0 && Tracked(rightTracking) && Tracked(headTracking)
+                    && ArmCalibration.Finite(rightLocal) && ArmCalibration.ValidRotation(rightGripWorld);
+                if (Seat == SkirmishSeat.Mech && mechArms != null && !mechLines)
+                {
+                    Hide(rightHandMarker); Hide(leftHandMarker);
+                }
+                else
+                {
+                    Place(rightHandMarker, rightWorld, rightDirection);
+                    Place(leftHandMarker, leftWorld, leftDirection);
+                }
                 guardHeld = leftHeld;
                 // 왼손이 얼굴 가운데보다 왼쪽이면 왼쪽을, 오른쪽이면 오른쪽을 막는다.
                 guardSide = Vector3.Dot(leftWorld - head.position, head.right) < 0f ? PilotSide.Left : PilotSide.Right;
                 // 양손의 휘두르기는 따로 추적하고, 실제 타격 번호와 최소 간격은 공유한다.
-                if (hasLastRight && Time.deltaTime > 0f)
+                if (!rightHeld) compareLocked = false;
+                bool canStrike = !MenuOpen && !useBot && calibrationStep >= 2 && Time.deltaTime > 0f;
+                float dt = Time.deltaTime;
+                var ahead = SkirmishMath.Flat(head.forward);
+                if (canStrike && rightValid && hasLastRight && !compareLocked)
                 {
-                    float dt = Time.deltaTime;
-                    var ahead = SkirmishMath.Flat(head.forward);
                     var velocity = space.TransformDirection((rightLocal - lastRightLocal) / dt);
-                    punched = Swing(false, rightHeld, Vector3.Dot(velocity, ahead), dt, ref rightPeak);
+                    float speed = Vector3.Dot(velocity, ahead);
+                    if (SwordFight && trackSword && !PunchContact.TrySwordSpeed(velocity, ahead, dt, out speed))
+                        ResetRightSwing();
+                    else punched = Swing(false, rightHeld, speed, dt, ref rightPeak);
+                }
+                else ResetRightSwing();
+                bool leftValid = leftPosition.controls.Count > 0 && Tracked(leftTracking) && leftLocal.sqrMagnitude > 0.0001f;
+                if (canStrike && leftValid && hasLastLeft)
+                {
                     var delta = space.TransformDirection(leftRelative - lastLeftRelative);
-                    bool free = TwoFists && !leftHeld && !MenuOpen && !useBot && calibrationStep >= 2
-                        && leftPosition.controls.Count > 0 && leftLocal.sqrMagnitude > 0.0001f;
-                    bool extend = leftGate.Tick(free, delta, ahead, dt, punchSpeed);
+                    bool extend = leftGate.Tick(TwoFists && !leftHeld, delta, ahead, dt, punchSpeed);
                     if (extend && !punched)
                     {
                         punchedLeft = Swing(true, true, Vector3.Dot(delta, ahead) / dt, dt, ref leftPeak);
@@ -399,14 +526,16 @@ namespace Anseong.Skirmish
                     }
                     else leftSwing.Reset();
                 }
+                else { leftSwing.Reset(); leftGate.Reset(); }
                 lastLeftRelative = leftRelative;
+                hasLastLeft = canStrike && leftValid;
                 lastRightLocal = rightLocal;
-                hasLastRight = true;
+                hasLastRight = canStrike && rightValid;
                 // 개인 보정(P1): 양손 트리거를 같이 당긴 순간의 자세를 받는다. 끝나기 전에는 트리거를 게임에 넘기지 않는다.
                 // 포스피드백 장치도 같은 자세에서 보정한다: 그 팔의 어깨→손 거리를 보내고, 장치가 줄을 감아 팽팽해지는 각도를 잴 때까지 기다린다.
                 if (calibrationStep < 2 && Seat == SkirmishSeat.Mech && mechArms != null && !useBot)
                 {
-                    bool both = rightHeld && leftHeld;
+                    bool tracked = !MenuOpen && rightValid && leftValid;
                     double now = Time.realtimeSinceStartupAsDouble;
                     if (exoCalibrating)
                     {
@@ -417,10 +546,10 @@ namespace Anseong.Skirmish
                             NextCalibrationStep(now);
                         }
                     }
-                    else if (both && !calibrationHeld)
+                    else if (buttons.ConfirmPose(tracked, leftHeld, rightHeld))
                     {
                         bool ok = calibrationStep == 0
-                            ? mechArms.CalibrateReach(head.position, rig.rotation, leftWorld, rightWorld)
+                            ? mechArms.CalibrateReach(head.position, rig.rotation, leftWorld, rightWorld, rightGripWorld)
                             : mechArms.CalibrateGuard(head.position, rig.rotation, leftWorld, rightWorld);
                         CalibrationRetry = !ok;
                         if (ok)
@@ -435,14 +564,15 @@ namespace Anseong.Skirmish
                             else NextCalibrationStep(now);
                         }
                     }
-                    calibrationHeld = both;
+                    CalibrationRelease = calibrationStep < 2 && buttons.WaitingForRelease && (leftHeld || rightHeld);
                     rightHeld = leftHeld = guardHeld = punched = false;
                 }
                 if (mechArms != null && Seat == SkirmishSeat.Mech && !useBot)
                 {
                     // 몸이 돌아가 있으면 그만큼 돌린 틀에서 손을 본다: 사람이 보스 쪽으로 뻗은 손이 로봇에서도 보스 쪽으로 간다.
                     var facing = rig.rotation * bodyTurn;
-                    mechArms.SetHands(head.position, facing, leftWorld, rightWorld);
+                    mechArms.SetHands(head.position, facing, leftWorld, rightWorld,
+                        SwordFight && trackSword && rightValid ? rightGripWorld : default);
                     // 포스피드백 장치: 보정을 마친 뒤 두 팔의 어깨→손 거리를 보낸다. 장치가 팔을 펴기 시작하면 미리 풀고, 굽히면 늘어진 만큼 빨리 감는다.
                     if (exo != null && calibrationStep >= 2)
                     {
@@ -485,8 +615,9 @@ namespace Anseong.Skirmish
                 punchedLeft = TwoFists && !guardHeld && !punched && keyboard != null && keyboard.fKey.wasPressedThisFrame;
                 punched |= punchedLeft;
                 punchPower = 1f;
-                leftGate.Reset(); leftSwing.Reset(); rightSwing.Reset();
-                hasLastRight = false;
+                hasLastLeft = false;
+                leftGate.Reset(); leftSwing.Reset(); ResetRightSwing();
+                buttons.RequireRelease();
                 move = keyboard == null ? Vector3.zero : Quaternion.Euler(0f, SeatYaw + shownTurn + yaw, 0f) * new Vector3(
                     (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0), 0f,
                     (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0));

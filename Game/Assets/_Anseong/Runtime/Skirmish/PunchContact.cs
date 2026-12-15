@@ -8,6 +8,30 @@ namespace Anseong.Skirmish
     /// </summary>
     public static class PunchContact
     {
+        /// <summary>손을 거두는 방향만 빼고 가로·세로·앞쪽 이동을 센다. 추적이 튄 프레임은 버린다.</summary>
+        public static bool TrySwordSpeed(Vector3 velocity, Vector3 ahead, float dt, out float speed)
+        {
+            speed = 0f;
+            if (dt <= 0f || dt > 0.1f || !SkirmishMath.Finite(velocity) || velocity.sqrMagnitude > 144f) return false;
+            float retreat = Mathf.Min(0f, Vector3.Dot(velocity, ahead));
+            speed = (velocity - ahead * retreat).magnitude;
+            return true;
+        }
+
+        /// <summary>두 프레임 사이에 표시된 검이 몸통을 통째로 지나친 경우도 검사한다. 양 끝은 몸통 기준 좌표다.</summary>
+        public static bool SweptBlade(Vector3 oldGrip, Vector3 oldTip, Vector3 grip, Vector3 tip, Vector3 height, float radius)
+        {
+            float moved = Mathf.Max(Vector3.Distance(oldGrip, grip), Vector3.Distance(oldTip, tip));
+            int steps = Mathf.Clamp(Mathf.CeilToInt(moved / Mathf.Max(radius, 0.01f)), 1, 12);
+            for (int i = 1; i < steps; i++)
+            {
+                float t = (float)i / steps;
+                if (Distance(Vector3.Lerp(oldGrip, grip, t), Vector3.Lerp(oldTip, tip, t), Vector3.zero, height, out _) <= radius)
+                    return true;
+            }
+            return false;
+        }
+
         /// <param name="fist">주먹 자리(월드).</param>
         /// <param name="direction">주먹 정면(검이 뻗는 방향). 길이는 상관없다.</param>
         /// <param name="reach">주먹 앞으로 더 닿는 길이(m). 검 길이 또는 주먹의 여유.</param>

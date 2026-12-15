@@ -18,8 +18,7 @@ namespace Anseong.Skirmish
     /// <summary>
     /// 교전 시험 장면의 로봇 팔(임시 연결). 헤드셋을 쓴 P1의 PC에서는 두 손을 따라가고,
     /// 그 밖(키보드, 자동 조작, P2의 PC)에서는 교전 상태에 맞는 자세(대기 / 막기 / 주먹)를 잡는다.
-    /// 개인 보정 없이 팔 길이를 어림값으로 쓴다. 본 게임에서는 보정을 거치는 <see cref="RobotArmDriver"/>로 바꾼다.
-    /// 손목은 건드리지 않는다(성재 11/24: 손목이 움직이면 손이 차폐판을 뚫고 나온다, 고정하면 괜찮다).
+    /// 왼손은 방패를 뚫지 않도록 고정한다. 오른손은 1막에서 검을 직접 조종할 때만 보정한 회전을 따른다.
     /// 뼈 참조는 메뉴 'Anseong → Sandbox → Build Scene 1 Duel'이 채운다.
     /// </summary>
     [DefaultExecutionOrder(RobotArmDriver.ExecutionOrder)]
@@ -169,6 +168,8 @@ namespace Anseong.Skirmish
         [SerializeField, Range(0.05f, 0.3f), Tooltip("손잡이 가운데가 자루 끝에서 검 전체 길이의 얼마쯤에 있는가.")] float swordGripShare = 0.15f;
         bool swordSeated, swordGripKnown;
         Vector3 swordGripLocal, swordAlongLocal;
+        Quaternion rightGripLocal, fixedHandLocal;
+        bool wristDriven;
         const string SeatedMark = " (쥠)";
 
         /// <summary>
@@ -264,9 +265,10 @@ namespace Anseong.Skirmish
         public void HoldLeft(float seconds) => holdLeftUntil = Mathf.Max(holdLeftUntil, Time.time + seconds);
 
         /// <summary>헤드셋의 두 손(월드)과 눈 위치, 몸 정면(XR Origin 회전).</summary>
-        public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
+        public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand, Quaternion swordGrip = default)
         {
             var inverse = Quaternion.Inverse(facing);
+            rightGripLocal = inverse * swordGrip;
             leftEyeLocal = inverse * (leftHand - eye);
             rightEyeLocal = inverse * (rightHand - eye);
             leftHandLocal = leftEyeLocal - new Vector3(-eyeToShoulder.x, eyeToShoulder.y, eyeToShoulder.z);
@@ -285,14 +287,17 @@ namespace Anseong.Skirmish
         /// <summary>두 팔의 보정이 끝났다. 끝나기 전에는 팔 길이를 어림값(humanReach)으로 쓴다.</summary>
         public bool Calibrated => leftCalibration.IsComplete && rightCalibration.IsComplete;
 
-        public void ClearCalibration() { leftCalibration.Reset(); rightCalibration.Reset(); }
+        public void ClearCalibration() { leftCalibration.Reset(); rightCalibration.Reset(); rightGripLocal = default; }
 
         /// <summary>보정 1/2: 두 팔을 어깨 높이로 앞으로 끝까지 뻗은 순간. 한 팔이라도 자세가 아니면 둘 다 버리고 false.</summary>
         public bool CalibrateReach(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand)
+            => CalibrateReach(eye, facing, leftHand, rightHand, facing);
+
+        public bool CalibrateReach(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand, Quaternion rightGrip)
         {
             var inverse = Quaternion.Inverse(facing);
             var a = leftCalibration.CaptureForward(EyeToNeck, 0f, inverse * (leftHand - eye), Quaternion.identity, false);
-            var b = rightCalibration.CaptureForward(EyeToNeck, 0f, inverse * (rightHand - eye), Quaternion.identity, true);
+            var b = rightCalibration.CaptureForward(EyeToNeck, 0f, inverse * (rightHand - eye), inverse * rightGrip, true);
             if (a == CalibrationError.None && b == CalibrationError.None) return true;
             ClearCalibration();
             return false;
@@ -523,12 +528,31 @@ namespace Anseong.Skirmish
             var facing = body.rotation;
             // 검을 쥔 오른 주먹은 엄지가 위로 오게 세운다(손등이 바깥과 조금 위를 본다). 그래야 엄지 쪽으로 나온 날이 위·앞으로 선다.
             // 검이 부러진 뒤 주먹으로 칠 때는 손등이 위.
-            var back = sideSign > 0f && HoldingSword ? new Vector3(sideSign, swordBackUp, 0f) : Vector3.up;
+            bool swordArm = sideSign > 0f && HoldingSword;
+            bool driveWrist = swordArm && handsTracked && Calibrated && ArmCalibration.ValidRotation(rightGripLocal);
+            var back = swordArm ? new Vector3(1f, swordBackUp, 0f) : Vector3.up;
             var fist = facing * Quaternion.LookRotation(target.sqrMagnitude > 1e-6f ? target.normalized : Vector3.forward, back);
-            var solved = arm.solver.Solve(arm.upper.position, arm.upper.position + facing * target, fist, facing, 1f, 0f, snap ? 1f : dt);
+            if (driveWrist)
+            {
+                // 팔을 뻗었을 때의 쥔 각도가 중립이다. 조준선 회전이나 트리거 깊이는 섞지 않는다.
+                var delta = rightGripLocal.normalized * Quaternion.Inverse(rightCalibration.ReachRotation);
+                fist = facing * delta * Quaternion.LookRotation(Vector3.forward, back);
+            }
+            var solved = arm.solver.Solve(arm.upper.position, arm.upper.position + facing * target, fist, facing,
+                driveWrist ? 0f : 1f, 0f, snap ? 1f : dt);
             arm.upper.rotation = solved.Upper;
             arm.fore.rotation = solved.Lower;
-            // 손 뼈는 그대로 둔다(손목 고정).
+            if (driveWrist)
+            {
+                if (!wristDriven) fixedHandLocal = arm.hand.localRotation;
+                wristDriven = true;
+                arm.hand.rotation = solved.Hand;
+            }
+            else if (sideSign > 0f && wristDriven)
+            {
+                arm.hand.localRotation = fixedHandLocal;
+                wristDriven = false;
+            }
         }
     }
 }

@@ -132,6 +132,7 @@ namespace Anseong.Skirmish
         // 마무리: 지금 할 일을 크게 띄운다.
         GameObject prompt, promptBar, promptLamps;
         Text promptText, promptSub;
+        Image calibrationBack, messageBack;
         Image promptFill, lampMech, lampGunner;
         Text lampMechName, lampGunnerName, resultMechName, resultGunnerName, resultGrade, resultGradeName, resultNotice;
         string titleNote = "";
@@ -528,11 +529,15 @@ namespace Anseong.Skirmish
             var outline = subtitle.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0f, 0f, 0f, 0.78f);
             outline.effectDistance = new Vector2(1.5f, -1.5f);
+            messageBack = Box("Pilot notice", root, new Vector2(0f, 150f), new Vector2(100f, 58f), new Color(0.02f, 0.03f, 0.04f, 0.8f));
+            messageBack.enabled = false;
             message = Label("Message", root, new Vector2(0f, 150f), new Vector2(1100f, 60f), font, 30, TextAnchor.MiddleCenter);
 
             // 마무리의 지시: 큰 글씨 한 줄, 작은 글씨 한 줄, 차오르는 줄, "같이 끝내기"의 두 칸(기체, 지원).
             var promptRect = Group("Finale prompt", root, new Vector2(0f, 80f));
             prompt = promptRect.gameObject;
+            calibrationBack = Box("Calibration", promptRect, new Vector2(0f, -24f), new Vector2(100f, 146f), new Color(0.02f, 0.03f, 0.04f, 0.82f));
+            calibrationBack.enabled = false;
             promptText = Label("Finale text", promptRect, Vector2.zero, new Vector2(1200f, 70f), font, 48, TextAnchor.MiddleCenter);
             promptSub = Label("Finale sub", promptRect, new Vector2(0f, -52f), new Vector2(1200f, 52f), font, exhibition ? 34 : 26, TextAnchor.MiddleCenter);
             var barRect = Group("Finale bar", promptRect, new Vector2(0f, -92f));
@@ -671,10 +676,11 @@ namespace Anseong.Skirmish
             // 팔 보정이 먼저다(헤드셋의 P1만). 팔 길이와 싸우는 자세를 재서 로봇 팔이 그 사람의 팔처럼 움직이게 한다.
             // 같은 자세에서 포스피드백 장치가 줄을 감아 맞추는 동안은 움직이지 않게 한다.
             if (SkirmishLocalInput.CalibrationDeviceWait) return "그 자세 그대로: 팔 장치가 줄을 맞추는 중";
+            if (SkirmishLocalInput.CalibrationRelease) return "양손 트리거를 모두 놓으세요";
             if (SkirmishLocalInput.CalibrationStep == 0)
-                return SkirmishLocalInput.CalibrationRetry ? "어깨 높이로 곧게 뻗고 다시 당겨라" : "두 팔을 앞으로 쭉 뻗고 양손 트리거";
+                return SkirmishLocalInput.CalibrationRetry ? "어깨 높이로 곧게 뻗고 다시 당기세요" : "두 팔을 앞으로 뻗고 양손 트리거를 당기세요";
             if (SkirmishLocalInput.CalibrationStep == 1)
-                return SkirmishLocalInput.CalibrationRetry ? "손을 더 몸 쪽으로 당기고 다시" : "두 손을 얼굴 앞에 모으고 양손 트리거";
+                return SkirmishLocalInput.CalibrationRetry ? "손을 몸 쪽으로 더 당기고 다시 시도하세요" : "두 손을 얼굴 앞에 모으고 양손 트리거를 당기세요";
             if (exhibition) return "팔 보정 완료";
             if (!st.shieldOpen && !st.shieldBroken) return vr ? "오른손 A 버튼으로 방패를 펴라" : "F8로 방패를 펴라";
             if ((st.tried & SkirmishState.TryLeft) == 0) return vr ? "왼손 트리거 + 왼손을 왼쪽으로" : "Q를 눌러 왼쪽으로 막아라";
@@ -730,8 +736,8 @@ namespace Anseong.Skirmish
             Active(promptLamps, false);
             promptText.color = whiteColor;
             promptText.text = "안성제철";
-            // 1인 게임: 운영자가 시작한다. 판이 끝나고 돌아왔을 때는 운영 쪽이 준 한 줄(헤드셋을 벗어 주세요)을 띄운다.
-            promptSub.text = single ? (titleNote.Length > 0 ? titleNote : "기체 조종석  ·  곧 시작합니다")
+            // 격납고를 불러올 수 없을 때도 같은 버튼으로 시작한다.
+            promptSub.text = single ? (titleNote.Length > 0 ? titleNote : exhibition && Headset ? "오른손 A 버튼으로 시작" : "Enter로 시작")
                 : mech ? "기체 조종석  ·  두 사람이 준비되면 시작합니다" : "지원 헬기 사수 자리  ·  두 사람이 준비되면 시작합니다";
             return true;
         }
@@ -995,6 +1001,9 @@ namespace Anseong.Skirmish
             }
 
             Prompt(st, mech);
+            calibrationBack.enabled = exhibition && mech && st.phase == SkirmishPhase.Fighting && st.stage == SceneStage.Setup;
+            if (calibrationBack.enabled)
+                calibrationBack.rectTransform.sizeDelta = new Vector2(Mathf.Max(promptText.preferredWidth, promptSub.preferredWidth) + 80f, 146f);
             Result(st, mech, dt);
             // 등장 영상: 0.5초에 걸쳐 어두워지고, 끝나면 다시 0.5초에 걸쳐 밝아진다.
             // 보스가 걸어 나오는 등장에서는 가리지 않는다(조종석에서 그대로 본다). 어둠과 틀은 걸어 나오지 않는 장면에만 쓴다.
@@ -1008,7 +1017,7 @@ namespace Anseong.Skirmish
             { saidDown = true; Say("적 기체 정지. 고로는 무사하다. 수고했다.", 5f); }
 
             // P1: 로봇 상태판. 선 색이 내구도다.
-            Active(statusPanel, mech && !useGlass);
+            Active(statusPanel, mech && !useGlass && !calibrationBack.enabled);
             if (useGlass)
                 glass.Show(st, s, head, vr, dt, lastFraction, open ? openFill.fillAmount : 0f,
                     guardLeft && !thrust, guardRight && !thrust, flash[(int)Part.Body] > 0,
@@ -1135,6 +1144,8 @@ namespace Anseong.Skirmish
             }
             // 대기 화면에서는 제목 밑의 한 줄로 띄운다.
             message.text = st.phase == SkirmishPhase.Waiting && single ? "" : note ?? "";
+            messageBack.enabled = exhibition && message.text.Length > 0 && !calibrationBack.enabled;
+            if (messageBack.enabled) messageBack.rectTransform.sizeDelta = new Vector2(message.preferredWidth + 54f, 58f);
             // 어두운 동안에는 영상 자리와 자막만 남긴다. 영상으로 하는 등장(IntroScreen) 동안에도 로봇 상태판과 조준점을 숨긴다(넘기는 장면의 그림에 끼지 않게).
             bool videoEntrance = st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
             if (dark >= 1f || videoEntrance) { Active(statusPanel, false); Active(reticle.gameObject, false); }

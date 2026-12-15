@@ -45,6 +45,85 @@ namespace Anseong.Tests
         static readonly Vector3 Bottom = new Vector3(0f, 0f, 20f), Top = new Vector3(0f, 35f, 20f);
 
         [Test]
+        public void 검은_양옆과_상하로_베고_뒤로_거두거나_추적이_튈_때는_치지_않는다()
+        {
+            foreach (var dir in new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward })
+            {
+                var turn = Quaternion.Euler(0, 70, 0);
+                Assert.IsTrue(PunchContact.TrySwordSpeed(turn * dir * 2f, turn * Vector3.forward, 0.011f, out float speed));
+                Assert.AreEqual(2f, speed, 0.001f);
+                Assert.AreEqual(SwingEvent.Hit, new PunchSwing().Tick(true, speed, 1.5f, true, 0.011f, 0.6f));
+            }
+            Assert.IsTrue(PunchContact.TrySwordSpeed(Vector3.back * 3f, Vector3.forward, 0.011f, out var back));
+            Assert.Zero(back);
+            Assert.IsFalse(PunchContact.TrySwordSpeed(Vector3.up * 20f, Vector3.forward, 0.011f, out _));
+            Assert.IsFalse(PunchContact.TrySwordSpeed(Vector3.up * 2f, Vector3.forward, 0.2f, out _));
+        }
+
+        [Test]
+        public void 두_화면_사이로_검이_지나가도_실제로_몸통을_지날_때만_맞는다()
+        {
+            var a = new Vector3(-9, 4, -12);
+            var b = new Vector3(9, 4, -12);
+            bool Swept(float length) => PunchContact.SweptBlade(a, a + Vector3.forward * length,
+                b, b + Vector3.forward * length, Top - Bottom, 3f);
+            Assert.IsTrue(Swept(14f));
+            Assert.IsFalse(Swept(5f));
+        }
+
+        [Test]
+        public void 오른손은_보정한_각도에서_돌고_비교_모드와_검이_부러진_뒤에는_원래대로_고정된다()
+        {
+            var root = new GameObject("Arm");
+            try
+            {
+                var rotation = Quaternion.Euler(0, 62, 0);
+                root.transform.rotation = rotation;
+                Transform Bone(Transform parent)
+                {
+                    var bone = new GameObject("Bone").transform;
+                    bone.SetParent(parent, false);
+                    bone.localPosition = Vector3.forward;
+                    return bone;
+                }
+                var upper = Bone(root.transform);
+                var fore = Bone(upper);
+                var hand = Bone(fore);
+                var right = new SkirmishMechArms.Arm { upper = upper, fore = fore, hand = hand,
+                    fistForwardLocal = Vector3.forward, fistBackLocal = Vector3.up };
+                var arms = root.AddComponent<SkirmishMechArms>();
+                arms.Bind(root.transform, new SkirmishMechArms.Arm(), right, null);
+                arms.BindSword(Bone(hand).gameObject.AddComponent<MeshRenderer>());
+                var neutral = Quaternion.Euler(25f, -7f, 11f);
+                var leftReach = rotation * new Vector3(-0.2f, -0.18f, 0.55f);
+                var rightReach = rotation * new Vector3(0.2f, -0.18f, 0.55f);
+                Assert.IsTrue(arms.CalibrateReach(Vector3.zero, rotation, leftReach, rightReach, rotation * neutral));
+                Assert.IsTrue(arms.CalibrateGuard(Vector3.zero, rotation, rotation * new Vector3(-0.16f, -0.1f, 0.18f),
+                    rotation * new Vector3(0.16f, -0.1f, 0.18f)));
+                void Pose(Quaternion q)
+                {
+                    arms.SetHands(Vector3.zero, rotation, leftReach, rightReach, q);
+                    arms.Apply(0.02f, true);
+                }
+                var fixedPose = hand.localRotation;
+                Pose(rotation * neutral);
+                var first = hand.rotation;
+                Vector3 at = hand.position;
+                var turn = rotation * Quaternion.Euler(30, 0, 0) * neutral;
+                Pose(turn);
+                Assert.That(Quaternion.Angle(first, hand.rotation), Is.InRange(28f, 32f));
+                Assert.Less(Vector3.Distance(at, hand.position), 0.001f);
+                Pose(default);
+                Assert.Less(Quaternion.Angle(fixedPose, hand.localRotation), 0.1f);
+                Pose(turn);
+                arms.SetSword(false);
+                Pose(turn);
+                Assert.Less(Quaternion.Angle(fixedPose, hand.localRotation), 0.1f);
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
         public void 검_끝이_몸통에_들어가면_닿은_것이다()
         {
             // 주먹은 몸통 8 밖에 있지만 검 길이 14가 닿는다.

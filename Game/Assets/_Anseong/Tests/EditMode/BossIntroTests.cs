@@ -14,6 +14,43 @@ namespace Anseong.Tests
     {
         const float Dt = 0.02f;
 
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(false, false, true)]
+        public void 대기_중에_오른손_버튼을_새로_눌러야_보정이_시작된다(bool a, bool grip, bool trigger)
+        {
+            var buttons = new ExhibitionButtons();
+            bool Press(bool waiting) => buttons.StartPressed(waiting, a, grip, trigger);
+            Assert.IsFalse(Press(false));
+            Assert.IsFalse(Press(true), "이미 쥔 채 화면이 열렸다");
+            Assert.IsFalse(buttons.StartPressed(true, false, false, false));
+            Assert.IsTrue(Press(true));
+            Assert.IsFalse(Press(true));
+            Assert.IsFalse(Press(false));
+            Assert.IsFalse(Press(true), "메뉴나 결과 안내가 사라진 뒤에도 한 번 놓는다");
+        }
+
+        [Test]
+        public void 시작과_보정_각_단계_사이에_트리거를_모두_놓는다()
+        {
+            var buttons = new ExhibitionButtons();
+            Assert.IsFalse(buttons.StartPressed(true, false, true, false));
+            Assert.IsTrue(buttons.StartPressed(true, true, true, false), "그립을 계속 잡아도 A로 시작할 수 있다");
+            buttons.RequireRelease();
+            Assert.IsFalse(buttons.ConfirmPose(true, false, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, true, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, false, false));
+            Assert.IsFalse(buttons.ConfirmPose(true, true, false));
+            Assert.IsTrue(buttons.ConfirmPose(true, true, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, false, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, true, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, false, false));
+            Assert.IsFalse(buttons.ConfirmPose(false, true, true), "추적이 끊기면 보정하지 않는다");
+            Assert.IsFalse(buttons.ConfirmPose(true, true, true));
+            Assert.IsFalse(buttons.ConfirmPose(true, false, false));
+            Assert.IsTrue(buttons.ConfirmPose(true, true, true));
+        }
+
         [Test]
         public void 영상_마지막_장의_크기는_창이_열릴_때_고정되고_여백은_완전히_걷힌다()
         {

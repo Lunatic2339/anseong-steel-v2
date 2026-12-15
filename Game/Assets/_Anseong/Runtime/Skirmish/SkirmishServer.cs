@@ -12,7 +12,7 @@ namespace Anseong.Skirmish
     /// Z2 교전을 두 PC에 맞춰 돌린다. 규칙(<see cref="SkirmishSession"/>)은 서버(호스트)에서만 돌고, 상태는 1초에 30번 모든 PC에 보낸다.
     /// 호스트 = 메카(P1), 접속한 PC = 공중포대(P2). 사수 입력은 접속한 PC가 서버에 보낸다(비신뢰, 늦게 온 것은 덮어씀).
     /// 접속·시작 화면은 기존 <see cref="SessionBootstrap"/>을 그대로 쓴다: 1인 = 혼자(빈 자리는 자동 조작), 호스트 = 메카, 클라이언트 = 공중포대.
-    /// 전시(1인 게임)의 흐름: 대기 화면 → 운영자의 Enter → 준비 장면부터 결과까지 → 결과 화면 → 대기 화면. 한 장짜리 안내는 docs/운영자-조작-안내.md.
+    /// 전시(1인 게임)의 흐름: 대기 화면 → 오른손 버튼 또는 Enter → 팔 보정 → 영상 → 전투 → 결과 화면 → 대기 화면.
     /// 운영자 키(모니터 앞 키보드): Enter 시작(결과 화면에서는 대기 화면으로), N 지금 장면 넘기기, R 처음(대기 화면)으로, P 잠시 멈춤,
     /// C 착용자 정면 다시 맞추기, V 팔 보정 건너뛰기, F1 모니터의 안내 줄 켜고 끄기.
     /// 확인용: B 빈 자리 자동 켜고 끄기, G 혼자일 때 자리 바꾸기, K 차폐판 부수기.
@@ -43,10 +43,11 @@ namespace Anseong.Skirmish
         public bool Paused => pausedByKey || pausedByHeadset;
 
         /// <summary>
-        /// 전시용 판(준비 장면부터 도는 1인 게임)은 늘 운영자의 Enter로 시작한다. 켜자마자, R로 되돌린 뒤, 결과 뒤 모두 대기 화면에서 기다린다.
+        /// 전시용 판은 켜자마자, R로 되돌린 뒤, 결과 뒤 모두 새 시작 입력을 기다린다.
         /// 자동 확인은 기다리지 않는다.
         /// </summary>
-        bool OperatorStarts => waitForOperator || settings.intro && settings.singlePlayer && !AutoRunning;
+        bool NeedsStartPress => waitForOperator || settings.intro && settings.singlePlayer && !AutoRunning;
+        float swordNoticeUntil;
         [SerializeField, Range(0.2f, 3f), Tooltip("이 시간(초) 동안 사수 입력이 안 오면 끊긴 것으로 보고 포를 멈춘다.")] float gunnerStaleSeconds = 0.75f;
 
         const float Step = 0.02f;
@@ -142,6 +143,7 @@ namespace Anseong.Skirmish
             StatesReceived = GunnerInputsReceived = 0;
             if (IsServer)
             {
+                if (settings.Exhibition) StartCoroutine(local.StartExhibitionXR());
                 ApplyBossOnly();
                 session = new SkirmishSession(settings);
                 mechBefore = session.State.mech;
@@ -254,18 +256,32 @@ namespace Anseong.Skirmish
             stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
             local.TwoFists = settings.Exhibition && st.swordBroken && st.phase == SkirmishPhase.Fighting && st.finale == FinaleStep.None;
+            local.SwordFight = settings.Exhibition && !st.swordBroken && settings.swordDamage > 0f
+                && st.phase == SkirmishPhase.Fighting && st.stage == SceneStage.Fight && st.finale == FinaleStep.None;
+            if (local.SwordFight && !local.MenuOpen && !local.UseBot &&
+                (local.CompareSwordPressed || keyboard != null && keyboard.f2Key.wasPressedThisFrame))
+            {
+                local.ToggleSwordControl();
+                swordNoticeUntil = Time.unscaledTime + 1.5f;
+            }
             // 주먹이나 검이 실제로 닿았는지 보려면 입력 쪽이 보스의 몸통을 알아야 한다. 검이 있으면 검 길이만큼 더 닿는다.
             local.SetStrikeTarget(st.gruntIndex >= 0 && st.gruntHp > 0f, st.gruntPosition, st.gruntPosition + Vector3.up * settings.gruntHeight,
                 settings.gruntRadius, settings.swordDamage > 0f && !st.swordBroken ? settings.swordReach : settings.fistReach,
                 requireContact: settings.singlePlayer && st.finale == FinaleStep.None && SkirmishSettings.IsBoss(settings, st.gruntIndex));
             local.Read(st.mech, SkirmishSession.GunnerAt(st, settings));
 
-            // 결과를 다 보여 줬으면 처음으로 돌아가 다음 사람을 기다린다. 이때는 운영자가 Enter를 눌러야 시작한다.
+            // 결과에서 넘어오는 프레임이나 헤드셋을 벗는 중에 쥔 버튼으로 다음 판을 시작하지 않는다.
+            if (settings.Exhibition && local.StartPressed(st.phase == SkirmishPhase.Waiting && afterGameFor < 0f))
+            {
+                local.Recenter();
+                if (hud != null) hud.Replace();
+                forcedStart = true;
+            }
             bool over = st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed;
             endedFor = over ? endedFor + Time.unscaledDeltaTime : 0f;
             if (over && resultSeconds > 0f && endedFor >= resultSeconds && !AutoRunning) BackToTitle();
             st = session.State;
-            if (st.phase == SkirmishPhase.Waiting && (OperatorStarts ? forcedStart : Solo || gunnerConnected || forcedStart))
+            if (st.phase == SkirmishPhase.Waiting && (NeedsStartPress ? forcedStart : Solo || gunnerConnected || forcedStart))
             {
                 waitForOperator = false;
                 forcedStart = false;
@@ -343,6 +359,7 @@ namespace Anseong.Skirmish
         {
             var st = session.State;
             if (Paused && st.phase != SkirmishPhase.Waiting) return pausedByHeadset ? "잠시 멈춤  ·  헤드셋을 쓰면 이어집니다" : "잠시 멈춤";
+            if (local.SwordFight && Time.unscaledTime < swordNoticeUntil) return local.SwordModeLabel;
             if (st.phase == SkirmishPhase.Waiting && afterGameFor >= 0f) return "체험이 끝났습니다  ·  헤드셋을 벗어 주세요";
             if (st.phase != SkirmishPhase.Waiting) return "";
             return Solo ? "" : gunnerConnected ? "" : "공중포대 사수 접속을 기다리는 중 (Enter: 사수 없이 시작)";
@@ -437,7 +454,9 @@ namespace Anseong.Skirmish
         {
             const string always = "R 처음으로  ·  C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Waiting)
-                return (afterGameFor >= 0f ? "대기 화면 (앞사람이 헤드셋을 벗는 중)" : "대기 화면") + "\nEnter 시작  ·  C 정면 맞추기  ·  F1 안내 숨기기";
+                return (afterGameFor >= 0f ? "대기 화면 (앞사람이 헤드셋을 벗는 중)" :
+                    local.VrActive && settings.Exhibition ? "대기 화면  ·  오른손 A / 그립 / 트리거로 시작" : "대기 화면  ·  PC")
+                    + "\nEnter 시작  ·  C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed)
             {
                 int left = Mathf.Max(0, Mathf.CeilToInt(resultSeconds - endedFor));
@@ -456,6 +475,7 @@ namespace Anseong.Skirmish
                 where = "마무리: " + (st.finale == FinaleStep.Catch || st.finale == FinaleStep.Raise ? "막아서 받아내기" : st.finale == FinaleStep.Open ? "가슴 치기"
                     : st.finale == FinaleStep.Together ? "왼팔로 붙들고 오른 주먹" : "쓰러지는 중");
             else where = $"보스전 {st.act + 1}막  ·  보스 체력 {Mathf.CeilToInt(st.gruntHp)}  ·  기체 내구도 {Mathf.CeilToInt(st.hull)}";
+            if (local.SwordFight && local.VrActive) where += "  ·  " + local.SwordModeLabel + "  (X / F2 전환)";
             return where + "\nN 넘기기  ·  P 잠시 멈춤  ·  " + always;
         }
 
@@ -474,6 +494,7 @@ namespace Anseong.Skirmish
 
         void ResetSession()
         {
+            swordNoticeUntil = 0f;
             session.Reset();
             if (settings.Exhibition && intro) intro.ReturnToTitle();
             stageBefore = SceneStage.None;
@@ -522,7 +543,7 @@ namespace Anseong.Skirmish
                 intro.Show(st, settings, eye, seat == SkirmishSeat.Mech, Paused);
             }
             bool titleVisible = title && seat == SkirmishSeat.Mech && st.phase == SkirmishPhase.Waiting && !local.MenuOpen;
-            if (titleVisible) title.Show(Camera.main, st.mech + local.MechEyeWorld, settings.mechYaw, afterGameFor >= 0f);
+            if (titleVisible) title.Show(Camera.main, st.mech + local.MechEyeWorld, settings.mechYaw, afterGameFor >= 0f, local.VrActive);
             else if (title) title.Hide();
             if (hud != null)
             {
