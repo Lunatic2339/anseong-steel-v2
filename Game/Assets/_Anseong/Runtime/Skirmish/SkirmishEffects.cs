@@ -193,7 +193,7 @@ namespace Anseong.Skirmish
             if (!Application.isPlaying && dt > 0f)
                 foreach (var ps in all) ps.Simulate(dt, false, false, false);
 
-            // 보스의 남은 체력으로만 연출을 정한다. 큰 한 방으로 구간을 건너뛰어도 전투를 멈추지 않는다.
+            // 손상 연기와 양팔의 실제 충전 단계는 따로 표시한다.
             if (s.Exhibition && st.BossSmoking)
             {
                 damageIn -= dt;
@@ -213,13 +213,34 @@ namespace Anseong.Skirmish
                 chargeIn -= dt;
                 if (chargeIn <= 0f)
                 {
-                    chargeIn = 0.07f;
+                    chargeIn = Mathf.Lerp(.10f, .055f, st.finaleProgress);
+                    var core = st.weakPoint + SkirmishMath.Flat(st.mech - st.gruntPosition) * 2.6f - Vector3.up * 4.9f;
+                    Glow(core, 1.38f + .3f * Mathf.Sin(st.elapsed * 8f), .15f, new Color(1f, .12f, .025f, .88f));
                     for (int hand = 0; hand < 2; hand++)
                         if (arms.Fist(hand == 0, out var fist, out var forward, out _, out float length))
-                            ChargeFist(fist, forward, length);
+                            ChargeFist(fist, forward, length, st.finaleProgress);
                 }
             }
             else chargeIn = 0f;
+
+            if (s.Exhibition && st.finale == FinaleStep.Blow)
+            {
+                float at = st.finaleProgress * DualStrike.End;
+                trailClock -= dt;
+                if (at > DualStrike.Stop && at < DualStrike.Crash && trailClock <= 0f)
+                {
+                    trailClock = .055f;
+                    var tail = st.gruntPosition + Vector3.up * 12f;
+                    Embers(tail, st.mech - tail, 9, 15f);
+                    Smoke(tail, 3f, 2, SmokeColor);
+                    if (at >= DualStrike.Land)
+                    {
+                        Dust(st.gruntPosition, 6f, 4);
+                        Sparks(st.gruntPosition + Vector3.up, st.mech - st.gruntPosition, 17, 29f);
+                    }
+                }
+            }
+            else trailClock = 0f;
 
             // 발밑의 먼지: 로봇은 걸은 거리로, 보스는 발을 실제로 디딜 때.
             float moved = Vector3.Distance(st.mech, lastMech);
@@ -355,12 +376,23 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.CannonShot: Sparks(e.To, e.From - e.To, 5, 18f); Flash(e.To, 1.6f, SparkColor); break;
                     case SkirmishEventKind.MissileHit:
                     case SkirmishEventKind.FurnaceHit: Explosion(e.To, 9f); break;
-                    // 시연은 치명타 한 번에만 폭발한다.
+                    case SkirmishEventKind.BossLanded:
+                        Dust(e.To, 11f, 18); Ring(e.To, 28f);
+                        Debris(e.To + Vector3.up, Vector3.up, 14, 22f, 1.2f);
+                        break;
+                    case SkirmishEventKind.BossCrashed:
+                        Ring(st.gruntPosition, 36f);
+                        Dust(st.gruntPosition, 12f, 18);
+                        Shavings(e.To, Vector3.up, 38);
+                        Sparks(e.To, Vector3.up, 95, 38f);
+                        Debris(e.To, Vector3.up, 28, 25f, 1.6f);
+                        break;
                     case SkirmishEventKind.FinaleOpened when !s.Exhibition:
                     case SkirmishEventKind.FinaleBlow:
                         if (s.Exhibition)
                         {
-                            Ring(st.gruntPosition, 27f);
+                            Ring(st.gruntPosition, 32f);
+                            Dust(st.gruntPosition, 9f, 12);
                             Sparks(e.From, e.To - e.From, 130, 42f);
                         }
                         Explosion(e.From, 10f); Embers(e.From, Vector3.up, 40, 20f); Shavings(e.From, Vector3.up, 20);
@@ -428,6 +460,15 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.MechLanded: Dust(e.To, 7f, 10); Ring(e.To, 16f); Debris(e.To + Vector3.up, Vector3.up, 5, 10f, 0.6f); break;
                     case SkirmishEventKind.GruntDown:
                     case SkirmishEventKind.EnemyDown:
+                        if (s.Exhibition && st.finale == FinaleStep.Blow)
+                        {
+                            Explosion(e.To, 24f);
+                            Explosion(e.To + Vector3.up * 8f, 17f);
+                            Embers(e.To, Vector3.up, 100, 36f);
+                            Flash(e.To, 25f, HotColor);
+                            Shavings(e.To, Vector3.up, 38);
+                            Smoke(e.To, 8f, 6, SmokeColor);
+                        }
                         Dust(Ground(e.To, st), 12f, 16); Ring(Ground(e.To, st), 28f);
                         Debris(Ground(e.To, st) + Vector3.up, Vector3.up, 14, 22f, 1.4f);
                         Embers(e.To, Vector3.up, 30, 14f); Smoke(e.To, 6f, 5, SmokeColor);
@@ -449,14 +490,21 @@ namespace Anseong.Skirmish
             }
         }
 
-        float trailIn, chargeFor;
+        float trailIn, chargeFor, trailClock;
         int trailCount;
         // 모아 쏘는 포: 더 뜨거운 불의 색(용접 불빛 같은 푸른 흰색). 보통 포의 주황과 한눈에 갈린다.
         static readonly Color ChargeColor = new Color(0.72f, 0.86f, 1f, 1f);
 
-        void ChargeFist(Vector3 fist, Vector3 forward, float length)
+        void ChargeFist(Vector3 fist, Vector3 forward, float length, float power)
         {
-            float radius = Mathf.Clamp(length * 0.13f, 1f, 3f);
+            float radius = Mathf.Clamp(length * 0.13f, 1f, 3f) * Mathf.Lerp(.5f, 1.15f, power);
+            if (power > .48f)
+            {
+                var wrist = fist - forward * 1.6f;
+                var vent = Vector3.Cross(Vector3.up, forward).normalized * (Random.value < .5f ? -1 : 1);
+                Puff(wrist + vent * 1.4f, .72f, SteamColor, (vent + .4f * Vector3.up) * 5f, .42f);
+                Glow(wrist, radius, .12f, new Color(1f, .28f, .03f, .47f));
+            }
             var center = fist + forward * (radius * 0.45f);
             Glow(center, radius * 1.5f, 0.12f, new Color(1f, 0.52f, 0.16f, 0.48f));
             if (sparkSystem == null) return;

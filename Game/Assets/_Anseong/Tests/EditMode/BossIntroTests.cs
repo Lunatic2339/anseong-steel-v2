@@ -408,6 +408,7 @@ namespace Anseong.Tests
                 }
                 s.SetMech(new MechInput
                 {
+                    finishPose = st.finale == FinaleStep.Armed ? FinishPose.Extended : FinishPose.Ready,
                     guard = !opening && !finish && !(miss && wind && st.finale == FinaleStep.None), guardSide = st.gruntSide, guardDirection = st.gruntPosition - st.mech,
                     punchSeq = seq, punchDamage = 25f
                 });

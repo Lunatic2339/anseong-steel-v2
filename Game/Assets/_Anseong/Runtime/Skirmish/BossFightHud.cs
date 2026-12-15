@@ -166,13 +166,13 @@ namespace Anseong.Skirmish
                 // 첫 성공까지만 조작을 붙인다. 검이 부러진 뒤에는 같은 오른손으로 한 번 더 알려 준다.
                 if (st.statHits == (st.swordBroken ? hitsAtBreak : 0))
                     return st.swordBroken
-                        ? (Headset ? "왼손은 트리거를 놓고, 오른손은 쥐고 펀치!" : "왼손 F  ·  오른손 왼쪽 클릭")
+                        ? (Headset ? "그립을 놓고 칠 손의 트리거를 쥐며 펀치!" : "왼손 F  ·  오른손 왼쪽 클릭")
                         : (Headset ? "오른손 트리거를 쥐고 베어라!" : "왼쪽 클릭으로 베어라!");
                 if (useGlass && st.gruntTimer > 0f) return ""; // 유리창의 '반격' 표시로 충분하다.
                 return st.swordBroken ? "지금! 어느 손이든 펀치!" : "지금! 오른팔로 베어라";
             }
             bool teachBlock = st.statBlocks == 0;
-            string block = teachBlock ? (Headset ? "왼손 트리거를 쥐고 막아라" : "Q나 E로 막아라") : "왼팔로 막아라";
+            string block = teachBlock ? (Headset ? "왼손 옆 그립을 쥐고 막아라" : "Q나 E로 막아라") : "왼팔로 막아라";
             if (st.shells.Exists(x => x.kind == ShellKind.CannonShell || x.kind == ShellKind.ChargedShell
                 || x.kind == ShellKind.Pipe || x.kind == ShellKind.Wreck || x.kind == ShellKind.Shockwave))
                 return block;
@@ -185,7 +185,7 @@ namespace Anseong.Skirmish
             if (teachBlock && !Headset)
                 return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "Q로 왼쪽을 막아라" : "E로 오른쪽을 막아라";
             if (teachBlock)
-                return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "왼손 트리거를 쥐고 왼쪽으로" : "왼손 트리거를 쥐고 오른쪽으로";
+                return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "왼손 그립을 쥐고 왼쪽으로" : "왼손 그립을 쥐고 오른쪽으로";
             if (st.gruntAttack == GruntAttack.Slam && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 위로";
             if (st.gruntAttack == GruntAttack.Backhand && st.gruntSide == Anseong.Pilot.PilotSide.Right) return "방패를 오른쪽 아래로";
             return st.gruntSide == Anseong.Pilot.PilotSide.Left ? "방패를 왼쪽으로" : "방패를 오른쪽으로";
@@ -208,7 +208,7 @@ namespace Anseong.Skirmish
                 string cue = DemoCue(st, useGlass);
                 if (cue.Length > 0) Say(cue, 0.25f);
                 else if (st.stage == SceneStage.Entrance && saidStage != st.stage) Say("전방에 적 기체 출현!", 2f);
-                else if (st.swordBroken && !saidBroken) Say("검 파손! 이제 양손으로 펀치!", 2f);
+                else if (st.swordBroken && !saidBroken) Say(Headset ? "검 파손  /  양손 트리거로 펀치" : "검 파손  /  F와 왼쪽 클릭으로 펀치", 2f);
                 saidStage = st.stage;
                 saidBroken = st.swordBroken;
                 return;
@@ -539,7 +539,16 @@ namespace Anseong.Skirmish
             calibrationBack = Box("Calibration", promptRect, new Vector2(0f, -24f), new Vector2(100f, 146f), new Color(0.02f, 0.03f, 0.04f, 0.82f));
             calibrationBack.enabled = false;
             promptText = Label("Finale text", promptRect, Vector2.zero, new Vector2(1200f, 70f), font, 48, TextAnchor.MiddleCenter);
-            promptSub = Label("Finale sub", promptRect, new Vector2(0f, -52f), new Vector2(1200f, 52f), font, exhibition ? 34 : 26, TextAnchor.MiddleCenter);
+            promptSub = Label("Finale sub", promptRect, new Vector2(0f, -52f), new Vector2(1200f, 52f), font, exhibition ? 36 : 26, TextAnchor.MiddleCenter);
+            if (exhibition)
+            {
+                foreach (var text in new[] {promptText, promptSub})
+                {
+                    var edge = text.gameObject.AddComponent<Outline>();
+                    edge.effectDistance = new Vector2(1.4f, -1.4f);
+                    edge.effectColor = new Color(.045f, .036f, .025f, .9f);
+                }
+            }
             var barRect = Group("Finale bar", promptRect, new Vector2(0f, -92f));
             promptBar = barRect.gameObject;
             promptFill = Bar("Finale fill", barRect, new Vector2(-170f, 0f), new Vector2(340f, 12f), greenColor, out _, false);
@@ -667,7 +676,7 @@ namespace Anseong.Skirmish
         static string Mark(SkirmishState st, int bit, string name) => ((st.tried & bit) != 0 ? "■ " : "□ ") + name;
 
         /// <summary>헤드셋을 쓰고 있는가. 조작 안내의 말을 고른다(헤드셋이 아니면 키보드와 마우스).</summary>
-        static bool Headset => UnityEngine.XR.XRSettings.isDeviceActive;
+        bool Headset { get; set; }
 
         /// <summary>준비 장면에서 P1이 아직 안 해 본 것 가운데 첫째의 조작 방법. 방패가 접혀 있으면 펴는 법부터.</summary>
         string HowTo(SkirmishState st)
@@ -742,11 +751,59 @@ namespace Anseong.Skirmish
             return true;
         }
 
+        void DualPrompt(SkirmishState st)
+        {
+            bool block = st.finale == FinaleStep.Raise || st.finale == FinaleStep.Catch;
+            bool armed = st.finale == FinaleStep.Armed;
+            bool launched = st.finale == FinaleStep.Blow;
+            bool signal = launched && st.finaleProgress * DualStrike.End > DualStrike.Crash + .45f;
+            Active(prompt, !launched || signal);
+            Active(promptLamps, false);
+            Active(promptBar, st.finale == FinaleStep.Charge || armed);
+            if (launched && !signal) return;
+            ((RectTransform)prompt.transform).anchoredPosition = new Vector2(0f, 184f);
+            promptText.color = armed ? new Color(1f, .73f, .35f) : Color.white;
+            promptFill.color = armed ? Color.white : new Color(1f, .57f, .18f);
+            promptFill.fillAmount = st.finaleProgress;
+            if (signal)
+            {
+                promptText.text = "적 기체 반응 소실";
+                promptSub.text = "";
+            }
+            else if (block)
+            {
+                promptText.text = "마지막 공격을 막아라";
+                promptSub.text = Headset ? "왼손 그립을 쥐고 방패를 들어라" : "Q를 누르고 있어라";
+            }
+            else if (armed)
+            {
+                promptText.text = "최대 출력";
+                promptSub.text = Headset ? "트리거를 쥔 채 양팔을 함께 뻗어라" : "F와 왼쪽 클릭을 유지하고 스페이스";
+            }
+            else
+            {
+                var p = st.finishPose;
+                bool left = (p & FinishPose.LeftBack) != 0;
+                bool right = (p & FinishPose.RightBack) != 0;
+                promptText.text = "양팔 출력 제한 해제";
+                promptSub.text = !Headset ? "F와 마우스 왼쪽 버튼을 함께 유지"
+                    : p == FinishPose.Lost ? "양손을 시야 안으로 가져와라"
+                    : !left && !right ? "두 주먹을 가슴 앞으로 당겨라"
+                    : !left ? "왼손을 가슴 앞으로 당겨라" : !right ? "오른손을 가슴 앞으로 당겨라"
+                    : (p & FinishPose.Held) == 0 ? "양쪽 트리거를 함께 당겨라" : "그대로 유지";
+            }
+        }
+
         /// <summary>마무리에서 이 자리의 사람이 지금 할 일. 자기 차례가 아니면 동료가 무엇을 하는지 작은 글씨로 알린다.</summary>
         void Prompt(SkirmishState st, bool mech)
         {
             if (Title(st, mech)) return;
             if (Setup(st, mech)) return;
+            if (exhibition && mech && st.finale != FinaleStep.None && st.phase == SkirmishPhase.Fighting)
+            {
+                DualPrompt(st);
+                return;
+            }
             bool on = !exhibition && st.finale >= FinaleStep.Catch
                 && st.finale <= FinaleStep.Together && st.phase == SkirmishPhase.Fighting;
             Active(prompt, on);
@@ -859,6 +916,7 @@ namespace Anseong.Skirmish
         /// <param name="note">가운데에 띄울 한 줄(접속 대기, 재기동, 결과). 없으면 빈 문자열.</param>
         public void Show(SkirmishState st, SkirmishSettings s, SkirmishSeat seat, bool vr, bool hide, string note, float dt)
         {
+            Headset = vr;
             single = s.singlePlayer;
             exhibition = s.Exhibition;
             if (resultGunner != null && resultGunner.gameObject.activeSelf == single) resultGunner.gameObject.SetActive(!single);

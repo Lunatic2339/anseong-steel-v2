@@ -240,8 +240,8 @@ namespace Anseong.Skirmish
             var elbow = new Vector2(x, 323) - Radial(joint.x, 70);
             var shoulder = elbow + Radial(joint.x, 45);
             var wrist = elbow - Radial(joint.y, 45);
-            Color color = charged ? Mint : hit ? Red : Silver;
-            if (charged) Draw(Flare, wrist.x, wrist.y, Mint, .82f, 0, .72f, .56f, pane);
+            Color color = charged ? Gold : hit ? Red : Silver;
+            if (charged) Draw(Flare, wrist.x, wrist.y, Gold, .82f, 0, .72f, .56f, pane);
             float ping = Ping(right ? 1.65f : 0);
             Draw(Upper, shoulder.x, shoulder.y, color, .61f, joint.x, -side * .93f, 1, pane);
             Draw(Lower, wrist.x, wrist.y, color, .60f, joint.y, -side * .93f, 1, pane);
@@ -321,28 +321,54 @@ namespace Anseong.Skirmish
             }
             clock += dt;
             vertices.Clear(); colors.Clear(); uv.Clear(); indices.Clear();
-            Draw(Glass, 800, 540, Silver, .98f);
-            Draw(Cue, 800, 282, opening > 0 ? Mint : Gold);
+            bool finishing = s.Exhibition && st.finale != FinaleStep.None;
+            bool charge = st.finale == FinaleStep.Charge || st.finale == FinaleStep.Armed;
+            Draw(Glass, 800, 540, Silver, finishing ? .38f : .98f);
+            if (!finishing) Draw(Cue, 800, 282, opening > 0 ? Mint : Gold);
             if (!left) Draw(Ladder, 425, 424, Silver, .9f, sx: -1);
             if (!right) Draw(Ladder, 1175, 424, Silver, .9f);
             LinkPulse();
             bool charged = s.Exhibition && st.FistsCharged;
             Arm(-1, dt, leftHit, reset, charged);
             Arm(1, dt, rightHit, reset, charged);
-            Dial(-1, st.hull / Mathf.Max(1, s.mechHull), bodyHit || leftHit || rightHit);
-            Dial(1, st.shieldBroken ? 0 : st.guardEnergy, leftHit);
-            if (st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead) Enemy(st, s, hp, opening);
-            if (left) Threat(-1, st.gruntRed, !right);
-            if (right) Threat(1, st.gruntRed, !left);
-            float ready = s.dashCooldown > 0 ? Mathf.Clamp01(1 - st.dashCool / s.dashCooldown) : 1;
-            for (int i = -1; i <= 1; ++i)
-                Draw(Boost, 800 + i * 53, 878 - Mathf.Abs(i) * 2, Silver,
-                    s.dashDistance > 0 ? .12f + .88f * Mathf.Clamp01(ready * 3 - i - 1) : .06f, -4 * i);
-            for (int i = -1; i <= 1; i += 2)
+            if (charge)
             {
-                float u = Mathf.Repeat(.22f * clock + i * .25f, 1f);
-                Draw(Flare, 800 + i * (442 + 34 * Mathf.Sin(Mathf.PI * u)), 236 + 384 * u,
-                     Silver, Mathf.Sin(u * Mathf.PI) * ((i < 0 ? left : right) ? .11f : .66f), 90, .74f, .46f);
+                // 좌우를 따로 표시한다. 두 주먹이 모이면 양쪽 눈금이 호를 따라 동시에 차오른다.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    bool ready = (st.finishPose & (side < 0 ? FinishPose.LeftBack : FinishPose.RightBack)) != 0;
+                    float p = st.finaleProgress;
+                    Color color = st.finale == FinaleStep.Armed ? Silver : Gold;
+                    float x = 800 + side * 266;
+                    for (int k = 0; k < 18; k++)
+                    {
+                        float a = (k - 8.5f) * 5f;
+                        var pt = Radial(a, 177f);
+                        float fill = Mathf.Clamp01(p * 18 - k);
+                        Draw(Segment, x + side * (pt.y + 177), 559 - pt.x, color,
+                            (ready ? .31f : .11f) + .69f * fill, 90 + side * a, .68f, .72f);
+                    }
+                    Draw(Rotor, x, 559, color, ready || p > 0 ? .98f : .25f, side * clock * (45 + p * 90), .52f, .52f);
+                    Draw(Flare, x, 559, color, p * (.72f + .19f * Mathf.Sin(clock * 14)), 0f, .54f, .5f);
+                }
+            }
+            if (!finishing)
+            {
+                Dial(-1, st.hull / Mathf.Max(1, s.mechHull), bodyHit || leftHit || rightHit);
+                Dial(1, st.shieldBroken ? 0 : st.guardEnergy, leftHit);
+                if (st.gruntIndex >= 0 && st.gruntStep != GruntStep.Dead) Enemy(st, s, hp, opening);
+                if (left) Threat(-1, st.gruntRed, !right);
+                if (right) Threat(1, st.gruntRed, !left);
+                float ready = s.dashCooldown > 0 ? Mathf.Clamp01(1 - st.dashCool / s.dashCooldown) : 1;
+                for (int i = -1; i <= 1; ++i)
+                    Draw(Boost, 800 + i * 53, 878 - Mathf.Abs(i) * 2, Silver,
+                        s.dashDistance > 0 ? .12f + .88f * Mathf.Clamp01(ready * 3 - i - 1) : .06f, -4 * i);
+                for (int i = -1; i <= 1; i += 2)
+                {
+                    float u = Mathf.Repeat(.22f * clock + i * .25f, 1f);
+                    Draw(Flare, 800 + i * (442 + 34 * Mathf.Sin(Mathf.PI * u)), 236 + 384 * u,
+                         Silver, Mathf.Sin(u * Mathf.PI) * ((i < 0 ? left : right) ? .11f : .66f), 90, .74f, .46f);
+                }
             }
             mesh.Clear(false);
             mesh.SetVertices(vertices);

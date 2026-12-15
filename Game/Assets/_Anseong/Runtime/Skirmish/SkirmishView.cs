@@ -167,7 +167,8 @@ namespace Anseong.Skirmish
                 if (finishing || events[i].Kind == SkirmishEventKind.PunchHit || events[i].Kind == SkirmishEventKind.PunchBounced)
                 {
                     float until = now + (finishing ? s.grunt.finishStopSeconds + 0.25f : 0.15f);
-                    if (events[i].LeftPunch) leftPunchUntil = until;
+                    if (finishing) leftPunchUntil = punchUntil = now + DualStrike.Stop + .18f;
+                    else if (events[i].LeftPunch) leftPunchUntil = until;
                     else punchUntil = until;
                 }
                 // 쳐냈다: 보스의 대검이 닿은 자리에서 더 크게 튕겨 돌아간다.
@@ -178,7 +179,8 @@ namespace Anseong.Skirmish
                 if (mechArms != null && (events[i].Kind == SkirmishEventKind.PunchHit || finishing))
                 {
                     float hold = st.gruntHp <= 0f ? s.grunt.finishStopSeconds : s.grunt.hitStopSeconds * (st.heavyHit ? 1.5f : 1f);
-                    if (events[i].LeftPunch) mechArms.HoldLeft(hold);
+                    if (finishing) { mechArms.HoldLeft(DualStrike.Stop); mechArms.HoldRight(DualStrike.Stop); }
+                    else if (events[i].LeftPunch) mechArms.HoldLeft(hold);
                     else mechArms.HoldRight(hold);
                 }
             }
@@ -193,6 +195,9 @@ namespace Anseong.Skirmish
             float remaining = s.IntroVideoTotal - st.stageTimer;
             if (mechArms != null)
             {
+                bool dual = s.Exhibition && (st.finale == FinaleStep.Charge || st.finale == FinaleStep.Armed);
+                bool hit = s.Exhibition && st.finale == FinaleStep.Blow && st.finaleProgress * DualStrike.End <= .55f;
+                mechArms.DualPose(dual, hit, st.finaleProgress);
                 mechArms.IntroLower = inMovie ? Mathf.SmoothStep(0f, 1f, remaining / 1.05f) : 0f;
                 bool duel = !inMovie && st.finale == FinaleStep.None && st.gruntBreaker == 0 && SkirmishSettings.IsBoss(s, st.gruntIndex);
                 bool incoming = duel && (st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike);
@@ -322,12 +327,23 @@ namespace Anseong.Skirmish
                 else if (st.gruntStep == GruntStep.Stagger) pose *= Quaternion.Euler(-16f, 0f, 0f);
                 else if (st.gruntStep == GruntStep.Guard) pose *= Quaternion.Euler(10f, 0f, 0f);
             }
+            // 충격 직후 기체가 뒤로 젖혀진 채 날아간다. 낙하 직전부터 원래 쓰러짐 클립에 맞춘다.
+            if (s.Exhibition && finale && st.finale == FinaleStep.Blow)
+            {
+                float t = st.finaleProgress * DualStrike.End;
+                float lift = Mathf.InverseLerp(DualStrike.Stop, DualStrike.Land, t);
+                float arc = 4f * lift * (1f - lift);
+                pose *= Quaternion.Euler(-28f * arc, 5f * arc, 8f * arc);
+            }
             grunt.rotation = pose;
             if (moving)
             {
                 // 칼끼리 맞대기: 보스가 로봇의 검이 어디 있는지 본다.
                 if (mechArms != null) bossMotion.SetPlayer(mechArms);
-                bossMotion.Show(st, s, Application.isPlaying ? Time.deltaTime : 0.02f);
+                float poseDt = Application.isPlaying ? Time.deltaTime : 0.02f;
+                if (s.Exhibition && finale && st.finale == FinaleStep.Blow && st.finaleProgress * DualStrike.End < DualStrike.Stop)
+                    poseDt = 0f;
+                bossMotion.Show(st, s, poseDt);
                 bool inMovie = st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
                 float remaining = s.IntroVideoTotal - st.stageTimer;
                 if (inMovie && introPose == null)
@@ -347,7 +363,7 @@ namespace Anseong.Skirmish
             bool telegraph = st.gruntStep == GruntStep.Rise || st.gruntStep == GruntStep.Hold || st.gruntStep == GruntStep.Strike || st.gruntShell > 0f;
             // 마무리: 칼을 든 동안은 붉게(막아라), 가슴이 터진 뒤에는 희게(기회).
             if (finale) telegraph = st.finale == FinaleStep.Raise || st.finale == FinaleStep.Catch;
-            bool exposed = finale && (st.finale == FinaleStep.Together || st.finale == FinaleStep.Blow);
+            bool exposed = finale && (st.finale == FinaleStep.Together || st.finale == FinaleStep.Blow || st.FistsCharged);
             // 상태를 몸의 테두리 색으로도 알린다(예고 = 붉게, 빈틈 = 희게, 가드 = 노랗게, 쓰러지면 꺼짐).
             gruntRenderers ??= grunt.GetComponentsInChildren<Renderer>(true);
             rimBlock ??= new MaterialPropertyBlock();

@@ -318,11 +318,20 @@ namespace Anseong.Skirmish
             Limit(dt);
             // 계속 나는 소리.
             bool boss = SkirmishSettings.IsBoss(s, Mathf.Max(0, st.gruntIndex));
-            Loop(ambienceSource, ambience, true, st.mech, true, ambienceVolume, dt, 0.5f);
+            bool charge = s.Exhibition && fighting && st.finale == FinaleStep.Charge;
+            bool hush = s.Exhibition && fighting && st.finale == FinaleStep.Armed;
+            if (charge || hush) duck = Mathf.Max(duck, hush ? 1f : .62f);
+            Loop(ambienceSource, ambience, true, st.mech, true, ambienceVolume * (hush ? .12f : 1f), dt, 0.5f);
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
             bool fightStage = st.stage == SceneStage.None || st.stage == SceneStage.Fight;
             Music(playMusic && boss && fighting && fightStage, st.act, st.finale != FinaleStep.None, dt);
-            Loop(rotorSource, heliRotor, !s.singlePlayer, SkirmishSession.GunnerAt(st, s), gunner, gunner ? 0.55f : 1f, dt, 1f);
+            // 전시판에는 헬기가 없어서 그 지속음 채널로 양팔의 모터음을 낸다.
+            if (s.Exhibition)
+            {
+                Loop(rotorSource, mechServo, charge && st.finaleProgress > 0f, st.mech, true, .4f + st.finaleProgress, dt, 6f);
+                rotorSource.pitch = Mathf.Lerp(.65f, 1.65f, st.finaleProgress);
+            }
+            else Loop(rotorSource, heliRotor, !s.singlePlayer, SkirmishSession.GunnerAt(st, s), gunner, gunner ? 0.55f : 1f, dt, 1f);
             Loop(cannonSource, cannonLoop, Time.time < cannonUntil, s.gunnerPost, gunner, gunner ? 0.7f : 1f, dt, 12f);
             Loop(alarmSource, jamAlarm, gunner && st.cannonJam > 0f, s.gunnerPost, true, 1f, dt, 8f);
             // 가장 가까운 드론 하나의 소리만 낸다.
@@ -478,8 +487,16 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.GuardClosed: Clash(bounce, e.To, false, 0.4f, 0.6f, 0.8f); break;
                     case SkirmishEventKind.GuardBroken:
                     case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false, 1f, 1f, Key); Play(metalCrash, e.To, false, 0.6f, 0.7f); break;
+                    case SkirmishEventKind.DualChargeReady:
+                        Play(parry, st.mech, true, .75f, 1.25f, Key); break;
+                    case SkirmishEventKind.BossLanded:
+                        Play(groundSmash, e.To, false, 1f, .85f, Key); break;
+                    case SkirmishEventKind.BossCrashed:
+                        Play(metalCrash, e.To, false, 1.2f, .76f, Key);
+                        Play(debris, e.To, false, 1f, .85f, Mid, .15f); break;
                     case SkirmishEventKind.GruntDown:
                     case SkirmishEventKind.EnemyDown:
+                        if (s.Exhibition && st.finale == FinaleStep.Blow) Play(explodeLarge, e.To, false, 1.25f, .8f, Key);
                         Play(bossFall, e.To, false, 1f, 1f, Key);
                         Play(groundSmash, e.To, false, 1f, 0.8f, Key, 0.25f);
                         Play(debris, e.To, false, 1f, 0.8f, Mid, 0.5f);

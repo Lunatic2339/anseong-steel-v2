@@ -7,7 +7,7 @@ namespace Anseong.Tests
 {
     /// <summary>
     /// 보스전 마무리. 느린 시간 속에서 화면이 시키는 일을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 시연은 마지막 명중으로 끝난다. 일반 1인 모드는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
+    /// 1인 시연은 마지막 공격을 막고 두 손으로 충전한 뒤 친다. 일반 1인 모드는 가슴을 연 뒤 왼팔로 붙들고 한 번 더 친다.
     /// 2인(꺼 둔 갈래): P1이 받아 내고, P2가 가슴을 터뜨리고, 둘이 같은 때에 넣는다.
     /// </summary>
     public class BossFinaleTests
@@ -67,33 +67,153 @@ namespace Anseong.Tests
             return s;
         }
 
-        [TestCase(false, 0.05f)]
-        [TestCase(true, 0.05f)]
-        [TestCase(true, 0.14f)]
-        public void 시연_보스_HP를_소진한_손의_한_방으로_끝난다(bool left, float fraction)
+        static MechInput Pose(FinishPose p) => new MechInput { finishPose = p };
+
+        static SkirmishSession ToCharge(bool left = false)
         {
             var s = ExhibitionOpening();
             var st = s.State;
-            s.Settings.finaleAfterSeconds = 0.01f;
-            s.Settings.grunt.finishStopSeconds = 0f;
-            s.Grunt.ForceHp(fraction * s.Grunt.MaxHp);
-            Run(s, 0.1f, null);
-            Assert.AreEqual(FinaleStep.None, st.finale, "시간이나 남은 체력만으로 마무리를 시작하지 않는다");
-            Assert.IsTrue(st.BossSmoking);
-            Assert.AreEqual(fraction <= 0.05f, st.FistsCharged);
+            s.Settings.finaleAfterSeconds = .01f;
+            s.Grunt.ForceHp(.08f * s.Grunt.MaxHp);
+            Run(s, .1f, null);
+            Assert.AreEqual(FinaleStep.None, st.finale);
             int hits = st.statHits;
-            var strike = new MechInput { punchSeq = 9001, punchDamage = 100f, leftPunch = left };
-            Run(s, Dt, null, strike);
+            Run(s, Dt, null, new MechInput { punchSeq = 9001, punchDamage = 9000f, leftPunch = left });
+            Assert.AreEqual(.05f * s.Grunt.MaxHp, st.gruntHp, .001f);
+            Assert.AreEqual(hits + 1, st.statHits);
+            Run(s, Dt, null);
+            Assert.AreEqual(FinaleStep.Raise, st.finale);
+            Run(s, 5f, null);
+            Assert.AreEqual(FinaleStep.Catch, st.finale);
+            Assert.IsTrue(Run(s, 1f, x => x.finale == FinaleStep.Charge, new MechInput { guard = true }));
+            return s;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void 시연_마지막_방어_충전_동시타격_비행_격파(bool left)
+        {
+            var s = ToCharge(left);
+            var st = s.State;
+            var origin = st.gruntPosition;
+            int hits = st.statHits;
+            Run(s, 2f, null, Pose(FinishPose.Extended));
+            Assert.AreEqual(0, st.finaleProgress);
+            Run(s, .9f, null, Pose(FinishPose.Ready));
+            Assert.That(st.finaleProgress, Is.InRange(.50f, .56f));
+            Assert.IsTrue(st.FistsCharged);
+            Run(s, Dt, null);
+            Assert.Zero(st.finaleProgress);
+            Run(s, 2f, null, Pose(FinishPose.Ready));
+            Assert.AreEqual(FinaleStep.Armed, st.finale);
+            Run(s, .22f, null, Pose(FinishPose.Extended & ~FinishPose.RightOut));
+            Run(s, Dt, null, Pose(FinishPose.Extended));
             Assert.AreEqual(FinaleStep.Blow, st.finale);
             Assert.AreEqual(0f, st.gruntHp);
             Assert.IsFalse(st.FistsCharged);
-            Assert.AreEqual(hits + 1, st.statHits);
-            Assert.AreEqual(left, s.Events.Single(e => e.Kind == SkirmishEventKind.FinaleBlow).LeftPunch);
-            Assert.IsFalse(s.Events.Any(e => e.Kind == SkirmishEventKind.PunchHit || e.Kind == SkirmishEventKind.FinaleStarted));
-            Assert.Greater(st.slowMotion, 0f);
-            Assert.IsTrue(Run(s, s.Settings.finaleBlowSeconds + 1f, x => x.phase == SkirmishPhase.Cleared));
+            Assert.AreEqual(1, s.Events.Count(e => e.Kind == SkirmishEventKind.FinaleBlow));
+            Run(s, .16f, null);
+            Assert.AreEqual(origin, st.gruntPosition);
+            Run(s, .6f, null);
+            Assert.Greater(st.gruntPosition.y - origin.y, 5f);
+            Assert.Greater(Vector3.Distance(origin, st.gruntPosition), 15f);
+            Assert.IsTrue(Run(s, 2f, x => s.Events.Any(e => e.Kind == SkirmishEventKind.BossLanded)));
+            Assert.IsTrue(Run(s, 1f, x => s.Events.Any(e => e.Kind == SkirmishEventKind.BossCrashed)));
+            Assert.AreEqual(SkirmishPhase.Fighting, st.phase);
+            Assert.IsTrue(Run(s, 2f, x => x.phase == SkirmishPhase.Cleared));
+            Assert.AreEqual(68f, Vector3.Distance(origin, st.gruntPosition), .01f);
             Assert.AreEqual(1, st.gruntsDown);
             Assert.AreEqual(hits + 1, st.statHits);
+        }
+
+        [Test]
+        public void 한쪽만_뻗거나_추적을_잃어도_오발하지_않고_같은_자리에서_재시도()
+        {
+            var s = ToCharge();
+            var st = s.State;
+            var pos = st.mech;
+            Run(s, 2f, null, Pose(FinishPose.Ready));
+            Run(s, .5f, null, Pose(FinishPose.Extended & ~FinishPose.LeftOut));
+            Run(s, Dt, null, Pose(FinishPose.Extended));
+            Assert.AreEqual(FinaleStep.Charge, st.finale);
+            Run(s, 2f, null, Pose(FinishPose.Ready));
+            Run(s, Dt, null, Pose(FinishPose.Lost));
+            Run(s, 17f, null, new MechInput { dash = true, move = Vector3.left, punchDamage = 1000f, punchSeq = 888 });
+            Assert.AreEqual(FinaleStep.Charge, st.finale);
+            Assert.AreEqual(pos, st.mech);
+            Run(s, 2f, null, Pose(FinishPose.Ready));
+            Run(s, Dt, null, Pose(FinishPose.Extended));
+            Assert.AreEqual(FinaleStep.Blow, st.finale);
+        }
+
+        [Test]
+        public void 기체가_옆으로_돌아도_보정한_두_손의_정면을_같이_인식한다()
+        {
+            var root = new GameObject("Dual pose test");
+            try
+            {
+                var arms = root.AddComponent<SkirmishMechArms>();
+                var eye = new Vector3(105f, 30f, 644f);
+                var facing = Quaternion.Euler(0, 70f, 0);
+                var body = Quaternion.Euler(0, 103f, 0);
+                var gaze = facing * Vector3.forward;
+                var l0 = eye + facing * new Vector3(-.16f, -.1f, .18f);
+                var r0 = eye + facing * new Vector3(.16f, -.1f, .18f);
+                var l1 = eye + facing * new Vector3(-.2f, -.18f, .55f);
+                var r1 = eye + facing * new Vector3(.2f, -.18f, .61f);
+                Assert.IsTrue(arms.CalibrateReach(eye, facing, l1, r1));
+                Assert.IsTrue(arms.CalibrateGuard(eye, facing, l0, r0));
+                arms.SetHands(eye, body, l0, r0);
+                Assert.AreEqual(FinishPose.Ready, arms.ReadFinishPose(true, body, gaze));
+                arms.SetHands(eye, body, l1, r1);
+                Assert.AreEqual(FinishPose.Extended, arms.ReadFinishPose(true, body, gaze));
+                Assert.AreNotEqual(FinishPose.Extended, arms.ReadFinishPose(false, body, gaze));
+                arms.SetHands(eye, body, l1, r1 + Vector3.down);
+                Assert.AreNotEqual(FinishPose.Extended, arms.ReadFinishPose(true, body, gaze));
+                arms.ClearHands();
+                Assert.AreEqual(FinishPose.Lost, arms.ReadFinishPose(true, body, gaze));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        [Test]
+        public void 양팔_마무리는_벽에_충돌을_한_번만_보낸다()
+        {
+            var s = ToCharge();
+            var before = ArenaWreck.Ray;
+            try
+            {
+                ArenaWreck.Ray = (from, dir, max) => max >= 58f ? 58f : -1f;
+                Run(s, 2f, null, Pose(FinishPose.Ready));
+                var start = s.State.gruntPosition;
+                int crashes = 0;
+                for (int i = 0; i < 220; ++i)
+                {
+                    Run(s, Dt, null, Pose(FinishPose.Extended));
+                    foreach (var e in s.Events.Where(e => e.Kind == SkirmishEventKind.BossCrashed))
+                    {
+                        Assert.AreEqual(1, e.Id);
+                        var delta = e.To - start;
+                        Assert.AreEqual(58f, new Vector2(delta.x, delta.z).magnitude, .01f);
+                        crashes++;
+                    }
+                }
+                Assert.AreEqual(1, crashes);
+                Assert.AreEqual(53f, Vector3.Distance(start, s.State.gruntPosition), .01f);
+            }
+            finally { ArenaWreck.Ray = before; }
+        }
+
+        [Test]
+        public void 전시판은_왼손_그립으로_막고_검지가_공격한다()
+        {
+            Assert.IsTrue(DualStrike.Guard(true, false, true));
+            Assert.IsFalse(DualStrike.Guard(true, true, false));
+            Assert.IsTrue(DualStrike.Guard(false, true, false));
+            Assert.IsFalse(DualStrike.LeftStrike(false, true, false));
+            Assert.IsFalse(DualStrike.LeftStrike(true, true, true));
+            Assert.IsFalse(DualStrike.LeftStrike(true, false, false));
+            Assert.IsTrue(DualStrike.LeftStrike(true, true, false));
         }
 
         [Test]

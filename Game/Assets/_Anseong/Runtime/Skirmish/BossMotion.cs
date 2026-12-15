@@ -1882,6 +1882,11 @@ namespace Anseong.Skirmish
                         Toward(m, m.ready, dt, Mathf.Max(0.1f, s.finaleRaiseSeconds));
                         break;
                     case FinaleStep.Catch:
+                        if (s.Exhibition)
+                        {
+                            Toward(m, m.hit, dt, .95f);
+                            break;
+                        }
                         // 로봇이 방패를 들 때까지: 머리 위에 든 채 내리치기 직전(버티는 구간의 끝)까지 천천히 끌어 둔다.
                         Toward(m, m.holdUntil > m.ready ? m.holdUntil : m.ready, dt, finaleSlam);
                         break;
@@ -1889,6 +1894,21 @@ namespace Anseong.Skirmish
                         // 방패 위로 내리찍는다. 예전에는 0.25초에 내려와 팔과 대검이 한 틱에 84도 돌았다(2026-12-05 기록). 원래 동작과 비슷한 빠르기로.
                         Toward(m, m.hit, dt, finaleSlam);
                         FinaleStrain(m, dt);
+                        break;
+                    case FinaleStep.Charge:
+                    case FinaleStep.Armed:
+                        // 충전을 다시 해도 일어나지 않는다. 방어가 성공한 순간부터 무릎을 꿇고 대기한다.
+                        if (lastFinale != FinaleStep.Charge && lastFinale != FinaleStep.Armed) kneelTime = 0f;
+                        kneelTime += dt;
+                        if (kneel != null)
+                        {
+                            // 끝까지 주저앉으면 조종석 턱이 가슴을 가린다. 검에 무게를 싣기 시작할 때 버틴다.
+                            float braceAt = Mathf.Min(kneel.length, .48f);
+                            float age = kneelTime * kneelSpeed;
+                            float sample = age < braceAt ? age : braceAt - .012f * (1f - Mathf.Cos((age-braceAt)*4.3f));
+                            Set(kneel, Mathf.Max(0f, sample), false);
+                        }
+                        else Set(stagger, Mathf.Min(kneelTime, (stagger != null ? stagger.length : 1f) * staggerHold), false);
                         break;
                     case FinaleStep.Together:
                         // 로봇이 방패로 대검을 붙들고 있다: 대검이 방패에 눌린 자세를 그대로 둔다(튕겨나는 자세로 바꾸면 땅에 박힌 대검이 한순간에 머리 위로 튀었다).

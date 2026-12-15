@@ -278,6 +278,17 @@ namespace Anseong.Skirmish
 
         public void ClearHands() => handsTracked = false;
 
+        public FinishPose ReadFinishPose(bool bothHeld, Quaternion bodyFacing, Vector3 gaze)
+        {
+            if (!handsTracked || !ArmCalibration.Finite(leftEyeLocal) || !ArmCalibration.Finite(rightEyeLocal)) return FinishPose.Lost;
+            // 기체가 보스를 따라 돌아도 체험자가 보는 정면에 뻗은 두 팔은 같은 거리다.
+            var forward = SkirmishMath.Flat(gaze);
+            var turn = forward == Vector3.zero ? Quaternion.identity : Quaternion.Inverse(Quaternion.LookRotation(forward)) * bodyFacing;
+            return FinishPose.Tracking | (bothHeld ? FinishPose.Held : 0)
+                | DualStrike.Hand(true, turn * leftEyeLocal, leftCalibration)
+                | DualStrike.Hand(false, turn * rightEyeLocal, rightCalibration);
+        }
+
         // ── 개인 보정(팔 길이와 가드 자세). 선우가 만든 ArmCalibration의 2단계(정면 뻗기 → 가드)를 그대로 쓴다. ──
         // 모든 값은 "눈 기준, 자리 정면 = +Z" 좌표다. 눈을 기준으로 하므로 몸이 방 안에서 옮겨 가도 어깨가 따라온다.
         static readonly Vector3 EyeToNeck = new Vector3(0f, -0.1f, -0.09f);
@@ -400,6 +411,18 @@ namespace Anseong.Skirmish
             if (bind.IsValid) arm.solver = new TwoBoneArmSolver(bind, settings);
         }
 
+        PowerSleeves sleeves;
+        float dualLift, dualHeat;
+        bool finishHold;
+        public void DualPose(bool charge, bool strike, float level)
+        {
+            finishHold = charge || strike;
+            dualHeat = strike ? 1f : charge ? level : 0f;
+            if (charge && sleeves == null && Application.isPlaying) sleeves = new PowerSleeves(transform);
+        }
+
+        void OnDestroy() => sleeves?.Dispose();
+
         void LateUpdate() => Apply(Time.deltaTime, false);
 
         /// <param name="snap">자세를 바로 잡는다(에디터에서 화면을 찍을 때).</param>
@@ -449,6 +472,7 @@ namespace Anseong.Skirmish
                     shieldGhosted = ghost;
                 }
             }
+            dualLift = Mathf.MoveTowards(dualLift, finishHold ? 1f : 0f, 3.8f * dt);
             var guard = guardSide == PilotSide.Left ? guardLeftPose : guardRightPose;
             if (snap || guarding || !left.started || Time.time >= holdLeftUntil)
                 Solve(left, -1f, handsTracked ? leftHandLocal : default,
@@ -456,6 +480,7 @@ namespace Anseong.Skirmish
             RollShield(dt, snap);
             if (snap || !right.started || Time.time >= holdRightUntil)
                 Solve(right, 1f, handsTracked ? rightHandLocal : default, punching ? punchPose : readyPose, dt, snap);
+            sleeves?.Update(left, right, dualLift, dualHeat);
         }
 
         float guardRoll;
@@ -518,6 +543,21 @@ namespace Anseong.Skirmish
                 float error = Vector3.Distance(target, pose * length) / length;
                 float assist = 0.18f * Mathf.InverseLerp(0.55f, 0.30f, error);
                 target = Vector3.MoveTowards(target, pose * length, assist * length);
+            }
+            if (dualLift > 0f)
+            {
+                // 충전 때 주먹이 창틀 밑에 숨지 않게 한다. 양손의 실제 전진량은 각각 유지한다.
+                float extend = handsTracked ? Mathf.InverseLerp(.6f, .96f, target.z / length)
+                    : (sideSign < 0 ? leftPunching : punching) ? 1f : 0f;
+                var chamber = new Vector3(sideSign * .115f, -.025f, .73f);
+                var contact = new Vector3(-sideSign * .20f, -.10f, .945f);
+                var goal = Vector3.Lerp(chamber, contact, extend);
+                if (handsTracked)
+                {
+                    goal.x += Mathf.Clamp(target.x / length, -.18f, .18f) * .43f;
+                    goal.y += Mathf.Clamp(target.y / length + .35f - extend * .35f, -.12f, .12f) * .48f;
+                }
+                target = Vector3.Lerp(target, goal * length, dualLift);
             }
             if (IntroLower > 0f)
                 target = Vector3.Lerp(target, new Vector3(sideSign * 0.35f, -0.9f, 0.12f) * length, IntroLower);

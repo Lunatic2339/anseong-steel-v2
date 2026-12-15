@@ -204,6 +204,7 @@ namespace Anseong.Tests
                 if (st.pursuit > 0) legs |= 1 << st.pursuit;
                 var to = st.gruntPosition - st.mech;
                 s.SetMech(new MechInput { guard = !opening && !finish, guardSide = st.gruntSide, guardDirection = to,
+                    finishPose = st.finale == FinaleStep.Armed ? FinishPose.Extended : FinishPose.Ready,
                     move = follow && st.pursuit != 0 ? to.normalized : Vector3.zero, punchSeq = seq, punchDamage = 25f });
                 s.Tick(Dt);
                 far = Mathf.Max(far, Vector3.Distance(origin, st.mech));

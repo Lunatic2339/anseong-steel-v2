@@ -140,6 +140,7 @@ namespace Anseong.Skirmish
         /// <summary>보스의 왼팔 포가 과부하로 터짐. From이 포구.</summary>
         BossCannonBurst,
         MechSliding, MechBraced, BossDriven, BossBraced,
+        DualChargeReady, BossLanded, BossCrashed,
     }
 
     /// <summary>보스전 앞의 장면들(기획안 5절). 쓰지 않는 싸움에서는 None에 머문다.</summary>
@@ -158,7 +159,7 @@ namespace Anseong.Skirmish
 
     /// <summary>
     /// 보스전 마무리의 단계. 느린 시간 속에서 화면이 할 일을 알려 주고, 그것을 해내야 넘어간다. 여기서는 지지 않는다.
-    /// 1인 시연은 HP를 0으로 만든 타격에서 바로 Blow로 간다.
+    /// 1인 전시판은 마지막 공격 방어 → 양손 충전 → 동시 타격 → 비행과 충돌.
     /// </summary>
     public enum FinaleStep : byte
     {
@@ -173,6 +174,7 @@ namespace Anseong.Skirmish
         Together,
         /// <summary>일격이 들어가 보스가 넘어가는 중.</summary>
         Blow,
+        Charge, Armed,
     }
 
     /// <summary>한 틱에 일어난 일. 화면·소리·진동이 이것을 보고 반응한다.</summary>
@@ -276,7 +278,8 @@ namespace Anseong.Skirmish
         public int pursuit;
         public float bossDamage;
         public bool BossSmoking => GruntAlive && gruntHp > 0f && bossDamage >= 0.85f;
-        public bool FistsCharged => BossSmoking && swordBroken && bossDamage >= 0.95f;
+        public bool FistsCharged => finale == FinaleStep.Armed || finale == FinaleStep.Charge && finaleProgress > 0f;
+        public FinishPose finishPose;
         /// <summary>보스의 자세가 무너져 열린 틈이다(무릎을 꿇은 동안). 화면용.</summary>
         public bool gruntBroken;
         /// <summary>막 전환의 단계(GruntDuel.BreakerStage). 화면이 동작을 고를 때 쓴다.</summary>
@@ -385,6 +388,7 @@ namespace Anseong.Skirmish
     /// <summary>P1 메카 입력. 방향은 월드 기준.</summary>
     public struct MechInput
     {
+        public FinishPose finishPose;
         /// <summary>이동(x 동서, z 남북, 길이 0~1).</summary>
         public Vector3 move;
         public bool guard;

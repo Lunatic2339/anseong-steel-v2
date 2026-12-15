@@ -236,8 +236,12 @@ namespace Anseong.Skirmish
         {
             if (st.GruntAlive && st.finale != FinaleStep.None)
             {
-                // 1인 시연은 처치한 순간부터 추가 입력이 필요 없다.
-                if (s.Exhibition) return default;
+                if (s.Exhibition) return new MechInput
+                {
+                    guard = st.finale == FinaleStep.Raise || st.finale == FinaleStep.Catch,
+                    guardDirection = st.gruntPosition - st.mech,
+                    finishPose = st.finale == FinaleStep.Armed ? FinishPose.Extended : FinishPose.Ready
+                };
                 var toBoss = st.gruntPosition - st.mech;
                 toBoss.y = 0f;
                 bool one = s.singlePlayer;

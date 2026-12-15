@@ -260,6 +260,9 @@ namespace Anseong.Skirmish
             if (!settings.Exhibition && st.stage == SceneStage.Setup && stageBefore != SceneStage.Setup) local.BeginCalibration();
             stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
+            local.ExhibitionControls = settings.Exhibition;
+            local.FinishStep = settings.Exhibition ? st.finale : FinaleStep.None;
+            local.ChargeLevel = st.finaleProgress;
             local.TwoFists = settings.Exhibition && st.swordBroken && st.phase == SkirmishPhase.Fighting && st.finale == FinaleStep.None;
             local.SwordFight = settings.Exhibition && !st.swordBroken && settings.swordDamage > 0f
                 && st.phase == SkirmishPhase.Fighting && st.stage == SceneStage.Fight && st.finale == FinaleStep.None;
@@ -480,6 +483,7 @@ namespace Anseong.Skirmish
             else if (st.stage == SceneStage.Entrance) where = "보스 등장";
             else if (st.finale != FinaleStep.None)
                 where = "마무리: " + (st.finale == FinaleStep.Catch || st.finale == FinaleStep.Raise ? "막아서 받아내기" : st.finale == FinaleStep.Open ? "가슴 치기"
+                    : st.finale == FinaleStep.Charge ? "양팔 충전" : st.finale == FinaleStep.Armed ? "양팔 동시 타격"
                     : st.finale == FinaleStep.Together ? "왼팔로 붙들고 오른 주먹" : "쓰러지는 중");
             else where = $"보스전 {st.act + 1}막  ·  보스 체력 {Mathf.CeilToInt(st.gruntHp)}  ·  기체 내구도 {Mathf.CeilToInt(st.hull)}";
             if (local.SwordFight && local.VrActive) where += "  ·  " + local.SwordModeLabel + "  (X / F2 전환)";

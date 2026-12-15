@@ -168,7 +168,7 @@ namespace Anseong.Skirmish
                 var e = events[i];
                 if (e.Kind == SkirmishEventKind.BossCannonFired) lastShot = (e.To - e.From).normalized;
                 else if (e.Kind == SkirmishEventKind.ShellMissed) ShellHit(e.To, lastShot);
-                else if (e.Kind == SkirmishEventKind.BossBraced && e.Id == 1) ShellHit(e.To, (e.To - e.From).normalized);
+                else if ((e.Kind == SkirmishEventKind.BossBraced || e.Kind == SkirmishEventKind.BossCrashed) && e.Id == 1) ShellHit(e.To, (e.To - e.From).normalized);
                 else if (e.Kind == SkirmishEventKind.MechBraced)
                 {
                     var origin = e.To + Vector3.up * 15f;
