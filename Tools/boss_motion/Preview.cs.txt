@@ -1,0 +1,148 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Anseong.Skirmish;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Anseong.EditorTools
+{
+    public static partial class SkirmishSandboxMenu
+    {
+#pragma warning disable 0649
+        [System.Serializable] class JointBeat { public string name; public float[] p,q; }
+        [System.Serializable] class PoseBeat {  public JointBeat[] states; public float[] grip,axis,edge,mount,mountF,mountU; }
+        [System.Serializable] class GroupBeat { public PoseBeat[] poses; }
+#pragma warning restore 0649
+        public static void NewPatternPreview()
+        {
+            try
+            {
+                const string folder="Logs/BossNew01/";
+                var group=JsonUtility.FromJson<GroupBeat>(File.ReadAllText(folder+"take.json"));
+                var scene=EditorSceneManager.OpenScene(MapBossAct1ScenePath,OpenSceneMode.Single);
+                var camera=scene.GetRootGameObjects().SelectMany(x=>x.GetComponentsInChildren<Camera>(true)).First(x=>x.name=="Main Camera");
+                var view=Object.FindAnyObjectByType<SkirmishView>(FindObjectsInactive.Include);
+                var input=Object.FindAnyObjectByType<SkirmishLocalInput>(FindObjectsInactive.Include);
+                var arms=Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+                var motion=Object.FindAnyObjectByType<BossMotion>(FindObjectsInactive.Include);
+                OpenMapForCapture(camera);
+                var settings=SkirmishSettings.BossAct1OnMap();
+                var facing=Quaternion.Euler(0,settings.mechYaw,0);
+                var session=new SkirmishSession(settings);
+                session.SetReady(true,true);
+                for(int i=0;i<300;i++)
+                {
+                    session.SetMech(SkirmishBots.Mech(session.State,settings));
+                    session.Tick(.02f);
+                    view.Show(session,facing*Vector3.forward,0);
+                    if(session.State.gruntIndex>=0 && session.State.gruntStep==GruntStep.Idle)break;
+                }
+                Debug.Log("PATTERN01 step "+session.State.gruntStep+" motion "+motion+" input "+input);
+                var eye=session.State.mech+facing*new SerializedObject(input).FindProperty("mechEye").vector3Value;
+                var origin=motion.transform.position;
+                var rot=facing*Quaternion.Euler(0,180,0);
+                var root=motion.transform;
+                Debug.Log("PATTERN01 eye "+eye+" origin "+origin+" was "+root.position+" active "+root.gameObject.activeInHierarchy+" rotation "+root.eulerAngles);
+                root.gameObject.SetActive(true);
+                root.SetPositionAndRotation(origin,rot);
+                var anim=root.GetComponentInChildren<Animator>(true);
+                anim.enabled=false;
+                var refRig=Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(BossModel));
+                refRig.SetActive(false);
+                Dictionary<string,Transform> RigByName(Transform parent)=>parent.GetComponentsInChildren<Transform>(true).GroupBy(x=>x.name).ToDictionary(g=>g.Key,g=>g.First());
+                var map=RigByName(root);
+                var rest=RigByName(refRig.transform);
+                var sword=map["Boss sword"];
+                var aux=map["Boss cannon"];
+                sword.gameObject.SetActive(true);aux.gameObject.SetActive(true);
+                foreach(var o in new[]{sword,aux,anim.transform})foreach(var r in o.GetComponentsInChildren<Renderer>()) r.enabled=true;
+                var scale=35f/2.537f;
+                Debug.Log("PATTERN01 scale "+anim.transform.lossyScale+" rest "+rest["thigh_stretch_l_057"].position.ToString("F5")+" foot "+rest["foot_l_059"].position.ToString("F5")+" names missing "+string.Join(",",group.poses[0].states.Where(s=>!rest.ContainsKey(s.name)||!map.ContainsKey(s.name)).Select(s=>s.name)));
+                var hud=Object.FindAnyObjectByType<BossFightHud>();
+                if(hud!=null)hud.Show(session.State,settings,SkirmishSeat.Mech,false,true,"",.02f);
+                var holo=Object.FindAnyObjectByType<MechHoloHud>();
+                if(holo!=null)holo.Show(session.State,settings,session.Events,false,0f);
+                const int w=1600,h=1000;
+                var target=new RenderTexture(w,h,24){antiAliasing=2};
+                var image=new Texture2D(w,h,TextureFormat.RGB24,false);
+                camera.targetTexture=target;
+                camera.aspect=(float)w/h;
+                var skins=Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include,FindObjectsSortMode.None);
+                Vector3 U(float[] a)=>new Vector3(-a[0],a[2],-a[1]);
+                Vector3 Pt(float[] a)=>origin+rot*(U(a)+Vector3.up*.024f)*scale;
+                Quaternion D(float[] a)=>new Quaternion(a[0],-a[2],a[1],a[3]);
+                void CaptureBeat(string file,Vector3 at,Vector3 targetPt,float degrees,bool pilot)
+                {
+                    input.PlaceCockpit(eye,pilot);
+                    if(arms!=null){arms.SetLocalPilot(pilot);arms.Apply(0,true);}
+                    var hidden=new List<Renderer>();
+                    if(pilot)
+                    {
+                        var blade=arms.Sword;
+                        if(blade!=null && blade.enabled){hidden.Add(blade);blade.enabled=false;}
+                    }
+                    if(!pilot && arms!=null)foreach(var r in arms.GetComponentsInChildren<Renderer>())if(r.enabled){hidden.Add(r);r.enabled=false;}
+                    var frozen=new List<GameObject>();
+                    var lowest=float.PositiveInfinity;
+                    foreach(var skin in skins)
+                    {
+                        if(skin==null || !skin.enabled || !skin.gameObject.activeInHierarchy || skin.sharedMesh==null)continue;
+                        var mesh=new Mesh();
+                        skin.BakeMesh(mesh,true);
+                        var copy=new GameObject("Frozen");
+                        copy.transform.SetParent(skin.transform,false);
+                        copy.AddComponent<MeshFilter>().sharedMesh=mesh;
+                        var renderer=copy.AddComponent<MeshRenderer>();
+                        renderer.sharedMaterials=skin.sharedMaterials;
+                        renderer.shadowCastingMode=skin.shadowCastingMode;
+                        skin.enabled=false;
+                        frozen.Add(copy);
+                        if(skin.transform.IsChildOf(root))foreach(var v in mesh.vertices)lowest=Mathf.Min(lowest,copy.transform.TransformPoint(v).y);
+                    }
+                    camera.fieldOfView=degrees;
+                    camera.transform.SetPositionAndRotation(at,Quaternion.LookRotation(targetPt-at));
+                    if(file.EndsWith("-warm10"))for(var warmup=0;warmup<9;warmup++)camera.Render();
+                    camera.Render();
+                    RenderTexture.active=target;
+                    image.ReadPixels(new Rect(0,0,w,h),0,0);
+                    image.Apply();
+                    File.WriteAllBytes(folder+file+".jpg",image.EncodeToJPG(97));
+                    RenderTexture.active=null;
+                    Debug.Log("PATTERN01 saved "+file+" soles "+(lowest-origin.y).ToString("F4")+" frozen "+frozen.Count);
+                    foreach(var copy in frozen)
+                    {
+                        copy.transform.parent.GetComponent<SkinnedMeshRenderer>().enabled=true;
+                        Object.DestroyImmediate(copy.GetComponent<MeshFilter>().sharedMesh);
+                        Object.DestroyImmediate(copy);
+                    }
+                    foreach(var r in hidden)r.enabled=true;
+                }
+                Directory.CreateDirectory(folder+"seat");
+                var targetPoint=SkirmishSession.GruntCenter(session.State,settings)+Vector3.up*6f;
+                Debug.Log("PATTERN01 target "+targetPoint+" at "+origin+" from "+eye);
+                if(group.poses.Length!=601)throw new System.Exception("Invalid pose count");
+                for(var f=-10;f<600;f++)
+                {
+                    var p=group.poses[(f+600)%600];
+                    foreach(var state in p.states)
+                    {
+                        var key=state.name;
+                        if(!map.ContainsKey(key)||!rest.ContainsKey(key))throw new System.Exception("Missing joint "+key);
+                        map[key].SetPositionAndRotation(Pt(state.p),rot*D(state.q)*rest[key].rotation);
+                    }
+                    var front=rot*U(p.axis);
+                    sword.SetPositionAndRotation(Pt(p.grip)+front*13f,Quaternion.LookRotation(front,rot*U(p.edge)));
+                    aux.SetPositionAndRotation(Pt(p.mount),Quaternion.LookRotation(rot*U(p.mountF),rot*U(p.mountU)));
+                    CaptureBeat("seat/seat-"+(f<0?"warm"+(-f):(f+1).ToString("D3")),eye,targetPoint,90,true);
+                }
+                camera.targetTexture=null;
+                target.Release();
+                Object.DestroyImmediate(refRig);
+                Debug.Log("PATTERN01 complete");
+            }
+            catch(System.Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+    }
+}
