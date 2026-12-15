@@ -66,10 +66,9 @@ namespace Anseong.EditorTools
             stage.seat=input;stage.arms=arms;stage.loader=loader;
             stage.eyeOffset=new SerializedObject(input).FindProperty("mechEye").vector3Value;
             stage.library=AssetDatabase.LoadAssetAtPath<TextAsset>(FoundryData);
-            stage.lit=Shader.Find("Standard");
             stage.unlit=Shader.Find("Unlit/Color");
             Debug.Log(MethodTag+"origin "+stage.transform.position+" facing "+facing.eulerAngles+" eye "+stage.eyeOffset+" camera "+camera.name+" loader "+loader+" library "+stage.library?.name);
-            if(!stage.library||!stage.lit||!stage.unlit)throw new InvalidDataException("Missing foundry asset");
+            if(!stage.library||!stage.unlit)throw new InvalidDataException("Missing foundry asset");
             if(withMap)OpenMapForCapture(camera);
             return stage;
         }
@@ -99,7 +98,43 @@ namespace Anseong.EditorTools
             }
         }
 
+        // In play mode the map's existing destruction system boots on sceneLoaded.
+        // In Edit Mode mirror WreckageCheck without referencing Assembly-CSharp from the asmdef.
+        static Action<float> CaptureFoundryMap()
+        {
+            var type=Type.GetType("Anseong.Skirmish.ArenaWreckage, Assembly-CSharp");
+            var map=SceneManager.GetSceneByPath(MapScenePath);
+            var kit=type?.GetMethod("Build")?.Invoke(null,new object[]{map}) as Component;
+            if(!kit)return null;
+            const System.Reflection.BindingFlags local=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+            var bodies=kit.GetComponentsInChildren<MonoBehaviour>(true).Where(b=>b && b.GetType().Name=="IndustrialDestruction").ToArray();
+            foreach(var b in bodies)b.GetType().GetMethod("Awake",local).Invoke(b,null);
+            type.GetMethod("OnEnable",local).Invoke(kit,null);
+            var systems=kit.GetComponentsInChildren<ParticleSystem>(true);
+            var updates=bodies.Select(b=>(Action)Delegate.CreateDelegate(typeof(Action),b,b.GetType().GetMethod("FixedUpdate",local))).ToArray();
+            Physics.SyncTransforms();
+            return dt=>{
+                foreach(var tick in updates)tick();
+                Physics.Simulate(dt);
+                foreach(var ps in systems)if(ps && (ps.particleCount>0||ps.isPlaying))ps.Simulate(dt,false,false,false);
+            };
+        }
+
         public static void FoundryReview()
+        {
+            var mode=Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode=SimulationMode.Script;
+                RecordFoundry();
+            }
+            finally
+            {
+                Physics.simulationMode=mode;
+            }
+        }
+
+        static void RecordFoundry()
         {
             bool film=Environment.GetEnvironmentVariable("FOUNDRY_FILM")=="yes";
             bool wide=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="yes";
@@ -114,6 +149,7 @@ namespace Anseong.EditorTools
                     if(!File.Exists(Path.Combine(dir,$"f{start:D4}.jpg")))break;
             }
             var stage=PrepareFoundry(true);
+            var simulate=CaptureFoundryMap();
             stage.extended=extended;
             stage.Begin();
             stage.Automatic=true;
@@ -169,6 +205,7 @@ namespace Anseong.EditorTools
                 for(int sub=0;sub<2;sub++)
                 {
                     stage.Step(1f/60,Vector2.zero,false,false,third);
+                    if(stage.Duel.Health<=40f)simulate?.Invoke(1f/60f);
                     advance?.Invoke(shield,new object[]{.13f});
                 }
                 var d=stage.Duel;

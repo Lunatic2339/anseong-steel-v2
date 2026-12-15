@@ -16,13 +16,14 @@ namespace Anseong.Skirmish
         public SkirmishMapLoader loader;
         public Vector3 eyeOffset;
         public TextAsset library;
-        public Shader lit, unlit;
+        public Shader unlit;
         public bool extended=true;
         FoundryDuel duel;
         FoundryRig rig;
-        FoundryWall wall;
         FoundryEffects effects;
-        Material metal;
+        readonly SkirmishState presentation=new SkirmishState();
+        Vector3? craneContact;
+        bool contacted;
         Vector2 pilot, velocity;
         float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
         bool running, automatic, overview, launched;
@@ -54,8 +55,6 @@ namespace Anseong.Skirmish
         public void Begin()
         {
             rig=new FoundryRig(library,boss,reference);
-            metal=new Material(lit);
-            wall=new FoundryWall(transform,metal);
             effects=new FoundryEffects(transform,unlit);
             arms.enabled=false;
             arms.SetLocalPilot(true);
@@ -66,7 +65,19 @@ namespace Anseong.Skirmish
 
         void ResetDuel()
         {
-            duel=new FoundryDuel(rig.Timing,extended);
+            presentation.elapsed=0;
+            ArenaWreck.Present(presentation,null);
+            contacted=false;
+            craneContact=FindCrane();
+            Vector2? site=null;
+            if(craneContact.HasValue)
+            {
+                var p=transform.InverseTransformPoint(craneContact.Value);
+                site=new Vector2(p.x,p.z);
+                Debug.Log("Foundry B07 contact "+craneContact.Value+" local "+site);
+            }
+            else Debug.Log("Foundry: no reachable gantry, using the open-ground recovery");
+            duel=new FoundryDuel(rig.Timing,extended,site);
             rig.Reset();
             heading=Mathf.Atan2(duel.Boss.x,duel.Boss.y)*Mathf.Rad2Deg;
             pitch=extended?7:13;
@@ -76,9 +87,33 @@ namespace Anseong.Skirmish
             pilot=velocity=Vector2.zero;
             counterAt=impactAt=wallAge=-100f;
             held=0;
-            wall.Sample(-1);
             effects.Clear();
             Draw(1f/60f,false,false);
+        }
+
+        // Query the map's existing collision pieces. A missing or distant site is an empty yard.
+        Vector3? FindCrane()
+        {
+            if(ArenaWreck.Ray==null)return null;
+            Physics.SyncTransforms();
+            Vector3? best=null;
+            float cost=float.PositiveInfinity;
+            for(int level=14;level<=25;level+=2)
+            for(int angle=34;angle<=78;angle++)
+            {
+                var origin=transform.position+Vector3.up*level;
+                var dir=transform.rotation*Quaternion.Euler(0,angle,0)*Vector3.forward;
+                float dist=ArenaWreck.Distance(origin,dir,79f);
+                if(dist<50 || !Physics.Raycast(origin,dir,out var hit,dist+.2f,1<<29,QueryTriggerInteraction.Ignore))continue;
+                Transform node=hit.transform;
+                while(node && !node.name.StartsWith("B07_",StringComparison.Ordinal))node=node.parent;
+                if(!node)continue;
+                float score=Mathf.Abs(angle-54)+Mathf.Abs(level-20)*.8f+Mathf.Abs(dist-59f)*.55f;
+                if(score>=cost)continue;
+                best=hit.point;
+                cost=score;
+            }
+            return best;
         }
 
         void Update()
@@ -183,7 +218,20 @@ namespace Anseong.Skirmish
             bool cut=clash&&(!extended||duel.Time>.50f);
             wide|=cut||ending;
             rig.Apply(duel,transform);
-            wall.Sample(wallAge);
+            if(craneContact.HasValue && !contacted && wallAge>=0)
+            {
+                contacted=true;
+                var p=craneContact.Value;
+                var from=boss.position;
+                from.y=p.y;
+                if((p-from).sqrMagnitude<7f*7f)
+                {
+                    presentation.elapsed=elapsed;
+                    ArenaWreck.Present(presentation,new[]{new SkirmishEvent {
+                        Kind=SkirmishEventKind.BossCrashed,Id=1,From=from,To=p
+                    }});
+                }
+            }
             var to=duel.Boss-pilot;
             float desired=Mathf.Atan2(to.x,to.y)*Mathf.Rad2Deg;
             heading=Mathf.LerpAngle(heading,desired,1-Mathf.Exp(-dt*7.4f));
@@ -247,7 +295,7 @@ namespace Anseong.Skirmish
                 eye.fieldOfView=90;
                 eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
             }
-            effects.Show(duel,rig,origin,elapsed,wallAge);
+            effects.Show(duel,rig,origin,elapsed,wallAge,craneContact);
             Cue=GetCue();
         }
 
@@ -279,7 +327,7 @@ namespace Anseong.Skirmish
             else
             {
                 var beats=rig.Timing(duel.Take);
-                if(t<beats.wall+3.0f)
+                if(t<beats.wall+2.0f)
                 {
                     mid=Vector3.Lerp(at,boss.position,.93f);
                     from=mid+side*41-f*10+up*(21-3*Ease(1.6f,4.5f));
@@ -318,9 +366,9 @@ namespace Anseong.Skirmish
             {
                 var timing=rig.Timing(duel.Take);
                 if(extended)
-                    return duel.Time<timing.wall?"외벽으로 밀려남":duel.Time<4.5f?"조립동 외벽 붕괴":
+                    return duel.Time<timing.wall?"반격에 밀려남":duel.Time<4.5f?(craneContact.HasValue?"갠트리 크레인 충돌":"자세 회복"):
                         duel.Time<timing.clash?"재돌진":duel.Time<timing.snap?"힘겨루기":"플레이어 검 파손";
-                return duel.Time<timing.wall?"외벽으로 밀려남":duel.Time<timing.clash-.4f?"외벽 충돌과 재돌진":duel.Time<timing.snap?"힘겨루기":"검 파손";
+                return duel.Time<timing.wall?"반격에 밀려남":duel.Time<timing.clash-.4f?"자세 회복과 재돌진":duel.Time<timing.snap?"힘겨루기":"검 파손";
             }
             if(duel.Clip=="fall"&&extended)return duel.Time<2.6f?"마지막 일격":duel.Time<5.7f?"검을 놓친 보스":
                 duel.Time<7.4f?"추진기 재점화 실패":duel.Time<9?"무릎이 꺾이는 보스":duel.Time<11.65f?"기체 추락":"기체 정지";
@@ -369,9 +417,7 @@ namespace Anseong.Skirmish
 
         void OnDestroy()
         {
-            wall?.Dispose();
             effects?.Dispose();
-            if(metal) { if(Application.isPlaying)Destroy(metal);else DestroyImmediate(metal); }
         }
     }
 }

@@ -15,8 +15,9 @@ namespace Anseong.Skirmish
             public float[] hits;
         }
 
-        public static readonly Vector2 WallPoint = new Vector2(15f, 58f);
-        public static readonly Vector2 WallNormal = Vector2.down;
+        public static readonly Vector2 WallPoint = new Vector2(53.6f, 38.5f);
+        public Vector2 ImpactSite { get; }
+        Vector2 BrakePoint => ImpactSite-ImpactSite.normalized*5f;
         public const float AimLock = 1.5f;
         public const float ShotStart = 1.6f;
         public const float ShotEnd = 2.53f;
@@ -76,10 +77,11 @@ namespace Anseong.Skirmish
         bool LongAttack => Round % 2 == 0;
         string Pattern => Act == 1 ? (LongAttack ? "lunge" : "cross") : (LongAttack ? "jump" : "shoulder");
 
-        public FoundryDuel(Func<string, Timing> timing, bool extended = false)
+        public FoundryDuel(Func<string, Timing> timing, bool extended = false, Vector2? impactSite = null)
         {
             this.timing = timing ?? throw new ArgumentNullException(nameof(timing));
             Extended = extended;
+            ImpactSite = impactSite ?? WallPoint;
             Intro = extended;
             if (extended)
             {
@@ -122,7 +124,7 @@ namespace Anseong.Skirmish
 
         Vector2 LaunchPoint()
         {
-            // 첫 추진 이동은 외벽 쪽, 두 번째는 맞은편. 모서리에서는 공간이 더 넓은 쪽을 쓴다.
+            // 첫 추진 이동은 크레인 쪽, 두 번째는 맞은편. 모서리에서는 공간이 더 넓은 쪽을 쓴다.
             float x = Act == 2 ? Mathf.Clamp(player.x - 18f, -22f, -10f)
                 : player.x > 3f ? player.x - 18f : Mathf.Min(22f, player.x + 18f);
             float dx = x - player.x;
@@ -152,7 +154,7 @@ namespace Anseong.Skirmish
         static readonly Leg[] FirstSalvo = { Step(-16f, 34f), Boost(17f, 35f), Fire };
         static readonly Leg[] Flank = { Step(17f, 36f), Step(-7f, 34f), Brace, Step(-9f, 21f) };
         static readonly Leg[] WallRun = { Step(-17f, 32f), Boost(-3f, 42f), Step(16f, 34f, 3.5f), Brace };
-        static readonly Leg[] CloseIn = { Step(18f, 34f), Step(3f, 26f), Step(0f, 19.5f) };
+        static readonly Leg[] CloseIn = { Step(18f, 34f, 5.5f), Step(3f, 26f), Step(0f, 19.5f) };
         static readonly Leg[] FirstLeap = { Step(-17f, 31f), Boost(14f, 38f), Step(18f, 33f), Brace };
         static readonly Leg[] Reversal = { Step(12f, 33f), Step(-14f, 29f), Fire, Step(-7f, 19.5f) };
         static readonly Leg[] LastLeap = { Step(8f, 29f), Step(16f, 34f), Boost(-18f, 36f), Brace };
@@ -190,12 +192,22 @@ namespace Anseong.Skirmish
             PositionForAttack();
         }
 
+        Vector2 StrikePoint(Vector2 origin)
+        {
+            // 전장 경계에 걸린 만큼 옆거리를 줄여, 비스듬히 돌아오거나 착지해도 반격이 닿게 한다.
+            Vector2 target = Arena(player + (origin - player).normalized * Reach);
+            float dz = target.y - player.y;
+            float dx = Mathf.Sqrt(Mathf.Max(0f, Reach * Reach - dz * dz));
+            target.x = Mathf.Clamp(target.x, player.x - dx, player.x + dx);
+            return target;
+        }
+
         void PositionForAttack()
         {
             // 이동 중 플레이어가 움직이면 정지 지점에서 다시 거리를 잰다.
             // 원거리 공격도 목표를 좇아 계속 물러나지 않도록 출발 거리에 여유를 둔다.
             bool far = LongAttack;
-            Vector2 desired = far ? LaunchPoint() : Arena(player + (Boss - player).normalized * Reach);
+            Vector2 desired = far ? LaunchPoint() : StrikePoint(Boss);
             bool inRange = far ? Distance >= 29f && Distance <= 40f : Mathf.Abs(Distance - Reach) <= .9f;
             if (inRange || (desired - Boss).sqrMagnitude < .16f)
             {
@@ -263,7 +275,7 @@ namespace Anseong.Skirmish
                 Enter("break");
                 // 힘겨루기 동안 플레이어의 위치는 고정된다.
                 // The extended blade reaches 37 m in this take. Meet the raised arms in front of the chest.
-                var toWall=WallPoint + WallNormal * 5f - player;
+                var toWall=BrakePoint-player;
                 goal = player + toWall.normalized * Mathf.Min(47f,toWall.magnitude-1.5f);
             }
             else
@@ -331,9 +343,9 @@ namespace Anseong.Skirmish
                     next = Vector2.Lerp(from, goal, Ease(0f, Extended ? 44f / 30f : .97f));
                     break;
                 case "break":
-                    Vector2 wall = WallPoint + WallNormal * 5f;
+                    Vector2 wall = BrakePoint;
                     if (Time < motion.wall)
-                        next = Vector2.Lerp(from, wall, Extended ? Ease(0f, motion.wall) : Mathf.Pow(Time / motion.wall, .8f));
+                        next = Vector2.Lerp(from, wall, Ease(0f, motion.wall));
                     else
                         next = Vector2.Lerp(wall, goal, Ease(Extended ? 164f / 30f : motion.wall + .55f, motion.clash));
                     if (Time >= motion.snap) Act = 2;
@@ -344,19 +356,16 @@ namespace Anseong.Skirmish
                     if (!dashed)
                     {
                         dashed = true;
-                        goal = Arena(player + (from - player).normalized * Reach);
+                        goal = StrikePoint(from);
                     }
                     next = Vector2.Lerp(from, goal, Ease(launch, motion.hits[0]));
                     break;
             }
 
-            // 위치를 고정한 공격에서 플레이어가 다가와도 양쪽 조종석이 겹치지 않는다.
-            if (Clip != "break")
-            {
-                Vector2 away = next - player;
-                if (away.sqrMagnitude < MinDistance * MinDistance)
-                    next = player + (away.sqrMagnitude > .001f ? away.normalized : Vector2.up) * MinDistance;
-            }
+            // 막 전환 때 크레인으로 밀려나는 대각선 경로에서도 두 조종석의 간격을 지킨다.
+            Vector2 away = next - player;
+            if (away.sqrMagnitude < MinDistance * MinDistance)
+                next = player + (away.sqrMagnitude > .001f ? away.normalized : Vector2.up) * MinDistance;
             Boss = next;
             if (Clip != "fall" && !dashed && HitIndex == 0 && NextHit > .35f && (Clip != "ranged" || Time < AimLock))
                 Facing = Vector2.MoveTowards(Facing, (player - Boss).normalized, dt * 1.6f).normalized;

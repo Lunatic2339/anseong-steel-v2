@@ -31,7 +31,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Foundry verification failed' }
 - `verify.json`에서 접지 높이와 수평 오차, 전체 최저점, 손잡이를 제외한 검날과 몸체·왼팔 장비의 교차를 확인한다. 시작과 끝 자세가 다른 `hurt`와 두 판의 등장·막 전환·엔딩은 반복 연결 검사에서 제외한다. 팔다리의 도달 한계 초과는 `reach.json`과 콘솔의 `MAX extension`에서 양수가 있는지 따로 본다. 외장 전체의 상호 관통과 Unity에서 섞이는 자세는 별도 확인이 필요하다.
 - `pack.py`는 `take.json`과 `timing.json`에서 뼈·장비의 위치와 회전·방향을 16비트로 양자화하고 피격·반격·연출 시점과 함께 `AS02` 형식의 `Foundry.bytes`로 저장한다. `cross/take.json`이 없을 때만 `Game/Logs/BossNew01/take.json`과 `travel.py`의 타이밍을 쓴다. 이 경우 첫 검 패턴 원본은 `SourceAssets/BossMotion/01/Pattern01.blend`다.
 - `pack.py --verify`는 18개 클립의 검사 결과와 프레임 수를 점검하고 다시 계산한 데이터와 Unity 파일의 모든 바이트를 비교한다. 파일을 쓰지 않는다.
-- `pack.py`가 `reactions.tip`을 호출해 `fall`과 `collapse` 후반의 기울기와 무릎 접지를 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT`와 `_COLLAPSE_LIFT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 외벽 붕괴, 플레이어, 카메라는 Unity에서 확인한다.
+- `pack.py`가 `reactions.tip`을 호출해 `fall`과 `collapse` 후반의 기울기와 무릎 접지를 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT`와 `_COLLAPSE_LIFT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 기존 B07 충돌, 플레이어, 카메라는 Unity에서 확인한다.
 
 ## 2. 테스트와 Windows 빌드
 

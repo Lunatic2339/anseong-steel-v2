@@ -71,7 +71,7 @@ namespace Anseong.Skirmish
             obj.rotation=Quaternion.FromToRotation(Vector3.up,axis.normalized);
             obj.localScale=new Vector3(width,length,width);
         }
-        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge)
+        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge,Vector3? site)
         {
             float t=d.Time;
             var cam=Quaternion.LookRotation(Vector3.ProjectOnPlane(rig.Head-eye,Vector3.up));
@@ -110,7 +110,7 @@ namespace Anseong.Skirmish
             Vector3 tail=(launch-target).normalized;
             Stretch(shot,p,Vector3.up,1.85f,d.Flying?1.85f:0);
             Stretch(tracer,p+tail*2.2f,tail,.71f,d.Flying?1.97f:0);
-            bool crash=!crashed && wallAge>=0;
+            bool crash=!crashed && wallAge>=0 && site.HasValue;
             if(crash)crashed=true;
             bool snap=breaking && !fractured && t>=timing.snap;
             if(snap)
@@ -127,8 +127,7 @@ namespace Anseong.Skirmish
             if(crash || snap || d.Blocked || d.Countered || d.Struck || contact)
             {
                 burst=time;
-                var wall=FoundryDuel.WallPoint;
-                impact=crash?arena.TransformPoint(wall.x,21,wall.y-1):snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?rig.Tip:
+                impact=crash?site.Value:snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?rig.Tip:
                     eye+cam*new Vector3(-2.4f,-3.3f,7);
             }
             float age=time-burst;
