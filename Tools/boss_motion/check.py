@@ -126,7 +126,8 @@ print("COUNT", len(hits))
 )
 if not probe:
     assert max(drift) < 15 and (
-        clip in ("hurt", "break", "arrival", "fall") or summary["seam_mm"] < 1
+        clip in ("hurt", "break", "arrival", "fall", "wake", "clash", "collapse")
+        or summary["seam_mm"] < 1
     )
     assert (
         gaps.min() > 0

@@ -13,6 +13,10 @@ namespace Anseong.Tests
         {
             switch (clip)
             {
+                case "wake": return new FoundryDuel.Timing { duration = 5.5f };
+                case "ready": return new FoundryDuel.Timing { duration = 2.2f };
+                case "clash": return new FoundryDuel.Timing { duration = 16f, wall = 1.5f, clash = 8f, snap = 12.2f };
+                case "collapse": return new FoundryDuel.Timing { duration = 14.5f };
                 case "arrival": return new FoundryDuel.Timing { duration = 1.9f };
                 case "boost": return new FoundryDuel.Timing { duration = 2.1f };
                 case "cross": return Attack(10f, 6.93f, 8.17f, 2.2f, 5f);
@@ -172,6 +176,100 @@ namespace Anseong.Tests
             Assert.AreEqual(1, order.FindAll(k => k == "ranged").Count);
             Assert.AreEqual(2, order.FindAll(k => k == "boost").Count);
             if (!follow) Assert.AreEqual(2, order.FindAll(k => k == "shoulder").Count);
+        }
+
+        [TestCase(15)]
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(120)]
+        public void 긴_시연은_네번씩_반격하고_두_차례_원거리_대응을_보여준다(int hz)
+        {
+            float dt = 1f / hz;
+            var d = new FoundryDuel(Sample, extended: true);
+            Assert.IsTrue(d.Extended && d.Intro);
+            Assert.AreEqual("wake", d.Take);
+            var player = Vector2.zero;
+            var velocity = Vector2.zero;
+            int frame = 0, openFrames = 0, counters = 0, shots = 0, serial = -1;
+            float intro = 0f, clash = 0f, second = 0f, collapse = 0f;
+            float closest = float.PositiveInfinity;
+            var attacks = new List<string>();
+            while (frame < hz * 220 && !d.Finished)
+            {
+                if (d.Serial != serial)
+                {
+                    serial = d.Serial;
+                    float now = frame * dt;
+                    if (!d.Intro && intro == 0f) intro = now;
+                    if (d.Take == "clash") clash = now;
+                    if (d.Act == 2 && !d.Forced && second == 0f) second = now;
+                    if (d.Take == "collapse") collapse = now;
+                    if (!float.IsInfinity(d.NextHit) && d.Clip != "ranged") attacks.Add(d.Clip);
+                }
+
+                bool ranged = d.Clip == "ranged";
+                bool dodge = ranged && d.Act == 1;
+                Vector2 forward = (d.Boss - player).normalized;
+                var direction = Vector2.zero;
+                if (dodge && d.Time > FoundryDuel.AimLock && d.Time < 2.43f)
+                    direction = new Vector2(-forward.y, forward.x);
+                if (d.ApproachNeeded) direction = forward;
+                velocity = d.Forced ? Vector2.zero : Vector2.MoveTowards(velocity, direction * 6.3f, dt * 30f);
+                if (!d.Forced) player = FoundryDuel.ClampPlayer(player + velocity * dt, d.Boss);
+                openFrames = d.CounterWindow ? openFrames + 1 : 0;
+                bool counter = d.CounterOpen && openFrames * dt > .64f;
+                d.Tick(dt, player, !dodge && d.NextHit < .46f, counter);
+                frame++;
+                closest = Mathf.Min(closest, (d.Boss - player).magnitude);
+                if (ranged && (d.Blocked || d.Struck || d.Whiffed))
+                {
+                    Assert.IsTrue(dodge ? d.Whiffed : d.Blocked);
+                    shots++;
+                }
+                if (!d.Countered) continue;
+                counters++;
+                Assert.AreEqual(counters <= 4 ? 100 - 15 * counters : 40 - 10 * (counters - 4), d.Health);
+            }
+
+            Assert.IsTrue(d.Finished);
+            Assert.AreEqual(8, counters);
+            Assert.AreEqual(2, shots);
+            CollectionAssert.AreEqual(new[] { "cross", "lunge", "cross", "lunge", "shoulder", "jump", "shoulder", "jump" }, attacks);
+            Assert.That(intro, Is.InRange(14f, 16f));
+            Assert.That(clash - intro, Is.InRange(66f, 74f));
+            Assert.That(second - clash, Is.InRange(15f, 17f));
+            Assert.That(collapse - second, Is.InRange(66f, 74f));
+            Assert.That(frame * dt - collapse, Is.InRange(14f, 16f));
+            Assert.That(frame * dt, Is.InRange(183f, 198f));
+            Assert.GreaterOrEqual(closest, 18.49f);
+            Assert.Less(d.Boss.x, -8f);
+            Assert.Greater((d.Boss - player).magnitude, 35f);
+        }
+
+        [TestCase(-11f, 12f)]
+        [TestCase(11f, -3f)]
+        public void 긴_시연은_검을_놓치고_다시_막아도_같은_라운드에서_이어진다(float x, float y)
+        {
+            var d = new FoundryDuel(Sample, true);
+            var player = new Vector2(x, y);
+            int misses = 0, counters = 0;
+            for (int f = 0; f < 16000 && !d.Finished; f++)
+            {
+                player = FoundryDuel.ClampPlayer(player, d.Boss);
+                bool guard = misses > 0 || d.Clip != "cross";
+                d.Tick(Dt, player, guard, d.CounterOpen);
+                if (d.Struck) misses++;
+                if (d.Countered) counters++;
+                if (d.GuardFailed)
+                {
+                    Assert.AreEqual(100f, d.Health);
+                    Assert.AreEqual(1, d.Round);
+                    Assert.IsFalse(d.CounterWindow);
+                }
+            }
+            Assert.AreEqual(1, misses);
+            Assert.AreEqual(8, counters);
+            Assert.IsTrue(d.Finished);
         }
     }
 }

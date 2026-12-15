@@ -28,6 +28,9 @@ takes = [
     "hurt",
     "break",
     "fall",
+    "wake",
+    "clash",
+    "collapse",
 ]
 data = bytearray(b"AS02")
 
@@ -73,7 +76,7 @@ for key in takes:
         assert not report["clashes"] and report["floor_min_mm"] > 0, key
         assert min(report["sole_min_mm"]) > 0 and max(report["sole_max_mm"]) < 5, key
         assert max(report["horizontal_drift_mm"]) < 15, key
-    if key == "fall":
+    if key in ("fall", "collapse"):
         reactions.tip(poses, 60)
     if names is None:
         names = [x["name"] for x in poses[0]["states"]]

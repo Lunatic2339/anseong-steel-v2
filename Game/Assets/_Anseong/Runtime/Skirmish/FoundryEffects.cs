@@ -15,6 +15,7 @@ namespace Anseong.Skirmish
         Vector3 launch, target, impact;
         float burst, fracture;
         bool fired, fractured, crashed;
+        int grind;
         Vector3 shardStart;
         Quaternion shardFacing;
         public FoundryEffects(Transform arena,Shader shader)
@@ -60,6 +61,7 @@ namespace Anseong.Skirmish
         {
             burst=fracture=-100;
             fired=fractured=crashed=false;
+            grind=0;
         }
         static void Stretch(Transform obj,Vector3 pos,Vector3 axis,float width,float length)
         {
@@ -74,12 +76,21 @@ namespace Anseong.Skirmish
             float t=d.Time;
             var cam=Quaternion.LookRotation(Vector3.ProjectOnPlane(rig.Head-eye,Vector3.up));
             bool breaking=d.Clip=="break";
-            var timing=rig.Timing("break");
+            var timing=rig.Timing(d.Extended?"clash":"break");
             float power=0;
             if(d.Clip=="boost")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-.18f)/1.73f));
             else if(d.Clip=="lunge")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-.99f)/1.34f));
             else if(d.Clip=="jump")power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-1.26f)/1.29f));
-            else if(breaking)power=Mathf.Sin(Mathf.PI*Mathf.Clamp01((t-2.94f)/1.89f));
+            else if(breaking)
+            {
+                float start=d.Extended?5.46f:2.94f;
+                power=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(start,timing.clash,t));
+            }
+            else if(d.Extended && d.Clip=="fall")
+            {
+                float flame=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(5.87f,6.40f,t));
+                power=Mathf.Max(0,flame)*(.4f+.25f*Mathf.Cos(46*t));
+            }
             power*=.94f+.06f*Mathf.Sin(68*time);
             Vector3 jet=cam*new Vector3(0,-.67f,.74f);
             Vector3 center=rig.Back+jet*power*4;
@@ -108,7 +119,12 @@ namespace Anseong.Skirmish
                 shardStart=rig.Tip;
                 shardFacing=cam;
             }
-            if(crash || snap || d.Blocked || d.Countered || d.Struck || (breaking && t>=timing.clash && t<timing.clash+.03f))
+            // Emit once even when a long frame crosses a contact marker.
+            int beat=breaking && t>=timing.clash && t<timing.snap
+                ? (d.Extended && t>=11.35f?3:d.Extended && t>=9.67f?2:1) : 0;
+            bool contact=beat>grind;
+            if(contact)grind=beat;
+            if(crash || snap || d.Blocked || d.Countered || d.Struck || contact)
             {
                 burst=time;
                 var wall=FoundryDuel.WallPoint;

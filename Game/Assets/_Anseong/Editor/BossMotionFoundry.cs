@@ -103,9 +103,11 @@ namespace Anseong.EditorTools
         {
             bool film=Environment.GetEnvironmentVariable("FOUNDRY_FILM")=="yes";
             bool wide=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="yes";
-            string dir=FoundryLog+(film?wide?"body":"eye":"probe");
+            bool extended=Environment.GetEnvironmentVariable("FOUNDRY_QUICK")!="yes";
+            string dir=FoundryLog+(extended?"long/":"")+(film?wide?"body":"eye":"probe");
             Directory.CreateDirectory(dir);
             var stage=PrepareFoundry(true);
+            stage.extended=extended;
             stage.Begin();
             stage.Automatic=true;
             int w=film?1440:928,h=w*5/8;
@@ -153,9 +155,10 @@ namespace Anseong.EditorTools
             var advance=shield?shield.GetType().GetMethod("Advance"):null;
             using var timings=new StreamWriter(dir+".tsv");
             int last=-1,frames=0,ending=0;
-            for(int f=0;f<2450;f++)
+            int frameLimit=extended?30*260:2450;
+            for(int f=0;f<frameLimit;f++)
             {
-                bool third=wide||(!film&&f%24==0);
+                bool third=wide||(!extended&&!film&&f%24==0);
                 for(int sub=0;sub<2;sub++)
                 {
                     stage.Step(1f/60,Vector2.zero,false,false,third);
@@ -163,8 +166,8 @@ namespace Anseong.EditorTools
                 }
                 var d=stage.Duel;
                 if(last!=d.Serial){Debug.Log(MethodTag+f+" "+d.Clip+" "+d.Boss+" hp "+d.Health);last=d.Serial;}
-                timings.WriteLine(FormattableString.Invariant($"{f}\t{d.Clip}\t{d.Time:F4}\t{d.Act}\t{d.Health}\t{d.Boss.x:F3}\t{d.Boss.y:F3}\t{stage.Pilot.x:F3}\t{stage.Pilot.y:F3}\t{stage.Cue}\t{d.HitIndex}\t{d.GuardFailed}"));
-                if(film || f%12==0 || d.Blocked || d.Countered) Render(f);
+                timings.WriteLine(FormattableString.Invariant($"{f}\t{d.Clip}\t{d.Time:F4}\t{d.Act}\t{d.Health}\t{d.Boss.x:F3}\t{d.Boss.y:F3}\t{stage.Pilot.x:F3}\t{stage.Pilot.y:F3}\t{stage.Cue}\t{d.HitIndex}\t{d.GuardFailed}\t{d.Intro}\t{d.Round}\t{d.Take}"));
+                if(film || f%(extended&&!d.Forced?45:12)==0 || d.Blocked || d.Countered) Render(f);
                 frames=f+1;
                 if(d.Finished && ++ending>=28)break;
             }

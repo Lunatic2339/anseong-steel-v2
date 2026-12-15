@@ -126,12 +126,12 @@ namespace Anseong.Skirmish
 
         public void Apply(FoundryDuel d, Transform arena)
         {
-            string id=d.Clip;
+            string id=d.Take;
             if (serial!=d.Serial)
             {
                 Array.Copy(shown,previous,shown.Length);
                 serial=d.Serial;
-                blendLength=d.Countered?.12f:.25f;
+                blendLength=d.Countered?.12f:d.Extended && (id=="walk"||id=="ready")?.42f:.25f;
                 gait=0;
             }
             float t=d.Time;
@@ -182,7 +182,7 @@ namespace Anseong.Skirmish
                 if(n<bones.Length) bones[n].SetPositionAndRotation(world,q);
                 else if(n==bones.Length)
                 {
-                    if(id=="fall" && t>take.drop)
+                    if(d.Clip=="fall" && t>take.drop)
                     {
                         var old=take.Sample(take.drop,n);
                         float age=t-take.drop;

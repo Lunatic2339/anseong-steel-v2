@@ -30,8 +30,14 @@ namespace Anseong.Skirmish
         Vector2 from, goal, player, retreat;
         float length, launch;
         bool dashed, practiceStep;
+        Leg[] route;
+        int leg;
 
+        public bool Extended { get; }
+        public bool Intro { get; private set; }
         public string Clip { get; private set; }
+        public string Take => !Extended ? Clip : Clip == "arrival" ? "wake" :
+            Clip == "break" ? "clash" : Clip == "fall" ? "collapse" : Clip;
         public int Serial { get; private set; }
         public float Time { get; private set; }
         public Vector2 Boss { get; private set; } = new Vector2(0f, 35f);
@@ -40,6 +46,8 @@ namespace Anseong.Skirmish
         public float WalkDistance => (Boss - from).magnitude;
         public int Act { get; private set; } = 1;
         public float Health { get; private set; } = 100f;
+        public int Round => Mathf.Clamp(1 + (int)((Act == 1 ? 100f - Health : 40f - Health) / CounterDamage),
+            1, Extended ? 4 : 2);
         public bool Forced => Clip == "break" || Clip == "fall";
         public bool Finished { get; private set; }
         public Vector2 Aim { get; private set; }
@@ -62,13 +70,22 @@ namespace Anseong.Skirmish
         float ImpactTime => Clip == "ranged" ? ShotEnd : motion.hits[HitIndex];
         bool AllBlocked => Clip != "ranged" && HitCount > 0 && !GuardFailed && HitIndex == HitCount;
         float Reach => Act == 1 ? 21f : 19.5f;
-        float CounterReach => Act == 1 ? 23.5f : 20.15f;
-        string Pattern => Health > 70f ? "cross" : Health > 40f ? "lunge" : Health > 20f ? "shoulder" : "jump";
-        bool LongAttack => Pattern == "lunge" || Pattern == "jump";
+        // 도약 착지점이 뒤쪽 경계에서 잘려도 마지막 반격은 닿는다.
+        float CounterReach => Act == 1 ? 23.5f : Extended && Clip == "jump" ? 20.9f : 20.15f;
+        float CounterDamage => (Act == 1 ? 30f : 20f) * (Extended ? .5f : 1f);
+        bool LongAttack => Round % 2 == 0;
+        string Pattern => Act == 1 ? (LongAttack ? "lunge" : "cross") : (LongAttack ? "jump" : "shoulder");
 
-        public FoundryDuel(Func<string, Timing> timing)
+        public FoundryDuel(Func<string, Timing> timing, bool extended = false)
         {
             this.timing = timing ?? throw new ArgumentNullException(nameof(timing));
+            Extended = extended;
+            Intro = extended;
+            if (extended)
+            {
+                Boss = new Vector2(-13f, 59f);
+                Facing = -Boss.normalized;
+            }
             Enter("arrival");
         }
 
@@ -95,7 +112,7 @@ namespace Anseong.Skirmish
             HitIndex = 0;
             GuardFailed = dashed = false;
             from = goal = Boss;
-            motion = clip == "walk" ? default : timing(clip);
+            motion = clip == "walk" ? default : timing(Take);
             length = motion.duration;
             if (clip != "walk" && length <= 0f) throw new ArgumentException($"Missing duration for {clip}.");
             if (clip == "lunge") launch = 1.35f;
@@ -113,6 +130,66 @@ namespace Anseong.Skirmish
             return Arena(new Vector2(x, player.y + forward));
         }
 
+        // 한 구간이 끝날 때마다 플레이어의 새 위치에서 다음 반경과 옆거리를 잰다.
+        // 같은 진입 동작도 전투 중 이동한 만큼 도착 지점, 걸음 수와 시간은 달라진다.
+        readonly struct Leg
+        {
+            public readonly string clip;
+            public readonly float side, range, speed;
+            public Leg(string clip, float side = 0, float range = 0, float speed = 0)
+            {
+                this.clip = clip;
+                this.side = side;
+                this.range = range;
+                this.speed = speed;
+            }
+        }
+
+        static Leg Step(float side, float range, float speed = 3.95f) => new Leg("walk", side, range, speed);
+        static Leg Boost(float side, float range) => new Leg("boost", side, range);
+        static readonly Leg Brace = new Leg("ready"), Fire = new Leg("ranged");
+        static readonly Leg[] Approach = { Step(-8f, 37f, 4.9f), Step(4.5f, 21f, 4.7f) };
+        static readonly Leg[] FirstSalvo = { Step(-16f, 34f), Boost(17f, 35f), Fire };
+        static readonly Leg[] Flank = { Step(17f, 36f), Step(-7f, 34f), Brace, Step(-9f, 21f) };
+        static readonly Leg[] WallRun = { Step(-17f, 32f), Boost(-3f, 42f), Step(16f, 34f, 3.5f), Brace };
+        static readonly Leg[] CloseIn = { Step(18f, 34f), Step(3f, 26f), Step(0f, 19.5f) };
+        static readonly Leg[] FirstLeap = { Step(-17f, 31f), Boost(14f, 38f), Step(18f, 33f), Brace };
+        static readonly Leg[] Reversal = { Step(12f, 33f), Step(-14f, 29f), Fire, Step(-7f, 19.5f) };
+        static readonly Leg[] LastLeap = { Step(8f, 29f), Step(16f, 34f), Boost(-18f, 36f), Brace };
+
+        void Stage(Leg[] sequence)
+        {
+            route = sequence;
+            leg = 0;
+            NextLeg();
+        }
+
+        void NextLeg()
+        {
+            while (leg < route.Length)
+            {
+                var next = route[leg++];
+                if (next.range == 0f)
+                {
+                    Enter(next.clip);
+                    return;
+                }
+                float x = Mathf.Clamp(player.x + next.side, -22f, 22f);
+                float dx = x - player.x;
+                float dz = Mathf.Sqrt(next.range * next.range - dx * dx);
+                var target = new Vector2(x, Mathf.Clamp(player.y + dz, 14f, 47f));
+                if (Act == 2 && Round == 4 && next.clip == "boost") target = LaunchPoint();
+                float distance = (target - Boss).magnitude;
+                if (distance < 1f) continue;
+                Enter(next.clip);
+                goal = target;
+                if (next.clip == "walk") length = Mathf.Max(.7f, distance / next.speed);
+                return;
+            }
+            route = null;
+            PositionForAttack();
+        }
+
         void PositionForAttack()
         {
             // 이동 중 플레이어가 움직이면 정지 지점에서 다시 거리를 잰다.
@@ -122,6 +199,7 @@ namespace Anseong.Skirmish
             bool inRange = far ? Distance >= 29f && Distance <= 40f : Mathf.Abs(Distance - Reach) <= .9f;
             if (inRange || (desired - Boss).sqrMagnitude < .16f)
             {
+                Intro = false;
                 Enter(Pattern);
                 return;
             }
@@ -132,10 +210,22 @@ namespace Anseong.Skirmish
 
         void FinishClip()
         {
+            if (route != null)
+            {
+                NextLeg();
+                return;
+            }
             switch (Clip)
             {
+                case "arrival" when Extended:
+                    Stage(Approach);
+                    return;
                 case "fall":
                     Finished = true;
+                    return;
+                case "hurt" when Extended:
+                    Stage(Act == 1 ? (Round == 2 ? FirstSalvo : Round == 3 ? Flank : WallRun)
+                        : (Round == 2 ? FirstLeap : Round == 3 ? Reversal : LastLeap));
                     return;
                 case "hurt":
                     Enter("boost");
@@ -146,6 +236,11 @@ namespace Anseong.Skirmish
                     return;
                 case "break":
                     Act = 2;
+                    if (Extended)
+                    {
+                        Stage(CloseIn);
+                        return;
+                    }
                     break;
                 case "shoulder":
                     if (AllBlocked) practiceStep = true;
@@ -157,7 +252,7 @@ namespace Anseong.Skirmish
         void Counter()
         {
             Countered = true;
-            Health -= Act == 1 ? 30f : 20f;
+            Health -= CounterDamage;
             if (Health == 0f)
             {
                 Enter("fall");
@@ -203,6 +298,16 @@ namespace Anseong.Skirmish
             retreat = Arena(from - Facing * Mathf.Max(0f, shift));
         }
 
+        // 평지에서는 첫걸음과 마지막 걸음만 가감속하고 가운데는 일정한 보폭을 유지한다.
+        float Stride()
+        {
+            if (!Extended) return Ease(0f, length);
+            float edge = Mathf.Min(.52f, length * .45f);
+            float since = Mathf.Min(Time, length - Time);
+            float p = (since < edge ? .5f * since * since / edge : since - .5f * edge) / (length - edge);
+            return Time <= length * .5f ? p : 1f - p;
+        }
+
         void UpdatePosition(float dt)
         {
             Vector2 next = Boss;
@@ -211,7 +316,7 @@ namespace Anseong.Skirmish
             else switch (Clip)
             {
                 case "walk":
-                    next = Vector2.Lerp(from, goal, Ease(0f, length));
+                    next = Vector2.Lerp(from, goal, Stride());
                     break;
                 case "boost":
                     next = Vector2.Lerp(from, goal, Ease(.36f, length - .36f));
@@ -223,14 +328,14 @@ namespace Anseong.Skirmish
                     next = Vector2.Lerp(from, goal, Ease(0f, length * .45f));
                     break;
                 case "fall":
-                    next = Vector2.Lerp(from, goal, Ease(0f, .97f));
+                    next = Vector2.Lerp(from, goal, Ease(0f, Extended ? 44f / 30f : .97f));
                     break;
                 case "break":
                     Vector2 wall = WallPoint + WallNormal * 5f;
                     if (Time < motion.wall)
-                        next = Vector2.Lerp(from, wall, Mathf.Pow(Time / motion.wall, .8f));
+                        next = Vector2.Lerp(from, wall, Extended ? Ease(0f, motion.wall) : Mathf.Pow(Time / motion.wall, .8f));
                     else
-                        next = Vector2.Lerp(wall, goal, Ease(motion.wall + .55f, motion.clash));
+                        next = Vector2.Lerp(wall, goal, Ease(Extended ? 164f / 30f : motion.wall + .55f, motion.clash));
                     if (Time >= motion.snap) Act = 2;
                     break;
                 case "lunge":

@@ -24,7 +24,11 @@ def sample_index(f):
 
 
 clip = sys.argv[sys.argv.index("--clip") + 1] if "--clip" in sys.argv else None
-if clip == "ranged":
+if clip == "wake":
+    import arrival
+
+    spec = arrival.clips()[clip]
+elif clip == "ranged":
     import ranged
 
     spec = ranged.clips()[clip]
@@ -32,7 +36,7 @@ elif clip in ("shoulder", "jump"):
     import act_two
 
     spec = act_two.clips()[clip]
-elif clip in ("fall", "hurt", "break"):
+elif clip in ("fall", "hurt", "break", "clash", "collapse"):
     import reactions
 
     spec = reactions.clips()[clip]
@@ -406,7 +410,8 @@ if clip:
     (work / "timing.json").write_text(json.dumps(meta))
 for a, b in (
     zip(poses[0]["states"], poses[-1]["states"])
-    if not clip or clip not in ("arrival", "fall", "break", "hurt")
+    if not clip
+    or clip not in ("arrival", "fall", "break", "hurt", "wake", "clash", "collapse")
     else []
 ):
     assert np.allclose(a["p"], b["p"], atol=1e-5)

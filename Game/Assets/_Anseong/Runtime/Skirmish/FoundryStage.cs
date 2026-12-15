@@ -17,6 +17,7 @@ namespace Anseong.Skirmish
         public Vector3 eyeOffset;
         public TextAsset library;
         public Shader lit, unlit;
+        public bool extended=true;
         FoundryDuel duel;
         FoundryRig rig;
         FoundryWall wall;
@@ -41,8 +42,9 @@ namespace Anseong.Skirmish
         {
             Application.runInBackground=true;
             while(loader && !loader.Loaded) yield return null;
-            Begin();
             var args=Environment.GetCommandLineArgs();
+            if(Array.IndexOf(args,"-foundryQuick")>=0)extended=false;
+            Begin();
             int i=Array.IndexOf(args,"-foundryShots");
             if(i>=0 && i+1<args.Length) shotFolder=args[i+1];
             automatic=Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryAuto")>=0;
@@ -64,10 +66,12 @@ namespace Anseong.Skirmish
 
         void ResetDuel()
         {
-            duel=new FoundryDuel(rig.Timing);
+            duel=new FoundryDuel(rig.Timing,extended);
             rig.Reset();
-            heading=0;
-            pitch=13;
+            heading=Mathf.Atan2(duel.Boss.x,duel.Boss.y)*Mathf.Rad2Deg;
+            pitch=extended?7:13;
+            lastShot=-1;
+            shotResult="";
             elapsed=opened=0;
             pilot=velocity=Vector2.zero;
             counterAt=impactAt=wallAge=-100f;
@@ -85,6 +89,7 @@ namespace Anseong.Skirmish
             if(k!=null)
             {
                 if(k.rKey.wasPressedThisFrame){ResetDuel();running=true;}
+                if(k.f1Key.wasPressedThisFrame){extended=!extended;ResetDuel();}
                 if(k.tabKey.wasPressedThisFrame) overview=!overview;
                 if(k.fKey.wasPressedThisFrame){automatic=!automatic;running=true;}
                 if(k.enterKey.wasPressedThisFrame) running=true;
@@ -142,10 +147,11 @@ namespace Anseong.Skirmish
             if(automatic)
             {
                 steer=Vector2.zero;
-                if(duel.Clip=="ranged" && duel.Time>FoundryDuel.AimLock && duel.Time<2.43f)
+                bool evade=duel.Clip=="ranged" && duel.Act==1;
+                if(evade && duel.Time>FoundryDuel.AimLock && duel.Time<2.43f)
                     steer=Vector2.left;
                 if(duel.ApproachNeeded) steer=Vector2.up;
-                guard=duel.Clip!="ranged" && duel.NextHit<.46f;
+                guard=!evade && duel.NextHit<.46f;
                 counter=duel.CounterOpen && opened>.64f;
             }
             if(duel.Forced) { steer=Vector2.zero;guard=counter=false;velocity=Vector2.zero; }
@@ -162,7 +168,7 @@ namespace Anseong.Skirmish
             if(duel.Struck||duel.Blocked) impactAt=elapsed;
             if(duel.Clip=="break")
             {
-                var timing=rig.Timing("break");
+                var timing=rig.Timing(duel.Take);
                 wallAge=duel.Time-timing.wall;
                 guard=duel.Time>timing.clash-.65f && duel.Time<timing.snap+.34f;
             }
@@ -173,8 +179,9 @@ namespace Anseong.Skirmish
         void Draw(float dt,bool guarding,bool wide)
         {
             bool clash=duel.Clip=="break";
-            bool ending=duel.Clip=="fall" && duel.Time>.8f;
-            wide|=clash||ending;
+            bool ending=duel.Clip=="fall" && duel.Time>(extended?1.25f:.8f);
+            bool cut=clash&&(!extended||duel.Time>.50f);
+            wide|=cut||ending;
             rig.Apply(duel,transform);
             wall.Sample(wallAge);
             var to=duel.Boss-pilot;
@@ -194,9 +201,9 @@ namespace Anseong.Skirmish
             arms.SetSword(duel.Act==1 && wide);
             arms.SetPose(guarding&&!clash,PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash);
             arms.Apply(dt,false);
-            if(clash && duel.Act==1 && arms.RightFist(out var hand,out var axis,out _,out _))
+            if(cut && duel.Act==1 && arms.RightFist(out var hand,out var axis,out _,out _))
             {
-                var timing=rig.Timing("break");
+                var timing=rig.Timing(duel.Take);
                 float brace=Mathf.SmoothStep(0,1,Mathf.InverseLerp(timing.clash-1.25f,timing.clash,duel.Time));
                 var wrist=arms.SwordHand;
                 neutralWrist=wrist.localRotation;
@@ -205,7 +212,11 @@ namespace Anseong.Skirmish
                 var adjust=Quaternion.FromToRotation(axis,(bind-hand).normalized);
                 wrist.rotation=Quaternion.Slerp(Quaternion.identity,adjust,brace)*wrist.rotation;
             }
-            if(wide)
+            if(extended && (cut||ending))
+            {
+                Cinematic(at,ending);
+            }
+            else if(wide)
             {
                 Vector3 forward=Vector3.ProjectOnPlane(boss.position-at,Vector3.up).normalized;
                 Vector3 side=Vector3.Cross(Vector3.up,forward);
@@ -227,11 +238,73 @@ namespace Anseong.Skirmish
                 float target=Mathf.Atan2(origin.y-at.y-aim,Mathf.Max(10,to.magnitude-eyeOffset.z))*Mathf.Rad2Deg;
                 pitch=Mathf.Lerp(pitch,target,1-Mathf.Exp(-dt*4.2f));
                 float kick=Mathf.Exp(-18*(elapsed-impactAt))*1.3f;
+                if(extended && duel.Clip=="walk")
+                {
+                    float distance=duel.WalkDistance;
+                    float beat=Mathf.Repeat(distance,4.5f);
+                    kick+=.21f*Mathf.Exp(-beat*2)*Mathf.Sin(beat*4)*Mathf.Clamp01(29/to.magnitude);
+                }
                 eye.fieldOfView=90;
                 eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
             }
             effects.Show(duel,rig,origin,elapsed,wallAge);
             Cue=GetCue();
+        }
+
+        void Cinematic(Vector3 at,bool ending)
+        {
+            float t=duel.Time;
+            Vector3 f=Vector3.ProjectOnPlane(boss.position-at,Vector3.up).normalized;
+            Vector3 side=Vector3.Cross(Vector3.up,f);
+            Vector3 up=Vector3.up;
+            Vector3 mid,from;
+            float lens,impact;
+            float Ease(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,t));
+            float Jolt(float contact)
+            {
+                float dt=t-contact;
+                return dt<=0?0:Mathf.Sin(32*dt)*Mathf.Exp(-6*dt);
+            }
+            if(ending)
+            {
+                // Keep the knees in view before following the weight into the ground.
+                float sink=Ease(6.6f,10.65f), rest=Ease(10.4f,14.5f);
+                float dolly=Ease(1.25f,6.7f);
+                mid=Vector3.Lerp(at,boss.position,.64f);
+                from=mid+side*(49-4*dolly-7*rest)-f*(17-6*rest)+up*(15-5*rest);
+                mid+=up*(18-10*sink-2*rest);
+                lens=49-3*rest;
+                impact=.25f*Jolt(3.46f)+.54f*Jolt(8.5f)+.87f*Jolt(10.37f);
+            }
+            else
+            {
+                var beats=rig.Timing(duel.Take);
+                if(t<beats.wall+3.0f)
+                {
+                    mid=Vector3.Lerp(at,boss.position,.93f);
+                    from=mid+side*41-f*10+up*(21-3*Ease(1.6f,4.5f));
+                    mid+=up*17;
+                    lens=53;
+                }
+                else if(t>=beats.clash+1.0f && t<beats.snap+.46f)
+                {
+                    // Push in only after the two silhouettes have met.
+                    float pressure=Ease(beats.clash+1,beats.snap);
+                    mid=at+f*18+up*25;
+                    from=mid+side*(39-4*pressure)-f*6-up*3;
+                    lens=40;
+                }
+                else
+                {
+                    mid=Vector3.Lerp(at,boss.position,.53f);
+                    from=mid+side*(63-4*Ease(4.5f,9f))-f*11+up*24;
+                    mid+=up*18;
+                    lens=53;
+                }
+                impact=.84f*Jolt(beats.wall)+.52f*Jolt(beats.clash)+.46f*Jolt(beats.snap);
+            }
+            eye.fieldOfView=lens;
+            eye.transform.SetPositionAndRotation(from,Quaternion.LookRotation(mid-from)*Quaternion.Euler(impact,0,impact*.25f));
         }
 
         string GetCue()
@@ -243,18 +316,27 @@ namespace Anseong.Skirmish
             if(duel.CounterOpen)return duel.Act==1?"검 반격":"주먹 반격";
             if(duel.Clip=="break")
             {
-                var timing=rig.Timing("break");
+                var timing=rig.Timing(duel.Take);
+                if(extended)
+                    return duel.Time<timing.wall?"외벽으로 밀려남":duel.Time<4.5f?"조립동 외벽 붕괴":
+                        duel.Time<timing.clash?"재돌진":duel.Time<timing.snap?"힘겨루기":"플레이어 검 파손";
                 return duel.Time<timing.wall?"외벽으로 밀려남":duel.Time<timing.clash-.4f?"외벽 충돌과 재돌진":duel.Time<timing.snap?"힘겨루기":"검 파손";
             }
+            if(duel.Clip=="fall"&&extended)return duel.Time<2.6f?"마지막 일격":duel.Time<5.7f?"검을 놓친 보스":
+                duel.Time<7.4f?"추진기 재점화 실패":duel.Time<9?"무릎이 꺾이는 보스":duel.Time<11.65f?"기체 추락":"기체 정지";
             if(duel.Clip=="fall")return duel.Time<1.8f?"마지막 반격":duel.Time<3.5f?"무릎 꺾임":"기체 정지";
-            if(duel.Clip=="ranged")return duel.Time<FoundryDuel.ShotStart?"왼팔 충전":duel.Flying?"옆으로 이동":shotResult;
+            if(duel.Clip=="ranged")return duel.Time<FoundryDuel.ShotStart?"왼팔 충전":duel.Flying?(duel.Act==1?"옆으로 이동":"방패 전개"):shotResult;
             if(duel.GuardFailed)return "다음 기회 준비";
             if(duel.HitIndex>0)return float.IsInfinity(duel.NextHit)?"전체 방어 성공":"첫 방어와 연결";
             switch(duel.Clip)
             {
                 case "arrival":return "기동";
                 case "boost":return "추진 이동";
-                case "walk":return "거리 조절";
+                case "ready":return "다음 공격 준비";
+                case "walk":
+                    if(duel.Intro)return "전장 진입";
+                    float along=Vector2.Dot(duel.WalkDirection,duel.Facing);
+                    return along>.68f?"간격 좁히기":along<-.68f?"간격 벌리기":"측면 이동";
                 case "cross":return "사선 베기";
                 case "lunge":return "낮은 돌진";
                 case "shoulder":return "어깨 밀기";
@@ -270,7 +352,7 @@ namespace Anseong.Skirmish
             float s=Mathf.Min(Screen.width/1280f,Screen.height/800f);
             var label=new GUIStyle(GUI.skin.label){fontSize=Mathf.Max(14,Mathf.RoundToInt(21*s)),fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};
             string title;
-            if(!running)title="ENTER   Start      /      F   Auto     ·     WASD   Move     ·     SPACE   Guard     ·     E   Counter";
+            if(!running)title=(extended?"FULL":"SHORT")+"    /    ENTER   Start    ·    F   Auto    ·    F1   Mode    ·    WASD   Move    ·    SPACE   Guard    ·    E   Counter";
             else if(duel.Finished)title="CLEAR     /     R   Replay      ·      ESC   Exit";
             else if(duel.Forced)title=duel.Clip=="break"?(duel.Act==1?"CLASH":"ACT  II     /     FIST"):"FINAL";
             else if(duel.ApproachNeeded)title="W    /    STEP IN";
@@ -278,7 +360,7 @@ namespace Anseong.Skirmish
             else if(duel.Clip=="ranged" && duel.HitIndex==0)title="A   /   D     MOVE     ·     SPACE   GUARD";
             else if(duel.NextHit<.75f)title="SPACE    /    GUARD";
             else if(duel.GuardFailed)title="REGAIN BALANCE";
-            else title="ACT  "+(duel.Act==1?"I":"II")+"     /     "+duel.Health+"%       ·      TAB   View      ·      F   Auto"+(automatic?"  ON":"");
+            else title=(duel.Intro?"APPROACH":"ACT  "+(duel.Act==1?"I":"II"))+"     /     BOSS  "+duel.Health+"%       ·      TAB   View      ·      F   Auto"+(automatic?"  ON":"");
             var r=new Rect(0,Screen.height-58*s,Screen.width,58*s);
             GUI.color=new Color(.035f,.062f,.073f,.88f);GUI.DrawTexture(r,Texture2D.whiteTexture);
             GUI.color=duel.CounterOpen?new Color(.76f,1,.4f):Color.white;
