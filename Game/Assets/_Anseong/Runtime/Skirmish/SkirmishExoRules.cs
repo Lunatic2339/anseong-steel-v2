@@ -41,7 +41,7 @@ namespace Anseong.Skirmish
             }
         }
 
-        public static string CommandFor(SkirmishEventKind kind, PilotSide arm, ExoCueSettings s, bool leftPunch = false)
+        public static string CommandFor(SkirmishEventKind kind, PilotSide arm, ExoCueSettings s, bool leftPunch = false, bool exhibition = false)
         {
             bool left = arm == PilotSide.Left;
             bool strikingArm = arm == (leftPunch ? PilotSide.Left : PilotSide.Right);
@@ -51,8 +51,10 @@ namespace Anseong.Skirmish
                 case SkirmishEventKind.PunchHit:
                     return strikingArm ? Max(s.hitMs) : null;
                 case SkirmishEventKind.PunchBounced:
-                case SkirmishEventKind.FinaleBlow:
                     return strikingArm ? Max(s.guardMs) : null;
+                case SkirmishEventKind.FinaleBlow:
+                    // DualFinish.Launch는 두 팔을 함께 내민 경우에만 발생한다.
+                    return exhibition || strikingArm ? Max(s.guardMs) : null;
                 // 방패로 받음: 왼팔.
                 case SkirmishEventKind.GruntBlocked:
                 case SkirmishEventKind.ShellBlocked:

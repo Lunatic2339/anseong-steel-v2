@@ -99,7 +99,10 @@ namespace Anseong.Haptics
         /// <summary>팔 거리 줄은 기록이 너무 많아져서 이만큼에 하나만 적는다.</summary>
         const int ArmLogEvery = 5;
 
-        readonly ExoSerialLink[] links = new ExoSerialLink[2];
+        readonly IExoLink[] links = new IExoLink[2];
+        readonly int[] session = new int[2], step = new int[2];
+        readonly float[] poseMeters = new float[2];
+        readonly bool[] autoReady = new bool[2];
         readonly ExoLimiter[] limiters = new ExoLimiter[2];
         readonly ExoLinkState[] lastLink = new ExoLinkState[2];
         readonly ExoStatus[] status = new ExoStatus[2];
@@ -119,8 +122,8 @@ namespace Anseong.Haptics
 
         public ExoOutput(string leftPort, string rightPort, ExoSafetySettings safety, string logPath)
         {
-            links[0] = new ExoSerialLink(Clean(leftPort));
-            links[1] = new ExoSerialLink(Clean(rightPort));
+            links[0] = Open(Clean(leftPort));
+            links[1] = Open(Clean(rightPort));
             limiters[0] = new ExoLimiter(safety);
             limiters[1] = new ExoLimiter(safety);
             foreach (var link in links) link.Start();
@@ -143,6 +146,13 @@ namespace Anseong.Haptics
         }
 
         static string Clean(string port) => string.IsNullOrWhiteSpace(port) ? null : port.Trim();
+        static IExoLink Open(string port) => port != null && port.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)
+            ? (IExoLink)new ExoTcpLink(port) : new ExoSerialLink(port);
+
+        bool Identified(int i) => session[i] != 0 && session[i] == links[i].Session &&
+            identity[i] == (i == 0 ? 'L' : 'R') && hasStatus[i];
+        public bool Ready(PilotSide arm) => Identified((int)arm) && autoReady[(int)arm] && autoWanted[(int)arm];
+        public bool InUse => autoWanted[0] || autoWanted[1] || CalibrationRunning || step[0] != 0 || step[1] != 0;
 
         public ExoLinkState State(PilotSide arm) => links[(int)arm].State;
         public bool Connected(PilotSide arm) => links[(int)arm].State == ExoLinkState.Connected;
@@ -164,6 +174,7 @@ namespace Anseong.Haptics
             command = limiters[i].Apply(command, now, out string note);
             if (command != null && command != wanted) note += $" ({wanted})";
             if (command != null) Sent++;
+            actuate &= Ready(arm) && armSentAt[i] >= 0 && now - armSentAt[i] < 0.15;
             if (command != null && actuate) links[i].Send(command);
             if (!actuate) note = note.Length > 0 ? "기록만 " + note : "기록만";
             Write(now, arm.ToString(), reason, command ?? wanted, actuate ? links[i].State.ToString() : "Off", note);
@@ -175,18 +186,25 @@ namespace Anseong.Haptics
         /// </summary>
         public bool Calibrate(int step, float leftMeters, float rightMeters, double now)
         {
+            if (step != 1 && step != 2) return false;
             bool any = false;
             for (int i = 0; i < 2; i++)
             {
                 var arm = (PilotSide)i;
-                if (!Connected(arm))
+                if (step == 2 && (this.step[i] != 1 || calibration[i] != ExoCalibration.Done)) continue;
+                if (!Identified(i) || status[i].Error != 0)
                 {
                     calibration[i] = ExoCalibration.Skipped;
+                    if (Connected(arm)) links[i].Send(ExoProtocol.Release);
+                    Write(now, arm.ToString(), "보정" + step, "", State(arm).ToString(), "장치 미확인 또는 오류");
                     continue;
                 }
-                // 1단계에서 실패한 장치는 2단계도 하지 않는다.
-                if (step == 2 && calibration[i] == ExoCalibration.Failed) continue;
-                string command = ExoProtocol.Calibrate(step, i == 0 ? leftMeters : rightMeters);
+                float meters = i == 0 ? leftMeters : rightMeters;
+                if (!(meters >= 0.05f && meters <= 1.5f)) { Disarm(i, now, "팔 길이 오류"); continue; }
+                string command = ExoProtocol.Calibrate(step, meters);
+                poseMeters[i] = meters;
+                this.step[i] = step;
+                autoWanted[i] = autoReady[i] = false;
                 calibration[i] = ExoCalibration.Running;
                 links[i].Send(command);
                 Write(now, arm.ToString(), "보정" + step, command, links[i].State.ToString(), "");
@@ -201,19 +219,18 @@ namespace Anseong.Haptics
             for (int i = 0; i < 2; i++)
             {
                 if (calibration[i] != ExoCalibration.Running) continue;
-                calibration[i] = ExoCalibration.Failed;
-                Write(now, ((PilotSide)i).ToString(), "보정", "", links[i].State.ToString(), "답이 없어 이 판에는 안 씀");
+                Disarm(i, now, "보정 시간 초과");
                 Debug.LogWarning($"[Exo] {(PilotSide)i} 장치가 보정에 답하지 않아 이 판에는 쓰지 않는다.");
             }
         }
 
-        /// <summary>보정을 마친(또는 건너뛴) 뒤 자동 따라가기를 켠다. 보정에 실패한 장치에는 켜지 않는다.</summary>
+        /// <summary>같은 연결에서 이번 착용자의 두 단계를 순서대로 마친 팔만 켠다.</summary>
         public void StartAuto(double now)
         {
             for (int i = 0; i < 2; i++)
             {
                 var arm = (PilotSide)i;
-                if (calibration[i] == ExoCalibration.Failed) continue;
+                if (!Identified(i) || step[i] != 2 || calibration[i] != ExoCalibration.Done || autoWanted[i]) continue;
                 autoWanted[i] = true;
                 if (!Connected(arm)) continue;
                 links[i].Send(ExoProtocol.AutoOn);
@@ -222,13 +239,39 @@ namespace Anseong.Haptics
             }
         }
 
+        void Disarm(int i, double now, string reason)
+        {
+            step[i] = 0;
+            autoReady[i] = autoWanted[i] = false;
+            armSentAt[i] = -1.0;
+            calibration[i] = ExoCalibration.Failed;
+            links[i].Send(ExoProtocol.Release);
+            Write(now, ((PilotSide)i).ToString(), "중단", ExoProtocol.Release, links[i].State.ToString(), reason);
+        }
+
+        /// <summary>한 팔만 추적이 끊긴 경우 다른 팔의 보정은 유지한다.</summary>
+        public void TrackingLost(PilotSide arm, double now)
+        {
+            int i = (int)arm;
+            if (step[i] != 0) Disarm(i, now, "추적 끊김");
+        }
+
+        // 줄을 감는 동안 자세가 달라지면 처음 잰 팔 길이와 나중의 축 각도를 짝지을 수 없다.
+        public void CheckPose(PilotSide arm, float meters, double now)
+        {
+            int i = (int)arm;
+            if (calibration[i] == ExoCalibration.Running && !(Mathf.Abs(meters - poseMeters[i]) <= 0.05f))
+                Disarm(i, now, "보정 중 팔 길이가 5cm 넘게 변함");
+        }
+
         /// <summary>두 장치 다 끄기(자동 끔, 전류 끔). 새 사람의 보정을 시작할 때.</summary>
         public void StopAll(double now)
         {
             for (int i = 0; i < 2; i++)
             {
                 calibration[i] = ExoCalibration.None;
-                autoWanted[i] = false;
+                step[i] = 0;
+                autoReady[i] = autoWanted[i] = false;
                 armSentAt[i] = -1.0;
                 if (!Connected((PilotSide)i)) continue;
                 links[i].Send(ExoProtocol.Release);
@@ -238,12 +281,13 @@ namespace Anseong.Haptics
 
         /// <summary>
         /// 그 팔의 지금 어깨→손 거리(m). 초당 50번까지 장치에 보낸다. 변화 속도는 여기서 잰다(늘어나면 +, 팔을 펴는 중).
-        /// 장치는 속도로 미리 풀고 감고, 거리로 늘어진 줄을 빠르게 감는다. 손을 못 보는 동안은 부르지 않는다(장치가 엔코더만으로 돈다).
+        /// 장치는 속도로 미리 풀고 감고, 거리로 늘어진 줄을 빠르게 감는다. 손을 놓치면 TrackingLost로 해제한다.
         /// </summary>
         public void SendArm(PilotSide arm, float meters, double now)
         {
             int i = (int)arm;
-            if (!Connected(arm) || calibration[i] == ExoCalibration.Failed) return;
+            if (!Identified(i) || !autoWanted[i]) return;
+            if (!(meters >= 0.05f && meters <= 1.5f)) { TrackingLost(arm, now); return; }
             if (armSentAt[i] >= 0.0 && now - armSentAt[i] < ArmInterval) return;
             double dt = armSentAt[i] >= 0.0 ? now - armSentAt[i] : 0.0;
             // 한동안 안 보냈으면 속도를 처음부터 잰다.
@@ -264,11 +308,15 @@ namespace Anseong.Haptics
                 var link = links[i];
                 link.MarkAlive();
                 var state = link.State;
-                if (state != lastLink[i])
+                int connectedSession = link.Session;
+                if (state != lastLink[i] || session[i] != connectedSession)
                 {
+                    if (step[i] != 0) Disarm(i, now, "장치 재연결");
+                    identity[i] = '?';
+                    hasStatus[i] = false;
+                    session[i] = connectedSession;
                     Write(now, arm.ToString(), "연결", "", state.ToString(), lastLink[i].ToString() + " → " + state);
                     if (state == ExoLinkState.Connected) link.Send(ExoProtocol.Identify);
-                    else if (calibration[i] == ExoCalibration.Running) calibration[i] = ExoCalibration.Failed;
                     lastLink[i] = state;
                 }
                 while (link.TryReceive(out var line))
@@ -281,26 +329,32 @@ namespace Anseong.Haptics
                         status[i] = s;
                         hasStatus[i] = true;
                         if (changed) Write(now, arm.ToString(), "상태", line, state.ToString(), "");
-                        // 게임이 멈칫해 연결 신호가 끊기면 장치는 다 끈다. 보정이 남아 있으면 자동을 다시 켠다.
-                        if (autoWanted[i] && !s.Auto && s.Calibrated == 3 && s.State != "CAL" && now - autoSentAt[i] > 1.0)
-                        {
-                            link.Send(ExoProtocol.AutoOn);
-                            autoSentAt[i] = now;
-                            Write(now, arm.ToString(), "자동", ExoProtocol.AutoOn, state.ToString(), "꺼져 있어 다시 켬");
-                        }
+                        if (step[i] != 0 && (s.Error != 0 || (autoReady[i] && (!s.Auto || s.Calibrated != 3))))
+                            Disarm(i, now, "장치 오류 또는 자동 중단");
+                        else if (autoWanted[i] && s.Auto && s.Calibrated == 3) autoReady[i] = true;
                         continue;
                     }
-                    if (ExoProtocol.TryParseCalibration(line, out _, out bool ok, out _) && calibration[i] == ExoCalibration.Running)
-                        calibration[i] = ok ? ExoCalibration.Done : ExoCalibration.Failed;
+                    if (ExoProtocol.TryParseCalibration(line, out int reported, out bool ok, out _) &&
+                        calibration[i] == ExoCalibration.Running && reported == step[i] && Identified(i))
+                    {
+                        if (ok) calibration[i] = ExoCalibration.Done;
+                        else Disarm(i, now, "보정 실패");
+                    }
+                    if (step[i] != 0 && (line.StartsWith("E,STOP,") || line.StartsWith("E,AUTO,0")))
+                        Disarm(i, now, "장치 중단");
                     if (ExoProtocol.TryParseIdentity(line, out char id))
                     {
                         identity[i] = id;
                         char expected = arm == PilotSide.Left ? 'L' : 'R';
-                        if (id != '?' && id != expected)
-                            Debug.LogWarning($"[Exo] {arm} 포트({link.PortName})의 장치는 {(id == 'L' ? "왼팔" : "오른팔")}로 저장돼 있다. -exoLeft/-exoRight를 바꿔 주거나 PC 조종 창에서 다시 저장.");
+                        if (id != expected)
+                        {
+                            Disarm(i, now, "좌우 불일치");
+                            Debug.LogWarning($"[Exo] {arm} 포트({link.PortName})의 ID가 {id}여서 해당 팔을 사용하지 않습니다.");
+                        }
                     }
                     Write(now, arm.ToString(), "장치", line, state.ToString(), "받음");
                 }
+                if (autoWanted[i] && !autoReady[i] && now - autoSentAt[i] >= 0.5) Disarm(i, now, "자동 응답 없음");
             }
         }
 

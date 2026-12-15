@@ -283,6 +283,8 @@ namespace Anseong.Skirmish
             stageBefore = st.stage;
             local.ShieldBroken = st.shieldBroken;
             local.ExhibitionControls = settings.Exhibition;
+            local.ExoPlay = !Paused && st.phase == SkirmishPhase.Fighting &&
+                (st.stage == SceneStage.Fight || st.stage == SceneStage.None);
             local.FinishStep = settings.Exhibition ? st.finale : FinaleStep.None;
             local.ChargeLevel = st.finaleProgress;
             local.TwoFists = settings.Exhibition && st.swordBroken && st.phase == SkirmishPhase.Fighting && st.finale == FinaleStep.None;
@@ -380,6 +382,8 @@ namespace Anseong.Skirmish
             var smooth = Vector3.Lerp(mechBefore, session.State.mech, accumulator / Step);
             view.MechPosition = smooth;
             local.React(pending);
+            if (local.Exo != null && local.Exo.InUse && (Paused || session.State.phase != SkirmishPhase.Fighting))
+                local.Exo.StopAll(Time.realtimeSinceStartupAsDouble);
             float filmMatch = intro && session.State.stage == SceneStage.Entrance && settings.IntroHandoff > 0f
                 ? IntroScreen.MatchWeight(session.State.stageTimer - settings.IntroHandoff) : 0f;
             local.FollowMech(smooth, Time.deltaTime, session.State.sliding, filmMatch);
@@ -531,6 +535,7 @@ namespace Anseong.Skirmish
 
         void ResetSession()
         {
+            local.Exo?.StopAll(Time.realtimeSinceStartupAsDouble);
             swordNoticeUntil = 0f;
             session.Reset();
             if (local.Dock) local.Dock.Hide();

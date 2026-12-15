@@ -9,7 +9,7 @@ namespace Anseong.Haptics
         public string State;
         /// <summary>지금 코일 전압(%). 전류가 꺼져 있으면 0.</summary>
         public int Output;
-        /// <summary>0 없음, 1 엔코더, 2 자석, 3 연결 신호 끊김, 4 보정 실패, 5 발열 한도.</summary>
+        /// <summary>0 없음, 1 엔코더, 2 자석, 3 연결 신호 끊김, 4 보정 실패, 5 발열 한도, R7의 6 출력 잠금, 7 추적, 8 규약 오류.</summary>
         public int Error;
         /// <summary>엔코더로 짐작한 어깨→손 거리(mm). 모르면 -1.</summary>
         public int ArmMm;
@@ -33,7 +33,7 @@ namespace Anseong.Haptics
         /// <summary>당기기 한 번의 최대 길이(mm).</summary>
         public const int MaxPullMm = 200;
 
-        /// <summary>다 끄기: 자동 끔, 전류 끔, 줄이 풀린다. 보정은 장치에 남는다.</summary>
+        /// <summary>다 끄기: 자동 끔, 전류 끔, 줄이 풀린다. R7에서는 보정도 지운다.</summary>
         public const string Release = "X";
         /// <summary>연결 신호. 0.1초마다. 장치는 0.3초 안 오면 다 끈다.</summary>
         public const string Heartbeat = "H";
@@ -131,10 +131,12 @@ namespace Anseong.Haptics
             step = 0; ok = false; error = 0;
             if (string.IsNullOrEmpty(line)) return false;
             var parts = line.Trim().Split(',');
-            if (parts.Length < 4 || parts[0] != "E" || parts[1] != "CAL") return false;
+            if (parts.Length != 5 || parts[0] != "E" || parts[1] != "CAL") return false;
             if (!int.TryParse(parts[2], NumberStyles.Integer, C, out step) || (step != 1 && step != 2)) return false;
-            ok = parts[3] == "1";
-            if (!ok && parts.Length > 4) int.TryParse(parts[4], NumberStyles.Integer, C, out error);
+            if (parts[3] == "0") return int.TryParse(parts[4], NumberStyles.Integer, C, out error);
+            if (parts[3] != "1" || !float.TryParse(parts[4], NumberStyles.Float, C, out float angle) ||
+                float.IsNaN(angle) || float.IsInfinity(angle)) return false;
+            ok = true;
             return true;
         }
 

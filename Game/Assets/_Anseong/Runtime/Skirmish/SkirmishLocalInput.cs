@@ -98,6 +98,7 @@ namespace Anseong.Skirmish
         readonly SkirmishExoRules.BuildingFeedback buildingFeedback = new SkirmishExoRules.BuildingFeedback();
         /// <summary>포스피드백 장치로 나가는 길(기록 포함). 헤드셋이 없어도 있다.</summary>
         public ExoOutput Exo => exo;
+        public bool ExoPlay { get; set; }
 
         /// <summary>
         /// 방패가 향한 수평 방향(순수). 조종사가 보고 있는 쪽이다.
@@ -239,22 +240,18 @@ namespace Anseong.Skirmish
             buttons.RequireRelease(); CalibrationRelease = CalibrationRetry = false; exoCalibrating = false;
             ResetRightSwing(); leftSwing.Reset(); leftGate.Reset();
             if (mechArms != null) mechArms.ClearCalibration();
-            if (!useBot) exo?.StopAll(Time.realtimeSinceStartupAsDouble);
+            exo?.StopAll(Time.realtimeSinceStartupAsDouble);
         }
 
-        /// <summary>운영자가 보정을 건너뛴다(팔 길이는 어림값으로). 장치는 전에 한 보정이 남아 있으면 그것으로 따라간다.</summary>
+        /// <summary>건너뛴 판은 장치 없이 진행한다. 이전 착용자의 범위를 재사용하지 않는다.</summary>
         public void SkipCalibration()
         {
             CalibrationStep = calibrationStep = 2; CalibrationDeviceWait = false; CalibrationRelease = CalibrationRetry = false; exoCalibrating = false;
-            if (!useBot) exo?.StartAuto(Time.realtimeSinceStartupAsDouble);
+            exo?.StopAll(Time.realtimeSinceStartupAsDouble);
         }
 
-        /// <summary>보정 한 단계를 마침. 두 단계를 다 마치면 장치가 팔을 따라가기 시작한다.</summary>
-        void NextCalibrationStep(double now)
-        {
-            calibrationStep++;
-            if (calibrationStep >= 2) exo?.StartAuto(now);
-        }
+        // 보정 뒤 영상 동안은 출력을 풀어 두고 실제 전투의 첫 팔 위치와 함께 자동을 켠다.
+        void NextCalibrationStep() => calibrationStep++;
         float rightPeak, leftPeak, punchPower = 1f;
         bool hasTarget, requireContact;
         Vector3 targetBottom, targetTop;
@@ -459,20 +456,22 @@ namespace Anseong.Skirmish
             // 포스피드백 장치: 포트는 -exoLeft COM3 / -exoRight COM4. -exoLog <파일>을 주면 장치가 없어도 나가는 명령을 전부 적는다.
             if (IntroReview.Requested) return;
             var args = System.Environment.GetCommandLineArgs();
-            exo = new ExoOutput(ExoArmLink.PortFromCommandLine(args, "-exoLeft"), ExoArmLink.PortFromCommandLine(args, "-exoRight"),
+            bool r7 = System.Array.IndexOf(args, "-exoR7") >= 0;
+            exo = new ExoOutput(ExoArmLink.PortFromCommandLine(args, "-exoLeft") ?? (r7 ? ExoTcpLink.Left : null),
+                ExoArmLink.PortFromCommandLine(args, "-exoRight") ?? (r7 ? ExoTcpLink.Right : null),
                 exoSafety, ExoArmLink.PortFromCommandLine(args, "-exoLog"));
         }
 
         void OnDisable()
         {
+            exo?.Dispose();
+            exo = null;
             if (startedXR != null && startedXR.activeLoader != null) startedXR.DeinitializeLoader();
             startedXR = null;
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
                          rightTip, leftTip, headTracking, rightTracking, leftTracking,
                          leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();
-            exo?.Dispose();
-            exo = null;
         }
 
         /// <summary>조준 자세(pointer)가 있으면 그것을, 없으면 쥔 자세를 쓴다.</summary>
@@ -490,6 +489,8 @@ namespace Anseong.Skirmish
             var anchor = Seat == SkirmishSeat.Mech ? mechPosition + MechEyeWorld : gunnerPost;
             bool wasVr = VrActive;
             VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
+            bool exoAllowed = VrActive && !useBot && Seat == SkirmishSeat.Mech && !MenuOpen && Time.timeScale > 0f;
+            if (!exoAllowed && exo != null && exo.InUse) exo.StopAll(Time.realtimeSinceStartupAsDouble);
             if (VrActive && !wasVr) Recenter();
             shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * Time.deltaTime) : 0f;
             var bodyTurn = Quaternion.Euler(0f, shownTurn, 0f);
@@ -590,6 +591,17 @@ namespace Anseong.Skirmish
                 // 리센터할 때 rig에는 실제 방에서의 머리 회전 보정값도 들어간다.
                 // 전시판의 표시·기록·보정 뒤 매핑은 모두 같은 조종석 정면을 쓴다.
                 var pilotFacing = Dock && Seat == SkirmishSeat.Mech ? Quaternion.Euler(0,SeatYaw,0) : rig.rotation;
+                if (exo != null && exo.InUse)
+                {
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    if (!leftValid || !Tracked(headTracking)) exo.TrackingLost(PilotSide.Left, now);
+                    if (!rightValid || rightLocal.sqrMagnitude < 0.0001f) exo.TrackingLost(PilotSide.Right, now);
+                    if (exoCalibrating && mechArms != null)
+                    {
+                        exo.CheckPose(PilotSide.Left, mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld), now);
+                        exo.CheckPose(PilotSide.Right, mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld), now);
+                    }
+                }
                 if (guiding)
                 {
                     var leftGripWorld = space.rotation * leftRotation.ReadValue<Quaternion>();
@@ -601,7 +613,7 @@ namespace Anseong.Skirmish
                 // 포스피드백 장치도 같은 자세에서 보정한다: 그 팔의 어깨→손 거리를 보내고, 장치가 줄을 감아 팽팽해지는 각도를 잴 때까지 기다린다.
                 if (calibrationStep < 2 && Seat == SkirmishSeat.Mech && mechArms != null && !useBot)
                 {
-                    bool tracked = !MenuOpen && rightValid && leftValid && (!guiding || Dock.Tracked);
+                    bool tracked = exoAllowed && rightValid && leftValid && (!guiding || Dock.Tracked);
                     double now = Time.realtimeSinceStartupAsDouble;
                     if (exoCalibrating)
                     {
@@ -609,7 +621,7 @@ namespace Anseong.Skirmish
                         {
                             if (exo != null && exo.CalibrationRunning) exo.GiveUpCalibration(now);
                             exoCalibrating = false;
-                            NextCalibrationStep(now);
+                            NextCalibrationStep();
                         }
                     }
                     else if (buttons.ConfirmPose(tracked, leftHeld, rightHeld))
@@ -627,7 +639,7 @@ namespace Anseong.Skirmish
                                 exoCalibrating = true;
                                 exoCalibrationUntil = now + exoCalibrationWait;
                             }
-                            else NextCalibrationStep(now);
+                            else NextCalibrationStep();
                         }
                     }
                     CalibrationRelease = calibrationStep < 2 && buttons.WaitingForRelease && (leftHeld || rightHeld);
@@ -649,13 +661,13 @@ namespace Anseong.Skirmish
                         }
                     }
                     // 포스피드백 장치: 보정을 마친 뒤 두 팔의 어깨→손 거리를 보낸다. 장치가 팔을 펴기 시작하면 미리 풀고, 굽히면 늘어진 만큼 빨리 감는다.
-                    if (exo != null && calibrationStep >= 2)
+                    if (exo != null && exoAllowed && ExoPlay && calibrationStep >= 2 && exo.InUse)
                     {
                         double now = Time.realtimeSinceStartupAsDouble;
-                        float leftArm = mechArms.ShoulderToHand(PilotSide.Left, head.position, facing, leftWorld);
-                        float rightArm = mechArms.ShoulderToHand(PilotSide.Right, head.position, facing, rightWorld);
-                        if (leftArm > 0f) exo.SendArm(PilotSide.Left, leftArm, now);
-                        if (rightArm > 0f) exo.SendArm(PilotSide.Right, rightArm, now);
+                        exo.StartAuto(now);
+                        // 장치의 줄 길이는 보정한 사람 기준이다. 로봇이 보스를 향해 도는 각도는 빼야 한다.
+                        if (leftValid) exo.SendArm(PilotSide.Left, mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld), now);
+                        if (rightValid) exo.SendArm(PilotSide.Right, mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld), now);
                     }
                 }
                 else if (mechArms != null) mechArms.ClearHands();
@@ -792,11 +804,11 @@ namespace Anseong.Skirmish
                     for (int arm = 0; arm < 2; arm++)
                     {
                         var side = (PilotSide)arm;
-                        string command = SkirmishExoRules.CommandFor(e.Kind, side, exoCues, e.LeftPunch);
+                        string command = SkirmishExoRules.CommandFor(e.Kind, side, exoCues, e.LeftPunch, ExhibitionControls);
                         if (command == null) continue;
                         double now = Time.realtimeSinceStartupAsDouble;
                         buildingFeedback.PrioritizeCombat(side, command, now);
-                        exo.Send(side, command, e.Kind.ToString(), now, !useBot);
+                        exo.Send(side, command, e.Kind.ToString(), now, ExoPlay && !useBot && !MenuOpen);
                     }
                 bool hit = e.Kind == SkirmishEventKind.MechHit;
                 bool blocked = e.Kind == SkirmishEventKind.GruntBlocked || e.Kind == SkirmishEventKind.GruntPerfectBlock || e.Kind == SkirmishEventKind.ShellBlocked

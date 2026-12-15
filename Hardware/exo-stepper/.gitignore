@@ -1,2 +1,7 @@
 # PC 조종 창의 시험 기록
 logs/
+# Local credentials and compiled images contain the private R7 access keys.
+r7/private/
+r7/libraries/R7/src/Local.h
+r7/r7_left/build/
+r7/r7_right/build/

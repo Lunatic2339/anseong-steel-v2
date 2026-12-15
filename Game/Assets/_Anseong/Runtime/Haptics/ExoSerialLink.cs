@@ -22,7 +22,7 @@ namespace Anseong.Haptics
     /// 포트가 없거나 끊기면 조용히 다시 찾기만 하고 게임에는 영향이 없다. 끊긴 동안 쌓인 명령은 버린다(늦은 저항 방지).
     /// 살아 있음 신호 H는 이 스레드가 100ms마다 보내되, 메인 스레드가 0.3초 넘게 멈췄으면 보내지 않아 장치가 0.3초 뒤 다 끄고 줄을 풀어 준다.
     /// </summary>
-    public sealed class ExoSerialLink : IDisposable
+    public sealed class ExoSerialLink : IExoLink
     {
         const int HeartbeatMs = 100;
         const int MainAliveMs = 300;
@@ -47,6 +47,8 @@ namespace Anseong.Haptics
         }
 
         public string PortName => portName;
+        public int Session => State == ExoLinkState.Connected ? connectionId : 0;
+        volatile int connectionId;
         public ExoLinkState State => (ExoLinkState)state;
 
         public void Start()
@@ -160,6 +162,7 @@ namespace Anseong.Haptics
                 p.Write(ExoProtocol.Release + "\n");
                 port = p;
                 lineBuffer.Length = 0;
+                connectionId++;
                 state = (int)ExoLinkState.Connected;
             }
             catch (Exception)

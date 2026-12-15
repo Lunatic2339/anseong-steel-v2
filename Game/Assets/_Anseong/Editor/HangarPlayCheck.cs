@@ -15,6 +15,15 @@ namespace Anseong.EditorTools
             File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
         }
 
+        // 기존 전시판과 분리해 현재 저장된 장면으로 R7 연결 및 장치 없는 자동 조작을 검사한다.
+        public static void BuildR7()
+        {
+            const string folder = "Builds/VRPilot-R7";
+            Build(folder, BuildOptions.Development, Array.Empty<string>());
+            File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
+            File.WriteAllText(folder + "/R7.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo -exoR7 -exoLog \"%~dp0R7-%RANDOM%.csv\"\r\n");
+        }
+
         // Tools/Build-IntroReview.ps1이 영상의 마지막 구간과 별도 실행 파일을 한 폴더에 준비한다.
         public static void BuildIntroReview()
         {
