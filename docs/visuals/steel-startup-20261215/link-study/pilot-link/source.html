@@ -1,0 +1,27 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안성제철 · v066 · 파일럿 연결</title>
+<style>
+*{box-sizing:border-box}
+body{color:#f1eee6;background:#101112;font:14px "Noto Sans KR","Malgun Gothic",sans-serif;margin:0;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header,nav,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,footer{padding:12px 2vw;justify-content:space-between}
+h1{font-size:18px;margin:0}small{color:#c4c1ba;font-size:12px;font-weight:400;margin-left:12px}
+button{background:#1a1b1c;color:#e9e7e1;border-radius:5px;border:1px solid #444;padding:7px 13px;font:inherit;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:#ffd092;border-color:#e6b270}
+button:disabled{opacity:.46;cursor:default}
+#ok{background:#f3c584;color:#231d14;font-weight:650}
+main{background:#030303;display:grid;place-items:center;container-type:size;min-height:0;overflow:hidden}
+#view{width:min(100cqw,177.77778cqh);aspect-ratio:16/9;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+footer{font-size:13px;color:#dad8d3}#reading{color:#f2c68e;font-variant-numeric:tabular-nums}
+#hint{max-width:68ch}
+body.render{display:block;overflow:hidden}body.render :is(header,footer){display:none}.render main,.render #view{width:100vw;height:100vh}
+@media(max-width:800px){button{padding:5px 8px;font-size:12px}header,footer{padding:6px;gap:4px}small{display:none}}
+</style>
+<header><h1>안성제철<small>v066　/　파일럿 연결</small></h1><nav>
+<button id="look" title="H 키로 재질 전환">원본 장갑 보기</button><button id="auto">동작 보기</button><button id="pause">일시정지</button><button id="try">직접 조작</button><button id="reset">처음으로</button><button id="xr" disabled>VR 확인 중</button></nav></header>
+<main><canvas id="view" width="1600" height="900" aria-label="두 손을 따로 움직여 보정하는 장면"></canvas></main>
+<footer><span id="hint">준비 중</span><span id="reading"></span><nav><button id="track" title="선택한 컨트롤러의 추적을 켜거나 끕니다">추적 끊기</button><button id="ok">양손 입력 ↵</button></nav></footer>
+<canvas id="ui" width="1672" height="941" hidden></canvas>
+<script>/*SCRIPT*/</script></html>

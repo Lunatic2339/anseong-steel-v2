@@ -1,0 +1,37 @@
+Left forearm=5.715599 hand=mixamorig:LeftHand, idx1=(0.0145, 0.0548, 0.1341) thumb3=(0.0788, 0.0507, 0.0621)
+image=Assets/LocalTests/ShieldV059/Textures/Robot_v059_BaseColor.png 4096x4096
+v066_mixamorig_LeftForeArm 936 v 724 f (0.0095, -0.0076, -0.1687) (0.1678, 0.1624, 0.3006) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHand 757 v 477 f (0.0003, 0.0047, 0.0596) (0.1033, 0.1548, 0.1940) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandIndex1 743 v 378 f (0.0313, 0.0552, 0.1349) (0.0524, 0.0343, 0.0328) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandIndex2 652 v 358 f (0.0643, 0.0612, 0.1253) (0.0370, 0.0316, 0.0475) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandIndex3 490 v 305 f (0.0606, 0.0643, 0.0906) (0.0385, 0.0257, 0.0381) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandMiddle1 682 v 360 f (0.0279, 0.0232, 0.1377) (0.0594, 0.0327, 0.0300) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandMiddle2 426 v 275 f (0.0583, 0.0297, 0.1202) (0.0273, 0.0340, 0.0566) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandMiddle3 552 v 350 f (0.0393, 0.0339, 0.0883) (0.0506, 0.0256, 0.0334) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandPinky1 664 v 366 f (0.0347, -0.0428, 0.1200) (0.0485, 0.0291, 0.0291) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandPinky2 588 v 349 f (0.0628, -0.0381, 0.1084) (0.0303, 0.0321, 0.0473) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandPinky3 458 v 288 f (0.0502, -0.0335, 0.0821) (0.0433, 0.0261, 0.0278) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandRing1 685 v 368 f (0.0184, -0.0100, 0.1385) (0.0531, 0.0335, 0.0312) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandRing2 576 v 339 f (0.0506, -0.0042, 0.1273) (0.0352, 0.0346, 0.0483) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandRing3 471 v 300 f (0.0438, 0.0009, 0.0944) (0.0420, 0.0269, 0.0362) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandThumb1 460 v 265 f (0.0195, 0.0556, 0.0516) (0.0633, 0.0588, 0.0508) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandThumb2 458 v 258 f (0.0562, 0.0647, 0.0494) (0.0541, 0.0479, 0.0495) Robot_v059_BuiltIn True True
+v066_mixamorig_LeftHandThumb3 652 v 409 f (0.0773, 0.0426, 0.0795) (0.0409, 0.0521, 0.0660) Robot_v059_BuiltIn True True
+Right forearm=5.715595 hand=mixamorig:RightHand, idx1=(-0.0145, 0.0548, 0.1341) thumb3=(-0.0788, 0.0507, 0.0621)
+v066_mixamorig_RightForeArm 1431 v 1000 f (0.0104, 0.0006, -0.1431) (0.2078, 0.1787, 0.3519) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHand 757 v 477 f (-0.0003, 0.0047, 0.0596) (0.1033, 0.1548, 0.1940) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandIndex1 735 v 378 f (-0.0313, 0.0552, 0.1349) (0.0524, 0.0343, 0.0328) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandIndex2 617 v 358 f (-0.0643, 0.0612, 0.1253) (0.0370, 0.0316, 0.0475) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandIndex3 474 v 305 f (-0.0606, 0.0643, 0.0906) (0.0385, 0.0257, 0.0381) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandMiddle1 686 v 360 f (-0.0279, 0.0232, 0.1377) (0.0594, 0.0327, 0.0300) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandMiddle2 453 v 285 f (-0.0583, 0.0297, 0.1209) (0.0273, 0.0340, 0.0552) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandMiddle3 510 v 340 f (-0.0393, 0.0339, 0.0882) (0.0506, 0.0256, 0.0334) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandPinky1 671 v 366 f (-0.0347, -0.0428, 0.1200) (0.0485, 0.0291, 0.0291) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandPinky2 589 v 349 f (-0.0628, -0.0381, 0.1084) (0.0303, 0.0321, 0.0473) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandPinky3 472 v 288 f (-0.0502, -0.0335, 0.0821) (0.0433, 0.0261, 0.0278) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandRing1 671 v 368 f (-0.0184, -0.0100, 0.1385) (0.0531, 0.0335, 0.0312) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandRing2 569 v 339 f (-0.0506, -0.0042, 0.1273) (0.0352, 0.0346, 0.0483) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandRing3 457 v 300 f (-0.0438, 0.0009, 0.0944) (0.0420, 0.0269, 0.0362) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandThumb1 474 v 265 f (-0.0195, 0.0556, 0.0516) (0.0633, 0.0588, 0.0508) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandThumb2 475 v 258 f (-0.0562, 0.0647, 0.0494) (0.0541, 0.0479, 0.0495) Robot_v059_BuiltIn True True
+v066_mixamorig_RightHandThumb3 640 v 409 f (-0.0773, 0.0426, 0.0795) (0.0409, 0.0521, 0.0660) Robot_v059_BuiltIn True True

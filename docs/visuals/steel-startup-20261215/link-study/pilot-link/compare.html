@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>안성제철 · v066 팔 보정 비교</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c0d0f;color:#f6f2ec;font:15px/1.55 "Malgun Gothic",sans-serif}
+main{width:min(96vw,1640px);margin:24px auto}
+header,nav,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+h1{font-size:22px;letter-spacing:-.7px;margin:0}
+b{font:600 12px Bahnschrift,sans-serif;letter-spacing:.2em;color:#efb767}
+a,button{font:inherit;background:#131416;color:#f7f3ec;border:1px solid #464648;border-radius:4px;padding:7px 12px;text-decoration:none;cursor:pointer}
+button[aria-pressed=true],button:hover,a:hover{color:#ffc47e;border-color:#cb964f;background:#271e15}
+section{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+figure{margin:0}figcaption{font-size:14px;color:#c5c3c2;padding:10px 0}
+img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#060708}
+figure a{padding:0;border:0}p{color:#a9abaa;margin:18px 0}small{font-size:13px;color:#b7b5ae}
+@media(max-width:900px){section{grid-template-columns:1fr}main{margin:12px auto}body{font-size:13px}}
+</style>
+<main>
+<header><div><b>ANSEONG STEEL　 /　V066</b><h1>팔 보정 · 홀로그램 비교</h1></div>
+<nav id="steps"><button value="reach">팔 뻗기</button><button value="guard">얼굴 앞에 모으기</button><button value="linked">연결 완료</button></nav></header>
+<section>
+<figure><figcaption id="before"></figcaption><a id="left"><img id="a" alt="비교 기준"></a></figure>
+<figure><figcaption>Unity 렌더　/　v066 홀로그램</figcaption><a id="right"><img id="b" alt="v066 홀로그램 팔"></a></figure>
+</section>
+<footer>
+<nav id="styles"><button value="armor">일반 장갑과 비교</button><button value="concept">처음 시안과 비교</button><button value="demo">3D 체험판과 비교</button></nav>
+<nav><a href="movement.mp4">동작 영상 ↗</a><a href="index.html">3D 직접 조작 ↗</a></nav>
+</footer>
+<p>두 화면을 누르면 각각 원본 크기로 볼 수 있어요. Unity에서 기체의 손과 아래팔을 3D로 렌더링하고, 배경과 안내는 체험판의 같은 시점에서 가져왔어요.</p>
+<small>일반 장갑은 기체의 원본 색상 텍스처에 비교용 조명을 적용한 모습이에요. 본편 연결과 헤드셋 착용 테스트는 아직 진행하지 않았어요.</small>
+</main>
+<script>
+let step='linked',style='armor';
+const $=id=>document.getElementById(id);
+function update(){
+ for(const el of document.querySelectorAll('button'))el.setAttribute('aria-pressed',el.value===step||el.value===style);
+ $('before').textContent={armor:'Unity 렌더　/　v066 일반 장갑',concept:'초기 디자인 시안',demo:'3D 체험판　/　v066 홀로그램'}[style];
+ $('left').href=$('a').src={armor:'unity-'+step+'-armor.png',concept:'../'+step+'.png',demo:step+'.png'}[style];
+ $('right').href=$('b').src='unity-'+step+'.png'
+}
+for(const el of document.querySelectorAll('button'))el.onclick=()=>{if(el.parentNode.id==='steps')step=el.value;else style=el.value;update()};
+update();
+</script></html>
