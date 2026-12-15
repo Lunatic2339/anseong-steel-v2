@@ -364,7 +364,6 @@ namespace Anseong.UI
             if (item.IsChoice) return item.Choices[Mathf.Clamp(Mathf.RoundToInt(item.Default), 0, item.Choices.Length - 1)];
             return item.Default.ToString("F" + item.Decimals, System.Globalization.CultureInfo.InvariantCulture);
         }
-#endif
 
         // 예전 저장 위치(persistentDataPath)에만 파일이 있으면 새 위치로 한 번 옮겨 둔다(10/28, 기록을 프로젝트 Logs 폴더로 모음).
         void MoveOldSave()
@@ -379,5 +378,6 @@ namespace Anseong.UI
             catch (IOException) { }
             catch (System.UnauthorizedAccessException) { }
         }
+#endif
     }
 }

@@ -144,8 +144,10 @@ namespace Anseong.Flow
             state.OnValueChanged -= OnState;
             Unbind();
             rules = null;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             matchLog?.Dispose();
             matchLog = null;
+#endif
         }
 
         void OnState(MatchFlowState previous, MatchFlowState current)
@@ -300,9 +302,12 @@ namespace Anseong.Flow
             if ((previous == MatchScene.LostGun || previous == MatchScene.LostSword) && authority != null)
                 authority.Pilot.RestoreTo(restoreAfterLoss);
             Publish();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (scene == MatchScene.Result) LogResult();
+#endif
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         CsvLog matchLog;
 
         /// <summary>M6: 결과판이 뜨면 호스트가 판 기록 한 줄을 남긴다.</summary>
@@ -313,6 +318,7 @@ namespace Anseong.Flow
             matchLog.Add(MatchLogRow.Format(state.Value.Result, DateTime.Now));
             matchLog.Pump();
         }
+#endif
 
         void Publish()
         {
