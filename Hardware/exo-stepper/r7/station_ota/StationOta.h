@@ -5,8 +5,16 @@
 #include <Preferences.h>
 #include <ArduinoOTA.h>
 #include <esp_ota_ops.h>
+#if defined(R7_SENSOR_STATUS)
+#include "SensorStatus.h"
+#endif
 
 namespace stationota {
+#if defined(R7_SENSOR_STATUS)
+constexpr char version[]="7.4";
+#else
+constexpr char version[]="7.3";
+#endif
 constexpr const char* host=benchHand=='L' ? "n17-left" : "n17-right";
 constexpr uint16_t port=3232;
 struct Config {
@@ -99,6 +107,10 @@ static void begin() {
     ArduinoOTA.setPort(port);
     ArduinoOTA.setHostname(host);
     ArduinoOTA.setPasswordHash(c.digest);
+#if defined(R7_SENSOR_STATUS)
+    bool statusOk=sensorstatus::init(c.digest);
+    if(!statusOk) return;
+#endif
     ArduinoOTA.onStart([](){
         locked=true;
         motor.drive(0);
@@ -120,6 +132,9 @@ static void idle() {
     uint32_t now=millis();
     bool up=configured && WiFi.status()==WL_CONNECTED && uint32_t(WiFi.localIP());
     if(listening && (!up || WiFi.localIP()!=bound)) {
+#if defined(R7_SENSOR_STATUS)
+        sensorstatus::end();
+#endif
         ArduinoOTA.end();
         listening=false;
     }
@@ -130,13 +145,16 @@ static void idle() {
             listening=true;
         }
         ArduinoOTA.handle();
+#if defined(R7_SENSOR_STATUS)
+        if(!locked) sensorstatus::poll();
+#endif
     } else if(configured && now-lastJoin>15000) {
         lastJoin=now;
         WiFi.reconnect();
     }
     if(now-lastReport>=1500 && Serial.availableForWrite()>96) {
         lastReport=now;
-        Serial.printf("OTAGT,%c,7.3,%s,%s,%d,%d\n",benchHand,listening?"READY":configured?"JOIN":"SETUP",
+        Serial.printf("OTAGT,%c,%s,%s,%s,%d,%d\n",benchHand,version,listening?"READY":configured?"JOIN":"SETUP",
                       listening?bound.toString().c_str():"0.0.0.0",
                       configured?int(WiFi.status()):-1,listening?WiFi.RSSI():0);
     }

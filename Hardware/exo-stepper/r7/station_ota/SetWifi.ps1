@@ -25,7 +25,7 @@ try {
     $idle=$false
     while([DateTime]::UtcNow -lt $limit -and !($seen -and $idle)) {
         try {$line=$serial.ReadLine().Trim()} catch [TimeoutException] {continue}
-        if($line -match "^OTAGT,$letter,7\.3,(SETUP|READY|JOIN),") {$seen=$true}
+        if($line -match "^OTAGT,$letter,7\.[34],(SETUP|READY|JOIN),") {$seen=$true}
         if($line -match "^GT,$letter,[A-F0-9]{8},(IDLE|FAULT),") {$idle=$true}
     }
     if(!($seen -and $idle)){throw "$Hand OTA station not confirmed idle"}
@@ -46,7 +46,7 @@ try {
         try {$line=$serial.ReadLine().Trim()} catch [TimeoutException] {continue}
         if($line -eq "OTAGT,$letter,REJECT"){throw 'Board rejected settings'}
         if($line -eq "OTAGT,$letter,SAVED") {$saved=$true; Write-Output 'USB settings accepted'}
-        if($saved -and $line -match "^OTAGT,$letter,7\.3,READY,([\d.]+),3,(-?\d+)$") {
+        if($saved -and $line -match "^OTAGT,$letter,7\.[34],READY,([\d.]+),3,(-?\d+)$") {
             Write-Output "$Hand OTA online at $($Matches[1]), RSSI $($Matches[2]) dBm"
             return
         }

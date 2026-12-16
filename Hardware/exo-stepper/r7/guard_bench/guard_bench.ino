@@ -173,7 +173,12 @@ void loop() {
         diagnostics.measure(controller->active(),report);
         last=millis();
         controller->sample(diagnostics.usable(last),last);
-        if (report) diagnostics.publish(controller->active());
+        if (report) {
+            diagnostics.publish(controller->active());
+#if defined(R7_SENSOR_STATUS)
+            sensorstatus::sample();
+#endif
+        }
 #else
         int value=motor.readAngle();
         last=millis();
