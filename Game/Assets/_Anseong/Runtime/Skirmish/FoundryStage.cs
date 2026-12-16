@@ -312,7 +312,20 @@ namespace Anseong.Skirmish
                 eye.fieldOfView=90;
                 eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
             }
-            effects.Show(duel,rig,origin,elapsed,wallAge,craneContact,bind,at);
+            Vector3 contactPoint=default;
+            if(duel.Countered)
+            {
+                Vector3 near=rig.Chest,far=near;
+                if(duel.Clip=="fall" && performer.LeftHand && performer.RightHand)
+                    near=far=(performer.LeftHand.position+performer.RightHand.position)*.5f;
+                else if(arms.Fist(InVR && seat.Mech.leftPunch && duel.Act==2,out var fist,out var axis,out _,out _))
+                {
+                    near=fist;
+                    far=fist+axis*(duel.SwordCounter ? 14.5f : 1.5f);
+                }
+                contactPoint=FoundryRefraction.Contact(origin,rig.Chest,near,far);
+            }
+            effects.Show(duel,rig,origin,elapsed,wallAge,craneContact,bind,at,contactPoint);
             effects.Finish(duel.FinishTime,performer.LeftHand,performer.RightHand,rig.Chest);
             Cue=GetCue();
         }

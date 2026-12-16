@@ -14,13 +14,12 @@ namespace Anseong.Skirmish
         readonly Transform[] knuckles=new Transform[2];
         readonly Light[] fistLight=new Light[2];
         readonly Vector3[] releaseFrom=new Vector3[2], contactAt=new Vector3[2];
-        readonly Transform air, strike;
-        readonly Transform counterWave,counterFlash;
-        readonly Material waveTone,hitTone;
-        float waveAt=-100;
-        Vector3 waveCentre;
+        readonly Transform strike,counterFlash;
+        readonly Material hitTone;
+        readonly FoundryRefraction refraction;
+        float glintAt=-100;
         bool lightContact;
-        readonly Material cuffTone, haloTone, wakeTone, airTone, strikeTone;
+        readonly Material cuffTone, haloTone, wakeTone, strikeTone;
         bool closing, touched;
         Vector3 hitCentre, hitChest;
         readonly Transform[] jets=new Transform[2];
@@ -113,8 +112,7 @@ namespace Anseong.Skirmish
                 lamp.intensity=0;
                 fistLight[i]=lamp;
             }
-            air=Part("Pressure wave",airTone=Layer(11),PrimitiveType.Quad);
-            counterWave=Part("Counter pressure",waveTone=Layer(13),PrimitiveType.Quad);
+            refraction=new FoundryRefraction(root);
             counterFlash=Part("Counter core",hitTone=Layer(12),PrimitiveType.Quad);
             strike=Part("Shared strike",strikeTone=Layer(12),PrimitiveType.Quad);
             charge=Part("Induction",chargeTone=Layer(4),PrimitiveType.Quad);
@@ -145,8 +143,8 @@ namespace Anseong.Skirmish
         public void Clear()
         {
             fireworks?.Hide();
-            burst=fracture=waveAt=-100;
-            counterWave.gameObject.SetActive(false);
+            burst=fracture=glintAt=-100;
+            refraction.Clear();
             counterFlash.gameObject.SetActive(false);
             ringStart=-10;
             launched=landed=-1;
@@ -302,7 +300,7 @@ namespace Anseong.Skirmish
             }
         }
 
-        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge,Vector3? site,Vector3 bindPoint,Vector3 skid)
+        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge,Vector3? site,Vector3 bindPoint,Vector3 skid,Vector3 contactPoint)
         {
             float t=d.Time;
             var cam=Quaternion.LookRotation(Vector3.ProjectOnPlane(rig.Head-eye,Vector3.up));
@@ -407,25 +405,20 @@ namespace Anseong.Skirmish
                 var point=bindPoint+v*(u*(4+3*friction))-Vector3.up*3*u*u;
                 Stretch(s,point,v-Vector3.up*u,.053f*(1-u),(.43f+friction*.84f)*(1-u));
             }
-            if(d.SwordCounter)
-            {
-                // Leave the wave at the contact point as the opponent recoils.
-                waveAt=time;
-                waveCentre=rig.Chest+(eye-rig.Chest).normalized*6.25f;
-            }
-            float wave=Mathf.Clamp01((time-waveAt)/.47f);
-            Pulse(counterWave,waveTone,waveCentre,36f,wave,1f-wave*wave);
-            Pulse(counterFlash,hitTone,waveCentre,13f,wave,Mathf.Max(0,1-3.4f*wave));
+            refraction.Tick(d,time,contactPoint);
+            if(d.SwordCounter)glintAt=time;
+            float glint=Mathf.Clamp01((time-glintAt)/.085f);
             if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact || d.Glanced)
             {
                 burst=time;
                 lightContact=d.Glanced && !d.Blocked && !d.Struck;
-                impact=d.SwordCounter?waveCentre:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
-                    d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?bindPoint:
+                impact=d.Countered?contactPoint:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
+                    d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:breaking?bindPoint:
                     eye+cam*new Vector3(-2.4f,-3.3f,7);
             }
             float age=time-burst;
-            if(lightContact && age<.1f && wave>=1f)
+            Pulse(counterFlash,hitTone,impact,6f,glint,.38f*(1-glint));
+            if(lightContact && age<.1f && glint>=1f)
                 Pulse(counterFlash,hitTone,impact,5f,age*10f,.68f*(1f-age*10f));
             for(int i=0;i<sparks.Length;i++)
             {
@@ -463,7 +456,6 @@ namespace Anseong.Skirmish
                     trails[i].gameObject.SetActive(false);
                     fistLight[i].intensity=0;
                 }
-                air.gameObject.SetActive(false);
                 strike.gameObject.SetActive(false);
                 closing=touched=false;
                 return;
@@ -520,12 +512,10 @@ namespace Anseong.Skirmish
                 hitCentre=(contactAt[0]+contactAt[1])*.5f;
             }
 
-            float shockTime=Mathf.Clamp01(age/.94f);
-            Pulse(air,airTone,hitCentre,36,shockTime,1-shockTime*shockTime);
-            Pulse(strike,strikeTone,hitCentre,15,age,1-Ramp(2.02f,2.34f));
+            Pulse(strike,strikeTone,hitCentre,7,age,.48f*(1-Ramp(2.01f,2.13f)));
             glow.transform.position=hitCentre;
             glow.color=new Color(1,.58f,.18f);
-            glow.intensity=12*(1-Ramp(2.02f,2.38f));
+            glow.intensity=5*(1-Ramp(2.02f,2.22f));
             var side=(contactAt[1]-contactAt[0]).normalized;
             var normal=Vector3.Cross(side,Vector3.up).normalized;
             for(int i=0;i<sparks.Length;i++)
@@ -540,6 +530,7 @@ namespace Anseong.Skirmish
 
         public void Dispose()
         {
+            refraction.Dispose();
             fireworks?.Dispose();
             foreach(var m in materials)if(Application.isPlaying)Object.Destroy(m);else Object.DestroyImmediate(m);
             if(root) { if(Application.isPlaying)Object.Destroy(root.gameObject);else Object.DestroyImmediate(root.gameObject); }

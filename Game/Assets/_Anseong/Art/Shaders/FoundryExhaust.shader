@@ -163,29 +163,6 @@ Shader "Anseong/FoundryExhaust"
                     float3 c=float3(.047,.38,1.12)*glow+float3(.34,.91,1.26)*lineGlow;
                     result=half4(c*border,0);
                 }
-                else if(_Mode==13)
-                {
-                    float2 dir=p/max(r,.001);
-                    float n=noise(dir*4.6+r*2-t)*.72+noise(p*26-4*t)*.28;
-                    float d=r-(.065+.84*(1-pow(1-saturate(t),3)))-.096*(n-.5);
-                    float front=exp2(-5200*d*d);
-                    float wake=exp2(-213*(d+.04)*(d+.04));
-                    float rim=exp2(-3100*(d+.078*n+.042)*(d+.078*n+.042));
-                    float streak=pow(noise(dir*43),6)*exp2(-39*(d+.13)*(d+.13));
-                    float3 pressure=float3(.88,.76,.55)*front+float3(.14,.16,.19)*wake+
-                        float3(.61,.26,.055)*(rim+streak*3);
-                    result=half4(pressure*border*smoothstep(.16,.78,n),.09*wake*border);
-                }
-                else if(_Mode==11)
-                {
-                    float u=1-(1-t)*(1-t);
-                    float n=noise(p*11-t*3);
-                    float d=length(float2(p.x*1.46,p.y))-.14-.77*u-.056*(n-.5);
-                    float front=exp2(-3300*d*d);
-                    float pressure=exp2(-191*(d+.039)*(d+.039));
-                    float3 air=float3(.63,.84,.95)*front+float3(.27,.44,.51)*pressure;
-                    result=half4(air*(.29+.7*n)*border,.17*pressure*border);
-                }
                 else
                 {
                     float core=exp2(-42*r*r);
