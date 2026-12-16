@@ -10,11 +10,15 @@
 struct Rig : guardbench::IO {
     guardbench::Guard guard;
     bool enable=false, stuck=false;
-    int angle=4060, steps=0, pulses=0;
+    int angle=4060, steps=0, pulses=0, peak=0;
     uint32_t now=0;
     std::string output;
-    Rig() : guard(*this,0x1234ABCD) { guard.sample(angle,0); }
-    void drive(bool on) override { if (on) ++pulses; enable=on; }
+    explicit Rig(bool fixture=false) : guard(*this,0x1234ABCD,fixture) { guard.sample(angle,0); }
+    void drive(uint8_t duty) override {
+        if (duty) ++pulses;
+        if (duty>peak) peak=duty;
+        enable=duty!=0;
+    }
     void step(int dir) override {
         assert(enable);
         if (!stuck) angle=(angle+4096+dir*10)&4095;
@@ -31,6 +35,7 @@ struct Rig : guardbench::IO {
         }
     }
     void ready() { command("ARM,1234ABCD,1"); run(800); }
+    void fixturePulse() { command("ARM80,1234ABCD,1"); run(800); command("B80,1234ABCD,1"); }
     void check(const std::string &needle) { assert(!enable && output.find(needle)!=std::string::npos); }
 };
 
@@ -43,6 +48,24 @@ void tests() {
         good.check(",OK,"+std::to_string(i)+",80");
     }
     good.command("B,1234ABCD,6"); good.run(50); assert(good.pulses==5 && good.steps==40);
+    assert(good.peak==89);
+    Rig old; old.fixturePulse(); old.run(400); assert(old.pulses==0);
+    Rig locked(true); locked.ready(); locked.command("B,1234ABCD,1"); locked.run(400); assert(locked.pulses==0);
+    Rig one(true); one.fixturePulse(); one.run(400);
+    one.check(",TRACE,1,80,80"); one.check(",OK,1,80");
+    one.command("B80,1234ABCD,2"); one.fixturePulse(); one.run(500);
+    assert(one.pulses==1 && one.steps==8 && one.peak==204 && !one.enable);
+    Rig bounce(true); bounce.fixturePulse(); bounce.run(165); bounce.angle=4060; bounce.run(200);
+    bounce.check(",TRACE,1,80,0"); bounce.check("ERR,6"); assert(bounce.output.find(",OK,")==std::string::npos);
+    Rig pulled(true); pulled.stuck=true; pulled.fixturePulse(); pulled.run(165); pulled.angle=3990; pulled.run(200);
+    pulled.check(",TRACE,1,0,-70"); pulled.check("ERR,6");
+    Rig reversed(true); reversed.fixturePulse(); reversed.run(165); reversed.angle=3990; reversed.run(200);
+    reversed.check(",TRACE,1,80,-70"); reversed.check("ERR,6");
+    Rig cancel(true); cancel.fixturePulse(); cancel.run(55); cancel.command("X"); cancel.run(500);
+    assert(!cancel.enable && cancel.steps==2 && cancel.pulses==1);
+    Rig loss(true); loss.fixturePulse(); loss.run(350,false); loss.check("ERR,2");
+    Rig over(true); over.fixturePulse(); over.angle=1000; over.run(20); over.check("ERR,5");
+    std::cout<<"PASS: 35/80 isolation, PWM 204, one stroke, replay, rebound, pull, reversal, stop, link loss, jump\n";
     Rig stop; stop.ready(); stop.command("B,1234ABCD,1"); stop.run(55);
     stop.command("X"); stop.run(500); assert(!stop.enable && stop.steps==2);
     Rig stale; stale.ready(); stale.run(300,false); stale.command("B,1234ABCD,1"); stale.check("ERR,2"); assert(!stale.steps);
@@ -69,7 +92,8 @@ int main(int argc,char **argv) {
     if (client==INVALID_SOCKET) return 3;
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
-    Rig rig;
+    const bool fixture=argc>3 && std::string(argv[3])=="fixture";
+    Rig rig(fixture);
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     rig.stuck=argc>2 && std::string(argv[2])=="jam";
     int arms=0;
@@ -82,7 +106,7 @@ int main(int argc,char **argv) {
         if (!size || (size<0 && WSAGetLastError()!=WSAEWOULDBLOCK)) break;
         for(int i=0;i<size;i++) {
             if (buf[i]=='\n') {
-                if (request.compare(0,4,"ARM,")==0) ++arms;
+                if (request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0) ++arms;
                 request.clear();
             } else request+=buf[i];
             rig.guard.receive(buf[i],rig.now);
@@ -95,8 +119,8 @@ int main(int argc,char **argv) {
         Sleep(1);
     }
     closesocket(client); closesocket(listener); WSACleanup();
-    std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<"\n";
-    if (arms!=1) return 5;
+    std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
+    if (arms!=1 || rig.peak!=(fixture?204:89)) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
-    return rig.enable || rig.steps!=(rig.stuck ? 8 : 40) ? 4 : 0;
+    return rig.enable || rig.steps!=((fixture || rig.stuck) ? 8 : 40) ? 4 : 0;
 }

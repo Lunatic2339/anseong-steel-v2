@@ -7,10 +7,11 @@
 struct LeftPort : guardbench::IO {
     const int pins[4]={25,26,27,14};
     int phase=0;
+    uint8_t duty=0;
     bool ready=false;
     void begin() {
         pinMode(32,OUTPUT); pinMode(33,OUTPUT);
-        drive(false);
+        drive(0);
         for (int pin : pins) {
             if (!ledcAttach(pin,20000,8)) return;
             ledcWrite(pin,0);
@@ -19,10 +20,11 @@ struct LeftPort : guardbench::IO {
     }
     void apply() {
         const uint8_t pattern[8]={5,4,6,2,10,8,9,1};
-        for (int i=0;i<4;++i) ledcWrite(pins[i],pattern[phase]&(1<<i) ? 89 : 0);
+        for (int i=0;i<4;++i) ledcWrite(pins[i],pattern[phase]&(1<<i) ? duty : 0);
     }
-    void drive(bool on) override {
-        if (!on || !ready) {
+    void drive(uint8_t pwm) override {
+        duty=pwm;
+        if (!duty || !ready) {
             digitalWrite(32,LOW); digitalWrite(33,LOW);
             if (ready) for (int pin : pins) ledcWrite(pin,0);
             return;
@@ -53,7 +55,11 @@ void setup() {
     Serial.begin(115200);
     if (!Wire.begin(21,22,400000)) motor.ready=false;
     Wire.setTimeOut(5);
+#if defined(R7_GUARDED_FIXTURE_80)
+    static guardbench::Guard unit(motor,esp_random(),true);
+#else
     static guardbench::Guard unit(motor,esp_random());
+#endif
     controller=&unit;
 }
 void loop() {

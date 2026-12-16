@@ -3,16 +3,19 @@
 #include <stdio.h>
 #include <string.h>
 
-// USB-only, left L298N on a bench with no cable or wearer. No game follow/hold commands.
+// USB only. G7 is for an unloaded spool. G8 is a single stroke on a guarded test fixture.
+// Neither profile supports wear, continuous torque, following or manual jog.
 namespace guardbench {
 struct IO {
-    virtual void drive(bool on) = 0;
+    virtual void drive(uint8_t pwm) = 0;
     virtual void step(int dir) = 0;
     virtual void send(const char *line) = 0;
 };
 class Guard {
     enum State { Idle, Armed, Pulse, Settle, Fault } state = Idle;
     IO &io;
+    const bool fixture;
+    int beforeRelease=0;
     uint32_t ticket, lastHeart=0, armedAt=0, lastBlock=0, start=0, due=0, lastReport=0, sampled=0;
     int raw=-1, origin=0, steps=0, seq=0, direction=0, observed=0, travel=0, error=0;
     char line[48]={};
@@ -22,14 +25,14 @@ class Guard {
     bool live() const { return state!=Idle && state!=Fault; }
     void report(uint32_t now) {
         char msg[80];
-        snprintf(msg,sizeof msg,"G7,L,%08X,%s,%d",(unsigned)ticket,
+        snprintf(msg,sizeof msg,"%s,L,%08X,%s,%d",fixture ? "G8" : "G7",(unsigned)ticket,
             state==Fault ? "ERR" : state==Idle ? "IDLE" : state==Armed ? "ARM" : "BUSY",
             state==Fault ? error : raw);
         io.send(msg);
         lastReport=now;
     }
     void stop(uint32_t now,int code) {
-        io.drive(false);
+        io.drive(0);
         ticket+=0x9E3779B9u;
         state=code ? Fault : Idle;
         error=code;
@@ -47,7 +50,7 @@ class Guard {
         char expected[40];
         if (state==Idle && raw>=0 && now-sampled<=25) {
             for (int d=-1;d<=1;d+=2) {
-                snprintf(expected,sizeof expected,"ARM,%08X,%d",(unsigned)ticket,d);
+                snprintf(expected,sizeof expected,fixture ? "ARM80,%08X,%d" : "ARM,%08X,%d",(unsigned)ticket,d);
                 if (strcmp(line,expected)) continue;
                 direction=d;
                 lastHeart=armedAt=now;
@@ -61,8 +64,8 @@ class Guard {
         if (!live()) return;
         snprintf(expected,sizeof expected,"H,%08X",(unsigned)ticket);
         if (!strcmp(line,expected)) { lastHeart=now; return; }
-        snprintf(expected,sizeof expected,"B,%08X,%d",(unsigned)ticket,seq+1);
-        if (state!=Armed || strcmp(line,expected) || seq>=5 ||
+        snprintf(expected,sizeof expected,fixture ? "B80,%08X,%d" : "B,%08X,%d",(unsigned)ticket,seq+1);
+        if (state!=Armed || strcmp(line,expected) || seq>=(fixture ? 1 : 5) ||
             now-armedAt<600 || (seq && now-lastBlock<1500) || now-lastHeart>120) {
             stop(now,4);
             return;
@@ -73,11 +76,11 @@ class Guard {
         start=lastBlock=now;
         steps=0;
         state=Pulse;
-        io.drive(true);
+        io.drive(fixture ? 204 : 89);
         due=now+28;
     }
 public:
-    Guard(IO &port,uint32_t seed) : io(port), ticket(seed) {}
+    Guard(IO &port,uint32_t seed,bool guardedFixture=false) : io(port), fixture(guardedFixture), ticket(seed) {}
     void receive(char c,uint32_t now) {
         if (discard) { if (c=='\n') discard=false; return; }
         if (c=='\n') {
@@ -113,13 +116,24 @@ public:
                 steps++;
                 due=now+16;
             } else {
-                io.drive(false);
+                beforeRelease=diff(raw,origin);
+                io.drive(0);
                 state=Settle;
                 due=now+65;
             }
         }
         if (state==Settle && (int32_t)(now-due)>=0) {
             int delta=diff(raw,origin);
+            if (fixture) {
+                char trace[72];
+                snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta);
+                io.send(trace);
+                // Do not count a displacement that happened only after the bridge was released.
+                if ((beforeRelease>-34 && beforeRelease<34) || beforeRelease*delta<=0) {
+                    stop(now,6);
+                    return;
+                }
+            }
             int moved=delta<0 ? -delta : delta;
             if (moved<34 || moved>136 || (observed && observed*delta<=0) || travel+moved>500) {
                 stop(now,6);
@@ -130,9 +144,9 @@ public:
             origin=raw;
             state=Armed;
             char msg[64];
-            snprintf(msg,sizeof msg,"G7,L,%08X,OK,%d,%d",(unsigned)ticket,seq,delta);
+            snprintf(msg,sizeof msg,"%s,L,%08X,OK,%d,%d",fixture ? "G8" : "G7",(unsigned)ticket,seq,delta);
             io.send(msg);
-            if (seq==5) stop(now,0);
+            if (fixture || seq==5) stop(now,0);
         }
         if (now-lastReport>=100) report(now);
     }
