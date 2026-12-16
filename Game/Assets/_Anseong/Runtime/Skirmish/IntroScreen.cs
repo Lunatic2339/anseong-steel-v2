@@ -5,7 +5,7 @@ using UnityEngine.Video;
 
 namespace Anseong.Skirmish
 {
-    /// <summary>영상에서 같은 구도의 양안 장면으로 넘긴 뒤 창과 장면을 함께 넓혀 실제 시야로 잇는다.</summary>
+    /// <summary>한 번의 전진 동작으로 영상에서 양안 장면으로 이어가며 창을 연다.</summary>
     public class IntroScreen : MonoBehaviour
     {
         const float FadeIn = 0.5f, Leave = 0.5f, Sync = 0.5f;
@@ -74,7 +74,7 @@ namespace Anseong.Skirmish
             intro.cutOnBlack = s.Exhibition && s.introVideo == "intro.mp4" && Mathf.Approximately(s.introVideoCut, 58f)
                 && System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vrCutOnBlack") >= 0;
             if (intro.cutOnBlack) s.introVideoCut = 55.70f;
-            // 윈도우 디코더가 마지막 장을 건너뛰어도 정확히 같은 58.000초에 멈춘다.
+            // 디코더가 마지막 장을 건너뛰어도 움직이는 창의 전환 기준은 정확히 58.000초다.
             var path = Path.ChangeExtension(PathOf(s), "58.png");
             if (Mathf.Approximately(s.introVideoCut, 58f) && File.Exists(path))
             {
@@ -154,16 +154,18 @@ namespace Anseong.Skirmish
         /// 매 화면마다 부른다(SkirmishServer.Present). eye는 지금 눈(카메라)의 자리. 조종사 자리(P1)에서만 보인다.
         /// 등장 장면의 시간(stageTimer)을 따라 영상을 틀고 화면을 그린다. 멈춘 동안(paused)에는 영상도 멈춘다.
         /// </summary>
-        public void Show(SkirmishState st, SkirmishSettings s, Vector3 eye, bool pilot, bool paused)
+        public void Show(SkirmishState st, SkirmishSettings s, Vector3 eye, bool pilot, bool paused, float subframe)
         {
             settings = s;
             bool active = pilot && st.phase == SkirmishPhase.Fighting && st.stage == SceneStage.Entrance && s.IntroVideoTotal > 0f;
             if (!active) { Finish(eye, Time.unscaledDeltaTime); return; }
             if (!running) Run(s);
-            float want = st.stageTimer - SkirmishSettings.IntroLead;
+            // 50 Hz 규칙 틱 사이의 남은 시간까지 더한다. 양안 화면에서 같은 배율이 두 프레임씩 반복되지 않게 한다.
+            float clock = st.stageTimer + subframe;
+            float want = clock - SkirmishSettings.IntroLead;
             if (player != null && prepared && !ended && !cutSeen)
             {
-                if (paused || st.stageTimer >= s.IntroHandoff)
+                if (paused || clock >= s.IntroHandoff)
                 {
                     if (player.isPlaying) player.Pause();
                 }
@@ -178,17 +180,17 @@ namespace Anseong.Skirmish
                 }
             }
             Texture frame = played && player != null && player.isPrepared ? player.texture : null;
-            Draw(st.stageTimer, frame, eye);
+            Draw(clock, frame, eye);
             if (cutSeen && sound != null) sound.volume = 0f;
         }
 
-        public void Preview(SkirmishSettings s, Vector3 eye, float videoTime, Texture frame, Camera camera)
+        public void Preview(SkirmishSettings s, Vector3 eye, float videoTime, Texture frame, Camera camera, bool compareLive = false)
         {
             settings = s;
             if (!running) Run(s);
             if (videoTime < s.IntroHandoff - SkirmishSettings.IntroLead) cutSeen = false;
             if (frame != null && frame.width > 0) aspect = (float)frame.height / frame.width;
-            Draw(SkirmishSettings.IntroLead + videoTime, frame, eye, camera);
+            Draw(SkirmishSettings.IntroLead + videoTime, frame, eye, camera, compareLive);
         }
 
         /// <summary>등장 장면이 시작될 때: 화면을 보스 쪽(스토리보드 15번 카메라가 본 곳)에 세운다.</summary>
@@ -200,10 +202,19 @@ namespace Anseong.Skirmish
             up = Vector3.Cross(fwd, right);
         }
 
-        // 영상 자체와 헤드셋 투영은 고정한다. 창 안에 그린 실제 장면만 촬영 화각에서 원래 크기로 가까워진다.
-        const float HandoffSeconds = 0.14f, OpenFrom = 0.45f;
-        internal const float FullScale = 3.1f;
-        public static float MatchWeight(float elapsed) => 1f - Smooth(Mathf.InverseLerp(OpenFrom, FullScale, elapsed));
+        // 원본의 창틀은 마지막 반 초 동안 거의 정지한다. 컷 양쪽을 한 번의 가속으로 잇고
+        // 실제 양안 투영에 도달하기 직전에만 감속한다. 헤드셋 렌즈와 머리 추적은 유지한다.
+        const float PushStart = -.48f, Peak = 1.02f, HandoffSeconds = .10f;
+        internal const float FullScale = 1.30f;
+        public static float MatchWeight(float elapsed)
+        {
+            // 삼각형 속도 곡선을 적분한다. Peak에서 양쪽의 위치와 속도가 같다.
+            const float duration = FullScale - PushStart;
+            float t = Mathf.Clamp(elapsed, PushStart, FullScale);
+            if (t < Peak)
+                return 1f - (t - PushStart) * (t - PushStart) / ((Peak - PushStart) * duration);
+            return (FullScale - t) * (FullScale - t) / ((FullScale - Peak) * duration);
+        }
 
         public static float WorldScale(SkirmishSettings s, float aspect, float elapsed)
         {
@@ -214,24 +225,22 @@ namespace Anseong.Skirmish
 
         public static void Aperture(SkirmishSettings s, float aspect, float elapsed, out Vector4 screen, out Vector4 hole)
         {
-            float halfAngle = s.introScreenDegrees * 0.5f * Mathf.Deg2Rad;
-            float width = Mathf.Tan(halfAngle);
-            float height = width * aspect;
+            float start = Mathf.Tan(s.introScreenDegrees * .5f * Mathf.Deg2Rad) * aspect;
+            float wide = Mathf.Max(start, Mathf.Tan(s.introVideoFov * .5f * Mathf.Deg2Rad));
+            // 영상과 3D 화면이 동시에 보이는 모든 프레임에서 창틀의 투영 크기를 일치시킨다.
+            float height = Mathf.Lerp(wide, start, MatchWeight(elapsed));
+            float width = height / aspect;
             screen = new Vector4(width, height, 1f - Smooth(elapsed / HandoffSeconds), 0f);
             hole = new Vector4(width, height, 0f, 1f);
-            if (elapsed <= OpenFrom) return;
+            if (elapsed <= HandoffSeconds) return;
 
-            // 창을 장면보다 약간 더 빨리 열어 가장자리의 기둥을 계속 보여 준다.
-            // 두 투영 크기가 일치한 뒤 남은 주변 시야를 연다.
-            float t = Mathf.InverseLerp(OpenFrom, SkirmishSettings.IntroOpen, elapsed);
-            float open = 1f - MatchWeight(elapsed);
-            float wide = Mathf.Max(height, Mathf.Tan(s.introVideoFov * .5f * Mathf.Deg2Rad));
+            float open = Smooth(Mathf.InverseLerp(HandoffSeconds, FullScale, elapsed));
             float rim = Smooth(Mathf.InverseLerp(FullScale, SkirmishSettings.IntroOpen, elapsed));
             float end = Mathf.Max(Mathf.Tan(72f * Mathf.Deg2Rad), wide * 1.1f / aspect);
-            hole.x = Mathf.Lerp(Mathf.Lerp(width, wide * 1.07f / aspect, open), end, rim);
-            hole.y = Mathf.Lerp(Mathf.Lerp(height, wide * 1.28f, open), end, rim);
-            hole.z = 0.12f * Smooth(t * 4f);
-            hole.w = 1f - Smooth(Mathf.InverseLerp(0.75f, 1f, t));
+            hole.x = Mathf.Lerp(width * (1f + .07f * open), end, rim);
+            hole.y = Mathf.Lerp(height * (1f + .28f * open), end, rim);
+            hole.z = .12f * Smooth((elapsed - HandoffSeconds) / .50f);
+            hole.w = 1f - rim;
         }
 
         Renderer[] cockpit;
@@ -246,7 +255,7 @@ namespace Anseong.Skirmish
         {
             if (cockpit == null) return;
             props ??= new MaterialPropertyBlock();
-            var shade = Color.Lerp(Color.white, new Color(0.956f, 0.975f, 0.998f), amount);
+            var shade = Color.Lerp(Color.white, new Color(1.018f, 1.02f, 1.026f), amount);
             foreach (var part in cockpit)
             {
                 if (!part || !part.sharedMaterial || !part.sharedMaterial.HasProperty(Paint)) continue;
@@ -297,16 +306,16 @@ namespace Anseong.Skirmish
                 }
             }
             ShadeCockpit(weight);
-            fill.intensity = 0.074f * weight;
-            key.intensity = 0.53f * weight;
+            fill.intensity = .032f * weight;
+            key.intensity = .15f * weight;
             if (filmSky)
             {
                 Color tint = sky.GetColor(Tint);
                 filmSky.SetColor(Tint, Color.Lerp(tint, tint * new Color(0.975f, 0.975f, 0.999f), weight));
             }
-            RenderSettings.ambientSkyColor = Color.Lerp(ambientSky, ambientSky * new Color(1.13f, 1.09f, 1.12f), weight);
-            RenderSettings.ambientEquatorColor = Color.Lerp(ambientSide, ambientSide * new Color(0.91f, 0.90f, 0.98f), weight);
-            RenderSettings.ambientGroundColor = Color.Lerp(ambientFloor, ambientFloor * new Color(0.68f, 0.64f, 0.82f), weight);
+            RenderSettings.ambientSkyColor = Color.Lerp(ambientSky, ambientSky * new Color(1.10f, 1.07f, 1.08f), weight);
+            RenderSettings.ambientEquatorColor = Color.Lerp(ambientSide, ambientSide * new Color(.90f, .89f, .92f), weight);
+            RenderSettings.ambientGroundColor = Color.Lerp(ambientFloor, ambientFloor * new Color(.58f, .56f, .60f), weight);
             RenderSettings.fogDensity = Mathf.Lerp(fog, fog * 1.18f, weight);
             if (weight <= 0f)
             {
@@ -319,11 +328,11 @@ namespace Anseong.Skirmish
             }
         }
 
-        void Draw(float clock, Texture frame, Vector3 eye, Camera camera = null)
+        void Draw(float clock, Texture frame, Vector3 eye, Camera camera = null, bool compareLive = false)
         {
             float elapsed = clock - settings.IntroHandoff;
             window.Prepare(camera ? camera : Camera.main, material, settings, aspect, elapsed);
-            LightScene(Smooth(elapsed + 1f) * (1f - Smooth((elapsed - 3f) / 1.5f)));
+            LightScene(Smooth(elapsed + 1f) * (1f - Smooth(Mathf.InverseLerp(.35f, SkirmishSettings.IntroOpen, elapsed))));
             Aperture(settings, aspect, elapsed, out var screen, out var hole);
             if (elapsed < 0f && !cutSeen)
             {
@@ -338,9 +347,9 @@ namespace Anseong.Skirmish
             else if (cutSeen) frame = material.GetTexture(MainTexId);
             else if (still != null && settings.introVideoSeconds >= settings.introVideoCut) frame = still;
             cutSeen = true;
-            if (frame == null) screen.z = 0f;
+            if (frame == null || compareLive) screen.z = 0f;
             Apply(eye, frame, screen, hole, camera);
-            Listen(Smooth((elapsed - 0.25f) / 3.5f));
+            Listen(Smooth(elapsed / SkirmishSettings.IntroOpen));
         }
 
         /// <summary>등장 장면이 아닐 때: 하던 중이었으면 남은 어둠과 화면을 걷고 영상을 멈춘다.</summary>

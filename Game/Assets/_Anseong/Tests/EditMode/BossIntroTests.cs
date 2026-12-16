@@ -103,35 +103,32 @@ namespace Anseong.Tests
         [TestCase(64f, 9f / 16f)]
         [TestCase(48f, 3f / 4f)]
         [TestCase(90f, 9f / 21f)]
-        public void 영상을_확대하지_않고_같은_창에서_VR로_넘긴_다음_여백만_걷는다(float degrees, float aspect)
+        public void 영상과_VR이_같은_배율로_전진하고_전환을_마치면_주변이_열린다(float degrees, float aspect)
         {
             var s = new SkirmishSettings { introVideoSeconds = 1393f / 24f, introScreenDegrees = degrees };
             Assert.AreEqual(58f, s.IntroHandoff - SkirmishSettings.IntroLead, 0.0001f);
             float width = Mathf.Tan(degrees * 0.5f * Mathf.Deg2Rad);
-            var fixedWindow = new Vector4(width, width * aspect, 0f, 1f);
-            IntroScreen.Aperture(s, aspect, -1f, out var film, out _);
+            IntroScreen.Aperture(s, aspect, -1f, out var film, out var previous);
             Assert.AreEqual(1f, film.z);
-            IntroScreen.Aperture(s, aspect, 0.3f, out var vr, out var held);
-            Assert.AreEqual(0f, vr.z, "양안 화면으로 전환을 마친다");
-            Assert.AreEqual(fixedWindow, held, "VR이 보이지만 검은 여백은 그대로다");
+            Assert.AreEqual(width, film.x, .00001f);
+            Assert.AreEqual(width * aspect, film.y, .00001f);
 
-            var previous = fixedWindow;
             float opacity = 1f;
-            for (int i = 0; i <= 400; i++)
+            for (int i = -100; i <= 400; i++)
             {
                 float time = SkirmishSettings.IntroOpen * i / 400f;
                 IntroScreen.Aperture(s, aspect, time, out var screen, out var hole);
-                Assert.AreEqual(width, screen.x, 0.00001f);
-                Assert.AreEqual(width * aspect, screen.y, 0.00001f);
+                Assert.AreEqual(screen.x * aspect, screen.y, 0.00001f);
                 Assert.LessOrEqual(screen.z, opacity);
-                if (screen.z > 0f) Assert.AreEqual(fixedWindow, hole);
+                if (screen.z > 0f) Assert.AreEqual(new Vector4(screen.x, screen.y, 0f, 1f), hole);
                 Assert.GreaterOrEqual(hole.x, previous.x - 0.00001f);
                 Assert.GreaterOrEqual(hole.y, previous.y - 0.00001f);
                 Assert.LessOrEqual(hole.w, previous.w);
                 opacity = screen.z;
                 previous = hole;
             }
-            IntroScreen.Aperture(s, aspect, 2f, out _, out var middle);
+            IntroScreen.Aperture(s, aspect, SkirmishSettings.IntroOpen * .5f, out var vr, out var middle);
+            Assert.Zero(vr.z);
             Assert.That(middle.x, Is.InRange(width + 0.01f, previous.x - 0.01f));
             Assert.That(middle.y, Is.InRange(width * aspect + 0.01f, previous.y - 0.01f));
             Assert.AreEqual(1f, middle.w);
@@ -149,7 +146,8 @@ namespace Anseong.Tests
             s.SetReady(true, true);
             s.Tick(Dt);
             for (int i = 0; i < 4 && s.State.stage != SceneStage.Entrance; i++) s.SkipStage();
-            for (int i = 0; i < 3100; i++)
+            int entranceSteps = Mathf.FloorToInt((settings.IntroVideoTotal - .1f) / Dt);
+            for (int i = 0; i < entranceSteps; i++)
             {
                 s.SetMech(new MechInput { move = Vector3.right, dash = i % 2 == 0 });
                 s.Tick(Dt);

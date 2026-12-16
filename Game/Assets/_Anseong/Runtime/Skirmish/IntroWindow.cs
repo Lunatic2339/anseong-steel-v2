@@ -15,7 +15,7 @@ namespace Anseong.Skirmish
         Vector4 bounds;
         int frame = -1;
         const float End = IntroScreen.FullScale + .45f;
-        bool failed, logged;
+        bool failed, logged, beforeGrading;
 
         public void Prepare(Camera camera, Material mat, SkirmishSettings settings, float aspect, float elapsed)
         {
@@ -38,6 +38,7 @@ namespace Anseong.Skirmish
                 wide.ResetProjectionMatrix();
                 wide.ResetCullingMatrix();
                 wide.useOcclusionCulling = false;
+                beforeGrading = source.stereoEnabled && SkirmishMapLoader.HasPost(source);
                 if (!source.stereoEnabled) SkirmishMapLoader.CopyPost(source, wide);
                 left = Target();
                 if (source.stereoEnabled) right = Target();
@@ -50,7 +51,9 @@ namespace Anseong.Skirmish
             wide.fieldOfView = 2f * Mathf.Atan(ty) * Mathf.Rad2Deg;
             wide.transform.rotation = Quaternion.LookRotation(settings.IntroDirection);
             float zoom = IntroScreen.WorldScale(settings, aspect, elapsed);
-            bounds = new Vector4(tx * zoom, ty * zoom, 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(IntroScreen.FullScale,End,elapsed)), 0f);
+            // XR 합성은 후처리 전이다. 이미 색이 입혀진 영상과 HDR 장면의 차이를 맞추고 본래 투영 전에 걷는다.
+            float grade = beforeGrading ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.20f, IntroScreen.FullScale, elapsed)) : 0f;
+            bounds = new Vector4(tx * zoom, ty * zoom, 1f - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(IntroScreen.FullScale,End,elapsed)), grade);
         }
 
         static RenderTexture Target()

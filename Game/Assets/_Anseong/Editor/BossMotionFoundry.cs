@@ -114,7 +114,10 @@ namespace Anseong.EditorTools
                 copy=AssetDatabase.GenerateUniqueAssetPath("Assets/FoundryRehearsal.unity");
                 if(!EditorSceneManager.SaveScene(stage.gameObject.scene,copy,true))throw new IOException(copy);
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-                string path="D:/AnseongBuilds/VR-Foundry/Anseong.exe";
+                string folder=Environment.GetEnvironmentVariable("ANSEONG_FOUNDRY_OUT");
+                if(string.IsNullOrWhiteSpace(folder))folder="D:/AnseongBuilds/VR-Foundry";
+                if(!Path.IsPathRooted(folder))throw new ArgumentException("ANSEONG_FOUNDRY_OUT must be an absolute path");
+                string path=Path.Combine(folder,"Anseong.exe");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                     scenes=new[]{copy,MapScenePath},locationPathName=path,target=BuildTarget.StandaloneWindows64,

@@ -16,20 +16,23 @@ namespace Anseong.Skirmish
         public float Speed => Speeds[rate];
         public float Seconds { get; private set; } = Start;
         public bool Paused { get; private set; }
+        public bool CompareLive { get; private set; }
         public int FilmFrame => Mathf.Clamp(Mathf.FloorToInt(Seconds * FilmRate + .0001f) + Frames, 0, Frames - 1);
 
-        public void Toggle() => Paused = !Paused;
+        public void Toggle() { CompareLive = false; Paused = !Paused; }
         public void ChangeSpeed() => rate = (rate + 1) % Speeds.Length;
-        public void Restart() { Seconds = Start; Paused = false; }
+        public void Restart() { Seconds = Start; Paused = CompareLive = false; }
         public void Compare()
         {
             // 같은 크기의 창 안에서 마지막 영상과 완전히 전환된 VR을 번갈아 본다.
-            Seconds = Paused && Seconds == 0f ? .3f : 0f;
+            CompareLive = Paused && Seconds == 0f && !CompareLive;
+            Seconds = 0f;
             Paused = true;
         }
 
         public void Step(int direction)
         {
+            CompareLive = false;
             Paused = true;
             float frame = Seconds * FilmRate;
             float next = direction < 0 ? Mathf.Ceil(frame - .0001f) - 1 : Mathf.Floor(frame + .0001f) + 1;
@@ -163,7 +166,7 @@ namespace Anseong.Skirmish
             st.gruntTimer = Mathf.Max(3f, s.IntroVideoTotal - st.stageTimer + 3f);
             view.MechPosition = st.mech;
             view.Show(st, s, null, camera.transform.forward, Vector3.zero, Time.time);
-            intro.Preview(s, camera.transform.position, s.introVideoCut + clock.Seconds, film[clock.FilmFrame], camera);
+            intro.Preview(s, camera.transform.position, s.introVideoCut + clock.Seconds, film[clock.FilmFrame], camera, clock.CompareLive);
             if (hud) hud.Show(st, s, null, SkirmishSeat.Mech, local.VrActive, "");
         }
 

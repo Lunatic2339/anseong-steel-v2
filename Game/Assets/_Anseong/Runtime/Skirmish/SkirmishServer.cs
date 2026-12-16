@@ -406,7 +406,7 @@ namespace Anseong.Skirmish
             if (local.Exo != null && local.Exo.InUse && (Paused || session.State.phase != SkirmishPhase.Fighting))
                 local.Exo.StopAll(Time.realtimeSinceStartupAsDouble);
             float filmMatch = intro && session.State.stage == SceneStage.Entrance && settings.IntroHandoff > 0f
-                ? IntroScreen.MatchWeight(session.State.stageTimer - settings.IntroHandoff) : 0f;
+                ? IntroScreen.MatchWeight(session.State.stageTimer + accumulator - settings.IntroHandoff) : 0f;
             local.FollowMech(smooth, Time.deltaTime, session.State.sliding, filmMatch);
             Present(session.State, seat, WaitingText());
             if (Time.unscaledTime < nextSend) return;
@@ -606,7 +606,7 @@ namespace Anseong.Skirmish
             if (intro != null)
             {
                 var eye = Camera.main != null ? Camera.main.transform.position : st.mech;
-                intro.Show(st, settings, eye, seat == SkirmishSeat.Mech, Paused);
+                intro.Show(st, settings, eye, seat == SkirmishSeat.Mech, Paused, accumulator);
             }
             bool titleVisible = title && seat == SkirmishSeat.Mech && st.phase == SkirmishPhase.Waiting && !local.MenuOpen;
             if (titleVisible) title.Show(Camera.main, st.mech + local.MechEyeWorld, settings.mechYaw, afterGameFor >= 0f, local.VrActive);

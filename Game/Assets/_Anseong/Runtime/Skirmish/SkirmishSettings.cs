@@ -233,7 +233,7 @@ namespace Anseong.Skirmish
         [Tooltip("등장 영상(윤주, 2026-12-14). StreamingAssets 안의 파일 이름. 있으면 등장 장면에서 보스가 걸어오는 대신, 어두운 곳의 큰 화면으로 영상을 보고 " +
                  "영상의 마지막 컷에서 화면 속이 실제 세상이 되어 넓어진다(IntroScreen). 보스는 그동안 보스전 자리에 서 있다. 비우거나 파일이 없으면 걸어오는 등장.")]
         public string introVideo = "intro.mp4";
-        [Min(0f), Tooltip("화면과 소리를 멈추는 시각(초). 58초에서 intro.58.png를 고정하고 조종석을 연다.")]
+        [Min(0f), Tooltip("영상에서 실제 조종석으로 넘어가는 시각(초). 58초에서는 intro.58.png를 기준으로 양안 화면을 맞춘다.")]
         public float introVideoCut = 58f;
         [Range(30f, 100f), Tooltip("영상 화면의 가로 크기(도).")]
         public float introScreenDegrees = 64f;
@@ -242,7 +242,7 @@ namespace Anseong.Skirmish
         /// <summary>등장 영상의 길이(초). 실행 중에 IntroScreen이 영상을 열어 채운다. 0이면 영상이 없다(걸어오는 등장).</summary>
         [System.NonSerialized] public float introVideoSeconds;
         /// <summary>등장 영상 앞에 세상이 어두워지는 시간, 넘긴 뒤 화면이 세상으로 열리기까지, 열린 뒤 보스전까지 기다리는 시간(초).</summary>
-        public const float IntroLead = 1f, IntroOpen = 4f, IntroTail = 0.5f;
+        public const float IntroLead = 1f, IntroOpen = 1.9f, IntroTail = 0.5f;
         /// <summary>영상으로 하는 등장에서 보스가 서 있는 거리(m). 1차 영상 58초 장면의 보스 크기에서 잰 값. 보스전이 시작되면 보스전 자리(22)까지 달려든다.</summary>
         public const float IntroBossDistance = 32f;
         // 사진에서 오른쪽 기둥의 밑면과 왼쪽 창고 벽이 보이는 지점. 맵 위의 영상 등장에만 쓴다.

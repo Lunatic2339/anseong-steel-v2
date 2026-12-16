@@ -28,7 +28,7 @@ Shader "Anseong/IntroScreen"
             sampler2D _WindowLeft, _WindowRight;
             float4 _WindowBounds, _EyeSplit;
             float4 _Fwd, _Right, _Up;   // 화면의 정면·오른쪽·위(월드, 길이 1)
-            float4 _Screen;             // xy 영상의 고정 반폭·반높이(탄젠트), z 불투명도
+            float4 _Screen;             // xy 영상의 반폭·반높이(탄젠트), z 불투명도
             float4 _Hole;               // xy 창의 반폭·반높이(탄젠트, 닫히면 음수), z 창 가장자리를 녹이는 폭(탄젠트), w 둘레의 어둠(0~1)
             struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -60,7 +60,7 @@ Shader "Anseong/IntroScreen"
                 // 등 뒤 반구에는 화면도 창도 없다.
                 if (f <= 1e-4) t = float2(1e4, 1e4);
                 float2 px = fwidth(t);
-                // 영상은 고정한다. 다른 배율은 창 안의 실제 3D 장면에만 적용한다.
+                // 컷 전후에 같은 배율로 움직이는 영상과 양안 창을 합성한다.
                 float hole = Inside(t, _Hole.xy, max(px, _Hole.zz));
                 float dark = _Hole.w * (1 - hole);
                 float screen = Inside(t, _Screen.xy, px) * _Screen.z;
@@ -76,6 +76,15 @@ Shader "Anseong/IntroScreen"
                     // 멀티패스에서도 매 눈의 실제 월드 좌표로 해당 영상을 선택한다.
                     float3 scene = dot(float4(_WorldSpaceCameraPos,1),_EyeSplit) > 0
                         ? tex2D(_WindowRight,sampleUV).rgb : tex2D(_WindowLeft,sampleUV).rgb;
+                    // 58초 원본의 구름, 야드, 실내 암부 기준. 밝은 하늘과 어두운 장갑을 따로 맞춘다.
+                    float luma = dot(scene, float3(.2126,.7152,.0722));
+                    float gain = lerp(.28, 1.99, smoothstep(.004, .158, luma));
+                    gain += .21 * smoothstep(.025,.061,luma) * (1 - smoothstep(.074,.124,luma));
+                    // 녹색 장갑의 하늘 반사는 지면과 같은 양으로 올리면 희게 뜬다.
+                    float green = (scene.g - max(scene.r,scene.b)) / max(.012,luma);
+                    float armor = smoothstep(.025,.17,green) * smoothstep(.037,.090,luma);
+                    gain *= 1 - .54 * armor;
+                    scene *= lerp(1.0, gain * float3(1.015,1.0,1.016), _WindowBounds.w);
                     color += scene * weight;
                     a += weight;
                 }

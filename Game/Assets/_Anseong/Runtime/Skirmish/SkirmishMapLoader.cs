@@ -128,6 +128,9 @@ namespace Anseong.Skirmish
             Debug.Log($"[Map] 후처리를 게임 카메라에 붙임: {count}대{(vr ? " (헤드셋, 구석의 그늘 뺌)" : "")}");
         }
 
+        internal static bool HasPost(Camera camera) =>
+            LayerType is System.Type type && camera.GetComponent(type) is Behaviour layer && layer.enabled;
+
         /// <summary>
         /// 카메라 like에 붙은 후처리를 카메라 to에도 붙인다(이미 있으면 그대로). like에 없으면 아무것도 하지 않는다.
         /// 등장 영상에서 게임으로 넘길 때 그리는 그림이 헤드셋 화면과 같은 색이 되게 한다(IntroScreen).
