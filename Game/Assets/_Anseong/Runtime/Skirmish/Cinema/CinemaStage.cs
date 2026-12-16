@@ -22,7 +22,7 @@ namespace Anseong.Skirmish
             if(t<0)return S(-1,-.15f,t);
             if(t<.4f)return 1-S(0,.4f,t);
             if(t>39.9f&&t<41.2f)return S(39.9f,40.56f,t)*(1-S(40.64f,41.2f,t));
-            return S(55.4f,Inside,t)*(1-S(Inside,56.04f,t));
+            return S(55.59f,55.66f,t)*(1-S(55.71f,55.835f,t));
         }
         readonly List<Renderer> hidden=new List<Renderer>();
         readonly List<Object> created=new List<Object>();
@@ -31,6 +31,7 @@ namespace Anseong.Skirmish
         Quaternion oldRot;
         bool shifted, showing, ready;
         float time;
+        float travel;
         Vector3 anchor;
         public Vector3 Viewpoint {get;private set;}
         public Quaternion Look {get;private set;}
@@ -53,12 +54,14 @@ namespace Anseong.Skirmish
 
         public void Present(float seconds,Vector3 eyeAnchor)
         {
+            travel=0;
             anchor=eyeAnchor;
             // Finish fading the calibration view before moving to the aerial view.
             if(seconds<Enter){End();return;}
             if(seconds>=Inside)
             {
                 End();
+                travel=SeatTravel(seconds);
                 if(seconds<58f)
                 {
                     var axis=Quaternion.Euler(0,stage.seat.MechYaw,0)*Vector3.forward;
@@ -79,15 +82,16 @@ namespace Anseong.Skirmish
         // eye separation or per-frame tracking. Undo before reading the next input.
         void LateUpdate()
         {
-            if(!showing || !Application.isPlaying)return;
+            if((!showing && travel==0) || !Application.isPlaying)return;
             offset=stage.eye.transform.parent;
             oldPos=offset.localPosition;
             oldRot=offset.localRotation;
-            offset.SetPositionAndRotation(TransformEye(offset.position),Heading*offset.rotation);
+            if(showing)offset.SetPositionAndRotation(TransformEye(offset.position),Heading*offset.rotation);
+            else offset.position+=Quaternion.Euler(0,stage.seat.MechYaw,0)*Vector3.forward*travel;
             shifted=true;
         }
 
-        public void Draw(float t)
+        public void Draw(float t,bool poseOnly=false)
         {
             time=t;
             if(!ready)
@@ -114,7 +118,7 @@ namespace Anseong.Skirmish
             if(breach||duel)focus=BossPose(t);
             if(!breach)PlayerPose(t);
             Shot(t,focus);
-            SetTime(t);
+            if(!poseOnly)SetTime(t);
         }
 
         void Shot(float t,Vector3 focus)
@@ -134,21 +138,25 @@ namespace Anseong.Skirmish
             else if(t<20.6f)
                 Frame(V(163,74,768-4*S(15.6f,20.6f,t)),V(215,10,653),53);
             else if(t<22.35f)
-                Frame(V(140,26,632),Vector3.Lerp(V(156,30,639),focus,.58f),37);
+                Frame(V(140,26,632),Vector3.Lerp(V(157,30,639),focus,.12f),37);
             else if(t<40.6f)
                 Frame(boothPoint,boothPoint+boothRotation*Vector3.forward,55);
             else if(t<44.15f)
                 Frame(V(3,17.8f,61),V(0,21,0),56);
             else if(t<49.15f)
                 Frame(V(-7,1.8f,27),V(0,15+3*S(45,49,t),-5),67);
-            else if(t<54.4f)
-                Frame(V(109,6,576),V(108,17,632),48);
+            else if(t<Approach)
+                Frame(WideEye,WideAim,48);
             else
-                Frame(V(106,29,611),Vector3.Lerp(V(96,28,632),helmet.position,.82f),39-13*S(54.4f,55.56f,t));
+            {
+                ApproachPose(t,helmet.position,out var point,out var direction,out var fov);
+                Viewpoint=point;Look=direction;Fov=fov;
+            }
         }
 
         public void End()
         {
+            travel=0;
             RestoreRig();
             if(!showing)return;
             showing=false;

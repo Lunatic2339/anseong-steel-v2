@@ -32,6 +32,7 @@ namespace Anseong.Skirmish
         readonly List<MeshFilter> facade=new List<MeshFilter>();
         readonly List<Mesh> torn=new List<Mesh>();
         ParticleSystem[] systems;
+        float lastSimulation=-1f;
         bool closed;
         Material Mat(Shader shader,Color color,Texture texture=null)
         {
@@ -224,8 +225,30 @@ namespace Anseong.Skirmish
         void SetTime(float t)
         {
             Hall(t<1.94f);
-            if(!Application.isPlaying && !closed && t<40.6f)
-                foreach(var ps in systems)ps.Simulate(Mathf.Min(35,t-1.94f),false,true,false);
+            if(!Application.isPlaying)
+            {
+                // Restarting with an automatic seed every frame makes the smoke
+                // flicker. Advance the same plume on the edit-mode movie clock.
+                if(closed || t>=40.6f)lastSimulation=-1f;
+                else
+                {
+                    float age=t-1.94f;
+                    bool restart=lastSimulation<0 || age<lastSimulation;
+                    float dt=restart?age:age-lastSimulation;
+                    for(int i=0;i<systems.Length;i++)
+                    {
+                        var ps=systems[i];
+                        if(restart)
+                        {
+                            ps.Stop(false,ParticleSystemStopBehavior.StopEmittingAndClear);
+                            ps.useAutoRandomSeed=false;
+                            ps.randomSeed=(uint)(371+i);
+                        }
+                        if(dt>0 || restart)ps.Simulate(dt,false,restart,dt>.09f);
+                    }
+                    lastSimulation=age;
+                }
+            }
             bool dispatch=t>=28.12f && t<40.6f;
             booth.gameObject.SetActive(dispatch);
             if(dispatch)
