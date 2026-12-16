@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R8 · 양팔 피드백 검토</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0e161e;color:#f2f5f5;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{width:min(1080px,94%);margin:32px auto 48px}
+header,.bar,nav,.values,.notes{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:22px;border-bottom:1px solid #31404b;padding-bottom:16px}
+strong{font-weight:700}
+b,output{font-variant-numeric:tabular-nums}
+h1{letter-spacing:-.05em;font-size:clamp(24px,4vw,36px);margin:3px 0}
+h2{font-size:18px;margin:0 0 6px}
+p{margin:0;color:#b1c5d1}
+small{color:#82e7d8;letter-spacing:.08em;font-weight:bold}
+.tag{border:1px solid #796744;color:#ffda8f;padding:5px 12px;border-radius:24px;font-size:14px}
+nav{justify-content:flex-start;margin-bottom:18px}
+button{cursor:pointer;color:#d9ecf7;font:inherit;font-weight:bold;background:#1a2836;border:1px solid #344757;border-radius:10px;padding:9px 17px}
+button[aria-pressed=true]{color:#092b2b;background:#82e7d8;border-color:#82e7d8}
+button:hover{border-color:#82e7d8}
+section{background:#15232f;border:1px solid #2d4252;border-radius:16px;padding:22px}
+.values{display:grid;grid-template-columns:repeat(4,1fr);font-size:14px;color:#c4d3dd;margin:18px 0 6px}
+.values div{padding-left:15px;border-left:3px solid currentColor}
+.values b{display:block;font-size:clamp(19px,3vw,28px);line-height:1.35}
+#time{font-size:20px;width:95px;text-align:right;color:#fff}
+#status{font-size:19px;font-weight:bold}
+svg{width:100%;display:block;cursor:crosshair;touch-action:pan-y;font:14px sans-serif}
+input{width:100%;accent-color:#82e7d8;cursor:ew-resize}
+.notes{display:grid;grid-template-columns:1fr 1fr;align-items:start;margin:22px 0;gap:30px}
+.notes p,footer{font-size:15px}
+footer{color:#b1c5d1;border-top:1px solid #31404b;padding-top:14px}
+#guide{font-size:14px}
+@media(max-width:650px){.notes,.values{grid-template-columns:1fr 1fr}.notes{display:block}.notes div{margin-bottom:16px}section{padding:14px}button{font-size:14px;padding:7px 10px}nav{gap:6px}svg{font-size:18px}}
+</style>
+<main>
+<header><div><small>안성제철　/　R8 검토안</small><h1>팔을 뻗을 땐 자유롭게, 맞는 순간에만 저항</h1>
+<p>한 동작을 5ms 간격으로 계산한 모의 기록</p></div><span class="tag">실물 연결 없음 · 모터 출력 없음</span></header>
+<nav aria-label="장면"><button data-i="2">오른손 검·주먹 적중</button><button data-i="1">왼손 방패 방어</button><button data-i="0">오른손 헛치기</button><button data-i="3">빠른 복귀 한계</button></nav>
+<section>
+<div class="bar"><span id="status">기록 불러오는 중</span><output id="time"></output></div>
+<p id="pose"></p>
+<div class="values">
+<div style="color:#75dccc">어깨 가이드 → 매듭<b id="hand"></b></div>
+<div style="color:#aac0ff">풀려 있는 줄<b id="cable"></b></div>
+<div style="color:#ffbf72">회수 속도 요청<b id="speed"></b></div>
+<div style="color:#ff91a8">충격 연출 강도<b id="impact"></b></div>
+</div>
+<svg id="plot" viewBox="0 0 940 330" role="img" aria-label="시간별 손 거리, 줄 길이, 회수 속도와 충격 연출"></svg>
+<input type="range" min="0" max="360" value="62" id="scrub" aria-label="시점 선택">
+<div class="bar" id="guide"><p>그래프를 누르거나 슬라이더로 시점을 바꿔 봐.</p><span id="gap"></span></div>
+</section>
+<div class="notes">
+<div><h2>감는 동작과 충격을 분리</h2><p id="note"></p></div>
+<div><h2>팔을 접을 때</h2><p>줄이 남으면 빠르게 회수하고 목표 근처에서 감속해. 작은 오차는 남겨 둬서 가드 자세에서 반복해서 당기지 않아. 다시 뻗기 시작하면 회수를 취소해.</p></div>
+</div>
+<footer>가상 팔 길이와 이상적인 줄감개로 만든 예시야. 두 길이가 비슷하면 선이 겹쳐 보여. 100%는 게임 연출의 최고점이고 실제 PWM·장력·안전 한계는 정해지지 않았어. 펄스 길이는 게임 판정이 보드에 도착한 뒤를 기준으로 했어.</footer>
+</main>
+<script>
+const csv = 'PREVIEW_CSV';
+const el = id => document.getElementById(id);
+if (!csv.includes('\n')) {
+  el('status').textContent='RunPreview.ps1로 생성한 Review.html을 열어 줘.';
+  throw Error('RunPreview.ps1');
+}
+const all = csv.trim().split('\n').slice(1).map(row=>row.split(',').map(Number));
+const buttons = [...document.querySelectorAll('button')];
+let rows,sel;
+const x=t=>66+840*t/1800;
+function chart(){
+ let p='';
+ for(const [y,title] of [[24,'800 mm'],[123,'200 mm'],[151,'650 mm/s'],[224,'0'],[249,'100%'],[300,'0']]){
+    p+='<path stroke="#344854" d="M66 '+y+'h840"/><text y="'+(y+4)+'" fill="#b4c6d1">'+title+'</text>';
+ }
+ for(let t=0;t<=1800;t+=300){
+    p+='<path stroke="#415161" stroke-dasharray="3 5" d="M'+x(t)+' 24V300"/><text y="323" x="'+x(t)+'" text-anchor="middle" fill="#b4c6d1">'+t+' ms</text>';
+ }
+ const fail=rows.find(r=>r[6]);
+ if(fail) p+='<rect fill="#ff91a8" opacity=".09" x="'+x(fail[1])+'" y="24" width="'+(906-x(fail[1]))+'" height="276"/><text x="'+(x(fail[1])+14)+'" y="95" fill="#ff91a8">추종 중단</text>';
+ for(const [col,color,y,scale] of [[3,'#aac0ff',156,0.165],[2,'#75dccc',156,0.165],[4,'#ffbf72',224,73/650],[5,'#ff91a8',300,.51]]){
+   const pts=rows.map(r=>x(r[1])+','+(y-scale*r[col]).toFixed(2)).join(' ');
+   p+='<polyline fill="none" stroke="'+color+'" stroke-width="'+(col===3?5:2.8)+'" points="'+pts+'"/>';
+ }
+ el('plot').innerHTML=p+'<path id="cursor" stroke="#fff" stroke-width="1.6" d="M0 14V305"/>';
+}
+function show(){
+ const [,t,h,c,v,i,stop]=rows[+el('scrub').value];
+ el('time').textContent=t+' ms';
+ el('cursor').setAttribute('transform','translate('+x(t)+',0)');
+ el('hand').textContent=h.toFixed(1)+' mm';
+ el('cable').textContent=c.toFixed(1)+' mm';
+ el('speed').textContent=Math.round(v)+' mm/s';
+ el('impact').textContent=Math.round(i)+'%';
+ el('gap').textContent='가상 줄 여유 '+(c-h).toFixed(1)+' mm';
+ const hit=sel===1||sel===2;
+ let state=hit?'충격 종료':'헛침';
+ if(stop) state='추종 중단';
+ else if(t<300) state='팔 뻗기';
+ else if(i>0||(t===300&&hit)) state=sel===1?'방어 성공':'적중 성공';
+ else if(v>0) state='남는 줄 회수';
+ else if(t>=1410) state='가드 대기';
+ else if(t>=560) state='팔 접기';
+ el('status').textContent=state+'  ·  '+(sel===1?'왼손':'오른손');
+}
+function choose(n){
+ if(n===3) el('scrub').value=all.find(r=>r[0]===3&&r[6])[1]/5;
+ else if(sel===3) el('scrub').value=62;
+ sel=n;rows=all.filter(r=>r[0]===n);
+ buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.i===sel)));
+ el('pose').textContent=(sel===1?'가드 280 mm → 뻗기 680 mm':'가드 260 mm → 뻗기 730 mm')+'　·　'+(sel===3?'0.30초 만에 복귀':'0.85초 동안 복귀');
+ el('note').textContent=['같은 거리까지 뻗어도 적중 판정이 없으면 충격은 0%야. 가드로 돌아올 때 줄만 회수해.','막기가 성공한 왼손에만 120ms 동안 반응해. 포탄 반사 판정이 겹쳐도 충격은 한 번이야.','1막 검과 2막 펀치 모두 맞힌 손에만 90ms 동안 반응해. 판정 10ms 뒤 연출이 최고점에 이르고, 추가로 줄을 감지 않아.','팔을 접는 도중 도착한 판정은 버려. 가상 줄감개가 복귀 속도를 따라가지 못해 오차가 160mm를 넘으면 회수를 중단해. 분홍 영역에서 임의로 재시작하지 않아.'][sel];
+ chart();show();
+}
+buttons.forEach(b=>b.onclick=()=>choose(+b.dataset.i));
+el('scrub').oninput=show;
+el('plot').onclick=e=>{
+ const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(el('plot').getScreenCTM().inverse());
+ el('scrub').value=Math.round((pt.x-66)*360/840);show();
+};
+choose(2);
+</script>
+</html>
