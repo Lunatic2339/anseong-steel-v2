@@ -127,10 +127,10 @@ int main(int argc,char** argv){
                 case 2:r.send(8,660);break;
                 case 3:r.send(3,0);break;
                 case 4:r.send(9,0);r.pose(500,80);break;
-                case 5:r.arm.sample(-1,r.now());break;
+                case 5:r.arm.sample(-1,r.now());assert(std::string(r.arm.diagnostic())=="SENSOR");break;
                 case 6:r.arm.disconnect(r.now());break;
                 case 7:r.angle=(r.angle+400)%4096;r.wait(4);break;
-                case 8:r.ok=false;r.wait(5);break;
+                case 8:r.ok=false;r.wait(5);assert(std::string(r.arm.diagnostic())=="DRIVER");break;
                 case 9:r.send(8,990);break;
             }
             assert(!r.on);++groups;

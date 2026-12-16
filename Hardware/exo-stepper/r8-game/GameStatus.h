@@ -75,7 +75,7 @@ static void poll() {
         (unsigned long)boot,(unsigned long)now,(unsigned long)diagnostics.sequence,
         (unsigned long)(now-diagnostics.sent),(unsigned long)diagnostics.good,(unsigned long)diagnostics.bad,
         diagnostics.ack,diagnostics.status,diagnostics.raw,diagnostics.raw>=0?"MAG_OK":"FAULT",
-        WiFi.RSSI(),motor.duty,motor.good()?motion.mode():"FAULT",motion.percent(),(long long)motion.count());
+        WiFi.RSSI(),motor.duty,motor.good()?motion.mode():"FAULT",game?motion.percent():motion.diagnostic(),(long long)motion.count());
     if (bytes<0 || bytes>=room) return;
     if (game) {
         int extra=snprintf((char*)reply+header+bytes,room-bytes,",%llu,%s",

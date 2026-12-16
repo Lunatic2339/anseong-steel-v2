@@ -11,6 +11,7 @@ template<class Drive> class Motion {
     Drive& motor;
     const char side;
     State state=Idle;
+    const char* fault="-";
     int raw=-1, reach=0, guard=0, target=0, peak=0, steps=0, sign=0;
     int64_t ticks=0, anchor=0, furthest=0, parkedAt=0;
     bool fitting=false, watching=false, movedAfterStop=false;
@@ -45,13 +46,13 @@ template<class Drive> class Motion {
         state=next;
         speed=0;
     }
-    void stop(State next,uint32_t now) {
+    void stop(State next,uint32_t now,const char* reason="UNKNOWN") {
         releasePark();
         rest(next,now);
         tracking=false; trim=false;
         peak=target=0;
         if (next!=Paused) { valid=false; fitting=false; }
-        if (next==Fault) watching=false;
+        if (next==Fault) { watching=false; fault=reason; }
     }
     void account(uint32_t now) {
         if (!active() && now-budgetStart>=10000) { budgetStart=now; used=0; }
@@ -66,22 +67,23 @@ template<class Drive> class Motion {
         ceiling=0;
         state=Recover;
         moveAt=lastProgress=energised=now;
-        if (!motor.start(false)) stop(Fault,now);
+        if (!motor.start(false)) stop(Fault,now,"DRIVE_START");
     }
     void updateFold(uint32_t now,uint32_t dt) {
         const int64_t change=ticks-anchor;
         const int64_t distance=change<0 ? -change : change;
         if (!sign && distance>=32) {
             sign=change>0 ? 1 : -1;
-            if (learnedSign && learnedSign!=sign) { stop(Fault,now); return; }
+            if (learnedSign && learnedSign!=sign) { stop(Fault,now,"DIRECTION"); return; }
             learnedSign=sign;
         }
         if ((sign && sign*change+30<furthest) || distance>steps*11+48 ||
-            now-moveAt>=2600 || steps>=800) { stop(Fault,now); return; }
+            now-moveAt>=2600 || steps>=800) { stop(Fault,now,"TRAVEL"); return; }
         if (distance>furthest) furthest=distance;
         const float moved=distance*(250.f/4096);
         if (moved-progress>=1.25f) { progress=moved; lastProgress=now; }
-        if (now-lastProgress>=120 || steps*pitch-moved>12.f) { stop(Fault,now); return; }
+        if (now-lastProgress>=120) { stop(Fault,now,"NO_PROGRESS"); return; }
+        if (steps*pitch-moved>12.f) { stop(Fault,now,"FOLLOW_ERROR"); return; }
         // Bound progress by both step count and measured ticks. Never compensate
         // for a stalled rotor by adding steps after the command budget is used.
         // Use the stricter of measured motion and issued steps. Never chase
@@ -89,7 +91,7 @@ template<class Drive> class Motion {
         const float capacity=fminf(gap(anchor),float(peak-target)+(trim?initialMm:6));
         const float spare=fminf(gap(ticks),capacity-fmaxf(moved,steps*pitch))-6.f;
         if (spare<=pitch) {
-            if (moved+6.f<steps*pitch) { stop(Fault,now); return; }
+            if (moved+6.f<steps*pitch) { stop(Fault,now,"END_POSITION"); return; }
             rest(Ready,now);
             trim=false;
             peak=target;
@@ -112,9 +114,11 @@ public:
             now-sampled>6 || now-arrival>=65 || us-pulseAt<uint32_t(ceilf(1000000.f*pitch/speed))) return;
         pulseAt=us;
         ++steps;
-        if (!motor.step()) stop(Fault,now);
+        if (!motor.step()) stop(Fault,now,"DRIVE_STEP");
     }
     int64_t count() const { return ticks; }
+    // Read-only status exposes the latched cause; game wire format is unchanged.
+    const char* diagnostic() const { return !motor.good()?"DRIVER":state==Fault?fault:percent(); }
     bool healthy(uint32_t now) const { return stable && raw>=0 && now-sampled<=15 && now-stableSince>=500 && motor.good(); }
     const char* mode() const {
         const char* names[]={"IDLE","REACH","READY","RECOVER","BRAKE","PAUSED","FAULT"};
@@ -128,19 +132,20 @@ public:
         uint32_t dt=now-sampled;
         if (angle<0 || angle>4095 || !motor.good() || (dt>20 && (tracking || parked))) {
             stable=false; raw=-1;
-            if (tracking || valid || active() || fitting || watching || state==Reach) stop(Fault,now);
+            if (tracking || valid || active() || fitting || watching || state==Reach)
+                stop(Fault,now,!motor.good()?"DRIVER":angle<0 || angle>4095?"SENSOR":"SAMPLE_GAP");
             return;
         }
         if (!stable || dt>20) { stable=true; stableSince=now; raw=angle; }
         int diff=((angle-raw+6144)&4095)-2048;
         sampled=now; raw=angle;
-        if (diff>180 || diff< -180) { stable=false; stop(Fault,now); return; }
+        if (diff>180 || diff< -180) { stable=false; stop(Fault,now,"ANGLE_JUMP"); return; }
         ticks+=diff;
         // Keep watching the actual encoder after the session. No powered
         // correction after loss of input, even if the shaft is moved.
         if (watching && (ticks-parkedAt>=32 || parkedAt-ticks>=32)) movedAfterStop=true;
         if (parked) {
-            if (!healthy(now)) { stop(Fault,now); return; }
+            if (!healthy(now)) { stop(Fault,now,"PARK_HEALTH"); return; }
             motor.feed();
         }
         if (!tracking) return;
@@ -163,7 +168,7 @@ public:
                 if (!valid || !played || id<=serial || !healthy(now) || state==Fault) return false;
                 serial=id;
                 stop(Idle,now);
-                if (!motor.park()) { stop(Fault,now); return false; }
+                if (!motor.park()) { stop(Fault,now,"DRIVE_PARK"); return false; }
                 parked=watching=true;
                 parkedAt=ticks;
             } else if (state!=Fault && (kind==9 || !parked)) {
@@ -184,7 +189,7 @@ public:
         if (id<=serial) return false;
         if (kind==2 && !ms && fitting) {
             stop(Idle,now);
-            if (reach-mm<100 || reach-mm>650) { stop(Fault,now); return false; }
+            if (reach-mm<100 || reach-mm>650) { stop(Fault,now,"CAL_RANGE"); return false; }
             serial=id; guard=mm;
             valid=true; tracking=false; state=Ready;
             return true;
@@ -194,7 +199,7 @@ public:
         const bool setup=kind==10;
         if (setup) {
             if (!fitting || valid || ms || mm>reach+100 || reach-mm>650) {
-                if(fitting) stop(Fault,now);
+                if(fitting) stop(Fault,now,"FOLD_RANGE");
                 return false;
             }
             guard=reach>650?reach-650:50;
@@ -236,7 +241,7 @@ public:
             if (used>=3200) { stop(Paused,now); return false; }
             state=Brake; energised=now; brakeEnd=now+ms;
             inhibited=true; blockedUntil=now+260;
-            if (!motor.start(true)) { stop(Fault,now); return false; }
+            if (!motor.start(true)) { stop(Fault,now,"DRIVE_BRAKE"); return false; }
         } else if (state==Ready && (trim || peak-target>=10) && gap(ticks)>=10) beginFold(now);
         return true;
     }
