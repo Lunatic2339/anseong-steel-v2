@@ -1,0 +1,272 @@
+#if UNITY_EDITOR || R7_GUARD_BENCH
+using System;
+using System.IO;
+using System.Globalization;
+using System.Text;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Anseong.Haptics
+{
+    public sealed partial class GuardBench : MonoBehaviour
+    {
+        const int Limit = 5;
+        string com = "14", ticket, info = "장치 없이 방어 판정부터 시험할 수 있어요.", last = "대기";
+        int direction = -1, blocks, sent, measured, lastDelta, loopPort, sign;
+        bool freeSpool, running, preview, armed, waiting, known, fault, finishing, autoStarted;
+        double now, lastStatus, beat, nextAttack, request, frame, simTime, deadline;
+        double quitAt;
+        int exitCode;
+        string capture;
+        GuardBenchLink link;
+        GuardBenchRound round;
+        StreamWriter log;
+
+        static string Arg(string name)
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, name);
+            return i >= 0 && i+1 < args.Length ? args[i+1] : null;
+        }
+
+        void Start()
+        {
+            Application.targetFrameRate = 60;
+            QualitySettings.vSyncCount = 0;
+            if (!Application.isBatchMode) Screen.SetResolution(1040, 660, false);
+            now = frame = Time.realtimeSinceStartupAsDouble;
+            try
+            {
+                string path = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Logs");
+                Directory.CreateDirectory(path);
+                log = new StreamWriter(Path.Combine(path, "Guard-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".csv"),
+                    false, new UTF8Encoding(true)) { AutoFlush = true };
+                log.WriteLine("time_s,event,detail,blocks,commands,encoder_ok");
+            }
+            catch (Exception e) { Debug.LogWarning(e.Message); }
+            capture = Arg("-guardCapture");
+            if (Arg("-guardRig") != null)
+            {
+                if (!int.TryParse(Arg("-guardRig"), out loopPort) || loopPort < 1024 || loopPort > 65535)
+                { Application.Quit(5); return; }
+                Connect();
+            }
+            else if (Arg("-guardPreview") == "1") Begin(true);
+        }
+
+        void Record(string kind, string note)
+        {
+            string row = string.Join(",", now.ToString("F3", CultureInfo.InvariantCulture), kind,
+                note.Replace(',', '/'), blocks.ToString(), sent.ToString(), measured.ToString());
+            Debug.Log("[GUARD] " + row);
+            try { log?.WriteLine(row); } catch (IOException) { log = null; }
+        }
+
+        void Connect()
+        {
+            if (link != null || running || (Application.isBatchMode && loopPort==0)) return;
+            try
+            {
+                if (loopPort==0 && (!int.TryParse(com, out int port) || port < 1 || port > 999))
+                { info = "COM 뒤의 숫자를 확인하세요."; return; }
+                link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
+                ticket = null; known = false; lastStatus = now; fault = false; freeSpool = false;
+                info = "왼손 전용 펌웨어의 응답을 기다리는 중";
+                Record("CONNECT", loopPort != 0 ? "SIMULATOR" : "COM" + com);
+            }
+            catch (Exception e) { Fail("포트를 열지 못했어요. COM 번호와 다른 프로그램을 확인하세요.", e.Message); }
+        }
+
+        void CloseLink()
+        {
+            var old = link;
+            link = null;
+            if (old != null)
+            {
+                try { if (known) old.Send("X"); } catch (Exception) { }
+                old.Dispose();
+            }
+            known = armed = waiting = freeSpool = false;
+            ticket = null;
+        }
+
+        void Stop(string message, bool failure = false)
+        {
+            bool test = preview;
+            running = false; round = null; waiting = false;
+            fault = failure;
+            last = failure ? "중단" : "정지";
+            info = message;
+            if (!test || link != null) CloseLink();
+            Record(failure ? "STOP_ERROR" : "STOP", message);
+            if (loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(3);
+        }
+        void Fail(string message,string detail)
+        {
+            Debug.LogWarning("[GUARD] " + detail);
+            Stop(message,true);
+        }
+        void FinishAuto(int code)
+        {
+            if (finishing) return;
+            finishing = true;
+            exitCode = code; quitAt = now + 0.45;
+        }
+        void Begin(bool dry)
+        {
+            if (running || finishing || (dry && link != null)) return;
+            if (!dry && (!known || ticket==null || (loopPort==0 && (!freeSpool || !Application.isFocused)))) return;
+            preview = dry; fault = false; running = true;
+            blocks = sent = measured = sign = lastDelta = 0;
+            waiting = armed = false; round = null;
+            nextAttack = now + .6; deadline = now + 26;
+            last = "준비";
+            info = dry ? "모터 명령 없이 실제 게임 판정만 반복합니다." : "스페이스를 놓거나 창을 벗어나면 중단합니다.";
+            Record("BEGIN", dry ? "NO_DEVICE" : "DIR "+direction);
+            if (!dry)
+            {
+                link.Send("ARM," + ticket + "," + direction);
+                request = now; beat = 0;
+            }
+        }
+        void Complete()
+        {
+            running = false; round = null;
+            last = "완료";
+            info = preview ? "방어 5회 확인  ·  USB 명령 없음" :
+                loopPort != 0 ? "가상 보드 응답 5회 확인  ·  실물 미연결" : "방어와 엔코더 응답을 5회 확인했어요. 스페이스를 놓으세요.";
+            Record("COMPLETE", info);
+            CloseLink();
+            if (loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(0);
+        }
+
+        static string Reason(string code) => code switch
+        {
+            "1" => "AS5600 센서 배선과 자석 위치를 확인하세요.",
+            "2" => "통신 신호가 끊겼거나 제한 시간이 지났어요.",
+            "3" => "모터 구동 시간 초과",
+            "4" => "명령 순서 또는 간격 오류",
+            "5" => "예상 범위를 벗어난 축 움직임",
+            "6" => "회전 미확인  ·  전원, 축과 센서를 점검하세요.",
+            _ => "보드 오류 " + code
+        };
+        void Parse(string line)
+        {
+            if (link == null || !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
+            var p = line.Split(',');
+            if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
+                throw new IOException("bad board packet");
+            known = true;
+            if (p[3]=="ERR") { Fail(Reason(p[4]),line); return; }
+            if (!running)
+            {
+                if (p[3]!="IDLE" || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095) return;
+                if (ticket != p[2]) Record("IDLE","Sensor OK");
+                ticket=p[2];
+                lastStatus=now;
+                info="왼손 보드 연결됨  ·  스풀 표시와 와이어 분리를 확인하세요.";
+                return;
+            }
+            if (ticket!=p[2]) { Fail("보드가 재시작되거나 시험이 중단됐어요.",line); return; }
+            if (p[3]=="IDLE" && !armed) return;
+            if (p[3]=="ARM") { armed=true; lastStatus=now; return; }
+            if (p[3]=="BUSY" && waiting) { lastStatus=now; return; }
+            if (p[3]!="OK" || p.Length!=6 || !waiting || !int.TryParse(p[4],out int seq) || seq!=sent ||
+                !int.TryParse(p[5],out int delta) || delta < -136 || delta > 136 || Math.Abs(delta)<34 ||
+                (sign!=0 && sign*delta<0))
+            { Fail("엔코더 응답이 일치하지 않아요.",line); return; }
+            sign=Math.Sign(delta);
+            lastStatus=now; measured++; waiting=false; lastDelta=delta;
+            last="회전 확인";
+            Record("ENCODER",delta.ToString());
+            if (measured==Limit) Complete();
+        }
+
+        void Update()
+        {
+            now = Time.realtimeSinceStartupAsDouble;
+            double dt=now-frame; frame=now;
+            if (finishing)
+            {
+                if (now>=quitAt) Application.Quit(exitCode);
+                return;
+            }
+            try
+            {
+                var kb=Keyboard.current;
+                bool held=kb!=null && kb.spaceKey.isPressed;
+                if (kb!=null && kb.escapeKey.wasPressedThisFrame)
+                {
+                    if (running || link!=null) Stop("사용자 정지");
+                    else Application.Quit();
+                    return;
+                }
+                if (running && !preview && (dt>.18 || (loopPort==0 && (!held || !Application.isFocused))))
+                { Stop("키 해제, 포커스 이탈 또는 프레임 지연으로 중단했어요."); return; }
+                link?.Poll(Parse);
+                if (finishing) return;
+                if (link!=null && now-lastStatus>(known ? .42 : 5.0))
+                { Fail("보드 응답 없음  ·  검증용 펌웨어와 COM 번호를 확인하세요.","timeout"); return; }
+                if (!running && ticket!=null && ((loopPort!=0 && !autoStarted) ||
+                    (kb!=null && kb.spaceKey.wasPressedThisFrame && freeSpool)))
+                {
+                    autoStarted=true;
+                    Begin(false);
+                }
+                if (!running) return;
+                if (now>deadline) { Fail("시험 제한 시간 초과","deadline"); return; }
+                if (!preview)
+                {
+                    if (now-beat>=.055) { link.Send("H,"+ticket); beat=now; }
+                    if (!armed || waiting)
+                    {
+                        if (now-request>.68) Fail("보드 확인 응답이 늦어 중단했어요.","ack timeout");
+                        return;
+                    }
+                }
+                if (now<nextAttack) return;
+                if (round==null) { round=new GuardBenchRound(true); simTime=0; last="방어 중"; }
+                simTime+=Math.Min(dt,.05)*4;
+                while (simTime>=GuardBenchRound.Dt)
+                {
+                    simTime-=GuardBenchRound.Dt;
+                    var result=round.Tick();
+                    if (result.HasValue)
+                    {
+                        blocks++;
+                        last="방어 성공";
+                        Record("GUARD",result.Value.ToString());
+                        round=null; nextAttack=now+.6;
+                        if (!preview)
+                        {
+                            waiting=true; request=now;
+                            link.Send("B,"+ticket+","+(++sent));
+                            Record("COMMAND","8 half steps");
+                        }
+                        if (blocks==Limit && preview) Complete();
+                        break;
+                    }
+                    if (round.Finished) { Fail("방어 실패  ·  구동 명령 없이 종료했어요.","no guard event"); break; }
+                }
+            }
+            catch (Exception e) { Fail("연결이 끊겼어요. USB와 보드 전원을 확인하세요.",e.ToString()); }
+        }
+
+#if R7_GUARD_CAPTURE
+        void LateUpdate()
+        {
+            if (capture!=null && (measured==3 || (preview && blocks==3) || finishing))
+            {
+                ScreenCapture.CaptureScreenshot(capture);
+                capture=null;
+            }
+        }
+#endif
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus && loopPort==0 && link!=null) Stop("창을 벗어나 연결을 해제했어요.");
+        }
+        void OnDisable() { CloseLink(); log?.Dispose(); log=null; }
+    }
+}
+#endif
