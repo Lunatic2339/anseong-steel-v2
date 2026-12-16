@@ -28,7 +28,7 @@ try {
     $env:R7_GUARD_CAPTURE='1'
     & 'C:/Program Files/Git/bin/bash.exe' ../../../Tools/unity-turn.sh -batchmode -projectPath . -quit -executeMethod Anseong.EditorTools.GuardBenchBuild.Build -logFile Logs/Guard-build.log
     if ($LASTEXITCODE) { throw "Check $work/Logs/Guard-build.log" }
-    $out=Join-Path $game 'Builds/R7-Guard-USB-v5p1'
+    $out=Join-Path $game 'Builds/R7-Guard-USB-v5p2'
     New-Item -Path $out -ItemType Directory -Force | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath "$work/Builds/R7-Guard" | Where-Object { $_.Name -notlike '*DoNotShip*' -and $_.Name -ne 'Logs' }) {
         Copy-Item -LiteralPath $item.FullName -Destination $out -Recurse -Force

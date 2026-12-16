@@ -6,7 +6,7 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p1/R7-Guard.exe'
+EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p2/R7-Guard.exe'
 SIM = Path(__file__).resolve().parents[1]/'private/GuardRig.exe'
 LOG = ROOT/'Game/Logs'
 HIDDEN = subprocess.CREATE_NO_WINDOW
@@ -15,6 +15,7 @@ HIDDEN = subprocess.CREATE_NO_WINDOW
 def run(mode, fixture=False):
     rig = None
     name = ('fixture-' if fixture else '')+mode
+    series = mode in ('series', 'legacy-series')
     interrupted = mode in ('focus','release','escape')
     out = LOG/f'Guard-{name}.log'
     args = [EXE, '-batchmode', '-screen-width', '1040', '-screen-height', '660',
@@ -25,8 +26,8 @@ def run(mode, fixture=False):
         with socket.socket() as server:
             server.bind(('127.0.0.1', 0))
             port = str(server.getsockname()[1])
-        if interrupted:
-            args.extend(['-guardTestStop', mode])
+        if interrupted or series:
+            args.extend(['-guardTestStop', 'series' if series else mode])
         rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, 'fixture' if fixture else 'spool'],
                                creationflags=HIDDEN, stdout=subprocess.PIPE)
         args.extend(['-guardRig', port])
@@ -38,13 +39,14 @@ def run(mode, fixture=False):
             assert rig.returncode == 0
         rows = [line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
         assert rows and result.returncode == (3 if mode == 'jam' or interrupted else 0), (result.returncode,rows)
-        limit = 1 if fixture else 5
-        checks = {'normal': ('COMPLETE',limit,limit,limit), 'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
-        state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks[mode]
+        checks = {'normal': ('STROKE',1,1,1) if fixture else ('COMPLETE',5,5,5),
+                  'legacy': ('STROKE',1,1,1), 'series': ('COMPLETE',3,3,3),
+                  'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
+        state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
         entries = [r for r in csv.reader(rows) if len(r)==6 and r[0][:1].isdigit()]
         if rig:
             assert [r[1] for r in entries].count('CONNECT') == 1
-            assert [r[1] for r in entries].count('BEGIN') == 1
+            assert [r[1] for r in entries].count('BEGIN') == (3 if series else 1)
             assert entries[-1][1]=='USB_READY' and entries[-1][2].startswith('AS5600 '), entries
         assert entries[-2 if rig else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
         assert sum(r[1:3]==['GUARD','GruntBlocked'] for r in entries) == guards
@@ -53,8 +55,14 @@ def run(mode, fixture=False):
         if mode=='jam':
             assert any('ERR,6' in s for s in out.read_text(encoding='utf-8-sig').splitlines())
         if fixture and not interrupted:
-            delta = -80 if mode=='normal' else 0
-            assert [r[2] for r in entries if r[1]=='TRACE']==[f'before_off={delta} after_65ms={delta}']
+            steps = 8 if mode=='jam' or mode.startswith('legacy') else 10
+            delta = 0 if mode=='jam' else -10*steps
+            assert [r[2] for r in entries if r[1]=='TRACE']==[f'before_off={delta} after_65ms={delta} steps={steps}']*commands
+            if series:
+                assert sum(r[1]=='USB_READY' for r in entries)==3
+                done=[float(r[0]) for r in entries if r[1]=='STROKE']
+                starts=[float(r[0]) for r in entries if r[1]=='BEGIN']
+                assert len(done)==2 and all(b-a>=1.499 for a,b in zip(done,starts[1:]))
         with (LOG/f'Guard-{name}.csv').open('w',encoding='utf-8-sig',newline='') as f:
             writer=csv.writer(f)
             writer.writerow(['time_s','event','detail','blocks','commands','encoder_ok'])
@@ -107,7 +115,7 @@ def check_idle_recovery(corrupt):
 if __name__ == '__main__':
     for corrupt in (False, True):
         check_idle_recovery(corrupt)
-    for case in ('normal','jam','focus','release','escape'):
+    for case in ('series','legacy-series','normal','legacy','jam','focus','release','escape'):
         run(case, fixture=True)
     for case in ('jam','focus','release','escape','normal','preview'):
         run(case)

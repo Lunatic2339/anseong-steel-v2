@@ -1,7 +1,7 @@
 # Compile only. The standard sketch is G7 unless the fixture definition is present.
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$dest=Join-Path $root 'private/fixture80'
+$dest=Join-Path $root 'private/fixture80_v52'
 $sketch=Join-Path $dest 'guard_bench'
 $bin=Join-Path $dest 'bin'
 New-Item -ItemType Directory -Force -Path $sketch,$bin | Out-Null

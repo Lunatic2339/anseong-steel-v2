@@ -15,7 +15,8 @@ class Guard {
     enum State { Idle, Armed, Pulse, Settle, Fault } state = Idle;
     IO &io;
     const bool fixture;
-    int beforeRelease=0;
+    int beforeRelease=0, atEight=0;
+    bool extended=false;
     uint32_t ticket, lastHeart=0, armedAt=0, lastBlock=0, start=0, due=0, lastReport=0, sampled=0;
     int raw=-1, origin=0, steps=0, seq=0, direction=0, observed=0, travel=0, error=0;
     char line[48]={};
@@ -29,6 +30,11 @@ class Guard {
             state==Fault ? "ERR" : state==Idle ? "IDLE" : state==Armed ? "ARM" : "BUSY",
             state==Fault ? error : raw);
         io.send(msg);
+        // Separate capability line keeps the original G8 status and 8-step command intact.
+        if (fixture && state==Idle) {
+            snprintf(msg,sizeof msg,"CAP80,L,%08X,10",(unsigned)ticket);
+            io.send(msg);
+        }
         lastReport=now;
     }
     void stop(uint32_t now,int code) {
@@ -65,6 +71,11 @@ class Guard {
         snprintf(expected,sizeof expected,"H,%08X",(unsigned)ticket);
         if (!strcmp(line,expected)) { lastHeart=now; return; }
         snprintf(expected,sizeof expected,fixture ? "B80,%08X,%d" : "B,%08X,%d",(unsigned)ticket,seq+1);
+        extended=false;
+        if (fixture && strcmp(line,expected)) {
+            snprintf(expected,sizeof expected,"B80,%08X,1,10",(unsigned)ticket);
+            extended=true;
+        }
         if (state!=Armed || strcmp(line,expected) || seq>=(fixture ? 1 : 5) ||
             now-armedAt<600 || (seq && now-lastBlock<1500) || now-lastHeart>120) {
             stop(now,4);
@@ -78,6 +89,18 @@ class Guard {
         state=Pulse;
         io.drive(fixture ? 204 : 89);
         due=now+28;
+    }
+    bool mayStep(uint32_t now) {
+        if (steps<8) return true;
+        if (!extended || steps>=10 || now-sampled>6) return false;
+        int delta=diff(raw,origin);
+        int moved=delta<0 ? -delta : delta;
+        // Keep headroom below the 136-count trip. Do not extend a stall or reversal.
+        if (steps==8) {
+            atEight=delta;
+            return moved>=34 && moved<=112;
+        }
+        return moved<=120 && (delta-atEight)*atEight>0;
     }
 public:
     Guard(IO &port,uint32_t seed,bool guardedFixture=false) : io(port), fixture(guardedFixture), ticket(seed) {}
@@ -111,7 +134,7 @@ public:
     void tick(uint32_t now) {
         guard(now);
         if (state==Pulse && (int32_t)(now-due)>=0) {
-            if (steps<8) {
+            if (mayStep(now)) {
                 io.step(direction);
                 steps++;
                 due=now+16;
@@ -126,7 +149,10 @@ public:
             int delta=diff(raw,origin);
             if (fixture) {
                 char trace[72];
-                snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta);
+                if (extended)
+                    snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta,steps);
+                else
+                    snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta);
                 io.send(trace);
                 // Do not count a displacement that happened only after the bridge was released.
                 if ((beforeRelease>-34 && beforeRelease<34) || beforeRelease*delta<=0) {

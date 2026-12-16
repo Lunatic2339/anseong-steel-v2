@@ -12,7 +12,12 @@ namespace Anseong.Haptics
     public sealed partial class GuardBench : MonoBehaviour
     {
         bool fixture;
-        int Limit => fixture && !preview ? 1 : 5;
+        int Limit => fixture && !preview ? 3 : 5;
+        bool canExtend, needRelease;
+        int lastSteps;
+        double retryAt;
+        bool NextStroke => fixture && benchConfirmed && measured>0 && measured<Limit;
+        bool Cooling => NextStroke && !running && now<retryAt;
         int? releasedDelta;
         string com = "14", ticket, info = "실물 시험은 아래에서 USB를 먼저 연결하세요.", last = "대기";
         int sensorRaw = -1;
@@ -97,6 +102,7 @@ namespace Anseong.Haptics
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; benchConfirmed = false;
                 awaitingIdle = fixture = false; stoppedTicket = null; releasedDelta=null;
+                canExtend = needRelease = false; lastSteps=0;
                 lostResponse=false; lastBytes=lastInvalid=idleSamples=0; nextHealth=now+10;
                 preview = sensorFault = false;
                 blocks = sent = measured = lastDelta = 0;
@@ -158,11 +164,12 @@ namespace Anseong.Haptics
         }
 
         // X disables the bridges, clears a latched board fault and rotates the session token.
-        // Keep the same USB handle. Require a fresh IDLE and a new user confirmation before ARM.
+        // Only a verified successful stroke may carry confirmation to the next IDLE.
         void WaitForIdle(bool requestStop)
         {
             if (!awaitingIdle) stoppedTicket = ticket;
             awaitingIdle = true;
+            canExtend = false;
             ticket = null;
             lastStatus = now;
             if (!requestStop || !known || probe) return;
@@ -201,14 +208,23 @@ namespace Anseong.Haptics
             finishing = true;
             exitCode = code; quitAt = now + 0.45;
         }
+        void ConfirmBench()
+        {
+            benchConfirmed=true;
+            needRelease=false;
+            blocks=sent=measured=sign=lastDelta=lastSteps=0;
+            info=fixture ? "스페이스를 회전 확인까지 누르세요. 한 번 누를 때마다 1회씩, 최대 3회입니다." :
+                "키를 누른 뒤 첫 방어까지 약 2초 걸려요.";
+        }
         void Begin(bool dry)
         {
             if (probe || running || finishing || (dry && link != null)) return;
-            if (!dry && (!known || ticket==null || (loopPort==0 && (!benchConfirmed || !Application.isFocused)))) return;
+            if (!dry && (!known || ticket==null || !benchConfirmed || needRelease || Cooling ||
+                (loopPort==0 && !Application.isFocused))) return;
+            if (dry || !NextStroke) blocks = sent = measured = sign = lastDelta = lastSteps = 0;
             preview = dry; fault = false; running = true;
             if (dry) fixture=false;
             releasedDelta=null;
-            blocks = sent = measured = sign = lastDelta = 0;
             waiting = armed = false; round = null;
             nextAttack = now + .6; deadline = now + 26;
             last = "준비";
@@ -222,11 +238,24 @@ namespace Anseong.Haptics
         }
         void Complete()
         {
-            running = armed = waiting = benchConfirmed = false; round = null;
-            last = "완료";
-            info = preview ? "방어 5회 확인  ·  USB 명령 없음" :
-                loopPort != 0 ? $"가상 보드 응답 {Limit}회 확인  ·  실물 미연결" : $"방어와 엔코더 응답을 {Limit}회 확인했어요. 스페이스를 놓으세요.";
-            Record("COMPLETE", info);
+            running = armed = waiting = false; round = null;
+            if (NextStroke)
+            {
+                needRelease=true;
+                retryAt=now+1.5;
+                last=$"{measured}회 완료";
+                info="스페이스를 놓으세요. 잠시 뒤 다시 누르면 다음 방어를 시험합니다.";
+                Record("STROKE",info);
+            }
+            else
+            {
+                benchConfirmed=false;
+                last = "완료";
+                info = preview ? "방어 5회 확인  ·  USB 명령 없음" :
+                    fixture ? "3회 완료  ·  스페이스를 놓고 다시 시험하려면 시험대와 남은 줄 길이를 확인하세요." :
+                    $"방어와 엔코더 응답을 {Limit}회 확인했어요. 스페이스를 놓으세요.";
+                Record("COMPLETE", info);
+            }
             // The board releases both bridges and changes the token after the last OK.
             if (link!=null) WaitForIdle(false);
             if (Arg("-guardPreview")=="1") FinishAuto(0);
@@ -245,10 +274,16 @@ namespace Anseong.Haptics
         void Parse(string line)
         {
             if (link==null || finishing) return;
+            if (fixture && !running && ticket!=null && line=="CAP80,L,"+ticket+",10")
+            {
+                if (probe && !canExtend) Record("CAP80","10 half steps supported");
+                canExtend=true;
+                return;
+            }
             if (line.StartsWith("rst:",StringComparison.Ordinal))
             {
                 Record("BOARD_BOOT",line.Split(',')[0]);
-                benchConfirmed=false;
+                benchConfirmed=canExtend=false;
                 if (running) Fail("보드 재시작으로 구동을 중단했어요.","board boot");
                 return;
             }
@@ -257,11 +292,13 @@ namespace Anseong.Haptics
             var p = line.Split(',');
             if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
             {
+                benchConfirmed=false;
                 if (!awaitingIdle) Fail("보드 응답 형식 오류", "bad board packet");
                 return;
             }
             if (known && incomingFixture!=fixture)
             {
+                benchConfirmed=false;
                 if (!awaitingIdle) Fail("펌웨어가 변경됐어요. USB 연결을 다시 확인하세요.", "profile changed");
                 return;
             }
@@ -269,6 +306,7 @@ namespace Anseong.Haptics
             known = true;
             if (p[3]=="ERR")
             {
+                benchConfirmed=false;
                 lostResponse=false;
                 sensorFault = p[4]=="1";
                 if (!awaitingIdle) Fail(Reason(p[4]),line);
@@ -281,6 +319,7 @@ namespace Anseong.Haptics
             {
                 if (p.Length!=5 || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095)
                 {
+                    benchConfirmed=false;
                     sensorFault=true;
                     if (!awaitingIdle) Fail("AS5600 각도 값이 유효하지 않아요.",line);
                     return;
@@ -297,7 +336,15 @@ namespace Anseong.Haptics
                 if (p[3]!="IDLE") return;
                 if (awaitingIdle)
                 {
-                    awaitingIdle = sensorFault = benchConfirmed = false;
+                    if (NextStroke && (fault || sensorFault || now-lastStatus>.42 ||
+                        !uint.TryParse(stoppedTicket,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out uint previous) ||
+                        unchecked(previous+0x9E3779B9u).ToString("X8")!=p[2]))
+                    {
+                        benchConfirmed=false;
+                        info="보드 응답이 바뀌어 다음 시험을 취소했어요. 시험대를 다시 확인하세요.";
+                        Record("CANCEL","unexpected idle token or delay");
+                    }
+                    awaitingIdle = sensorFault = false;
                     stoppedTicket = null;
                     if (lostResponse)
                     {
@@ -308,7 +355,7 @@ namespace Anseong.Haptics
                     }
                     Record("USB_READY","AS5600 "+sensorRaw);
                     // Test runner exits only after the same connection returns to idle.
-                    if (loopPort!=0) FinishAuto(fault || measured!=Limit ? 3 : 0);
+                    if (loopPort!=0 && !NextStroke) FinishAuto(fault || measured!=Limit ? 3 : 0);
                 }
                 else if (ticket != p[2])
                 {
@@ -317,9 +364,9 @@ namespace Anseong.Haptics
                     Record("IDLE","AS5600 "+sensorRaw);
                     last=ticket!=null ? "보드 재연결" : "연결됨";
                     info=ticket!=null ? "대기 중 보드 세션 변경  ·  전원과 USB 상태를 확인하세요." :
-                        fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. PWM 80% 1회만 동작합니다." :
+                        fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. 스페이스 한 번에 1회 동작합니다." :
                         "엔코더 인식 완료  ·  팔과 와이어를 분리한 경우에만 시험하세요.";
-                    benchConfirmed=false;
+                    benchConfirmed=canExtend=false;
                 }
                 ticket=p[2];
                 lastStatus=now;
@@ -353,15 +400,18 @@ namespace Anseong.Haptics
             }
             if (fixture && p[3]=="TRACE")
             {
-                if (!waiting || releasedDelta.HasValue || p.Length!=7 || p[4]!="1" ||
+                int steps=8;
+                if (!waiting || releasedDelta.HasValue || p.Length!=(canExtend ? 8 : 7) || p[4]!="1" ||
+                    (canExtend && (!int.TryParse(p[7],out steps) || steps<8 || steps>10)) ||
                     !int.TryParse(p[5],out int before) || before < -136 || before > 136 ||
                     !int.TryParse(p[6],out int after) || after < -136 || after > 136)
                 { Fail("센서 변화량 기록 오류",line); return; }
-                Record("TRACE",$"before_off={before} after_65ms={after}");
+                lastSteps=steps;
+                Record("TRACE",$"before_off={before} after_65ms={after} steps={steps}");
                 if (Math.Abs(before)>=34 && before*after>0) releasedDelta=after;
                 return;
             }
-            if (p[3]!="OK" || p.Length!=6 || !waiting || !int.TryParse(p[4],out int seq) || seq!=sent ||
+            if (p[3]!="OK" || p.Length!=6 || !waiting || !int.TryParse(p[4],out int seq) || seq!=(fixture ? 1 : sent) ||
                 !int.TryParse(p[5],out int delta) || delta < -136 || delta > 136 || Math.Abs(delta)<34 ||
                 (fixture && releasedDelta!=delta) || (sign!=0 && sign*delta<0))
             { Fail("엔코더 응답이 일치하지 않아요.",line); return; }
@@ -370,7 +420,7 @@ namespace Anseong.Haptics
             lastStatus=now; measured++; waiting=false; lastDelta=delta;
             last="회전 확인";
             Record("ENCODER",delta.ToString());
-            if (measured==Limit) Complete();
+            if (fixture || measured==Limit) Complete();
         }
 
         void Update()
@@ -425,12 +475,38 @@ namespace Anseong.Haptics
                 if (finishing) return;
                 if (awaitingIdle)
                 {
+                    if (NextStroke && now-lastStatus>.42) { ResponseTimeout(); return; }
                     if (loopPort!=0 && now-lastStatus>2) FinishAuto(4);
                     return;
                 }
                 if (link!=null && now-lastStatus>(known ? .42 : 5.0))
                 { ResponseTimeout(); return; }
-                if (!running && loopPort==0 && kb!=null && kb.spaceKey.wasPressedThisFrame &&
+                bool pressed=kb!=null && held && kb.spaceKey.wasPressedThisFrame;
+                if (!running && loopPort!=0 && ticket!=null)
+                {
+                    // Test input is confined to the loopback rig. No COM port here.
+                    pressed=false;
+                    if (!autoStarted) { autoStarted=true; ConfirmBench(); pressed=true; }
+                    else if (NextStroke)
+                    {
+                        bool series=Arg("-guardTestStop")=="series";
+                        held=!series || !Cooling;
+                        pressed=series && !Cooling;
+                        if (!series && !Cooling) { FinishAuto(0); return; }
+                    }
+                }
+                if (!running && NextStroke && !held && (loopPort!=0 || kb!=null))
+                {
+                    needRelease=false;
+                    info=$"다음 방어는 {measured+1}회차입니다. 스페이스를 다시 길게 누르세요.";
+                }
+                if (!running && pressed && (needRelease && NextStroke || Cooling))
+                {
+                    info="스페이스를 놓고 대기가 끝나면 다시 누르세요.";
+                    Record("BLOCKED","WAIT_FOR_RELEASE_OR_COOLDOWN");
+                    return;
+                }
+                if (!running && loopPort==0 && pressed &&
                     (ticket==null || !benchConfirmed))
                 {
                     info=ticket==null ? "먼저 USB를 연결하고 엔코더 인식을 확인하세요." :
@@ -438,12 +514,7 @@ namespace Anseong.Haptics
                     Record("BLOCKED",ticket==null ? "NO_USB" : "SPOOL_NOT_CONFIRMED");
                     return;
                 }
-                if (!running && ticket!=null && ((loopPort!=0 && !autoStarted) ||
-                    (kb!=null && kb.spaceKey.wasPressedThisFrame && benchConfirmed)))
-                {
-                    autoStarted=true;
-                    Begin(false);
-                }
+                if (!running && ticket!=null && pressed && benchConfirmed) Begin(false);
                 if (!running) return;
                 if (now>deadline) { Fail("시험 제한 시간 초과","deadline"); return; }
                 if (!preview)
@@ -471,9 +542,9 @@ namespace Anseong.Haptics
                         if (!preview)
                         {
                             waiting=true; request=now;
-                            link.Send((fixture ? "B80," : "B,")+ticket+","+(sent+1));
+                            link.Send(fixture ? "B80,"+ticket+(canExtend ? ",1,10" : ",1") : "B,"+ticket+","+(sent+1));
                             sent++;
-                            Record("COMMAND","8 half steps / last raw "+sensorRaw);
+                            Record("COMMAND",(canExtend ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
                         }
                         if (blocks==Limit && preview) Complete();
                         break;

@@ -9,7 +9,7 @@
 // Same state machine as the USB sketch. One half step moves the fake encoder by ~0.88 degrees.
 struct Rig : guardbench::IO {
     guardbench::Guard guard;
-    bool enable=false, stuck=false;
+    bool enable=false, stuck=false, legacy=false;
     int angle=4060, steps=0, pulses=0, peak=0;
     uint32_t now=0;
     std::string output;
@@ -24,7 +24,9 @@ struct Rig : guardbench::IO {
         if (!stuck) angle=(angle+4096+dir*10)&4095;
         ++steps;
     }
-    void send(const char *line) override { output+=std::string(line)+"\n"; }
+    void send(const char *line) override {
+        if (!legacy || strncmp(line,"CAP80,",6)) output+=std::string(line)+"\n";
+    }
     void command(std::string line) { for (char c : line+"\n") guard.receive(c,now); }
     void run(int duration,bool heart=true) {
         for (int i=0; i<duration; i++) {
@@ -36,6 +38,9 @@ struct Rig : guardbench::IO {
     }
     void ready() { command("ARM,1234ABCD,1"); run(800); }
     void fixturePulse() { command("ARM80,1234ABCD,1"); run(800); command("B80,1234ABCD,1"); }
+    void extendedPulse(std::string steps="10",int dir=1) {
+        command("ARM80,1234ABCD,"+std::to_string(dir)); run(800); command("B80,1234ABCD,1,"+steps);
+    }
     void check(const std::string &needle) { assert(!enable && output.find(needle)!=std::string::npos); }
 };
 
@@ -55,6 +60,26 @@ void tests() {
     one.check(",TRACE,1,80,80"); one.check(",OK,1,80");
     one.command("B80,1234ABCD,2"); one.fixturePulse(); one.run(500);
     assert(one.pulses==1 && one.steps==8 && one.peak==204 && !one.enable);
+    Rig longer(true); longer.run(110); longer.check("CAP80,L,1234ABCD,10");
+    longer.extendedPulse(); longer.run(400); longer.check(",TRACE,1,100,100,10");
+    longer.check(",OK,1,100"); assert(longer.peak==204 && longer.steps==10);
+    longer.extendedPulse(); longer.run(400); assert(longer.pulses==1);
+    Rig minus(true); minus.extendedPulse("10",-1); minus.run(400); minus.check(",TRACE,1,-100,-100,10");
+    Rig nearLimit(true); nearLimit.extendedPulse(); nearLimit.run(150);
+    nearLimit.angle=(4060+129)&4095; nearLimit.run(20); nearLimit.angle=(4060+86)&4095;
+    nearLimit.run(180); nearLimit.check(",TRACE,1,129,86,8"); assert(nearLimit.steps==8);
+    Rig ninth(true); ninth.extendedPulse(); ninth.run(160); ninth.angle=(4060+121)&4095;
+    ninth.run(200); ninth.check(",TRACE,1,121,121,9"); assert(ninth.steps==9);
+    Rig recoil(true); recoil.extendedPulse(); recoil.run(160); recoil.angle=(4060+77)&4095;
+    recoil.run(200); recoil.check(",TRACE,1,77,77,9"); assert(recoil.steps==9);
+    Rig staleAtEight(true); staleAtEight.extendedPulse(); staleAtEight.run(148);
+    staleAtEight.now+=8; staleAtEight.guard.tick(staleAtEight.now); staleAtEight.run(200);
+    assert(staleAtEight.steps==8 && !staleAtEight.enable);
+    Rig jam(true); jam.stuck=true; jam.extendedPulse(); jam.run(400); jam.check("ERR,6"); assert(jam.steps==8);
+    Rig invalid(true); invalid.extendedPulse("11"); invalid.run(400); invalid.check("ERR,4"); assert(!invalid.pulses);
+    Rig hardLimit(true); hardLimit.extendedPulse(); hardLimit.run(160); hardLimit.angle=(4060+137)&4095;
+    hardLimit.run(300); hardLimit.check("ERR,5"); assert(hardLimit.steps==9);
+    std::cout<<"PASS: G8 extension 8/9/10, near-limit replay, stale, recoil, obstruction, hard limit, invalid length\n";
     Rig bounce(true); bounce.fixturePulse(); bounce.run(165); bounce.angle=4060; bounce.run(200);
     bounce.check(",TRACE,1,80,0"); bounce.check("ERR,6"); assert(bounce.output.find(",OK,")==std::string::npos);
     Rig pulled(true); pulled.stuck=true; pulled.fixturePulse(); pulled.run(165); pulled.angle=3990; pulled.run(200);
@@ -95,6 +120,9 @@ int main(int argc,char **argv) {
     const bool fixture=argc>3 && std::string(argv[3])=="fixture";
     Rig rig(fixture);
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
+    const std::string mode=argc>2 ? argv[2] : "";
+    const bool series=mode=="series" || mode=="legacy-series";
+    rig.legacy=mode=="legacy" || mode=="legacy-series";
     rig.stuck=argc>2 && std::string(argv[2])=="jam";
     int arms=0;
     std::string request;
@@ -120,7 +148,8 @@ int main(int argc,char **argv) {
     }
     closesocket(client); closesocket(listener); WSACleanup();
     std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
-    if (arms!=1 || rig.peak!=(fixture?204:89)) return 5;
+    if (arms!=(series ? 3 : 1) || rig.peak!=(fixture?204:89)) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
-    return rig.enable || rig.steps!=((fixture || rig.stuck) ? 8 : 40) ? 4 : 0;
+    int expected=rig.stuck ? 8 : fixture ? arms*(rig.legacy ? 8 : 10) : 40;
+    return rig.enable || rig.steps!=expected || rig.pulses!=(fixture ? arms : rig.stuck ? 1 : 5) ? 4 : 0;
 }
