@@ -5,7 +5,7 @@
 
 // USB only. G7 is for an unloaded spool. G8 is a single stroke on a guarded test fixture.
 // G9 measures a quarter turn on an unloaded spool in separately verified short pulses.
-// No profile supports wear, continuous torque, following or manual jog.
+// Bench only. T holds the last phase under a live operator lease, never rewinds.
 namespace guardbench {
 struct IO {
     virtual void drive(uint8_t pwm) = 0;
@@ -13,11 +13,20 @@ struct IO {
     virtual void send(const char *line) = 0;
 };
 class Guard {
-    enum State { Idle, Armed, Pulse, Settle, Pause, Fault } state = Idle;
+    enum State { Idle, Armed, Pulse, Holding, Settle, Pause, Fault } state = Idle;
     IO &io;
     const bool station;
     bool fixture, quarter;
-    bool custom=false;
+    bool custom=false, single=false;
+    // On this left R7, all three successful 7.2 degree tests with DIR -1 increased RAW.
+    // One 30-degree trial only. 4096 * 30 / 360 = 341.33 encoder counts.
+    static constexpr int goal=341, lower=336, upper=351, maxSteps=36;
+    int highWater=0, checkpoint=0, arrival=0;
+    int progress() const { return -direction*diff(raw,home); }
+    bool atGoal(int signedCounts) const {
+        int moved=-direction*signedCounts;
+        return moved>=lower && moved<=upper;
+    }
     int stepLimit=100, percent=35;
     int target() const { return (stepLimit*4096+200)/400; }
     int nearTarget() const { return target()-34<34 ? 34 : target()-34; }
@@ -41,12 +50,20 @@ class Guard {
     bool live() const { return state!=Idle && state!=Fault; }
     void report(uint32_t now) {
         char msg[80];
+        if (state==Holding) {
+            snprintf(msg,sizeof msg,"GT,L,%08X,HOLD,%d,%d,%d",(unsigned)ticket,steps,arrival,diff(raw,home));
+            io.send(msg);
+            lastReport=now;
+            return;
+        }
         snprintf(msg,sizeof msg,"%s,L,%08X,%s,%d",profile(),(unsigned)ticket,
             state==Fault ? "ERR" : state==Idle ? (station && raw<0 ? "WAIT" : "IDLE") : state==Armed ? "ARM" : "BUSY",
             state==Fault ? error : raw);
         io.send(msg);
         if (station && state==Idle) {
             snprintf(msg,sizeof msg,"TCAP,L,%08X,4,100,100",(unsigned)ticket);
+            io.send(msg);
+            snprintf(msg,sizeof msg,"T30,L,%08X,%d,%d,80",(unsigned)ticket,goal,maxSteps);
             io.send(msg);
         }
         // Separate capability line keeps the original G8 status and 8-step command intact.
@@ -59,7 +76,12 @@ class Guard {
     void stop(uint32_t now,int code) {
         io.drive(0);
         if (station) {
-            fixture=quarter=extended=custom=false;
+            if (single && (state==Pulse || state==Holding) && code && code!=1 && raw>=0) {
+                char msg[72];
+                snprintf(msg,sizeof msg,"GT,L,%08X,HALT,%d,%d",(unsigned)ticket,steps,diff(raw,home));
+                io.send(msg);
+            }
+            single=fixture=quarter=extended=custom=false;
             stepLimit=100;
             percent=35;
         }
@@ -70,9 +92,9 @@ class Guard {
     }
     void guard(uint32_t now) {
         if (!live()) return;
-        if (now-sampled>25 || raw<0) stop(now,1);
+        if (now-sampled>25 || raw<0 || (state==Holding && now-sampled>10)) stop(now,1);
         else if (now-lastHeart>=220 || now-armedAt>=30000) stop(now,2);
-        else if (state==Pulse && now-start>220) stop(now,3);
+        else if (state==Pulse && now-start>(single ? 720u : 220u)) stop(now,3);
         else if (state==Pause && now-pausedAt>600) stop(now,2);
     }
     void parse(uint32_t now) {
@@ -96,19 +118,22 @@ class Guard {
                     }
                     if (!matched) {
                         // Only canonical, bounded unsigned decimal fields; never truncate a setting.
-                        snprintf(expected,sizeof expected,"TA,%08X,C,%d,",(unsigned)ticket,d);
+                        snprintf(expected,sizeof expected,"TA,%08X,T,%d,",(unsigned)ticket,d);
+                        bool turn=strncmp(line,expected,strlen(expected))==0;
+                        if (!turn) snprintf(expected,sizeof expected,"TA,%08X,C,%d,",(unsigned)ticket,d);
                         size_t n=strlen(expected);
                         unsigned count=0, power=0;
                         if (strncmp(line,expected,n) || sscanf(line+n,"%3u,%3u",&count,&power)!=2 ||
-                            count<4 || count>100 || power<1 || power>100) continue;
-                        snprintf(expected+n,sizeof expected-n,"%u,%u",count,power);
+                            (turn ? count!=goal : count<4 || count>100) || power<1 || power>100) continue;
+                        snprintf(expected+n,sizeof expected-n,turn ? "%u,%u,80" : "%u,%u",count,power);
                         if (strcmp(line,expected)) continue;
-                        custom=quarter=true;
+                        single=turn;
+                        custom=quarter=!turn;
                         fixture=false;
-                        stepLimit=(int)count;
+                        stepLimit=turn ? maxSteps : (int)count;
                         percent=(int)power;
                     } else {
-                        custom=false;
+                        custom=single=false;
                         stepLimit=100;
                         percent=35;
                     }
@@ -129,6 +154,25 @@ class Guard {
         if (!live()) return;
         snprintf(expected,sizeof expected,"H,%08X",(unsigned)ticket);
         if (!strcmp(line,expected)) { lastHeart=now; return; }
+        if (single) {
+            if (state==Holding) {
+                snprintf(expected,sizeof expected,"TR,%08X",(unsigned)ticket);
+                if (strcmp(line,expected)) { stop(now,4); return; }
+                beforeRelease=diff(raw,home);
+                io.drive(0);
+                state=Settle;
+                due=now+65;
+                return;
+            }
+            snprintf(expected,sizeof expected,"TB,%08X,T,%d,%d,%d,80,1",(unsigned)ticket,direction,goal,percent);
+            if (strcmp(line,expected) || state!=Armed || seq || now-armedAt<600 ||
+                now-lastHeart>120 || now-sampled>6) { stop(now,4); return; }
+            if (diff(raw,origin)>12 || diff(raw,origin)<-12) { stop(now,5); return; }
+            highWater=checkpoint=0;
+            home=raw;
+            startPulse(now);
+            return;
+        }
         if (quarter) {
             // No queued pulse. Each continuation needs its exact index, fresh input and stable rest.
             if (custom)
@@ -173,10 +217,11 @@ class Guard {
         start=lastBlock=now;
         steps=0;
         state=Pulse;
-        io.drive(custom ? (percent*255+50)/100 : fixture ? 204 : 89);
+        io.drive((single || custom) ? (percent*255+50)/100 : fixture ? 204 : 89);
         due=now+28;
     }
     bool mayStep(uint32_t now) {
+        if (single) return steps<maxSteps && progress()<lower;
         // At an ideal 400 half steps/rev, step 99 rounds to 1014 counts and step 100 to 1024.
         if (quarter) return steps<partLimit() && sense*diff(raw,home)<target();
         if (steps<8) return true;
@@ -189,6 +234,17 @@ class Guard {
             return moved>=34 && moved<=112;
         }
         return moved<=120 && (delta-atEight)*atEight>0;
+    }
+    void finishSingle(uint32_t now) {
+        int after=diff(raw,home);
+        char msg[72];
+        snprintf(msg,sizeof msg,"GT,L,%08X,TURN,%d,%d,%d",(unsigned)ticket,steps,beforeRelease,after);
+        io.send(msg);
+        // A release can unwind the spool. Confirm the measured arrival, log rebound separately.
+        if (!atGoal(arrival)) { stop(now,7); return; }
+        snprintf(msg,sizeof msg,"GT,L,%08X,OK,1,%d",(unsigned)ticket,arrival);
+        io.send(msg);
+        stop(now,0);
     }
     void finishPart(uint32_t now) {
         int net=diff(raw,home), delta=diff(raw,origin);
@@ -248,6 +304,18 @@ public:
             return;
         }
         if (!live()) return;
+        if (state==Holding) {
+            if (progress()<goal-34 || progress()>goal+34) stop(now,8);
+            return;
+        }
+        if (single && state==Settle) return; // Bridge already off. Measure rebound without any retry.
+        if (single && state==Pulse) {
+            int moved=progress();
+            if (moved< -12 || moved<highWater-34) { stop(now,9); return; }
+            if (moved>upper || moved>steps*11+34) { stop(now,10); return; }
+            if (moved>highWater) highWater=moved;
+            return;
+        }
         int dist=diff(raw,origin);
         int limit=state==Armed || state==Pause ? 12 : 136;
         if (dist>limit || dist< -limit) { stop(now,5); return; }
@@ -261,10 +329,22 @@ public:
         guard(now);
         if (state==Pulse && (int32_t)(now-due)>=0) {
             if ((quarter || station) && now-sampled>6) { stop(now,1); return; }
+            if (single && steps && steps%8==0 && progress()<lower) {
+                // Verify forward travel without dropping coil drive between blocks.
+                if (progress()-checkpoint<34) { stop(now,6); return; }
+                checkpoint=progress();
+            }
             if (mayStep(now)) {
                 io.step(direction);
                 steps++;
-                due=now+16;
+                due=now+(single && (steps<=4 || progress()>290) ? 22 : 16);
+            } else if (single) {
+                arrival=diff(raw,home);
+                if (!atGoal(arrival)) { stop(now,7); return; }
+                // No more steps or active take-up, even when an external load moves the shaft.
+                state=Holding;
+                io.drive(204);
+                report(now);
             } else {
                 beforeRelease=diff(raw,origin);
                 io.drive(0);
@@ -273,6 +353,11 @@ public:
             }
         }
         if (state==Settle && (int32_t)(now-due)>=0) {
+            if (single) {
+                if (now-sampled>6) stop(now,1);
+                else finishSingle(now);
+                return;
+            }
             if (quarter) {
                 if (now-sampled>6) stop(now,1);
                 else finishPart(now);

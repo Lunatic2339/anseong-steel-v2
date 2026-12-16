@@ -13,17 +13,27 @@ namespace Anseong.Haptics
     {
         bool fixture, quarter;
         bool station, monitorOnly, driveReady;
-        string capabilityTicket, announcedTicket;
+        string capabilityTicket, announcedTicket, turnTicket;
         string angleText="7.2", pwmText="35";
         int chosenSteps=8, chosenPower=35;
-        bool Custom => station && mode=="C";
+        bool SingleTurn => station && mode=="T";
+        bool Custom => station && (mode=="C" || mode=="T");
+        bool TurnAvailable => Adjustable && turnTicket==announcedTicket;
+        bool holding, releasing;
+        int? reached, afterRelease;
+        double holdAt;
+        bool AtThirty(int counts) => counts>=-351 && counts<=351 && -direction*counts>=336;
+        string TurnSummary => afterRelease.HasValue
+            ? $"해제 전 {Math.Abs(turnNet)*360f/4096:F1}°  →  후 {-direction*afterRelease.Value*360f/4096:F1}°"
+            : $"이동 {-direction*turnNet*360f/4096:F1}°  /  30°";
+        void ResetTurn() { holding=releasing=false; reached=afterRelease=null; }
         bool Adjustable => station && announcedTicket!=null && capabilityTicket==announcedTicket;
         bool CustomValid => chosenSteps>=4 && chosenSteps<=100 && chosenPower>=1 && chosenPower<=100;
         int TargetSteps => Custom ? chosenSteps : 100;
-        int TargetCounts => (TargetSteps*4096+200)/400;
+        int TargetCounts => SingleTurn ? 341 : (TargetSteps*4096+200)/400;
         int TargetMinimum => Math.Max(34,TargetCounts-34);
-        string TargetAngle => (TargetSteps*.9).ToString("0.#",CultureInfo.InvariantCulture)+"°";
-        string CustomArgs => $"{direction},{chosenSteps},{chosenPower}";
+        string TargetAngle => SingleTurn ? "30°" : (TargetSteps*.9).ToString("0.#",CultureInfo.InvariantCulture)+"°";
+        string CustomArgs => SingleTurn ? $"T,{direction},341,{chosenPower},80" : $"C,{direction},{chosenSteps},{chosenPower}";
         string mode="", field="", sensorLogPath;
         int rawField=-1, agc=-1, magnitude=-1, khz, statusBits=-1, ack=-1, dataPin, clockPin;
         int seen, readable, good, streak, missing, lastSeq=-1, zero=-1;
@@ -34,7 +44,7 @@ namespace Anseong.Haptics
         bool Good => Fresh && field=="MAG_OK";
         bool StationReady => station && Good && driveReady && streak>=5 && ticket!=null && now-lastStatus<.35;
         bool MayConfirm => link!=null && ticket!=null && !awaitingIdle && !monitorOnly &&
-            (station ? StationReady && mode!="" && (!Custom || Adjustable && CustomValid) : known);
+            (station ? StationReady && mode!="" && (!Custom || Adjustable && CustomValid) && (!SingleTurn || TurnAvailable) : known);
         int parts, turnNet;
         double continueAt;
         int Limit => fixture && !preview ? 3 : 5;
@@ -131,7 +141,8 @@ namespace Anseong.Haptics
                 ticket = null; known = false; lastStatus = now; fault = false; benchConfirmed = false;
                 awaitingIdle = fixture = quarter = false; stoppedTicket = null; releasedDelta=null;
                 station=monitorOnly=driveReady=false;
-                capabilityTicket=announcedTicket=null;
+                capabilityTicket=announcedTicket=turnTicket=null;
+                ResetTurn();
                 angleText="7.2"; pwmText="35"; chosenSteps=8; chosenPower=35;
                 field=mode="";
                 lastSeq=zero=sensorRaw=-1;
@@ -224,6 +235,7 @@ namespace Anseong.Haptics
 
         void Stop(string message, bool failure = false, bool disconnect = false)
         {
+            holding=releasing=false;
             running = armed = waiting = benchConfirmed = false;
             round = null;
             fault = failure;
@@ -253,11 +265,13 @@ namespace Anseong.Haptics
                 degrees>=3.6m && degrees<=90m ? (int)decimal.Round(degrees/0.9m,0,MidpointRounding.AwayFromZero) : 0;
             chosenPower=int.TryParse(pwmText,NumberStyles.None,CultureInfo.InvariantCulture,out int percent) &&
                 percent>=1 && percent<=100 ? percent : 0;
-            if (!Custom) SelectMode("C");
+            SelectMode(degrees==30m && TurnAvailable ? "T" : "C");
+            ResetTurn();
             benchConfirmed=needRelease=false;
             blocks=sent=measured=sign=lastDelta=lastSteps=parts=turnNet=0;
             last=CustomValid ? "직접 설정" : "입력 확인";
-            info=CustomValid ? $"명령각 {TargetAngle}  ·  PWM {chosenPower}%  ·  설정이 바뀌어 시험대 확인이 필요해요." :
+            info=SingleTurn && CustomValid ? $"30°까지 PWM {chosenPower}%  ·  도달 후 80% 고정  ·  키를 놓으면 해제" :
+                CustomValid ? $"명령각 {TargetAngle}  ·  PWM {chosenPower}%  ·  설정이 바뀌어 시험대 확인이 필요해요." :
                 "회전각 3.6~90°와 PWM 1~100% 정수를 입력하세요.";
             return CustomValid;
         }
@@ -266,7 +280,8 @@ namespace Anseong.Haptics
             if (running || !station || mode==choice) return;
             benchConfirmed=needRelease=false;
             preview=false; mode=choice; fixture=true; quarter=mode=="Q" || mode=="C";
-            if (choice!="C")
+            ResetTurn();
+            if (choice!="C" && choice!="T")
             {
                 chosenSteps=choice=="Q" ? 100 : choice=="F" ? 10 : 8;
                 chosenPower=choice=="F" ? 80 : 35;
@@ -283,6 +298,7 @@ namespace Anseong.Haptics
             if (running || finishing || loopPort!=0) return;
             if (link==null) { Begin(true); return; }
             benchConfirmed=needRelease=false;
+            ResetTurn();
             blocks=sent=measured=lastDelta=lastSteps=parts=turnNet=sign=0;
             // Keep the current USB session. No arming, motor or stop command in this test.
             var trial=new GuardBenchRound(true);
@@ -300,10 +316,12 @@ namespace Anseong.Haptics
         {
             if (!MayConfirm) return;
             benchConfirmed=true;
+            ResetTurn();
             needRelease=false;
             blocks=sent=measured=sign=lastDelta=lastSteps=0;
             parts=turnNet=0;
-            info=station ? (Custom ? $"{TargetAngle}  ·  PWM {chosenPower}%  ·  " : "")+"스페이스를 누를 때마다 한 번씩, 횟수 제한 없이 시험합니다." :
+            info=SingleTurn ? "스페이스를 누르면 방어 후 30°까지 회전하고 80%로 유지해요. 놓으면 해제됩니다." :
+                station ? (Custom ? $"{TargetAngle}  ·  PWM {chosenPower}%  ·  " : "")+"스페이스를 누를 때마다 한 번씩, 횟수 제한 없이 시험합니다." :
                 quarter ? "스페이스를 누르는 동안 90°까지 구간별로 회전합니다. 키를 놓으면 중단합니다." :
                 fixture ? "스페이스를 회전 확인까지 누르세요. 한 번 누를 때마다 1회씩, 최대 3회입니다." :
                 "키를 누른 뒤 첫 방어까지 약 2초 걸려요.";
@@ -317,30 +335,34 @@ namespace Anseong.Haptics
             preview = dry; fault = false; running = true;
             if (dry) fixture=quarter=false;
             parts=turnNet=0; continueAt=0;
-            if (quarter) lastSteps=0;
+            ResetTurn();
+            if (quarter || SingleTurn) lastSteps=0;
             releasedDelta=null;
             waiting = armed = false; round = null;
-            nextAttack = now + .6; deadline = now + 26;
+            nextAttack = now + .6; deadline = now + (SingleTurn ? 30 : 26);
             last = "준비";
             info = dry ? "모터 명령 없이 실제 게임 판정만 반복합니다." : "스페이스를 놓거나 창을 벗어나면 중단합니다.";
-            Record("BEGIN", dry ? "NO_DEVICE" : Custom ? $"CUSTOM degrees={angleText} steps={chosenSteps} PWM={chosenPower} DIR {direction}" :
+            Record("BEGIN", dry ? "NO_DEVICE" : SingleTurn ? $"30 deg PWM={chosenPower} HOLD=80 DIR {direction}" :
+                Custom ? $"CUSTOM degrees={angleText} steps={chosenSteps} PWM={chosenPower} DIR {direction}" :
                 (quarter ? "UNLOADED90 DIR " : station && mode=="S" ? "SHORT35 DIR " : fixture ? "FIXTURE80 DIR " : "DIR ")+direction);
             if (!dry)
             {
-                link.Send(Custom ? $"TA,{ticket},C,{CustomArgs}" : station ? $"TA,{ticket},{mode},{direction}" :
+                link.Send(Custom ? $"TA,{ticket},{CustomArgs}" : station ? $"TA,{ticket},{mode},{direction}" :
                     (quarter ? "ARM90," : fixture ? "ARM80," : "ARM,") + ticket + "," + direction);
                 request = now; beat = 0;
             }
         }
         void Complete()
         {
+            holding=releasing=false;
             running = armed = waiting = false; round = null;
             if (NextStroke)
             {
                 needRelease=true;
                 retryAt=now+1.5;
                 last=$"{measured}회 완료";
-                info="스페이스를 놓으세요. 잠시 뒤 다시 누르면 다음 방어를 시험합니다.";
+                info=SingleTurn ? $"도달 {Math.Abs(lastDelta)*360f/4096:F1}°   ·   {TurnSummary}   ·   출력 해제" :
+                    "스페이스를 놓으세요. 잠시 뒤 다시 누르면 다음 방어를 시험합니다.";
                 Record("STROKE",info);
             }
             else
@@ -366,6 +388,9 @@ namespace Anseong.Haptics
             "5" => "예상 범위를 벗어난 축 움직임",
             "6" => "회전 미확인  ·  전원, 축과 센서를 점검하세요.",
             "7" => "목표 각도 도달 미확인  ·  추가로 감지 않고 멈췄어요.",
+            "8" => "유지 중 목표에서 약 3° 이상 벗어나 출력을 껐어요.",
+            "9" => "회전 방향이 예상과 다르거나 축이 되돌아와 출력을 껐어요.",
+            "10" => "목표 초과 또는 급격한 축 움직임으로 출력을 껐어요.",
             _ => "보드 오류 " + code
         };
         void ReadDiagnostic(string line)
@@ -421,6 +446,12 @@ namespace Anseong.Haptics
         void Parse(string line)
         {
             if (link==null || finishing) return;
+            if (station && announcedTicket!=null && !running && line=="T30,L,"+announcedTicket+",341,36,80")
+            {
+                if (turnTicket==null) Record("TURN_READY","30 deg / hold 80");
+                turnTicket=announcedTicket;
+                return;
+            }
             if (station && announcedTicket!=null && !running && line=="TCAP,L,"+announcedTicket+",4,100,100")
             {
                 if (capabilityTicket==null) Record("ADJUSTABLE","4-100 half steps / PWM 1-100");
@@ -438,7 +469,7 @@ namespace Anseong.Haptics
             if (line.StartsWith("rst:",StringComparison.Ordinal))
             {
                 Record("BOARD_BOOT",line.Split(',')[0]);
-                capabilityTicket=announcedTicket=null;
+                capabilityTicket=announcedTicket=turnTicket=null;
                 benchConfirmed=canExtend=false;
                 if (running) Fail("보드 재시작으로 구동을 중단했어요.","board boot");
                 return;
@@ -573,6 +604,50 @@ namespace Anseong.Haptics
                 lastStatus=now;
                 return;
             }
+            if (SingleTurn && (p[3]=="HOLD" || p[3]=="TURN" || p[3]=="HALT"))
+            {
+                bool halt=p[3]=="HALT";
+                if (!waiting || p.Length!=(halt ? 6 : 7) ||
+                    !int.TryParse(p[4],out int count) || count<0 || count>36 ||
+                    !int.TryParse(p[5],out int angle) || angle< -2048 || angle>2047)
+                { Fail("30° 측정값 오류",line); return; }
+                if (halt)
+                {
+                    turnNet=angle; lastSteps=count;
+                    Record("HALT",$"steps={count} delta={angle}");
+                    return;
+                }
+                if (!int.TryParse(p[6],out int current) || current< -2048 || current>2047 ||
+                    count==0 || (reached.HasValue && count!=lastSteps))
+                { Fail("30° 응답 불일치",line); return; }
+                lastSteps=count;
+                if (p[3]=="HOLD")
+                {
+                    if (!AtThirty(angle) || (reached.HasValue && reached.Value!=angle) ||
+                        Math.Abs(-direction*current-341)>34 || afterRelease.HasValue)
+                    { Fail("목표 위치 유지 실패",line); return; }
+                    if (!reached.HasValue)
+                    {
+                        reached=angle; holdAt=now; holding=true;
+                        Record("HOLD",$"PWM=80 steps={count} arrival={angle}");
+                    }
+                    turnNet=current;
+                    if (!releasing)
+                    {
+                        last="80% 유지 중";
+                        info=$"도달 {Math.Abs(angle)*360f/4096:F1}°   ·   현재 {Math.Abs(current)*360f/4096:F1}°   ·   키를 놓으면 해제";
+                    }
+                }
+                else
+                {
+                    if (!releasing || !reached.HasValue || afterRelease.HasValue || Math.Abs(-direction*angle-341)>34)
+                    { Fail("출력 해제 응답 불일치",line); return; }
+                    turnNet=angle; afterRelease=current; releasedDelta=reached;
+                    Record("TURN",$"before_off={angle} after_65ms={current}");
+                }
+                lastStatus=now;
+                return;
+            }
             if (quarter && p[3]=="PART")
             {
                 if (!waiting || continueAt!=0 || releasedDelta.HasValue || p.Length!=7 ||
@@ -591,7 +666,7 @@ namespace Anseong.Haptics
                 else if (part<13 && steps<TargetSteps) continueAt=now+.30;
                 return;
             }
-            if (fixture && !quarter && p[3]=="TRACE")
+            if (fixture && !quarter && !SingleTurn && p[3]=="TRACE")
             {
                 int steps=8;
                 if (!waiting || releasedDelta.HasValue || p.Length!=(station || canExtend ? 8 : 7) || p[4]!="1" ||
@@ -606,7 +681,8 @@ namespace Anseong.Haptics
             }
             if (p[3]!="OK" || p.Length!=6 || !waiting || !int.TryParse(p[4],out int seq) || seq!=(fixture ? 1 : sent) ||
                 !int.TryParse(p[5],out int delta) || delta < -1058 || delta > 1058 ||
-                (quarter ? Math.Abs(delta)<TargetMinimum || Math.Abs(delta)>TargetCounts+34 : Math.Abs(delta)>136 || Math.Abs(delta)<34) ||
+                (SingleTurn ? !AtThirty(delta) || !releasing || !afterRelease.HasValue :
+                 quarter ? Math.Abs(delta)<TargetMinimum || Math.Abs(delta)>TargetCounts+34 : Math.Abs(delta)>136 || Math.Abs(delta)<34) ||
                 (fixture && releasedDelta!=delta) || (sign!=0 && sign*delta<0))
             { Fail("엔코더 응답이 일치하지 않아요.",line); return; }
             sign=Math.Sign(delta);
@@ -660,7 +736,16 @@ namespace Anseong.Haptics
                     return;
                 }
                 if (running && !preview && dt>.18) { Stop("프레임 지연으로 중단했어요."); return; }
-                if (running && !preview && (release || (loopPort==0 && !Application.isFocused)))
+                if (loopPort!=0 && holding && now-holdAt>=1.2) release=true;
+                if (running && SingleTurn && holding && release && (loopPort!=0 || Application.isFocused))
+                {
+                    // One-way release. No heartbeat or retry while waiting for the post-release sample.
+                    holding=false; releasing=true; request=now;
+                    link.Send("TR,"+ticket);
+                    last="출력 해제 중";
+                    Record("RELEASE","space up");
+                }
+                if (running && !preview && ((release && !releasing) || (loopPort==0 && !Application.isFocused)))
                 {
                     Stop(loopPort==0 && !Application.isFocused ? "창을 벗어나 모터를 정지했어요." :
                         sent==0 ? "첫 방어 전에 키를 놓았어요. 모터 명령은 0회입니다." : "키를 놓아 시험을 멈췄어요.");
@@ -713,7 +798,7 @@ namespace Anseong.Haptics
                 if (!running && NextStroke && !held && (loopPort!=0 || kb!=null))
                 {
                     needRelease=false;
-                    info=$"다음 방어는 {measured+1}회차입니다. 남은 이동 거리를 확인하고 다시 누르세요.";
+                    if (!SingleTurn) info=$"다음 방어는 {measured+1}회차입니다. 남은 이동 거리를 확인하고 다시 누르세요.";
                 }
                 if (!running && pressed && (needRelease && NextStroke || Cooling))
                 {
@@ -735,18 +820,25 @@ namespace Anseong.Haptics
                 if (now>deadline) { Fail("시험 제한 시간 초과","deadline"); return; }
                 if (!preview)
                 {
+                    if (releasing)
+                    {
+                        if (now-request>.30) Fail("출력 해제 응답 지연","release timeout");
+                        return;
+                    }
+                    if (holding && now-lastStatus>.18) { Fail("유지 응답 지연","hold timeout"); return; }
                     if (now-beat>=.055) { link.Send("H,"+ticket); beat=now; }
+                    if (holding) return;
                     if (quarter && waiting && continueAt>0 && now>=continueAt)
                     {
                         if (now-lastStatus>.18 || now-request>.50)
                         { Fail("후속 구간 응답 지연","stale quarter continuation"); return; }
-                        link.Send(Custom ? $"TB,{ticket},C,{CustomArgs},{parts+1}" : "NEXT90,"+ticket+","+(parts+1));
+                        link.Send(Custom ? $"TB,{ticket},{CustomArgs},{parts+1}" : "NEXT90,"+ticket+","+(parts+1));
                         continueAt=0; request=now;
                         Record("CONTINUE","part="+(parts+1));
                     }
                     if (!armed || waiting)
                     {
-                        if (now-request>.68) Fail("보드 확인 응답이 늦어 중단했어요.","ack timeout");
+                        if (now-request>(SingleTurn && waiting ? .95 : .68)) Fail("보드 확인 응답이 늦어 중단했어요.","ack timeout");
                         return;
                     }
                 }
@@ -766,10 +858,11 @@ namespace Anseong.Haptics
                         if (!preview)
                         {
                             waiting=true; request=now;
-                            link.Send(Custom ? $"TB,{ticket},C,{CustomArgs},1" : station ? $"TB,{ticket},{mode},1" : quarter ? "B90,"+ticket+",1" :
+                            link.Send(Custom ? $"TB,{ticket},{CustomArgs},1" : station ? $"TB,{ticket},{mode},1" : quarter ? "B90,"+ticket+",1" :
                                 fixture ? "B80,"+ticket+(canExtend ? ",1,10" : ",1") : "B,"+ticket+","+(sent+1));
                             sent++;
-                            Record("COMMAND",(Custom ? $"{TargetAngle} PWM={chosenPower}% / max {chosenSteps}" :
+                            Record("COMMAND",(SingleTurn ? $"30° PWM={chosenPower}% HOLD=80% / max 36" :
+                                Custom ? $"{TargetAngle} PWM={chosenPower}% / max {chosenSteps}" :
                                 quarter ? "90 deg / max 100" : canExtend || station && mode=="F" ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
                         }
                         if (blocks==Limit && preview) Complete();

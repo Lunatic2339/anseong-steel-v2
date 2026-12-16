@@ -3,7 +3,7 @@
 #include <esp_random.h>
 #include "Guard.h"
 
-// R7 left ESP32 only. No OTA, Wi-Fi, free-running motor command or manual jog.
+// R7 left ESP32 bench only. No OTA, Wi-Fi, free-running motor command or manual jog.
 struct LeftPort : guardbench::IO {
     const int pins[4]={25,26,27,14};
     int phase=0;

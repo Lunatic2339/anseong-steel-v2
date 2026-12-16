@@ -6,9 +6,9 @@ import subprocess
 import time
 
 ROOT = Path('D:/AnseongBuilds')
-EXE = ROOT/'R7-Check-v6p1/R7-Guard.exe'
-SIM = ROOT/'_R7-Work-v6p1/Tests/GuardRig.exe'
-LOG = ROOT/'_R7-Work-v6p1/Tests/Logs'
+EXE = ROOT/'R7-Check-v6p2/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v6p2/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v6p2/Tests/Logs'
 LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
@@ -17,11 +17,11 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
     rig = None
     extra=[]
     if custom:
-        station='C'
         angle,count,power=custom
+        station='T' if angle==30 else 'C'
         extra=[str(count),str(power)]
     if station:
-        assert station in ('S','F','Q','C')
+        assert station in ('S','F','Q','C','T')
         fixture=station in ('S','F')
         quarter=station in ('Q','C')
     name = (f'station-{station}-' if station else 'quarter-' if quarter else 'fixture-' if fixture else '')+mode
@@ -41,7 +41,7 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
         if interrupted or series or mode=='repeat':
             args.extend(['-guardTestStop', 'series' if series else mode])
         if station:
-            args.extend(['-guardMode', station])
+            args.extend(['-guardMode', 'C' if custom else station])
         if custom:
             args.extend(['-testAngle', str(angle), '-testPwm', str(power)])
         rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, station or ('quarter' if quarter else 'fixture' if fixture else 'spool')]+extra,
@@ -55,7 +55,7 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
             assert rig.returncode == 0
         rows = [line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
         assert rows and result.returncode == (3 if mode == 'jam' or interrupted else 0), (result.returncode,rows)
-        checks = {'normal': ('STROKE',1,1,1) if fixture or quarter else ('COMPLETE',5,5,5),
+        checks = {'normal': ('STROKE',1,1,1) if fixture or quarter or station=='T' else ('COMPLETE',5,5,5),
                   'legacy': ('STROKE',1,1,1), 'series': ('STROKE' if station else 'COMPLETE',3,3,3),
                   'repeat': ('STROKE',5,5,5),
                   'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
@@ -69,7 +69,17 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
         assert sum(r[1:3]==['GUARD','GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
-        if custom:
+        if station=='T':
+            assert all(f'30° PWM={power}% HOLD=80% / max 36' in r[2] for r in entries if r[1]=='COMMAND')
+            assert all(r[1] not in ('PART','CONTINUE','TRACE') for r in entries)
+            for key in ('HOLD','RELEASE','TURN'):
+                assert sum(r[1]==key for r in entries)==acks, entries
+            assert all(r[2].startswith('PWM=80 steps=33 ') for r in entries if r[1]=='HOLD')
+            assert all(abs(int(r[2])-338)<=1 for r in entries if r[1]=='ENCODER')
+            holds=[float(r[0]) for r in entries if r[1]=='HOLD']
+            releases=[float(r[0]) for r in entries if r[1]=='RELEASE']
+            assert all(b-a>=1.199 for a,b in zip(holds,releases))
+        elif custom:
             assert all(f'PWM={power}% / max {count} half steps' in r[2] for r in entries if r[1]=='COMMAND')
             parts=[r[2] for r in entries if r[1]=='PART']
             assert len(parts)==(1 if mode=='between' else acks*((count+7)//8))
@@ -183,13 +193,19 @@ def check_station_idle():
                 proc.wait()
 
 
+def check_turn():
+    for case,power in [('normal',100),('normal',35),('jam',100),('release',80),('series',80)]:
+        run(case,custom=(30,33,power))
+
+
 def check_custom():
-    for case,params in [('normal',(3.6,4,1)), ('normal',(30,33,70)), ('normal',(90,100,100)),
+    for case,params in [('normal',(3.6,4,1)), ('normal',(29.7,33,70)), ('normal',(90,100,100)),
                         ('repeat',(7.2,8,100)), ('release',(9,10,80)), ('between',(90,100,100)), ('jam',(90,100,100))]:
         run(case,custom=params)
 
 
 if __name__ == '__main__':
+    check_turn()
     check_custom()
     check_station_idle()
     for profile in ('S','F','Q'):

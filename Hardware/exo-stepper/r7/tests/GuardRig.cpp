@@ -9,14 +9,17 @@
 // Same state machine as the USB sketch. One half step moves the fake encoder by ~0.88 degrees.
 struct Rig : guardbench::IO {
     guardbench::Guard guard;
-    bool enable=false, stuck=false, legacy=false, exactPitch=false;
+    bool enable=false, stuck=false, legacy=false, exactPitch=false, inverted=false;
+    int current=0, holdChanges=0;
     int angle=4060, steps=0, pulses=0, peak=0;
     uint32_t now=0;
     std::string output;
     explicit Rig(bool fixture=false) : guard(*this,0x1234ABCD,fixture) { guard.sample(angle,0); }
     explicit Rig(guardbench::Guard::Profile profile) : guard(*this,0x1234ABCD,profile) { guard.sample(angle,0); }
     void drive(uint8_t duty) override {
-        if (duty) ++pulses;
+        if (duty && !enable) ++pulses;
+        if (enable && duty==204) ++holdChanges;
+        current=duty;
         if (duty>peak) peak=duty;
         enable=duty!=0;
     }
@@ -24,7 +27,7 @@ struct Rig : guardbench::IO {
         assert(enable);
         if (!stuck) {
             int pitch=exactPitch ? ((steps+1)*4096+200)/400-(steps*4096+200)/400 : 10;
-            angle=(angle+4096+dir*pitch)&4095;
+            angle=(angle+4096+(inverted ? -dir : dir)*pitch)&4095;
         }
         ++steps;
     }
@@ -41,6 +44,12 @@ struct Rig : guardbench::IO {
         }
     }
     void ready() { command("ARM,1234ABCD,1"); run(800); }
+    void turn(int power=100,int dir=-1,bool reverseSensor=true) {
+        inverted=reverseSensor; exactPitch=true;
+        auto args="1234ABCD,T,"+std::to_string(dir)+",341,"+std::to_string(power)+",80";
+        command("TA,"+args); run(800); assert(!enable);
+        command("TB,"+args+",1");
+    }
     void quarterPulse(int dir=1) {
         command("ARM90,1234ABCD,"+std::to_string(dir)); run(800); command("B90,1234ABCD,1");
     }
@@ -53,6 +62,36 @@ struct Rig : guardbench::IO {
 
 void tests() {
     constexpr auto station=guardbench::Guard::Station;
+    for (int dir : {-1,1}) for (int power : {1,35,80,100}) {
+        Rig t(station); t.run(110); t.check("T30,L,1234ABCD,341,36,80");
+        t.turn(power,dir);
+        assert(t.current==(power*255+50)/100); t.run(700);
+        assert(t.current==204 && t.steps==33 && t.pulses==1 && t.holdChanges==1);
+        assert(t.output.find(",HOLD,33,"+std::to_string(-338*dir))!=std::string::npos);
+        t.angle=(t.angle+4096+dir*16)&4095; t.run(6300);
+        assert(t.steps==33 && t.current==204 && t.pulses==1);
+        t.command("TR,1234ABCD"); assert(!t.enable);
+        t.angle=4060; t.run(100);
+        t.check(",TURN,33,"+std::to_string(-322*dir)+",0");
+        t.check(",OK,1,"+std::to_string(-338*dir));
+        t.command("TB,1234ABCD,T,-1,341,100,80,1"); t.run(1000);
+        assert(!t.enable && t.steps==33 && t.pulses==1);
+    }
+    Rig jam30(station); jam30.stuck=true; jam30.turn(); jam30.run(320);
+    jam30.check("ERR,6"); assert(jam30.steps==8 && !jam30.holdChanges);
+    Rig short30(station); short30.turn(); short30.run(490); short30.stuck=true; short30.run(300);
+    short30.check("ERR,7"); assert(short30.steps==36 && !short30.holdChanges);
+    Rig rev30(station); rev30.turn(100,1,false); rev30.run(180); rev30.check("ERR,9");
+    Rig slip30(station); slip30.turn(); slip30.run(800); slip30.angle-=50; slip30.run(2);
+    slip30.check("ERR,8"); assert(slip30.steps==33);
+    Rig jump30(station); jump30.turn(); jump30.angle=(jump30.angle+400)&4095; jump30.run(1); jump30.check("ERR,10");
+    Rig kill30(station); kill30.turn(); kill30.run(850); kill30.command("X"); assert(!kill30.enable);
+    Rig limit30(station); limit30.turn(); limit30.run(29201); limit30.check("ERR,2");
+    Rig sensor30(station); sensor30.turn(); sensor30.run(800); sensor30.guard.sample(-1,sensor30.now); sensor30.check("ERR,1");
+    Rig loss30(station); loss30.turn(); loss30.run(900); loss30.run(225,false); loss30.check("ERR,2");
+    Rig bad30(station); bad30.command("TA,1234ABCD,T,1,341,100,80"); bad30.run(800);
+    bad30.command("TB,1234ABCD,T,1,341,100,81,1"); bad30.check("ERR,4"); assert(!bad30.pulses);
+    std::cout<<"PASS: 30 deg continuous drive, 80% static hold, slip, release, recoil, stop, watchdog, jam, direction, timeout\n";
     for(int dir : {-1,1}) for(int count=4;count<=100;++count) for(int power : {1,35,80,100}) {
         Rig c(station); c.exactPitch=true; c.run(105); c.check("TCAP,L,1234ABCD,4,100,100");
         auto args="1234ABCD,C,"+std::to_string(dir)+","+std::to_string(count)+","+std::to_string(power);
@@ -209,11 +248,13 @@ int main(int argc,char **argv) {
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
     const std::string profile=argc>3 ? argv[3] : "";
     const bool custom=profile=="C" && argc>5;
-    const bool station=profile=="S" || profile=="F" || profile=="Q" || custom;
+    const bool turn=profile=="T" && argc>5;
+    const bool station=profile=="S" || profile=="F" || profile=="Q" || custom || turn;
     const bool fixture=profile=="fixture" || profile=="F";
     const bool quarter=profile=="quarter" || profile=="Q";
     Rig rig(station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
-    rig.exactPitch=quarter || custom;
+    rig.exactPitch=quarter || custom || turn;
+    rig.inverted=turn;
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
@@ -246,8 +287,12 @@ int main(int argc,char **argv) {
     }
     closesocket(client); closesocket(listener); WSACleanup();
     std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
-    if (arms!=(mode=="repeat" ? 5 : series ? 3 : 1) || rig.peak!=(custom ? (atoi(argv[5])*255+50)/100 : fixture?204:89)) return 5;
+    int peak=(custom || turn) ? (atoi(argv[5])*255+50)/100 : fixture?204:89;
+    if(turn && !interrupted && !rig.stuck && peak<204) peak=204;
+    if (arms!=(mode=="repeat" ? 5 : series ? 3 : 1) || rig.peak!=peak) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
+    if (turn) return rig.enable || rig.pulses!=arms || rig.steps!=(rig.stuck ? 8 : arms*33) ||
+        rig.holdChanges!=(rig.stuck ? 0 : arms) ? 4 : 0;
     if (custom) {
         int count=atoi(argv[4]);
         if(rig.stuck && count>8) count=8;
