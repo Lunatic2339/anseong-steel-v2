@@ -60,7 +60,7 @@ Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu
 
 전투 규칙만 검사하려면 필터를 `Anseong.Tests.FoundryDuelTests`로 좁힌다. `Game/Logs/Foundry/test.xml`과 `build.log`에서 결과를 확인한다. 빌드는 조종석 씬의 임시 사본과 맵으로 [독립 시연](../../Game/Builds/Foundry/AnseongFoundry.exe)을 만든 뒤 사본을 정리한다.
 
-[조작법](README.md)에 따라 같은 실행 파일에서 `F1`로 전체판과 단축판을 바꾼다. 실행 인자로 `-foundryAuto -foundryQuit`를 주면 전체판을 자동 완주한 뒤 종료한다. 여기에 `-foundryQuick`을 추가하면 55초 단축판으로 시작한다. 자동 완주 시 플레이어 로그에 `FOUNDRY PLAYER COMPLETE`가 남는다.
+[조작법](README.md)에 따라 같은 실행 파일에서 `F1`로 전체판과 단축판을 바꾼다. 실행 인자로 `-foundryAuto -foundryQuit`를 주면 전체판을 자동 완주한 뒤 종료한다. 여기에 `-foundryQuick`을 추가하면 56초 단축판으로 시작한다. 자동 완주 시 플레이어 로그에 `FOUNDRY PLAYER COMPLETE`가 남는다.
 
 ## 3. 조종석 촬영과 영상
 
@@ -77,7 +77,7 @@ python Tools/boss_motion/reel.py
 
 동일한 씬과 동작의 촬영이 중간에 멈추면 `FOUNDRY_FROM`에 다시 찍을 첫 프레임 번호를 넣는다. 예를 들어 72초부터는 `'2160'`이다. 전투는 처음부터 다시 계산하고 앞에서 이미 저장된 JPEG만 건너뛴다. 이어 찍은 뒤에는 값을 `'0'`으로 되돌린다.
 
-55초 단축판을 따로 촬영할 때는 다음을 실행한다.
+56초 단축판을 따로 촬영할 때는 다음을 실행한다.
 
 ```powershell
 $env:FOUNDRY_FILM = 'yes'
@@ -96,6 +96,12 @@ $env:FOUNDRY_QUICK = 'no'
 `reel.py`는 1440×900 JPEG와 상위 폴더의 `eye.tsv`로 한글 안내와 챕터를 포함한 무음 영상을 만든다. 마지막 행의 완료 표시와 인코딩 후 프레임 수를 확인한다. 새로 촬영한 기록의 두 번째 열은 전투 상태이고 마지막 열은 재생할 클립이다. 전체판에서는 `arrival`, `break`, `fall` 상태에 각각 `wake`, `clash`, `collapse`를 쓴다.
 
 전신 촬영은 `FOUNDRY_WIDE=yes`로 `FoundryReview`를 다시 실행하면 `body/`와 `body.tsv`에 따로 저장된다. 일부 장면만 빠르게 보려면 `FOUNDRY_FILM=no`로 실행해 `probe/`를 확인한다.
+
+### 막 전환과 2막 확인
+
+전체판에서는 `clash` 8초부터 12.2초까지 두 검이 맞물린다. `FoundryPilot`은 조종자 모델의 기존 관절과 팔 솔버를 이용한다. `FoundryFracture`는 기존 검에 절단면 두 개를 적용해 자루와 떨어지는 날을 그린다. `BossMotionFoundry`에서 시연용 씬 사본에 셰이더와 팔 길이 설정을 넣는다.
+
+`FoundryStage.Travel`은 1막 도로에서 서쪽 야드로 전투 기준점을 옮긴다. 2막 기준점은 월드 좌표 (−34, −0.2, 730), 회전 Y 100°다. `eye.tsv`의 좌표는 전투 기준점에 상대적이다. 밀려날 때의 월드 이동과 다음 추진 비행의 추격 거리는 영상에서 확인한다. 장면을 다시 시작할 때는 1막의 기준점을 복원한다.
 
 ### 이동과 내려찍기 비교
 

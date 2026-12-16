@@ -1,19 +1,27 @@
 # 보스 모션 시연 · Foundry
 
-[전체판 영상 · 약 2분 11초](../../SourceAssets/BossMotion/Foundry/Foundry_Full.mp4) · [단축판 영상 · 약 55초](../../SourceAssets/BossMotion/Foundry/Foundry_Duel.mp4) · [Windows 실행 파일](../../Game/Builds/Foundry/AnseongFoundry.exe) · [제작·검사·촬영 방법](BUILD.md)
+[전체판 영상 · 약 2분 11초](../../SourceAssets/BossMotion/Foundry/Foundry_Full.mp4) · [단축판 영상 · 약 56초](../../SourceAssets/BossMotion/Foundry/Foundry_Duel.mp4) · [Windows 실행 파일](../../Game/Builds/Foundry/AnseongFoundry.exe) · [제작·검사·촬영 방법](BUILD.md)
 
 기본 보스 리그와 장비로 만든 **18개 클립**을 두 막의 1인전으로 연결했다. `FULL`과 `SHORT`는 같은 실행 파일에서 고른다. 아래 시간은 자동 플레이 기준이며 직접 움직이거나 반격을 놓치면 달라진다.
 
 | 모드 | 진행 | 등장 → 막 전환 → 엔딩 |
 | --- | --- | --- |
 | `FULL` 기본 | 막마다 반격 4회. 두 근접 패턴을 다른 방향과 거리에서 한 번씩 더 상대한다. | `wake` 5.5초 → `clash` 16초 → `collapse` 14.5초 |
-| `SHORT` | 막마다 반격 2회. 근접 패턴을 한 번씩 상대하고 1막에서만 원거리 공격을 만난다. | `arrival` 1.9초 → `break` 7.5초 → `fall` 5.3초 |
+| `SHORT` | 막마다 반격 2회. 근접 패턴을 한 번씩 상대하고 1막에서만 원거리 공격을 만난다. | `arrival` 1.9초 → `break` 밀려나는 시간 포함 8.65초 → `fall` 5.3초 |
 
 기존 모션과 게임 씬은 보존한다. 영상과 실행 파일, [클립별 Blender 파일](../../SourceAssets/BossMotion/Foundry/)은 이 PC에서 생성하는 자료다. 다른 PC에서는 제작 문서에 따라 다시 만든다.
 
+## 교전 거리와 막 전환
+
+[거리 전후 비교](../../SourceAssets/BossMotion/Foundry/Foundry_Spacing.mp4) · [검 파손 전후 비교](../../SourceAssets/BossMotion/Foundry/Foundry_ClashCompare.mp4) · [파손과 추격](../../SourceAssets/BossMotion/Foundry/Foundry_Pursuit.mp4) · [원거리 회피와 방어](../../SourceAssets/BossMotion/Foundry/Foundry_Salvo.mp4)
+
+- 조종석에서 첫 타의 방향과 하체가 보이도록 두 기체의 목표 간격을 1막 31.5m, 2막 30m로 잡았다. 방어와 반격은 이 거리에 맞춘다. 실제 이동과 방어 성공 뒤의 밀림에 따라 간격은 달라진다.
+- 힘겨루기에서는 42m에서 맞물리고 보스가 먼저 3.3m를 밀어붙인다. 플레이어가 1.2m를 되받고 보스가 마지막 2.4m를 좁히면 검이 부러진다. 팔과 상체를 함께 움직이며 버티고, 파손 직후에는 부러진 날과 손에 남은 자루를 따로 보여준다.
+- 검이 부러진 반동에 플레이어가 기존 배관과 고로 사이를 지나 서쪽 야드로 밀려난다. 보스는 도로에서 이륙해 플레이어를 추격한다. 2막은 그곳에서 끝난다.
+
 ## 접근과 양손 동작
 
-[첫 연계 두 시점 · 0.5배속](../../SourceAssets/BossMotion/Foundry/Foundry_GuardReview.mp4) · [첫 접근 비교](../../SourceAssets/BossMotion/Foundry/Walk_Flight_Comparison.mp4) · [조종석에서 첫 반격과 이탈까지](../../SourceAssets/BossMotion/Foundry/Foundry_Opening.mp4) · [전신 확인](../../SourceAssets/BossMotion/Foundry/Foundry_Footwork.mp4)
+[조종석에서 첫 반격과 이탈까지](../../SourceAssets/BossMotion/Foundry/Foundry_Opening.mp4) · [이전 거리의 첫 연계 두 시점 · 0.5배속](../../SourceAssets/BossMotion/Foundry/Archive/BeforeCourt/Foundry_GuardReview.mp4) · [첫 접근 비교](../../SourceAssets/BossMotion/Foundry/Walk_Flight_Comparison.mp4)
 
 - 전체판 자동 시연에서는 처음 약 28m를 추진으로 이동하고 12m를 두 걸음으로 마무리한다. 첫 이동부터 공격 준비까지 9.07초에서 3.83초로 줄었다. 비교 영상에서는 먼저 도착한 쪽만 정지한다.
 - 양쪽 발목 간격은 직진 보행 원본 기준 약 15.2m에서 9.9m로 줄였다. 한쪽 발이 다른 쪽을 지나가도록 앞뒤 중심을 맞췄다. 게임에서는 실제 이동 거리에 맞춰 걸음을 조정하며 다음 공격을 준비할 때 다시 넓게 디딘다.
@@ -51,6 +59,7 @@
 | 0:19 | 원거리 견제·돌진 | 측면으로 추진한 뒤 `ranged`로 왼팔을 충전해 한 발 쏜다. 이어 `lunge`로 낮게 돌진해 크게 한 번 벤다. |
 | 0:31 | 측면 재진입 | 반대편에서 `cross`를 다시 시작한다. 크레인 쪽으로 크게 이동해 `lunge`로 마무리한다. 1막 반격마다 체력 15가 줄어 40이 남는다. |
 | 0:55 | 막 전환 | `clash`에서 밀려난 보스가 기존 B07 갠트리 크레인 기둥에 부딪힌다. 재돌진과 힘겨루기 끝에 플레이어 검이 부러진다. 왼팔 방패는 유지한다. |
+| 1:07 | 전장 이동 | 고로 서쪽까지 밀려난 뒤 조종석에서 적의 추진 접근을 확인한다. |
 | 1:14 | 2막 첫 패턴 | `shoulder`의 어깨 밀기와 한 박자 늦은 올려베기를 막는다. 짧아진 사거리에 맞춰 다가가 오른 주먹으로 반격한다. |
 | 1:26 | 도약 | `jump`로 솟아올라 내려찍는다. 보스가 충격을 받고 발을 다시 디딜 때 주먹으로 반격한다. |
 | 1:34 | 마지막 두 패턴 | 두 번째 `ranged` 뒤에 `shoulder`와 `jump`가 이어진다. 2막 반격마다 체력 10이 줄어 마지막에 0이 된다. |

@@ -24,6 +24,12 @@ def cue(row):
         text = {"arrival":"기동    /    시선 고정", "boost":"추진 접근"}.get(clip,"착지    /    간격 좁히기")
     elif take == "clash":
         tag, highlight = "막 전환", AMBER
+        if 8.0 <= t < 9.4:
+            text = "검을 맞대고 파고드는 보스"
+        elif 9.4 <= t < 10.75:
+            text = "양팔로 받아내고 밀어내기"
+        elif 10.75 <= t < 12.2:
+            text = "다시 눌리는 검"
     elif take == "collapse":
         tag = "결전"
         if text == "완료":
@@ -39,8 +45,10 @@ def cue(row):
             text = "추진기 재점화"
         elif act == "1":
             text = "힘겨루기"
-        else:
+        elif t < 6.9:
             text = "플레이어의 검 파손"
+        else:
+            text = "서쪽 야드로 밀려나는 기체"
     elif clip == "fall":
         tag = "결전"
         if t < 1.5:
@@ -73,6 +81,8 @@ def cue(row):
             text = "첫 타 방어    /    이어지는 올려베기"
     elif clip == "boost":
         text = "추진 이동    /    간격 좁히기" if text == "추진 접근" else "추진 이동    /    거리 벌리기"
+        if act == "2" and row[13] == "1":
+            text = "고로 옆 야드    /    추진기로 추격"
     elif clip == "jump":
         text = "도약 준비" if t < 1.5 else "도약 내려찍기"
     elif clip == "lunge":

@@ -21,8 +21,10 @@ namespace Anseong.Skirmish
         public const float AimLock = 1.5f;
         public const float ShotStart = 1.6f;
         public const float ShotEnd = 2.53f;
-        const float MinDistance = 18.5f;
-        const float LaunchDistance = 35f;
+        const float MinDistance = 26.5f;
+        const float LaunchDistance = 45.5f;
+        const float SwordRange = 31.5f;
+        const float FistRange = 30f;
         const float CruiseSpeed = 9f;
         const float MaxWalkSpeed = 9.5f;
         const float WalkAcceleration = 26f;
@@ -43,7 +45,7 @@ namespace Anseong.Skirmish
             Clip == "break" ? "clash" : Clip == "fall" ? "collapse" : Clip;
         public int Serial { get; private set; }
         public float Time { get; private set; }
-        public Vector2 Boss { get; private set; } = new Vector2(0f, 35f);
+        public Vector2 Boss { get; private set; } = new Vector2(0f, LaunchDistance);
         public Vector2 Facing { get; private set; } = Vector2.down;
         public Vector2 WalkDirection => (goal - from).normalized;
         public float WalkDistance => (Boss - from).magnitude;
@@ -90,9 +92,12 @@ namespace Anseong.Skirmish
         int HitCount => Clip == "ranged" ? 1 : motion.hits?.Length ?? 0;
         float ImpactTime => Clip == "ranged" ? ShotEnd : motion.hits[HitIndex];
         bool AllBlocked => Clip != "ranged" && HitCount > 0 && !GuardFailed && HitIndex == HitCount;
-        float Reach => Act == 1 ? 21f : 19.5f;
-        // 도약 착지점이 뒤쪽 경계에서 잘려도 마지막 반격은 닿는다.
-        float CounterReach => Act == 1 ? 23.5f : Extended && Clip == "jump" ? 20.9f : 20.15f;
+        // The cockpit needs clearance for the sweep. Keep the step-in cost
+        // relative to the new presentation distance in both directions.
+        float Reach => Act == 1 ? SwordRange : FistRange;
+        float CounterReach => Reach + (Act == 1 ? 2.5f : Clip == "jump" ? 1.4f : .65f);
+        public float Crush => Clip=="break" ? Ease(motion.clash,motion.snap) : 0;
+        public float ReleaseAge => Clip=="break" ? Time-motion.snap : -1;
         float CounterDamage => (Act == 1 ? 30f : 20f) * (Extended ? .5f : 1f);
         bool LongAttack => Round % 2 == 0;
         string Pattern => Act == 1 ? (LongAttack ? "lunge" : "cross") : (LongAttack ? "jump" : "shoulder");
@@ -105,7 +110,7 @@ namespace Anseong.Skirmish
             Intro = extended;
             if (extended)
             {
-                Boss = new Vector2(-13f, 59f);
+                Boss = new Vector2(-13f, 69.5f);
                 Facing = -Boss.normalized;
             }
             Enter("arrival");
@@ -122,7 +127,7 @@ namespace Anseong.Skirmish
         static Vector2 Arena(Vector2 position)
         {
             // 오른쪽 건물 앞에 기체 반경을 비운다. 왼쪽 길은 마지막 도약과 쓰러지는 장면에 쓴다.
-            float limit = position.x < -8f ? 48f : 34f;
+            float limit = position.x < -8f ? 48f : 46f;
             return new Vector2(Mathf.Clamp(position.x, -22f, 22f), Mathf.Clamp(position.y, 14f, limit));
         }
 
@@ -136,6 +141,8 @@ namespace Anseong.Skirmish
             from = goal = Boss;
             motion = clip == "walk" ? default : timing(Take);
             length = motion.duration;
+            // Leave room for the recoil and skid in the condensed cut too.
+            if (clip == "break" && !Extended) length = Mathf.Max(length, motion.snap + 2.68f);
             if (clip != "walk" && length <= 0f) throw new ArgumentException($"Missing duration for {clip}.");
             if (clip == "lunge") launch = 1.35f;
             if (clip == "jump") launch = 1.5f;
@@ -171,14 +178,14 @@ namespace Anseong.Skirmish
         static Leg Boost(float side, float range) => new Leg("boost", side, range);
         static readonly Leg Brace = new Leg("ready"), Fire = new Leg("ranged");
         // 전진할 때는 한 번에 간격을 좁힌다. 큰 방향 전환은 추진기로, 다음 공격의 짧은 거리 조정만 걸음으로 한다.
-        static readonly Leg[] Approach = { Boost(-3f, 33f), Step(-1f, 21f, 8.8f) };
-        static readonly Leg[] FirstSalvo = { Boost(-18f, 35f), Fire };
-        static readonly Leg[] Flank = { Step(-11f, 32f, 7.8f), Brace, Step(-6f, 21f) };
-        static readonly Leg[] WallRun = { Boost(16f, 34f), Brace };
-        static readonly Leg[] CloseIn = { Boost(21f, 31f), Step(10f, 19.5f, MaxWalkSpeed) };
-        static readonly Leg[] FirstLeap = { Boost(-16f, 35f), Brace };
-        static readonly Leg[] Reversal = { Step(-13f, 31f, 8.2f), Fire, Step(-5f, 19.5f, MaxWalkSpeed) };
-        static readonly Leg[] LastLeap = { Boost(-18f, 36f), Brace };
+        static readonly Leg[] Approach = { Boost(-3f, 43.5f), Step(-1f, SwordRange, 8.8f) };
+        static readonly Leg[] FirstSalvo = { Boost(-18f, LaunchDistance), Fire };
+        static readonly Leg[] Flank = { Step(-11f, 42.5f, 7.8f), Brace, Step(-6f, SwordRange) };
+        static readonly Leg[] WallRun = { Boost(16f, 44.5f), Brace };
+        static readonly Leg[] CloseIn = { Boost(21f, 41.5f), Step(12f, FistRange, MaxWalkSpeed) };
+        static readonly Leg[] FirstLeap = { Boost(-16f, LaunchDistance), Brace };
+        static readonly Leg[] Reversal = { Step(-13f, 41.5f, 8.2f), Fire, Step(-6f, FistRange, MaxWalkSpeed) };
+        static readonly Leg[] LastLeap = { Boost(-18f, 46.5f), Brace };
 
         void WalkTo(Vector2 target, float speed)
         {
@@ -242,7 +249,7 @@ namespace Anseong.Skirmish
             // 원거리 공격도 목표를 좇아 계속 물러나지 않도록 출발 거리에 여유를 둔다.
             bool far = LongAttack;
             Vector2 desired = far ? LaunchPoint() : StrikePoint(Boss);
-            bool inRange = far ? Distance >= 29f && Distance <= 40f : Mathf.Abs(Distance - Reach) <= .9f;
+            bool inRange = far ? Distance >= 38f && Distance <= 51f : Mathf.Abs(Distance - Reach) <= .9f;
             if (inRange || (desired - Boss).sqrMagnitude < .16f)
             {
                 Intro = false;
@@ -301,10 +308,9 @@ namespace Anseong.Skirmish
             else if (Health == 40f)
             {
                 Enter("break");
-                // 힘겨루기 동안 플레이어의 위치는 고정된다.
-                // The extended blade reaches 37 m in this take. Meet the raised arms in front of the chest.
+                // The bind starts inside the point and travels towards the guard.
                 var toWall=BrakePoint-player;
-                goal = player + toWall.normalized * Mathf.Min(47f,toWall.magnitude-1.5f);
+                goal = player + toWall.normalized * Mathf.Min(42f,toWall.magnitude-1.5f);
             }
             else
             {
@@ -376,6 +382,14 @@ namespace Anseong.Skirmish
                         next = Vector2.Lerp(from, wall, Ease(0f, motion.wall));
                     else
                         next = Vector2.Lerp(wall, goal, Ease(Extended ? 164f / 30f : motion.wall + .55f, motion.clash));
+                    if (Time >= motion.clash)
+                    {
+                        // First drive, the pilot pushes back, then a second step breaks the lock.
+                        float push=3.3f*Ease(motion.clash,Mathf.Lerp(motion.clash,motion.snap,.24f))
+                                  -1.2f*Ease(Mathf.Lerp(motion.clash,motion.snap,.24f),Mathf.Lerp(motion.clash,motion.snap,.52f))
+                                  +2.4f*Ease(Mathf.Lerp(motion.clash,motion.snap,.62f),motion.snap);
+                        next -= (goal-player).normalized*push;
+                    }
                     if (Time >= motion.snap) Act = 2;
                     break;
                 case "lunge":

@@ -16,7 +16,9 @@ namespace Anseong.Skirmish
         public SkirmishMapLoader loader;
         public Vector3 eyeOffset;
         public TextAsset library;
-        public Shader unlit, exhaust;
+        public Shader unlit, exhaust, fracture;
+        public Vector3 shoulder;
+        public float reach;
         public bool extended=true;
         FoundryDuel duel;
         FoundryRig rig;
@@ -27,8 +29,11 @@ namespace Anseong.Skirmish
         Vector2 pilot, velocity;
         float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
         bool running, automatic, overview, launched;
-        Quaternion neutralWrist;
-        bool posedWrist;
+        Vector3 start, pursuit;
+        Quaternion firstFacing;
+        bool broken;
+        FoundryPilot performer;
+        FoundryFracture pieces;
         string shotFolder;
         int lastShot=-1;
         string shotResult;
@@ -54,8 +59,12 @@ namespace Anseong.Skirmish
 
         public void Begin()
         {
+            start=transform.position;
+            firstFacing=transform.rotation;
             rig=new FoundryRig(library,boss,reference);
             effects=new FoundryEffects(transform,unlit,exhaust);
+            performer=new FoundryPilot(robot,arms,shoulder,reach);
+            pieces=new FoundryFracture(arms.Sword,fracture);
             arms.enabled=false;
             arms.SetLocalPilot(true);
             arms.ClearHands();
@@ -65,6 +74,11 @@ namespace Anseong.Skirmish
 
         void ResetDuel()
         {
+            performer.Restore();
+            transform.SetPositionAndRotation(start,firstFacing);
+            pursuit=Vector3.zero;
+            pieces.Clear();
+            broken=false;
             presentation.elapsed=0;
             ArenaWreck.Present(presentation,null);
             contacted=false;
@@ -211,13 +225,46 @@ namespace Anseong.Skirmish
             Draw(dt,guard||held>0,wide);
         }
 
+        // Keep gameplay in the local frame of the current fight. The skid
+        // passes between the existing pipe bridge and the furnace's west edge.
+        Vector3 Travel(bool clash)
+        {
+            if(clash && duel.ReleaseAge>=0)
+            {
+                float p=Mathf.InverseLerp(.12f,extended?3.45f:2.55f,duel.ReleaseAge);
+                float u=p+p*(1-p)*(.67f*p+.16f);
+                var yard=new Vector3(-34,-.2f,730);
+                // Two quadratic arcs share the same tangent at the turn.
+                var corner=new Vector3(35,-.2f,675);
+                var tangent=new Vector3(-25,0,24);
+                Vector3 Arc(Vector3 a,Vector3 b,Vector3 c,float t)=>
+                    Vector3.Lerp(Vector3.Lerp(a,b,t),Vector3.Lerp(b,c,t),t);
+                var pos=u<.5f?Arc(start,corner-tangent,corner,u*2):
+                               Arc(corner,corner+tangent,yard,u*2-1);
+                transform.SetPositionAndRotation(pos,Quaternion.Slerp(firstFacing,Quaternion.Euler(0,100,0),u));
+                var local=new Vector3(duel.Boss.x,0,duel.Boss.y);
+                pursuit=start+firstFacing*local-transform.TransformPoint(local);
+                return pursuit;
+            }
+            if(duel.Inbound && duel.Act==2)
+            {
+                float u=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.36f,1.74f,duel.Time));
+                // Follow around the furnace instead of cutting across its corner.
+                return pursuit*(1-u)+new Vector3(-11,0,-12)*(4*u*(1-u));
+            }
+            return Vector3.zero;
+        }
+
         void Draw(float dt,bool guarding,bool wide)
         {
             bool clash=duel.Clip=="break";
             bool ending=duel.Clip=="fall" && duel.Time>(extended?1.25f:.8f);
             bool cut=clash&&(!extended||duel.Time>.50f);
             wide|=cut||ending;
-            rig.Apply(duel,transform);
+            performer.Restore();
+            var offset=Travel(clash);
+            Vector3 at=transform.TransformPoint(pilot.x,0,pilot.y);
+            rig.Apply(duel,transform,offset,at);
             if(craneContact.HasValue && !contacted && wallAge>=0)
             {
                 contacted=true;
@@ -232,35 +279,37 @@ namespace Anseong.Skirmish
                     }});
                 }
             }
-            var to=duel.Boss-pilot;
+            var diff=transform.InverseTransformDirection(boss.position-at);
+            var to=new Vector2(diff.x,diff.z);
             float desired=Mathf.Atan2(to.x,to.y)*Mathf.Rad2Deg;
             heading=Mathf.LerpAngle(heading,desired,1-Mathf.Exp(-dt*7.4f));
             Quaternion body=transform.rotation*Quaternion.Euler(0,heading,0);
-            Vector3 at=transform.TransformPoint(pilot.x,0,pilot.y);
             robot.SetPositionAndRotation(at,body);
             var origin=at+body*eyeOffset;
             seat.MechYaw=body.eulerAngles.y;
             seat.PlaceCockpit(origin,!wide);
             arms.SetLocalPilot(!wide);
             arms.SetPilotView(!wide);
-            if(posedWrist){arms.SwordHand.localRotation=neutralWrist;posedWrist=false;}
+            var beats=rig.Timing(duel.Take);
+            if(cut || ending)performer.Pose(duel,beats,ending);
             arms.SetShield(guarding&&!clash,false,true);
             // Keep the player's weapon out of the cockpit review. It remains visible in the wide shot.
-            arms.SetSword(duel.Act==1 && wide);
+            arms.SetSword(wide && (duel.Act==1 || (cut && duel.ReleaseAge<.68f)));
             arms.SetPose(guarding&&!clash,PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash);
             arms.Apply(dt,false);
-            if(cut && duel.Act==1 && arms.RightFist(out var hand,out var axis,out _,out _))
+            Vector3 bind=rig.Tip;
+            if(cut)
             {
-                var timing=rig.Timing(duel.Take);
-                float brace=Mathf.SmoothStep(0,1,Mathf.InverseLerp(timing.clash-1.25f,timing.clash,duel.Time));
-                var wrist=arms.SwordHand;
-                neutralWrist=wrist.localRotation;
-                posedWrist=true;
-                var bind=at+body*new Vector3(0,27.3f,10.8f);
-                var adjust=Quaternion.FromToRotation(axis,(bind-hand).normalized);
-                wrist.rotation=Quaternion.Slerp(Quaternion.identity,adjust,brace)*wrist.rotation;
+                bind=performer.Bind(duel,beats,rig,out var axis);
+                if(duel.ReleaseAge>=0)
+                {
+                    if(!broken){pieces.Break(bind,axis,robot.right);broken=true;}
+                    arms.SetSword(false);
+                    pieces.Show(duel.ReleaseAge);
+                }
             }
-            if(extended && (cut||ending))
+            else if(broken){pieces.Clear();broken=false;}
+            if(cut || (extended && ending))
             {
                 Cinematic(at,ending);
             }
@@ -282,7 +331,7 @@ namespace Anseong.Skirmish
             }
             else
             {
-                float aim=23.5f;
+                float aim=21.8f;
                 float target=Mathf.Atan2(origin.y-at.y-aim,Mathf.Max(10,to.magnitude-eyeOffset.z))*Mathf.Rad2Deg;
                 pitch=Mathf.Lerp(pitch,target,1-Mathf.Exp(-dt*4.2f));
                 float kick=Mathf.Exp(-18*(elapsed-impactAt))*1.3f;
@@ -294,7 +343,7 @@ namespace Anseong.Skirmish
                 eye.fieldOfView=90;
                 eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
             }
-            effects.Show(duel,rig,origin,elapsed,wallAge,craneContact);
+            effects.Show(duel,rig,origin,elapsed,wallAge,craneContact,bind,at);
             Cue=GetCue();
         }
 
@@ -326,20 +375,28 @@ namespace Anseong.Skirmish
             else
             {
                 var beats=rig.Timing(duel.Take);
-                if(t<beats.wall+2.0f)
+                if(t<beats.wall+(extended?2f:.85f))
                 {
                     mid=Vector3.Lerp(at,boss.position,.93f);
                     from=mid+side*41-f*10+up*(21-3*Ease(1.6f,4.5f));
                     mid+=up*17;
                     lens=53;
                 }
-                else if(t>=beats.clash+1.0f && t<beats.snap+.46f)
+                else if(duel.ReleaseAge>=.36f)
                 {
-                    // Push in only after the two silhouettes have met.
-                    float pressure=Ease(beats.clash+1,beats.snap);
-                    mid=at+f*18+up*25;
-                    from=mid+side*(39-4*pressure)-f*6-up*3;
-                    lens=40;
+                    float slide=Ease(beats.snap+.36f,beats.snap+(extended?3.46f:2.55f));
+                    // Track the skid low from the side and reveal the pursuit.
+                    mid=at+f*(6+12*slide)+up*16;
+                    from=at+side*(38+9*slide)-f*(19+8*slide)+up*(10+18*slide);
+                    lens=56;
+                }
+                else if(t>=beats.clash+(extended?.58f:.19f))
+                {
+                    float pressure=Ease(beats.clash,beats.snap);
+                    mid=at+f*(15-3*pressure)+up*(25-1.5f*pressure);
+                    float arc=extended?pressure:.64f;
+                    from=mid+side*(34-6*pressure)+f*(7-12*arc)+up*(9-15*arc);
+                    lens=42-4*pressure;
                 }
                 else
                 {
@@ -366,8 +423,8 @@ namespace Anseong.Skirmish
                 var timing=rig.Timing(duel.Take);
                 if(extended)
                     return duel.Time<timing.wall?"반격에 밀려남":duel.Time<4.5f?(craneContact.HasValue?"갠트리 크레인 충돌":"자세 회복"):
-                        duel.Time<timing.clash?"재돌진":duel.Time<timing.snap?"힘겨루기":"플레이어 검 파손";
-                return duel.Time<timing.wall?"반격에 밀려남":duel.Time<timing.clash-.4f?"자세 회복과 재돌진":duel.Time<timing.snap?"힘겨루기":"검 파손";
+                        duel.Time<timing.clash?"재돌진":duel.Time<timing.snap?"힘겨루기":duel.ReleaseAge<1?"플레이어 검 파손":"서쪽 야드로 밀려나는 기체";
+                return duel.Time<timing.wall?"반격에 밀려남":duel.Time<timing.clash-.4f?"자세 회복과 재돌진":duel.Time<timing.snap?"힘겨루기":duel.ReleaseAge<1?"검 파손":"서쪽 야드로 밀려나는 기체";
             }
             if(duel.Clip=="fall"&&extended)return duel.Time<2.6f?"마지막 일격":duel.Time<5.7f?"검을 놓친 보스":
                 duel.Time<7.4f?"추진기 재점화 실패":duel.Time<9?"무릎이 꺾이는 보스":duel.Time<11.65f?"기체 추락":"기체 정지";
@@ -416,6 +473,7 @@ namespace Anseong.Skirmish
 
         void OnDestroy()
         {
+            pieces?.Dispose();
             effects?.Dispose();
         }
     }

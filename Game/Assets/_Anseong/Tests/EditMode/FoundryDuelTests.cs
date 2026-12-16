@@ -110,6 +110,34 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 조종석_전투에는_거리를_두고_칼이_맞물린_동안은_두_차례_밀고_들어온다()
+        {
+            var d = new FoundryDuel(Sample, true);
+            float GapAt(float at)
+            {
+                d.Tick(at-d.Time,Vector2.zero,false,false);
+                return d.Boss.magnitude;
+            }
+            for(int i=0;i<5000 && d.Clip!="break";i++)
+            {
+                d.Tick(Dt,Vector2.zero,true,d.CounterOpen);
+                if(d.Blocked && d.Clip!="ranged")
+                    Assert.That(d.Boss.magnitude,Is.EqualTo(31.5f).Within(.1f));
+            }
+            Assert.AreEqual("clash",d.Take);
+            var beats=Sample(d.Take);
+            float start=GapAt(beats.clash);
+            float first=GapAt(Mathf.Lerp(beats.clash,beats.snap,.24f));
+            float resisted=GapAt(Mathf.Lerp(beats.clash,beats.snap,.52f));
+            float snap=GapAt(beats.snap+.01f);
+            Assert.That(start,Is.EqualTo(42).Within(.1f));
+            Assert.Less(first,start-3f);
+            Assert.Greater(resisted,first+1f);
+            Assert.Less(snap,first-1f);
+            Assert.AreEqual(2,d.Act);
+        }
+
+        [Test]
         public void 전부_막고_한발_따라가면_주먹이_닿는다()
         {
             var d = Until("shoulder");
@@ -358,7 +386,7 @@ namespace Anseong.Tests
             Assert.That(collapse - second, Is.InRange(44f, 47f));
             Assert.That(frame * dt - collapse, Is.InRange(14f, 16f));
             Assert.That(frame * dt, Is.InRange(128f, 132f));
-            Assert.GreaterOrEqual(closest, 18.49f);
+            Assert.GreaterOrEqual(closest, 26.49f);
             Assert.Less(d.Boss.x, -8f);
             Assert.Greater((d.Boss - player).magnitude, 35f);
         }

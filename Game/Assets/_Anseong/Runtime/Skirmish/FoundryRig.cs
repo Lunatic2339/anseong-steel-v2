@@ -123,6 +123,7 @@ namespace Anseong.Skirmish
         }
 
         public Vector3 Muzzle => barrel.position + barrel.forward*5.3f;
+        public Vector3 Origin => root.position;
         public Vector3 Chest => bones[8].position;
         public Vector3 Head => bones[11].position;
         public Vector3 Grip => blade.position - blade.forward*13;
@@ -218,7 +219,7 @@ namespace Anseong.Skirmish
             return joint;
         }
 
-        public void Apply(FoundryDuel d, Transform arena)
+        public void Apply(FoundryDuel d, Transform arena, Vector3 pursuitOffset, Vector3 player)
         {
             string id=d.Take;
             if (serial!=d.Serial)
@@ -255,8 +256,18 @@ namespace Anseong.Skirmish
                 t=Mathf.Repeat(steps+(backwards?.5f:0),1)*take.timing.duration;
             }
             if(d.Inbound)landing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.05f,1.72f,t));
-            var position=arena.TransformPoint(d.Boss.x,lift,d.Boss.y);
+            var position=arena.TransformPoint(d.Boss.x,lift,d.Boss.y)+pursuitOffset;
             var rotation=arena.rotation*Quaternion.LookRotation(new Vector3(facing.x,0,facing.y));
+            if(pursuitOffset.sqrMagnitude>.001f)
+                rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(player-position, Vector3.up));
+            if(d.Clip=="break")
+            {
+                // Bring the flat across the pilot's left side. The point clears
+                // the shoulder while the middle of the two blades stays in view.
+                float meet=Mathf.SmoothStep(0,1,Mathf.InverseLerp(take.timing.clash-.91f,take.timing.clash,t));
+                float leave=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.95f,d.ReleaseAge));
+                rotation*=Quaternion.Euler(0,(8.5f+3*d.Crush)*meet*(1-leave),0);
+            }
             root.SetPositionAndRotation(position,rotation);
             // A failed sequence keeps its follow-through and skips the deflected arc and the opening.
             var hits=take.timing.hits;

@@ -65,11 +65,15 @@ namespace Anseong.EditorTools
             stage.reference=AssetDatabase.LoadAssetAtPath<GameObject>(BossModel).transform;
             stage.seat=input;stage.arms=arms;stage.loader=loader;
             stage.eyeOffset=new SerializedObject(input).FindProperty("mechEye").vector3Value;
+            var controls=new SerializedObject(arms);
+            stage.shoulder=controls.FindProperty("eyeToShoulder").vector3Value;
+            stage.reach=controls.FindProperty("humanReach").floatValue;
             stage.library=AssetDatabase.LoadAssetAtPath<TextAsset>(FoundryData);
             stage.unlit=Shader.Find("Unlit/Color");
             stage.exhaust=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/FoundryExhaust.shader");
+            stage.fracture=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/FoundryFracture.shader");
             Debug.Log(MethodTag+"origin "+stage.transform.position+" facing "+facing.eulerAngles+" eye "+stage.eyeOffset+" camera "+camera.name+" loader "+loader+" library "+stage.library?.name);
-            if(!stage.library||!stage.unlit||!stage.exhaust)throw new InvalidDataException("Missing foundry asset");
+            if(!stage.library||!stage.unlit||!stage.exhaust||!stage.fracture)throw new InvalidDataException("Missing foundry asset");
             if(withMap)OpenMapForCapture(camera);
             return stage;
         }
