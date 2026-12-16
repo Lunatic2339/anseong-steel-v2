@@ -191,6 +191,9 @@ namespace Anseong.Skirmish
         float nextPunchAt;
         readonly PunchSwing rightSwing = new PunchSwing(), leftSwing = new PunchSwing();
         readonly LeftPunchGate leftGate = new LeftPunchGate();
+        readonly FoundrySlash slash = new FoundrySlash();
+        bool FoundryFists => FoundryVR && TwoFists;
+        float FistSpeed => FoundryFists ? punchSpeed * (FoundryDuel.PunchSpeed / 1.5f) : punchSpeed;
         bool lastPunchLeft;
         public bool TwoFists { get; set; }
         public bool ExhibitionControls { get; set; }
@@ -219,6 +222,7 @@ namespace Anseong.Skirmish
             previousBlade = false;
             hasLastRight = false;
             rightSwing.Reset();
+            slash.Reset();
             rightPeak = 0f;
         }
 
@@ -280,6 +284,24 @@ namespace Anseong.Skirmish
             this.requireContact = requireContact;
         }
 
+        bool FoundryCounter(bool held, Vector3 delta, Vector3 ahead, float dt)
+        {
+            bool active = held && hasTarget;
+            bool crossing = false;
+            if (active && mechArms != null && mechArms.RightFist(out var fist, out var axis, out _, out _))
+            {
+                var grip = fist - targetBottom;
+                var tip = grip + axis * targetReach;
+                crossing = PunchContact.Touches(fist, axis, targetReach, targetBottom, targetTop, targetRadius, out _)
+                    || (previousBlade && PunchContact.SweptBlade(previousGrip, previousTip, grip, tip, targetTop - targetBottom, targetRadius));
+                previousGrip = grip;
+                previousTip = tip;
+                previousBlade = true;
+            }
+            else previousBlade = false;
+            return slash.Tick(active, delta, ahead, dt, crossing);
+        }
+
         /// <summary>
         /// 보스전에서는 멀어도 휘두르기를 추적한다. 날아온 구조물은 쳐도 보스 몸에 닿지 않으면 명중하지 않는다.
         /// 마무리 등 동작 입력을 받는 장면은 종전의 거리 보조를 유지한다.
@@ -302,10 +324,10 @@ namespace Anseong.Skirmish
             {
                 // The Foundry uses the duel's range test. A sustained reach
                 // can score only once, until this hand slows or retracts.
-                if (FoundryVR && TwoFists && !left)
-                    return swing.Tick(held, speed, punchSpeed, true, dt, float.PositiveInfinity) == SwingEvent.Hit;
+                if (FoundryFists && !left)
+                    return swing.Tick(held, speed, FistSpeed, true, dt, float.PositiveInfinity) == SwingEvent.Hit;
                 swing.Reset();
-                if (!held || speed < punchSpeed) return false;
+                if (!held || speed < FistSpeed) return false;
                 punchPower = Power(speed);
                 return true;
             }
@@ -558,7 +580,8 @@ namespace Anseong.Skirmish
                 move = Quaternion.Euler(0f, head.eulerAngles.y, 0f) * new Vector3(stick.x, 0f, stick.y);
                 var rightLocal = rightPosition.ReadValue<Vector3>();
                 var leftLocal = leftPosition.ReadValue<Vector3>();
-                var leftRelative = leftLocal - headPosition.ReadValue<Vector3>();
+                var leftRelative = leftLocal - headLocal;
+                var rightSample = FoundryVR && SwordFight ? rightLocal - headLocal : rightLocal;
                 var leftWorld = space.TransformPoint(leftLocal);
                 var rightWorld = space.TransformPoint(rightLocal);
                 var rightGripWorld = space.rotation * rightRotation.ReadValue<Quaternion>();
@@ -582,9 +605,12 @@ namespace Anseong.Skirmish
                 var ahead = SkirmishMath.Flat(head.forward);
                 if (canStrike && rightValid && hasLastRight && !compareLocked)
                 {
-                    var velocity = space.TransformDirection((rightLocal - lastRightLocal) / dt);
+                    var delta = space.TransformDirection(rightSample - lastRightLocal);
+                    var velocity = delta / dt;
                     float speed = Vector3.Dot(velocity, ahead);
-                    if (SwordFight && trackSword && !PunchContact.TrySwordSpeed(velocity, ahead, dt, out speed))
+                    if (FoundryVR && SwordFight)
+                        punched = FoundryCounter(rightHeld, delta, ahead, dt);
+                    else if (SwordFight && trackSword && !PunchContact.TrySwordSpeed(velocity, ahead, dt, out speed))
                         ResetRightSwing();
                     else punched = Swing(false, rightHeld, speed, dt, ref rightPeak);
                 }
@@ -595,7 +621,7 @@ namespace Anseong.Skirmish
                 {
                     var delta = space.TransformDirection(leftRelative - lastLeftRelative);
                     // 가드가 풀리고 손이 멈춘 때부터 대기한다. 검지를 당기며 뻗어도 첫 펀치를 놓치지 않는다.
-                    bool extend = leftGate.Tick(TwoFists && !guardHeld, delta, ahead, dt, punchSpeed)
+                    bool extend = leftGate.Tick(TwoFists && !guardHeld, delta, ahead, dt, FistSpeed, FoundryFists)
                         && DualStrike.LeftStrike(TwoFists, leftHeld, guardHeld);
                     if (extend && !punched)
                     {
@@ -607,7 +633,7 @@ namespace Anseong.Skirmish
                 else { leftSwing.Reset(); leftGate.Reset(); }
                 lastLeftRelative = leftRelative;
                 hasLastLeft = canStrike && leftValid;
-                lastRightLocal = rightLocal;
+                lastRightLocal = rightSample;
                 hasLastRight = canStrike && rightValid;
                 // 포인터가 아닌 컨트롤러 그립을 그린다. 표시와 저장이 같은 프레임의 자세를 쓴다.
                 bool guiding = Dock && Dock.Active;
@@ -767,7 +793,7 @@ namespace Anseong.Skirmish
             {
                 punchSeq++;
                 lastPunchLeft = punchedLeft;
-                nextPunchAt = Time.unscaledTime + (FoundryVR && TwoFists ?
+                nextPunchAt = Time.unscaledTime + (FoundryFists ?
                     Mathf.Min(punchInterval, FoundryDuel.PunchInterval) : punchInterval);
             }
             Mech = new MechInput

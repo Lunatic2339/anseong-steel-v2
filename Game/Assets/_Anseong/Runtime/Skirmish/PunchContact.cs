@@ -84,6 +84,62 @@ namespace Anseong.Skirmish
         Missed,
     }
 
+    /// <summary>1인 VR 1막. 손의 순변위로 한 동작을 구분하고 표시된 검이 몸통을 지날 때 반격한다.</summary>
+    public sealed class FoundrySlash
+    {
+        const float Travel = .20f, MinSpeed = .85f;
+        Vector3 displacement;
+        float elapsed, rest, waiting;
+        int samples;
+        bool armed, spent;
+
+        public void Reset()
+        {
+            displacement = default;
+            elapsed = rest = waiting = 0f;
+            samples = 0;
+            armed = spent = false;
+        }
+
+        public bool Tick(bool held, Vector3 delta, Vector3 ahead, float dt, bool crossing)
+        {
+            if (!held || dt <= 0f || !PunchContact.TrySwordSpeed(delta / dt, ahead, dt, out float speed))
+            {
+                Reset();
+                return false;
+            }
+            // 뒤로 거두는 프레임은 유효 속도가 0이어도 앞서 뻗은 거리를 취소한다.
+            if (Vector3.Dot(displacement, delta) < -.5f * displacement.magnitude * delta.magnitude)
+                Reset();
+            if (speed < .3f)
+            {
+                if (samples > 0) displacement += delta;
+                rest += dt;
+                if (rest >= .07f) Reset();
+                return false;
+            }
+            rest = 0f;
+            if (spent) return false;
+            if (elapsed >= .55f) Reset();
+            displacement += delta;
+            elapsed += dt;
+            samples++;
+            float travel = (displacement - ahead * Mathf.Min(0f, Vector3.Dot(displacement, ahead))).magnitude;
+            if (!armed)
+            {
+                if (samples < 3 || elapsed < .05f || travel < Travel || speed < MinSpeed) return false;
+                armed = true;
+            }
+            else waiting += dt;
+
+            // 팔 길이와 보정에 따라 모델이 짧게 보일 수 있다. 반격 범위 안에서만
+            // 접촉을 우선하고, 6cm 더 진행하거나 감속하면 동작 자체도 받아 준다.
+            if (!crossing && travel < Travel + .06f && speed >= MinSpeed && waiting < .08f) return false;
+            spent = true;
+            return true;
+        }
+    }
+
     /// <summary>왼손 방어를 풀며 내리거나 옆으로 옮긴 동작과, 새로 앞으로 뻗은 펀치를 구분한다.</summary>
     public sealed class LeftPunchGate
     {
@@ -92,7 +148,7 @@ namespace Anseong.Skirmish
 
         public void Reset() { ready = false; rest = travel = 0f; }
 
-        public bool Tick(bool free, Vector3 delta, Vector3 forward, float dt, float speed)
+        public bool Tick(bool free, Vector3 delta, Vector3 forward, float dt, float speed, bool countApproach = false)
         {
             // 추적이 끊겼다가 돌아온 프레임의 위치 차이를 펀치로 쓰지 않는다.
             if (!free || dt <= 0f || dt > 0.1f || delta.sqrMagnitude > 144f * dt * dt)
@@ -110,7 +166,8 @@ namespace Anseong.Skirmish
             }
             rest = 0f;
             if (advance < delta.magnitude * 0.65f) { travel = 0f; return false; }
-            if (ready && advance >= speed * dt) travel += advance;
+            // 1인 VR은 가속 중의 거리도 포함한다. 실제 타격 속도는 Swing에서 다시 확인한다.
+            if (ready && (countApproach || advance >= speed * dt)) travel += advance;
             return travel >= 0.08f;
         }
     }

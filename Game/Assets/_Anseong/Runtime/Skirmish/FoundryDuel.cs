@@ -24,7 +24,8 @@ namespace Anseong.Skirmish
         public const float FinishCharge = DualStrike.ChargeSeconds;
         public const float FinishImpact = FinishCharge + .30f;
         public const float FinishStop = DualStrike.Stop;
-        public const float PunchInterval = .22f;
+        public const float PunchInterval = .18f;
+        public const float PunchSpeed = 1.30f;
         public const float ComboSeconds = 1.65f;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;

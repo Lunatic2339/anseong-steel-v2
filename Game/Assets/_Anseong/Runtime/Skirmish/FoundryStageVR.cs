@@ -149,7 +149,10 @@ namespace Anseong.Skirmish
             seat.FinishStep=playing && duel.Finishing ?
                 (duel.VRArmed ? FinaleStep.Armed : FinaleStep.Charge) : FinaleStep.None;
             seat.ChargeLevel=Mathf.Clamp01(duel.FinishTime/FoundryDuel.FinishCharge);
-            seat.ReadTracked(robot.position,reacquired ? 0f : dt);
+            // 직전에 그린 몸통과 오른팔을 함께 사용한다. 반격 기회 밖에서 한 동작은 저장하지 않는다.
+            seat.SetStrikeTarget(seat.SwordFight && duel.CounterOpen,
+                rig.Chest - Vector3.up * 5f, rig.Head, 6.5f, 14.5f);
+            seat.ReadTracked(robot.position,reacquired || Time.deltaTime > .1f ? 0f : dt);
             var input=seat.Mech;
             bool struck=input.punchSeq!=lastStrike;
             lastStrike=input.punchSeq;
@@ -240,7 +243,7 @@ namespace Anseong.Skirmish
             else if(duel.Forced) Hint("");
             else if(duel.ApproachNeeded) Hint("한 걸음 더","보스를 보고 왼쪽 스틱을 앞으로 미세요");
             else if(duel.CounterOpen) Hint(duel.Act==1?"지금  ·  검 반격":"지금  ·  주먹 반격",
-                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 한 번 베세요":"검지 트리거를 당기고 최대 세 번 연속으로 뻗으세요");
+                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 크게 한 번 베세요":"검지 트리거를 당기고 최대 세 번 연속으로 뻗으세요");
             else if(duel.ComboOpen) Hint(duel.PunchCount==1?"1타 적중":"2연타 적중",
                 duel.PunchCount==1?"주먹을 이어서 뻗으세요":"한 번 더!",1f-duel.Time/FoundryDuel.ComboSeconds);
             else if(duel.PunchCount==3 && duel.PunchAge<.65f) Hint("3연타 성공");

@@ -44,6 +44,67 @@ namespace Anseong.Tests
 
         static readonly Vector3 Bottom = new Vector3(0f, 0f, 20f), Top = new Vector3(0f, 35f, 20f);
 
+        [TestCase(72)]
+        [TestCase(90)]
+        [TestCase(120)]
+        public void VR_검은_짧은_왕복을_더하지_않고_긴_동작_중_접촉할_때_한번만_반응한다(int hz)
+        {
+            var gate = new FoundrySlash();
+            float dt = 1f / hz;
+            foreach (var axis in new[] { Vector3.right, Vector3.forward, Vector3.down })
+            {
+                for (int i = 0; i < 30; i++)
+                {
+                    float step = i % 6 < 3 ? .02f : -.02f;
+                    Assert.IsFalse(gate.Tick(true, axis * step, Vector3.forward, dt, true));
+                }
+                gate.Reset();
+                int hits = 0;
+                for (int i = 1; i <= hz / 2; i++)
+                {
+                    // 1m/s의 큰 동작. 20cm를 넘은 뒤 23cm 지점에 모델 접촉이 온다.
+                    if (!gate.Tick(true, axis * dt, Vector3.forward, dt, i * dt >= .23f)) continue;
+                    hits++;
+                    Assert.That(i * dt, Is.InRange(.23f, .23f + dt));
+                }
+                Assert.AreEqual(1, hits);
+                gate.Reset();
+            }
+        }
+
+        [Test]
+        public void VR_검은_추적_끊김과_놓은_트리거를_넘어_누적하지_않고_접촉이_짧아도_끝까지_받는다()
+        {
+            var gate = new FoundrySlash();
+            bool Move(float dx, bool held = true, float dt = .01f)
+                => gate.Tick(held, Vector3.right * dx, Vector3.forward, dt, false);
+            for (int i = 0; i < 9; i++) Assert.IsFalse(Move(.02f));
+            Assert.IsFalse(Move(.02f, false));
+            for (int i = 0; i < 9; i++) Assert.IsFalse(Move(.02f));
+            Assert.IsFalse(Move(.4f));
+            for (int i = 0; i < 9; i++) Assert.IsFalse(Move(.02f));
+            Assert.IsFalse(Move(.2f, true, .2f));
+            for (int i = 0; i < 12; i++) Assert.IsFalse(Move(.021f));
+            Assert.IsTrue(Move(.021f));
+            for (int i = 0; i < 30; i++) Assert.IsFalse(Move(.021f));
+        }
+
+        [Test]
+        public void VR_왼손은_가속_구간을_포함해_8cm를_넘겨도_충분한_속도가_필요하다()
+        {
+            var gate = new LeftPunchGate();
+            const float limit = FoundryDuel.PunchSpeed;
+            bool Hit(float speed, bool free = true) => gate.Tick(free, Vector3.forward * (speed * .02f),
+                Vector3.forward, .02f, limit, true) && speed >= limit;
+            for (int i = 0; i < 3; i++) Assert.IsFalse(Hit(0));
+            for (int i = 0; i < 3; i++) Assert.IsFalse(Hit(1f));
+            Assert.IsTrue(Hit(1.35f));
+            Assert.IsFalse(Hit(0f, false));
+            for (int i = 0; i < 6; i++) Assert.IsFalse(Hit(1.4f));
+            for (int i = 0; i < 3; i++) Assert.IsFalse(Hit(0));
+            for (int i = 0; i < 10; i++) Assert.IsFalse(Hit(1.25f));
+        }
+
         [Test]
         public void 검은_양옆과_상하로_베고_뒤로_거두거나_추적이_튈_때는_치지_않는다()
         {

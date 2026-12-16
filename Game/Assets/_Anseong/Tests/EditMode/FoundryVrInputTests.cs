@@ -201,11 +201,40 @@ namespace Anseong.Tests
             Assert.IsFalse(seat.Mech.guard);
             int before = seat.Mech.punchSeq;
             Assert.AreEqual(0, before);
+            // 반격 가능한 상태여도 전처럼 한 프레임에 7cm 옮긴 것만으로는 발동하지 않는다.
+            seat.SetStrikeTarget(true, feet, feet + Vector3.up * 35f, 6.5f, 14.5f);
             Set(right, "devicePosition", neutral + new Vector3(.23f, -.1f, .18f));
             Read();
+            Assert.AreEqual(before, seat.Mech.punchSeq);
+            for (int i = 1; i <= 12; i++)
+            {
+                Set(right, "devicePosition", neutral + new Vector3(.23f + i * .02f, -.1f, .18f));
+                Read();
+                if (i <= 6) Assert.AreEqual(before, seat.Mech.punchSeq);
+            }
             Assert.AreEqual(before + 1, seat.Mech.punchSeq);
             Read();
             Assert.AreEqual(before + 1, seat.Mech.punchSeq);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void 두_주먹_모두_가볍게_가속해_뻗어도_한번_입력된다(bool useLeft)
+        {
+            seat.TwoFists = true;
+            var device = useLeft ? left : right;
+            Set(device, "trigger", 1f);
+            for (int i = 0; i < 5; i++) Read();
+            float z = .18f;
+            for (int i = 0; i < 8; i++)
+            {
+                z += (i < 4 ? .95f : 1.36f) / 60f;
+                Set(device, "devicePosition", neutral + new Vector3(useLeft ? -.16f : .16f, -.1f, z));
+                Read();
+                if (i < 4) Assert.Zero(seat.Mech.punchSeq);
+            }
+            Assert.AreEqual(1, seat.Mech.punchSeq);
+            Assert.AreEqual(useLeft, seat.Mech.leftPunch);
         }
 
         [Test]

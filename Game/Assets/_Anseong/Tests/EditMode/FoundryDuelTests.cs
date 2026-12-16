@@ -537,6 +537,32 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void VR_주먹은_너무_이른_추가타를_거르고_200ms_간격으로_세번까지_받는다()
+        {
+            var d = new FoundryDuel(Sample, true);
+            var player = Vector2.zero;
+            d.SetVRPose(FinishPose.Tracking);
+            for (int i = 0; i < 10000 && d.PunchCount == 0; i++)
+            {
+                if (d.ApproachNeeded) player -= d.Facing * (Dt * 4f);
+                player = FoundryDuel.ClampPlayer(player, d.Boss);
+                d.Tick(Dt, player, true, d.CounterOpen);
+            }
+            Assert.AreEqual(1, d.PunchCount);
+            for (int i = 0; i < 3; i++)
+            {
+                d.Tick(.10f, player, false, false);
+                d.Tick(.01f, player, false, true);
+                Assert.IsFalse(d.Countered);
+                d.Tick(.08f, player, false, false);
+                d.Tick(.01f, player, false, true);
+                Assert.AreEqual(i < 2, d.Countered);
+            }
+            Assert.AreEqual(3, d.PunchCount);
+            Assert.AreEqual(28f, d.Health);
+        }
+
+        [Test]
         public void VR_한_동작을_유지하거나_너무_이르거나_늦은_추가_입력은_연타가_아니다()
         {
             var d = new FoundryDuel(Sample, true);
