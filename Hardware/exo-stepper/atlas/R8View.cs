@@ -226,7 +226,8 @@ namespace AtlasR8
                 case "Sword": return "검 반격";
                 case "Shield": return "방어";
                 case "LeftPunch": case "RightPunch": return "펀치 적중";
-                case "EndHold": return "종료 · 축 감시";
+                case "Park": return "엔딩 · 제동 요청";
+                case "EndHold": return "출력 해제 · 축 감시";
                 case "Fold": return "보정 회수";
                 case "Pause": return "일시 정지";
                 case "Guard": return "가드 보정";
@@ -290,7 +291,7 @@ namespace AtlasR8
             Label(g,"Wi-Fi",18,277,13,soft);
             Label(g,"센서 경과",119,277,13,soft);
             Label(g,session != null ? "왕복 시간" : "재시작",218,277,13,soft);
-            bool braking = ok && bench && r.Model=="BRAKE";
+            bool braking = ok && bench && (r.Model=="BRAKE" || r.Model=="PARK" || r.Model=="DRIFT");
             Label(g,braking ? "브리지" : "설정 PWM",381,277,13,soft,false,true);
             Label(g,ok ? r.Rssi+" dBm" : "—",18,298,15,white,true);
             Label(g,ok ? r.Age+" ms" : "—",119,298,15,white,true);
@@ -300,9 +301,11 @@ namespace AtlasR8
             Label(g,"정상 수신  "+seen+"     /     오류  "+a.Faults+"회",18,326,13,soft);
             string request = braking ? "BRAKE  순간 제동" : ok ? r.Model + (r.Percent=="-" ? "" : "  "+r.Percent+"%") : "—";
             Label(g,bench ? "구동 상태" : "가상 요청",18,369,14,soft);
+            if (ok && r.Model=="PARK") request="PARK  종료 제동";
+            if (ok && r.Model=="DRIFT") request="DRIFT  제동 중 축 이동";
             if (ok && r.Model=="WATCH") request="정지 후 감시";
             if (ok && r.Model=="MOVED") request="정지 후 축 이동";
-            Label(g,request,92,367,16,ok && (r.Model=="MOVED" || r.Model=="CHECK_HOLD") ? amber : white,true);
+            Label(g,request,92,367,16,ok && (r.Model=="MOVED" || r.Model=="DRIFT" || r.Model=="CHECK_HOLD") ? amber : white,true);
             string marker = a.Marker != null && now-a.MarkerTime < 1800 ? Describe(a.Marker) :
                 ok && r.Mm > 0 ? r.Mm+" mm" : "";
             Label(g,marker,382,368,14,accent,true,true);

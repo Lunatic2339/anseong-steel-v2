@@ -15,7 +15,7 @@
 
 namespace stationota {
 #if defined(R8_GAME)
-constexpr char version[]="8.1G";
+constexpr char version[]="8.2G";
 #elif defined(R8_LOCKED)
 constexpr char version[]="8.0L";
 #elif defined(R7_SENSOR_STATUS)

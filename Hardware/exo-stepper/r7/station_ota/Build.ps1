@@ -5,7 +5,7 @@ $sketch=$Hand.ToLowerInvariant()+'_ota'
 $ErrorActionPreference='Stop'
 if($R8Game -and ($R8Locked -or $SensorStatus)){throw 'Select one image'}
 if($R8Game){
-    $OutDir=Join-Path $OutDir 'R8-Game81'
+    $OutDir=Join-Path $OutDir 'R8-Game82'
 } elseif($R8Locked){
     $OutDir=Join-Path $OutDir 'R8-Locked'
     $SensorStatus=$true

@@ -181,12 +181,14 @@ namespace Anseong.Haptics
         long nextPose;
         int leftMm, rightMm, reachL, reachR;
         long guardId, reachId;
-        bool folding;
+        bool folding, parkRequested;
+        bool Spool => left.Spool && right.Spool;
+        bool DeviceLost => left.Failed || right.Failed;
         public bool AutoSetup => left.Follow && right.Follow && !left.MeasureOnly && !disabled;
         public void Calibrating(float l, float r, bool live, bool lt, bool rt, bool stop)
         {
             if (!AutoSetup || ended || reachId==0 || guardId!=0) return;
-            if (stop || (folding && !live)) { Disable(); return; }
+            if (stop || DeviceLost || (folding && !live)) { Disable(); return; }
             if (!live || left.ReachId!=reachId || right.ReachId!=reachId) return;
             if (!folding && (lt || rt)) return;
             if (lt || rt)
@@ -240,13 +242,20 @@ namespace Anseong.Haptics
             if (!Unloaded || left.MeasureOnly || disabled) return;
             disabled=true;
             if (Fit!=null && Fit.Active) Fit.Abort("모터 연동을 중지했어요");
-            End();
+            if (parkRequested)
+            {
+                parkRequested=false;
+                leftMm=rightMm=0;
+                Both("EndHold");
+            }
+            else End();
         }
 
         public void CheckFit(bool live, float l, float r, bool lt, bool rt, bool confirm, bool stop)
         {
             var f=Fit;
             if (f==null || !f.Active || ended && f.Step!=AtlasFit.Phase.Off) return;
+            if (DeviceLost && !disabled) { Disable(); return; }
             var arm=f.Right?right:left;
             var now=AtlasSensor.Now;
             bool paired=guardId>0 && left.GuardId==guardId && right.GuardId==guardId;
@@ -294,7 +303,10 @@ namespace Anseong.Haptics
             {
                 try
                 {
-                    File.WriteAllText(Path.Combine(folder,"mode.txt"),left.MeasureOnly?"MEASURE":"UNLOADED");
+                    if (left.Spool!=right.Spool) throw new InvalidDataException("Mismatched boards");
+                    File.WriteAllText(Path.Combine(folder,"mode.txt"),left.MeasureOnly?"MEASURE":Spool?"SPOOL82":"UNLOADED");
+                    if (Spool) File.WriteAllText(Path.Combine(folder,"initial-mm.csv"),
+                        $"leftMm,rightMm\n{left.InitialMm},{right.InitialMm}\n");
                     hands=new StreamWriter(Path.Combine(folder,"hands.csv"),false,System.Text.Encoding.UTF8);
                     hands.WriteLine("run,clockMs,stage,tracked,leftMm,rightMm,leftTrigger,rightTrigger,trial,trialHand,trialMm,lastLeftTicks,lastRightTicks,disabled,confirmed,reason");
                 }
@@ -316,7 +328,7 @@ namespace Anseong.Haptics
             if (step==0) { run++; Fit=null; }
             Record(l,r,true,true,true,step==0?"Reach":"Guard");
             if (disabled || left.MeasureOnly) return;
-            paused = ended = false;
+            paused = ended = parkRequested = false;
             Pose(l,r);
             if (Unloaded && step==0) { reachL=leftMm; reachR=rightMm; Fit=null; guardId=0; sentFit=false; }
             Both(step == 0 ? "Reach" : "Guard");
@@ -332,17 +344,20 @@ namespace Anseong.Haptics
         void Both(string reason)
         {
             ++id;
-            left.Mark(id, reason, leftMm, 0);
-            right.Mark(id, reason, rightMm, 0);
+            // Only the first reach in a launch can claim the measured allowance.
+            bool trim=Spool && reason=="Reach" && run==1;
+            left.Mark(id, reason, leftMm, trim?left.InitialMm:0);
+            right.Mark(id, reason, rightMm, trim?right.InitialMm:0);
         }
 
-        public void End()
+        public void End(bool normal=false)
         {
             if (ended) return;
             ended = paused = true;
             sentFit=false;
             leftMm = rightMm = 0;
-            Both("EndHold");
+            parkRequested=normal && Spool && Fit?.Enabled==true && !left.MeasureOnly && !disabled && !DeviceLost;
+            Both(parkRequested?"Park":"EndHold");
             Record(0,0,false,false,false,"End");
         }
 
@@ -358,6 +373,7 @@ namespace Anseong.Haptics
             if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
                 contact==AtlasContact.None?"Combat":contact.ToString());
             if (left.MeasureOnly || ended || disabled || (Unloaded && (Fit==null || !Fit.Enabled))) return;
+            if (DeviceLost) { Disable(); return; }
             if (leftMm == 0 || rightMm == 0) { Pause(); return; }
             paused = false;
             long now = AtlasSensor.Now;

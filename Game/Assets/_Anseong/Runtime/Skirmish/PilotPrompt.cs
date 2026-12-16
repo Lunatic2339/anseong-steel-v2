@@ -75,7 +75,7 @@ namespace Anseong.Skirmish
                 lt && rt ? "그대로 잠시 유지하세요" : lt ? "오른쪽 트리거도 당기세요" : rt ? "왼쪽 트리거도 당기세요" :
                 "양쪽 검지로 앞쪽 트리거를 함께 당기세요";
             if (follow && tracked && !paused && !aligned)
-                note=step==0?"무부하 전용  ·  다음 자세에서 양팔 모터 회수":"트리거를 놓고 접으면 회수  ·  B로 모터 중지";
+                note=step==0?"무부하 전용  ·  트리거를 놓으면 회수 시작":"트리거를 놓고 천천히 접으세요  ·  B로 중지";
             Draw(buffer, frame, new Vector3(0,.33f,1.35f), .00162f,
                 step == 0 ? "팔 길이 보정    01 / 02" : "방어 자세 보정    02 / 02", action, note,
                 aligned ? (lt ? .5f : 0) + (rt ? .5f : 0) : 0, aligned && !paused,

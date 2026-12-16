@@ -11,6 +11,7 @@ class Drive {
     volatile bool trip=false;
     portMUX_TYPE gate=portMUX_INITIALIZER_UNLOCKED;
     int64_t expires=0, hardEnd=0;
+    bool parked=false;
     esp_timer_handle_t timer=nullptr;
     void disable() {
         gpio_set_level(GPIO_NUM_32,0); gpio_set_level(GPIO_NUM_33,0);
@@ -46,6 +47,7 @@ public:
     void off() {
         portENTER_CRITICAL(&gate);
         disable();
+        parked=false;
         expires=0;
         portEXIT_CRITICAL(&gate);
         if (!duty) return;
@@ -59,8 +61,24 @@ public:
         if (expires && !trip && now<expires) expires=now+80000;
         portEXIT_CRITICAL(&gate);
     }
+    // Both inputs low on both H bridges. No step or holding current.
+    // Keep the independent liveness timer even in passive park.
+    bool park() {
+        off();
+        if (!good() || !apply(true)) { ready=false; off(); return false; }
+        portENTER_CRITICAL(&gate);
+        hardEnd=INT64_MAX;
+        expires=esp_timer_get_time()+80000;
+        parked=true;
+        if (trip || gpio_set_level(GPIO_NUM_32,1)!=ESP_OK || gpio_set_level(GPIO_NUM_33,1)!=ESP_OK) {
+            ready=false; disable();
+        }
+        portEXIT_CRITICAL(&gate);
+        if (!good()) off();
+        return good();
+    }
     bool start(bool brake) {
-        if (!good() || duty || !apply(brake)) { ready=false; off(); return false; }
+        if (!good() || parked || duty || !apply(brake)) { ready=false; off(); return false; }
         portENTER_CRITICAL(&gate);
         int64_t now=esp_timer_get_time();
         hardEnd=now+(brake ? 125000 : 2610000);

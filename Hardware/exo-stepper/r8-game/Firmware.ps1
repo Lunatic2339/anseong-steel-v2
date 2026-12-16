@@ -12,10 +12,10 @@ if(!$Hand){
     if($choice -eq 'L'){$Hand='Left'}elseif($choice -eq 'R'){$Hand='Right'}else{return}
 }
 if(!$Mode){
-    $choice=Read-Host 'G 무부하 VR 8.1G  /  L 게임용 출력 잠금 8.0L 복구  /  Enter 취소'
+    $choice=Read-Host 'G 무부하 VR 8.2G  /  L 게임용 출력 잠금 8.0L 복구  /  Enter 취소'
     if($choice -eq 'G'){$Mode='Game'}elseif($choice -eq 'L'){$Mode='Locked'}else{return}
 }
-$version=if($Mode -eq 'Game'){'8.1G'}else{'8.0L'}
+$version=if($Mode -eq 'Game'){'8.2G'}else{'8.0L'}
 $expected="$Hand $version"
 $file=Join-Path $PSScriptRoot "Images\$Mode\$Hand.bin"
 $tool=Join-Path $PSScriptRoot 'Tools\Upload.ps1'

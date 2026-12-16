@@ -9,6 +9,8 @@ struct Rig {
     explicit Rig(char side):arm(*this,side) {}
     bool good() const {return ok;}
     bool start(bool b) {assert(!on);on=true;brake=b;return ok;}
+    bool park(){return start(true);}
+    void feed(){}
     void off(){on=brake=false;}
     bool step(){
         assert(on && !brake);
@@ -52,6 +54,32 @@ int main(){
             assert(!r.on && r.n==before);
             ++groups;
         }
+        // No payout after an inward stroke means no second winding.
+        {
+            Rig r(side);r.setup();r.fold(120,300);r.pose(580,600);
+            int steps=r.n;
+            for(int i=1;i<=6;i++)r.pose(580+i*20,20);
+            r.fold(120,300);r.pose(580,500);
+            assert(steps>0 && steps==r.n && !r.on);
+            assert(r.send(11,0) && r.mode("PARK") && r.brake);
+            r.angle=(r.angle+45)%4096;r.wait(6);
+            assert(r.mode("DRIFT") && r.brake);
+            assert(r.send(9,0) && !r.on && !r.send(11,0));
+            ++groups;
+        }
+        {
+            Rig r(side);r.wait(600);assert(!r.send(1,700,101));
+            assert(r.send(1,700,32));r.wait(150);
+            assert(!r.on && !r.n);
+            for(int i=0;i<30;i++){assert(r.send(10,700));r.wait(20);}
+            double moved=std::abs(double(r.arm.count()))*250/4096;
+            assert(!r.on && std::abs(moved-26)<=3);
+            int steps=r.n;
+            assert(r.send(3,0));
+            for(int i=0;i<10;i++){assert(r.send(10,700));r.wait(20);}
+            assert(steps==r.n && !r.on && !r.send(11,0));
+            ++groups;
+        }
         // Measure from the first qualifying pose at the board, excluding
         // controller sampling, Wi-Fi latency and physical rotor inertia.
         for(int dist : {60,120,200}) {
@@ -72,7 +100,16 @@ int main(){
                 assert(first>=12000 && first<=15100 && !r.on && r.mode("READY"));
                 assert(std::abs(moved-(dist-6))<=3);
                 const int after=r.n;
-                for(int i=1;i<=5;i++)r.pose(700-dist+dist*i/5,20);
+                // A controller extension alone no longer pays out any cable.
+                // Restore the measured encoder travel to exercise another cycle.
+                for(int i=1;i<=5;i++) {
+                    for(int j=0;j<10;j++){
+                        const int64_t left=r.arm.count()-base;
+                        r.angle=(r.angle-int(left/(51-(i-1)*10-j))+4096)%4096;
+                        r.wait(3);
+                    }
+                    r.pose(700-dist+dist*i/5,20);
+                }
                 assert(!r.on && r.n==after);
             }
             ++groups;

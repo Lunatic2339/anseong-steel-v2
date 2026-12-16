@@ -20,7 +20,7 @@ static void rotate(uint32_t now) {
 }
 static bool init(const char* digest) {
     boot=esp_random();
-    const char read[]="N17.sensor.read.v1",game[]="ATLAS.game.unloaded.v2";
+    const char read[]="N17.sensor.read.v1",game[]="ATLAS.game.unloaded.v3";
     return mac((const uint8_t*)digest,64,(const uint8_t*)read,sizeof read-1,readKey)
         && mac((const uint8_t*)digest,64,(const uint8_t*)game,sizeof game-1,gameKey);
 }
@@ -71,7 +71,7 @@ static void poll() {
     reply[1]=game?'V':'R';
     int room=int(sizeof reply)-int(header)-32;
     int bytes=snprintf((char*)reply+header,room,
-        "8.1G,%08lx,%lu,%lu,%lu,%lu,%lu,400,%d,%d,%d,%s,%d,%d,%s,%s,BENCH,%lld",
+        "8.2G,%08lx,%lu,%lu,%lu,%lu,%lu,400,%d,%d,%d,%s,%d,%d,%s,%s,BENCH,%lld",
         (unsigned long)boot,(unsigned long)now,(unsigned long)diagnostics.sequence,
         (unsigned long)(now-diagnostics.sent),(unsigned long)diagnostics.good,(unsigned long)diagnostics.bad,
         diagnostics.ack,diagnostics.status,diagnostics.raw,diagnostics.raw>=0?"MAG_OK":"FAULT",

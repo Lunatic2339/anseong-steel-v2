@@ -26,6 +26,10 @@ namespace Anseong.Haptics
         volatile bool closed, exiting;
         internal bool Unloaded => unloaded;
         internal bool Follow { get; }
+        internal bool Spool { get; }
+        internal int InitialMm { get; }
+        volatile bool failed;
+        internal bool Failed => failed;
         long reachId, reachTicks, recoverId;
         internal long ReachId => Interlocked.Read(ref reachId);
         internal long FoldTicks => Ticks-Interlocked.Read(ref reachTicks);
@@ -39,8 +43,10 @@ namespace Anseong.Haptics
         void Observe(Marker mark, string result, string[] data)
         {
             if (!unloaded) return;
+            if (Spool && (result=="Restart" || result=="SensorFault" || result=="OutputActive"))
+                failed=true;
             if (result=="Restart" || result=="SensorFault" || result=="OutputActive" ||
-                (result=="OK" && (data[14]=="IDLE" || data[14]=="WATCH" || data[14]=="MOVED")))
+                (result=="OK" && (data[14]=="IDLE" || data[14]=="WATCH" || data[14]=="MOVED" || data[14]=="PARK" || data[14]=="DRIFT")))
             {
                 Interlocked.Exchange(ref guardId,0);
                 Interlocked.Exchange(ref reachId,0);
@@ -72,9 +78,17 @@ namespace Anseong.Haptics
             string name = "ATLAS_SENSOR_" + side;
             string[] args = (Environment.GetEnvironmentVariable(name) ?? "").Split('|');
             if (args.Length != 4) throw new InvalidOperationException(name);
-            Follow = args[2] == "8.1G";
+            Spool = args[2] == "8.2G";
+            Follow = Spool || args[2] == "8.1G";
             unloaded = Follow || args[2] == "8.0G";
             MeasureOnly = unloaded && Array.IndexOf(Environment.GetCommandLineArgs(),"-atlasMeasure")>=0;
+            if (Spool && !MeasureOnly)
+            {
+                string setting = Environment.GetEnvironmentVariable("ATLAS_TRIM_" + side) ?? "0";
+                if (!int.TryParse(setting,out var mm) || (mm!=0 && (mm<10 || mm>100)))
+                    throw new InvalidDataException("Initial length");
+                InitialMm=mm;
+            }
             if (unloaded)
             {
                 if (UnityEngine.Application.isEditor || UnityEngine.Application.isBatchMode ||
@@ -95,7 +109,7 @@ namespace Anseong.Haptics
         internal void Mark(long id, string kind, int mm, int duration)
         {
             if (closed || exiting || (kind == "Pose" && !receipts)) return;
-            if (kind == "EndHold" || kind == "Pause" || (Follow && kind=="Guard"))
+            if (kind == "EndHold" || kind == "Park" || kind == "Pause" || (Follow && kind=="Guard"))
             {
                 while (queue.TryDequeue(out _)) { }
             }
@@ -109,7 +123,7 @@ namespace Anseong.Haptics
         {
             query[20] = m.kind switch {
                 "Reach" => 1, "Guard" => 2, "Pause" => 3, "Shield" => 4,
-                "Sword" => 5, "LeftPunch" => 6, "RightPunch" => 7, "Pose" => 8, "EndHold" => 9, "Fold" => 10, _ => 0
+                "Sword" => 5, "LeftPunch" => 6, "RightPunch" => 7, "Pose" => 8, "EndHold" => 9, "Fold" => 10, "Park" => 11, _ => 0
             };
             query[21] = (byte)m.duration;
             query[22] = (byte)m.mm;
@@ -138,7 +152,7 @@ namespace Anseong.Haptics
             bool locked = d.Length == 18 && d[0] == "8.0L" && d[16] == "LOCKED" &&
                 long.TryParse(d[17],out _) && ((d[14]=="RECOVER" && d[15]=="80") ||
                 (d[14]=="IMPACT" && d[15]=="100") || ((d[14]=="HOLD" || d[14]=="CHECK_HOLD") && d[15]=="-"));
-            bool game = header == 40 && query[1] == 'G' && d.Length == 20 && (d[0]=="8.0G" || d[0]=="8.1G") &&
+            bool game = header == 40 && query[1] == 'G' && d.Length == 20 && (d[0]=="8.0G" || d[0]=="8.1G" || d[0]=="8.2G") &&
                 d[16]=="BENCH" && long.TryParse(d[17],out _) && ulong.TryParse(d[18],out ulong token) &&
                 token!=0 && (d[19]=="OK" || d[19]=="DROP");
             if ((header == 40 ? !game : !locked && (d.Length != 14 || header != 20 || d[0] != "7.4")) || d[1].Length != 8 ||
@@ -154,6 +168,7 @@ namespace Anseong.Haptics
                 {
                     "RECOVER" => d[15]=="80" && pwm==204,
                     "BRAKE" => d[15]=="100" && pwm==255,
+                    "PARK" or "DRIFT" => d[0]=="8.2G" && d[15]=="-" && pwm==0,
                     "IDLE" or "REACH" or "READY" or "PAUSED" or "FAULT" or "WATCH" or "MOVED" => d[15]=="-" && pwm==0,
                     _ => false
                 };
@@ -195,7 +210,7 @@ namespace Anseong.Haptics
                     int delay = (int)(last + (queue.IsEmpty ? 500 : receipts ? 3 : 65) - Now);
                     if (delay > 0) { wake.WaitOne(delay); continue; }
                     if (!queue.TryDequeue(out var mark)) mark = new Marker { kind = "Sample", time = Now };
-                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || mark.duration > 0) && Now - mark.time > 40)
+                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || (mark.duration > 0 && mark.kind != "Reach")) && Now - mark.time > 40)
                     {
                         csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},0,{Now-mark.time},0,Expired,,,,,,,,Missing,,,,");
                         continue;
@@ -245,7 +260,7 @@ namespace Anseong.Haptics
                     csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},{mark.duration},{last-mark.time},{rtt},{result},{fields},{(data==null ? "Missing" : MeasureOnly ? "ReadOnly" : annotate ? "Marker" : "Sensor")},{model}");
                 }
             }
-            catch (Exception e) { UnityEngine.Debug.LogWarning("[ATLAS] Sensor " + side + " stopped: " + e.GetType().Name); }
+            catch (Exception e) { failed=Spool; UnityEngine.Debug.LogWarning("[ATLAS] Sensor " + side + " stopped: " + e.GetType().Name); }
             finally { Array.Clear(key,0,key.Length); }
         }
 

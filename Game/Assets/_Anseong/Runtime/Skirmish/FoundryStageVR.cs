@@ -216,7 +216,7 @@ namespace Anseong.Skirmish
             bool live = !seat.UseBot && !seat.MenuOpen && arms.Calibrated && !automatic &&
                 Time.timeScale > 0 && Time.unscaledDeltaTime <= .1f && seat.HandsTracked && seat.HeadTracked;
             var contact = AtlasFeedback.Read(duel, live, struck, left);
-            if (duel.Finished || duel.Clip == "fall") link.End();
+            if (duel.Finished || duel.Clip == "fall") link.End(normal:live);
             else if (!live || (duel.Forced && contact == AtlasContact.None)) link.Pause();
             else link.Contact(contact, Time.frameCount);
             if (contact == AtlasContact.None) return false;

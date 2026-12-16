@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include <math.h>
 
-// Only for a detached, unloaded spool. Controller travel is the input. There
-// is no measured payout from the arm, so count EACH fold relative to its peak.
-// The encoder limits travel and verifies motion; it cannot measure tension.
+// Detached bench. One origin per reach, retained across folds, pauses and
+// combat. A hand can request recovery but cannot invent new encoder payout.
+// The initial allowance is a measured length, never inferred from a stall.
 namespace game8 {
 enum State { Idle, Reach, Ready, Recover, Brake, Paused, Fault };
 template<class Drive> class Motion {
@@ -14,7 +14,21 @@ template<class Drive> class Motion {
     int raw=-1, reach=0, guard=0, target=0, peak=0, steps=0, sign=0;
     int64_t ticks=0, anchor=0, furthest=0, parkedAt=0;
     bool fitting=false, watching=false, movedAfterStop=false;
-    int learnedSign=0;
+    int learnedSign=0, initialMm=0;
+    int64_t origin=0;
+    bool firstStream=false, trim=false, parked=false, played=false;
+    static constexpr float mmPerTick=250.f/4096;
+    float gap(int64_t at) const {
+        // Before the first powered motion the sign is not yet established.
+        // Credit no extra length for movement of unknown sign.
+        float delta=float(at-origin)*mmPerTick;
+        float wound=learnedSign?learnedSign*delta:fabsf(delta);
+        return reach-target+initialMm-wound;
+    }
+    void releasePark() {
+        if (parked) motor.off();
+        parked=watching=movedAfterStop=false;
+    }
     uint32_t sampled=0, stableSince=0, arrival=0, serial=0, blockedUntil=0, brakeEnd=0;
     uint32_t moveAt=0, lastProgress=0, energised=0, budgetStart=0, used=0;
     bool valid=false, tracking=false, stable=false, inhibited=false;
@@ -32,8 +46,9 @@ template<class Drive> class Motion {
         speed=0;
     }
     void stop(State next,uint32_t now) {
+        releasePark();
         rest(next,now);
-        tracking=false;
+        tracking=false; trim=false;
         peak=target=0;
         if (next!=Paused) { valid=false; fitting=false; }
         if (next==Fault) watching=false;
@@ -69,10 +84,14 @@ template<class Drive> class Motion {
         if (now-lastProgress>=120 || steps*pitch-moved>12.f) { stop(Fault,now); return; }
         // Bound progress by both step count and measured ticks. Never compensate
         // for a stalled rotor by adding steps after the command budget is used.
-        const float spare=peak-target-fmaxf(moved,steps*pitch)-6.f;
+        // Use the stricter of measured motion and issued steps. Never chase
+        // a tug beyond this fold or beyond the calibrated spool reference.
+        const float capacity=fminf(gap(anchor),float(peak-target)+(trim?initialMm:6));
+        const float spare=fminf(gap(ticks),capacity-fmaxf(moved,steps*pitch))-6.f;
         if (spare<=pitch) {
             if (moved+6.f<steps*pitch) { stop(Fault,now); return; }
             rest(Ready,now);
+            trim=false;
             peak=target;
             return;
         }
@@ -99,6 +118,7 @@ public:
     bool healthy(uint32_t now) const { return stable && raw>=0 && now-sampled<=15 && now-stableSince>=500 && motor.good(); }
     const char* mode() const {
         const char* names[]={"IDLE","REACH","READY","RECOVER","BRAKE","PAUSED","FAULT"};
+        if (parked) return movedAfterStop?"DRIFT":"PARK";
         if (watching) return movedAfterStop?"MOVED":"WATCH";
         return names[state];
     }
@@ -106,7 +126,7 @@ public:
     void disconnect(uint32_t now) { stop(Idle,now); }
     void sample(int angle,uint32_t now) {
         uint32_t dt=now-sampled;
-        if (angle<0 || angle>4095 || !motor.good() || (dt>20 && tracking)) {
+        if (angle<0 || angle>4095 || !motor.good() || (dt>20 && (tracking || parked))) {
             stable=false; raw=-1;
             if (tracking || valid || active() || fitting || watching || state==Reach) stop(Fault,now);
             return;
@@ -119,6 +139,10 @@ public:
         // Keep watching the actual encoder after the session. No powered
         // correction after loss of input, even if the shaft is moved.
         if (watching && (ticks-parkedAt>=32 || parkedAt-ticks>=32)) movedAfterStop=true;
+        if (parked) {
+            if (!healthy(now)) { stop(Fault,now); return; }
+            motor.feed();
+        }
         if (!tracking) return;
         if (now-arrival>=65) { stop(Paused,now); return; }
         if (active() && used+now-energised>=3400) { stop(Paused,now); return; }
@@ -127,18 +151,30 @@ public:
     }
     // No network duty, position command, raw step count or motor direction.
     bool receive(int kind,int ms,int mm,uint32_t id,uint32_t now) {
-        if (kind==3 || kind==9) {
+        // 9 = explicit output off. Only a clean end after live combat may
+        // enter passive braking. A fault, abort or duplicate cannot engage it.
+        if (kind==3 || kind==9 || kind==11) {
             if (ms || mm) return false;
-            if (kind==9) {
+            if (kind==11) {
+                if (!valid || !played || id<=serial || !healthy(now) || state==Fault) return false;
+                serial=id;
                 stop(Idle,now);
-                if (!watching && healthy(now)) { parkedAt=ticks; movedAfterStop=false; watching=true; }
-            } else if (state!=Fault) stop((valid || fitting)?Paused:Idle,now);
+                if (!motor.park()) { stop(Fault,now); return false; }
+                parked=watching=true;
+                parkedAt=ticks;
+            } else if (state!=Fault && (kind==9 || !parked)) {
+                stop(kind==3 && (valid || fitting)?Paused:Idle,now);
+                if (kind==9 && healthy(now)) { parkedAt=ticks; watching=true; }
+            }
             return true;
         }
         if (!healthy(now) || !id || mm<50 || mm>1500) return false;
-        if (kind==1 && !ms) {
+        // In v3 only, Reach's formerly unused duration byte carries measured
+        // slack in mm. It stores a reference and never starts the motor.
+        if (kind==1 && (ms==0 || (ms>=10 && ms<=100)) && state!=Fault) {
             stop(Reach,now); serial=id; reach=mm;
-            watching=false; fitting=true; learnedSign=0;
+            origin=ticks; initialMm=ms; firstStream=true; played=false;
+            fitting=true; learnedSign=0;
             return true;
         }
         if (id<=serial) return false;
@@ -150,7 +186,7 @@ public:
             return true;
         }
         // Real shoulder-to-controller samples between Reach and Guard.
-        // Only the observed inward distance is eligible for take-up.
+        // A one-time measured offset can be used at extension before folding.
         const bool setup=kind==10;
         if (setup) {
             if (!fitting || valid || ms || mm>reach+100 || reach-mm>650) {
@@ -172,6 +208,12 @@ public:
             stop(Paused,now);
             if (kind!=8) return false;
             state=Ready; tracking=true; arrival=now; target=peak=position;
+            if (!setup) played=true;
+            if (setup && firstStream) {
+                firstStream=false;
+                trim=initialMm>=10 && magnitude(mm-reach)<=10;
+                if (!trim) initialMm=0;
+            }
             return true;
         }
         int change=position-target;
@@ -179,7 +221,8 @@ public:
         arrival=now;
         if (inhibited && due(now,blockedUntil)) inhibited=false;
         if (state==Brake) { peak=target=position; return true; }
-        if (change>2 || position>peak) {
+        if (change>2 || position>peak || (trim && mm>reach+10)) {
+            trim=false;
             if (state==Recover) rest(Ready,now);
             peak=position;
         }
@@ -190,7 +233,7 @@ public:
             state=Brake; energised=now; brakeEnd=now+ms;
             inhibited=true; blockedUntil=now+260;
             if (!motor.start(true)) { stop(Fault,now); return false; }
-        } else if (state==Ready && peak-target>=10) beginFold(now);
+        } else if (state==Ready && (trim || peak-target>=10) && gap(ticks)>=10) beginFold(now);
         return true;
     }
 private:

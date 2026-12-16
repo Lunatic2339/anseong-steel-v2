@@ -20,7 +20,7 @@ $poll={
         try {
             & $reader -Hand $side -Count 180 -IntervalMs 120 -LiveControl $mode -WarningAction Stop |
                 ForEach-Object {
-                    $bench=$_.Version -in '8.0G','8.1G' -and $_.Lock -eq 'BENCH'
+                    $bench=$_.Version -in '8.0G','8.1G','8.2G' -and $_.Lock -eq 'BENCH'
                     $state=if($_.PWM -ne 0 -and !$bench){'OutputActive'}
                         elseif($bench -and $_.Model -eq 'FAULT'){'SensorFault'}
                         elseif(!$bench -and ($_.Version -ne '8.0L' -or $_.Lock -ne 'LOCKED')){'R8 잠금 확인 필요'}
