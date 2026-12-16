@@ -4,15 +4,17 @@
 #include <algorithm>
 struct Rig {
     bool on=false,brake=false,stuck=false,ok=true;
+    int expires=0;
     int dir=1,n=0,angle=4040,id=0,t=0,last=0,period=999999;
     game8::Motion<Rig> arm;
     explicit Rig(char side):arm(*this,side) {}
     bool good() const {return ok;}
-    bool start(bool b) {assert(!on);on=true;brake=b;return ok;}
+    bool start(bool b) {assert(!on);on=true;brake=b;expires=t+80000;return ok;}
     bool park(){return start(true);}
-    void feed(){}
+    void feed(){if(on && t<expires) expires=t+80000;}
     void off(){on=brake=false;}
     bool step(){
+        if (!ok) {off();return false;}
         assert(on && !brake);
         if (!stuck) angle=(angle+4096+dir*(n%4?10:11))%4096;
         if (n) period=std::min(period,t-last);
@@ -22,6 +24,7 @@ struct Rig {
     void wait(int ms) {
         for(int i=0;i<ms*20;i++){
             t+=50;
+            if(on && t>=expires) {ok=false;off();}
             if (!(t%3000)) arm.sample(angle,now());
             arm.pulse(t,now());
         }
@@ -39,7 +42,8 @@ struct Rig {
     }
     bool mode(const char* s) const {return std::string(s)==arm.mode();}
 };
-int main(){
+int main(int argc,char** argv){
+    const bool watchdogOnly=argc==2 && std::string(argv[1])=="--watchdog";
     int groups=0;
     for(char side : {'L','R'}){
         for(int dist : {60,160,260,400}) for(int dir : {1,-1}){
@@ -82,7 +86,7 @@ int main(){
         }
         // Measure from the first qualifying pose at the board, excluding
         // controller sampling, Wi-Fi latency and physical rotor inertia.
-        for(int dist : {60,120,200}) {
+        if (!watchdogOnly) for(int dist : {60,120,200}) {
             Rig r(side);r.setup();
             for(int rep=0;rep<3;rep++){
                 const int start=r.t, before=r.n;
@@ -145,6 +149,11 @@ int main(){
         Rig a(side);a.wait(500);a.pose(620,40);a.pose(350,120);assert(!a.on && !a.n);++groups;
         Rig b(side);b.setup();for(int k=0;k<200;k++)b.pose(698+(k%3),20);
         assert(!b.on && !b.n);++groups;
+        // A stalled main loop must still trip the independent driver timer.
+        Rig c(side);c.setup();c.fold(100,80);assert(c.on);
+        c.t+=80000;
+        c.wait(1);
+        assert(!c.ok && !c.on);++groups;
     }
     std::cout<<groups<<" motion and stop tests passed\n";
 }

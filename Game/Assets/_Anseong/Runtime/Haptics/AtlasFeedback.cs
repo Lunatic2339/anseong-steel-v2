@@ -373,8 +373,6 @@ namespace Anseong.Haptics
             if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
                 contact==AtlasContact.None?"Combat":contact.ToString());
             if (left.MeasureOnly || ended || disabled || (Unloaded && (Fit==null || !Fit.Enabled))) return;
-            if (DeviceLost) { Disable(); return; }
-            if (leftMm == 0 || rightMm == 0) { Pause(); return; }
             paused = false;
             long now = AtlasSensor.Now;
             bool pose = now >= nextPose;
@@ -384,6 +382,14 @@ namespace Anseong.Haptics
             bool accept = gate.Accept(frame, now, contact);
             void Route(AtlasSensor sensor, bool isLeft, int mm)
             {
+                // After paired calibration, each arm owns its own failure.
+                // Keep F8/Disable global, but never stop a healthy peer for a
+                // fault or missing pose on the other board.
+                if (sensor.Failed || mm == 0)
+                {
+                    if (pose) sensor.Mark(id, "Pause", 0, 0);
+                    return;
+                }
                 if (contact != AtlasContact.None && isLeft == Left(contact))
                     sensor.Mark(id, contact.ToString(), mm, accept ? Duration(contact) : 0);
                 else if (pose) sensor.Mark(id, "Pose", mm, 0);

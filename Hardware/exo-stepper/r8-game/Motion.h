@@ -148,6 +148,10 @@ public:
         if (active() && used+now-energised>=3400) { stop(Paused,now); return; }
         if (state==Brake && due(now,brakeEnd)) { rest(Ready,now); peak=target; }
         if (state==Recover) updateFold(now,dt);
+        // Renew the independent driver watchdog only after fresh sensor,
+        // network and motion checks. Park already renews it above; active
+        // recovery/braking must do so too, or every stroke trips at 80 ms.
+        if (active()) motor.feed();
     }
     // No network duty, position command, raw step count or motor direction.
     bool receive(int kind,int ms,int mm,uint32_t id,uint32_t now) {
