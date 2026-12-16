@@ -300,6 +300,10 @@ namespace Anseong.Skirmish
             }
             if (!byContact)
             {
+                // The Foundry uses the duel's range test. A sustained reach
+                // can score only once, until this hand slows or retracts.
+                if (FoundryVR && TwoFists && !left)
+                    return swing.Tick(held, speed, punchSpeed, true, dt, float.PositiveInfinity) == SwingEvent.Hit;
                 swing.Reset();
                 if (!held || speed < punchSpeed) return false;
                 punchPower = Power(speed);
@@ -763,7 +767,8 @@ namespace Anseong.Skirmish
             {
                 punchSeq++;
                 lastPunchLeft = punchedLeft;
-                nextPunchAt = Time.unscaledTime + punchInterval;
+                nextPunchAt = Time.unscaledTime + (FoundryVR && TwoFists ?
+                    Mathf.Min(punchInterval, FoundryDuel.PunchInterval) : punchInterval);
             }
             Mech = new MechInput
             {

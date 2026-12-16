@@ -24,6 +24,8 @@ namespace Anseong.Skirmish
         public const float FinishCharge = DualStrike.ChargeSeconds;
         public const float FinishImpact = FinishCharge + .30f;
         public const float FinishStop = DualStrike.Stop;
+        public const float PunchInterval = .22f;
+        public const float ComboSeconds = 1.65f;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
         const float SwordRange = 31.5f;
@@ -39,6 +41,8 @@ namespace Anseong.Skirmish
         float length, launch, walkRamp;
         bool dashed, practiceStep;
         bool vr;
+        bool previousPunch;
+        float lastPunch;
         FinishPose vrPose;
         float pairAge = -1f;
         Leg[] route;
@@ -87,16 +91,20 @@ namespace Anseong.Skirmish
         public int HitIndex { get; private set; }
         public bool GuardFailed { get; private set; }
 
-        // 이 틱에서만 올라오는 사건들. 한 패턴에서 반격은 한 번만 허용한다.
+        // 이 틱에서만 올라오는 사건들. 후속타도 각각 한 번씩만 전달한다.
         public bool Blocked { get; private set; }
         public bool Struck { get; private set; }
         public bool Whiffed { get; private set; }
         public bool Countered { get; private set; }
+        public int PunchCount { get; private set; }
+        public float PunchAge => Time - lastPunch;
+        public bool ComboOpen => PunchCount > 0 && PunchCount < 3 && Time < ComboSeconds &&
+            Distance <= CounterReach + 3.5f; // 반격으로 밀려나는 3m까지 허용
         public float NextHit => HitIndex < HitCount ? Mathf.Max(0f, ImpactTime - Time) : float.PositiveInfinity;
         public bool CounterWindow => !Finishing && AllBlocked && Time >= motion.open && Time < motion.recover;
         public bool ApproachNeeded => !Finishing && AllBlocked && Time < motion.recover && Distance > CounterReach;
         public bool CounterOpen => CounterWindow && !ApproachNeeded;
-        public bool FinalOpening => CounterOpen && Health == CounterDamage;
+        public bool FinalOpening => CounterOpen && Health <= CounterDamage;
 
         float Distance => (player - Boss).magnitude;
         int HitCount => Clip == "ranged" ? 1 : motion.hits?.Length ?? 0;
@@ -108,6 +116,7 @@ namespace Anseong.Skirmish
         float CounterReach => Reach + (Act == 1 ? 2.5f : Clip == "jump" ? 1.4f : .65f);
         public float Crush => Clip=="break" ? Ease(motion.clash,motion.snap) : 0;
         public float ReleaseAge => Clip=="break" ? Time-motion.snap : -1;
+        public float ReleaseDuration => length-motion.snap;
         float CounterDamage => (Act == 1 ? 30f : 20f) * (Extended ? .5f : 1f);
         bool LongAttack => Round % 2 == 0;
         string Pattern => Act == 1 ? (LongAttack ? "lunge" : "cross") : (LongAttack ? "jump" : "shoulder");
@@ -154,6 +163,7 @@ namespace Anseong.Skirmish
 
         void Enter(string clip)
         {
+            PunchCount = 0;
             Clip = clip;
             Serial++;
             Time = 0f;
@@ -164,6 +174,9 @@ namespace Anseong.Skirmish
             length = motion.duration;
             // Leave room for the recoil and skid in the condensed cut too.
             if (clip == "break" && !Extended) length = Mathf.Max(length, motion.snap + 2.68f);
+            // The VR blink replaces the long side-view skid. Resume pursuit
+            // shortly after the new yard is visible.
+            if (clip == "break" && vr) length = motion.snap + 2.2f;
             if (clip != "walk" && length <= 0f) throw new ArgumentException($"Missing duration for {clip}.");
             if (clip == "lunge") launch = 1.35f;
             if (clip == "jump") launch = 1.5f;
@@ -319,7 +332,7 @@ namespace Anseong.Skirmish
 
         // VR에서는 마지막 방어를 마치고 사거리에 들어오면 자세를 잡을 때까지 기다린다.
         // 일반 반격 입력은 이 시점부터 두 손을 대신할 수 없다.
-        bool TakeOpening(bool pressed) => CounterOpen && (pressed || (vr && Health == CounterDamage));
+        bool TakeOpening(bool pressed) => CounterOpen && (pressed || (vr && FinalOpening));
 
         // 한 틱에 한 번만 쓰는 추적 표본. 일시 정지 중에도 추적이 끊기면 충전을 지운다.
         public void SetVRPose(FinishPose pose)
@@ -365,13 +378,13 @@ namespace Anseong.Skirmish
         {
             // The final counter commits both arms. Damage belongs to the impact,
             // never to the input or the start of the wind-up.
-            if (Health == CounterDamage && FinishTime < 0)
+            if (Health <= CounterDamage && FinishTime < 0)
             {
                 FinishTime = 0;
                 return;
             }
             Countered = true;
-            Health -= CounterDamage;
+            Health = Mathf.Max(0f, Health - CounterDamage);
             if (Health == 0f)
             {
                 Enter("fall");
@@ -387,6 +400,11 @@ namespace Anseong.Skirmish
             else
             {
                 Enter("hurt");
+                if (vr && Act == 2)
+                {
+                    PunchCount = 1;
+                    lastPunch = 0f;
+                }
                 goal = Arena(Boss - Facing * 3f);
             }
         }
@@ -494,7 +512,18 @@ namespace Anseong.Skirmish
             this.player = player;
             var pose = vrPose;
             vrPose = FinishPose.Lost;
-            if (TakeOpening(counter)) Counter();
+            // During the original recoil, accept two fresh gestures. The six
+            // possible bonus points stay below one round, preserving the last
+            // defence and the two-hand finish even with three perfect chains.
+            if (counter && !previousPunch && ComboOpen && PunchAge >= PunchInterval)
+            {
+                lastPunch = Time;
+                PunchCount++;
+                Health -= 1f;
+                Countered = true;
+            }
+            else if (TakeOpening(counter)) Counter();
+            previousPunch = counter;
             while (dt > 0f && !Finished)
             {
                 if (vr && Finishing)

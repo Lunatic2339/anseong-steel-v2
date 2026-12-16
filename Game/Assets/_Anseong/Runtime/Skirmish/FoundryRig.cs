@@ -150,6 +150,11 @@ namespace Anseong.Skirmish
         public Vector3 Forward => root.forward;
         public Vector3 Tip => blade.position + blade.forward*12;
 
+        // Outer ridge of this model, sampled between 14 and 17 along the mesh.
+        // Follow the animated roll as well as the translation of the prop.
+        public Vector3 BindEdge(float crush) => Grip + blade.forward*Mathf.Lerp(17f,14.5f,crush)
+            + blade.right*.55f - blade.up*2.36f;
+
         // Keep the supporting boot fixed as the root turns and advances. The
         // baked bend plane determines which way the knee flexes; rotate both
         // twist helpers with each segment so the armour follows the solved leg.
@@ -302,6 +307,20 @@ namespace Anseong.Skirmish
                     sample=Joint.Mix(sample,clips["walk"].frames[0][n],landing);
                 if(blend<1) sample=Joint.Mix(previous[n],sample,blend);
                 shown[n]=sample;
+            }
+            // Add a short recoil to the sampled upper body, including both
+            // held props. Never restart the take or move the planted feet.
+            if(d.PunchCount>1 && d.PunchAge<.22f)
+            {
+                float kick=Mathf.Sin(Mathf.PI*d.PunchAge/.22f);
+                var recoil=Quaternion.Euler((d.PunchCount==3?-8:-5)*kick,0,0);
+                var pivot=shown[6].p;
+                for(int n=7;n<shown.Length;n++)
+                {
+                    if(n>=thighs[0] && n<bones.Length)continue;
+                    shown[n].p=pivot+recoil*(shown[n].p-pivot);
+                    shown[n].q=recoil*shown[n].q;
+                }
             }
             if(through && path.transfer>0 && path.transfer<1 && id!="lunge")
                 Land(0,take.Sample(path.foot,thighs[0]+2).p);

@@ -186,6 +186,7 @@ namespace Anseong.Skirmish
                     Step(dt,steer,input.guard,struck,false);
                     UpdateCombatSound(dt,dashed);
                     if(duel.Blocked)Pulse(.46f,.08f);
+                    else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.16f);
                     else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
                     if(duel.Finished)flight=Flight.Clear;
                     break;
@@ -239,7 +240,10 @@ namespace Anseong.Skirmish
             else if(duel.Forced) Hint("");
             else if(duel.ApproachNeeded) Hint("한 걸음 더","보스를 보고 왼쪽 스틱을 앞으로 미세요");
             else if(duel.CounterOpen) Hint(duel.Act==1?"지금  ·  검 반격":"지금  ·  주먹 반격",
-                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 한 번 베세요":"검지 트리거를 당긴 채 주먹을 한 번 뻗으세요");
+                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 한 번 베세요":"검지 트리거를 당기고 최대 세 번 연속으로 뻗으세요");
+            else if(duel.ComboOpen) Hint(duel.PunchCount==1?"1타 적중":"2연타 적중",
+                duel.PunchCount==1?"주먹을 이어서 뻗으세요":"한 번 더!",1f-duel.Time/FoundryDuel.ComboSeconds);
+            else if(duel.PunchCount==3 && duel.PunchAge<.65f) Hint("3연타 성공");
             else if(duel.Clip=="ranged" && duel.HitIndex==0) Hint("원거리 공격","왼쪽 스틱으로 피하거나 왼쪽 그립을 쥐세요");
             else if(duel.NextHit<1.3f || (duel.HitIndex>0 && !float.IsInfinity(duel.NextHit)))
                 Hint("방패 방어","마지막 타격까지 왼쪽 그립을 쥐세요");
@@ -249,11 +253,17 @@ namespace Anseong.Skirmish
                 "왼쪽 스틱  이동     ·     B  회피     ·     왼쪽 그립  방어");
         }
 
-        // Blink across the fast yard relocation. Never cut or animate the HMD itself.
+        // Show the entire fracture before the blink. The yard changes only
+        // while fully covered, with one 50 ms combat tick of margin per side.
+        const float MoveStart=FoundryFracture.HiltLife+.27f, MoveEnd=MoveStart+.10f;
+        public static float YardProgress(float age) => Mathf.InverseLerp(MoveStart,MoveEnd,age);
+        public static float YardOpacity(float age) => Mathf.Min(
+            Mathf.InverseLerp(FoundryFracture.HiltLife,MoveStart-.05f,age),
+            Mathf.InverseLerp(MoveEnd+.35f,MoveEnd+.05f,age));
+
         void FadeTravel(float age)
         {
-            float end=extended?3.45f:2.55f;
-            float opacity=Mathf.Min(Mathf.InverseLerp(.03f,.38f,age),Mathf.InverseLerp(end+.1f,end-.28f,age));
+            float opacity=YardOpacity(age);
             if(opacity<=0)
             {
                 if(curtain)curtain.gameObject.SetActive(false);

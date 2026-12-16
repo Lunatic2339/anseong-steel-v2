@@ -470,6 +470,99 @@ namespace Anseong.Tests
             Assert.IsFalse(d.Countered);
         }
 
+        [Test]
+        public void VR_파손된_손잡이가_보이는_동안은_이동과_암전이_없고_야드_이동만_가린다()
+        {
+            int black = 0;
+            for (int i = -100; i <= 2200; i++)
+            {
+                float age = i / 1000f;
+                float alpha = FoundryStage.YardOpacity(age);
+                float travel = FoundryStage.YardProgress(age);
+                if (age <= FoundryFracture.HiltLife)
+                {
+                    Assert.AreEqual(0f, alpha);
+                    Assert.AreEqual(0f, travel);
+                }
+                if (travel > 0f && travel < 1f) Assert.AreEqual(1f, alpha);
+                if (alpha == 1f) black++;
+                if (age >= 1.91f)
+                {
+                    Assert.AreEqual(1f, travel);
+                    Assert.AreEqual(0f, alpha);
+                }
+            }
+            Assert.That(black, Is.InRange(190, 210));
+        }
+
+        [TestCase(30, 2, true)]
+        [TestCase(60, 3, true)]
+        [TestCase(90, 3, true)]
+        [TestCase(90, 3, false)]
+        public void VR_새_동작마다_세_번까지_타격하고_마지막_양손_마무리는_유지한다(int hz, int hits, bool extended)
+        {
+            var d = new FoundryDuel(Sample, extended);
+            var sound = new FoundrySoundFrame();
+            var player = Vector2.zero;
+            int swords = 0, fists = 0, heavy = 0, finish = 0, windows = 0;
+            for (int i = 0; i < 300 * hz && !d.Finished; i++)
+            {
+                if (d.ApproachNeeded) player -= d.Facing * (4f / hz);
+                player = FoundryDuel.ClampPlayer(player, d.Boss);
+                d.SetVRPose(d.VRArmed ? FinishPose.Extended :
+                    d.Finishing ? FinishPose.Ready : FinishPose.Tracking);
+                // Try one extra hit after the third, even if the HUD has closed.
+                bool extra = d.PunchCount > 0 && d.PunchAge > .4f && (hits == 3 || d.PunchCount < hits);
+                d.Tick(1f / hz, player, true, d.CounterOpen || extra);
+                sound.Read(d, d.Clip == "break" ? Sample(d.Take) : default, Vector3.zero, Vector3.forward, false);
+                if (d.Act == 1 || d.Forced) Assert.IsFalse(d.ComboOpen);
+                if (!d.Countered) continue;
+                if (d.Clip == "fall") { finish++; continue; }
+                Assert.IsTrue(sound.Events.Exists(e => e.Kind == SkirmishEventKind.PunchHit));
+                if (d.Act == 1) { swords++; continue; }
+                if (d.PunchCount == 1) windows++;
+                Assert.AreEqual(fists % hits + 1, d.PunchCount);
+                Assert.AreEqual(d.PunchCount, sound.State.fistChain);
+                if (sound.State.heavyHit) heavy++;
+                fists++;
+                Assert.AreEqual(40f - windows * (extended ? 10 : 20) - (fists - windows), d.Health);
+            }
+            Assert.IsTrue(d.Finished);
+            Assert.AreEqual(extended ? 4 : 2, swords);
+            Assert.AreEqual(extended ? 3 : 1, windows);
+            Assert.AreEqual(hits * windows, fists);
+            Assert.AreEqual(hits == 3 ? windows : 0, heavy);
+            Assert.AreEqual(1, finish);
+            Assert.AreEqual(0f, d.Health);
+        }
+
+        [Test]
+        public void VR_한_동작을_유지하거나_너무_이르거나_늦은_추가_입력은_연타가_아니다()
+        {
+            var d = new FoundryDuel(Sample, true);
+            var player = Vector2.zero;
+            d.SetVRPose(FinishPose.Tracking);
+            for (int i = 0; i < 10000 && d.PunchCount == 0; i++)
+            {
+                if (d.ApproachNeeded) player -= d.Facing * (Dt * 4f);
+                player = FoundryDuel.ClampPlayer(player, d.Boss);
+                d.Tick(Dt, player, true, d.CounterOpen);
+            }
+            Assert.AreEqual(1, d.PunchCount);
+            d.Tick(Dt, player, false, false);
+            for (int i = 0; i < 60; i++)
+            {
+                d.Tick(Dt, player, false, true);
+                Assert.IsFalse(d.Countered);
+            }
+            d.Tick(.5f, player, false, false);
+            Assert.IsFalse(d.ComboOpen);
+            d.Tick(Dt, player, false, true);
+            Assert.IsFalse(d.Countered);
+            Assert.AreEqual(1, d.PunchCount);
+            Assert.AreEqual(30f, d.Health);
+        }
+
         [TestCase(30)]
         [TestCase(90)]
         public void VR_전체판_소리는_모든_방어와_반격에_맞고_막전환과_엔딩은_한번만_난다(int hz)

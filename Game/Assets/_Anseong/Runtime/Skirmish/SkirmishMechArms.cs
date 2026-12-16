@@ -55,7 +55,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("성재 전달본의 ShieldController. 다른 어셈블리라 이름으로 찾는다.")] Component shield;
 
         readonly ArmSolverSettings settings = new ArmSolverSettings();
-        bool handsTracked, guarding, punching, localPilot;
+        bool handsTracked, scriptedHands, guarding, punching, localPilot;
         bool shieldOpen = true, shieldBroken, menuOpen;
         FieldInfo shieldInputBlocked;
         float holdRightUntil, holdLeftUntil;
@@ -265,8 +265,10 @@ namespace Anseong.Skirmish
         public void HoldLeft(float seconds) => holdLeftUntil = Mathf.Max(holdLeftUntil, Time.time + seconds);
 
         /// <summary>헤드셋의 두 손(월드)과 눈 위치, 몸 정면(XR Origin 회전).</summary>
-        public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand, Quaternion swordGrip = default)
+        public void SetHands(Vector3 eye, Quaternion facing, Vector3 leftHand, Vector3 rightHand,
+            Quaternion swordGrip = default, bool scripted = false)
         {
+            scriptedHands = scripted;
             var inverse = Quaternion.Inverse(facing);
             rightGripLocal = inverse * swordGrip;
             leftEyeLocal = inverse * (leftHand - eye);
@@ -522,7 +524,7 @@ namespace Anseong.Skirmish
             float length = arm.solver.Bind.Total;
             Vector3 target;
             var calibration = sideSign < 0f ? leftCalibration : rightCalibration;
-            if (handsTracked && calibration.IsComplete)
+            if (handsTracked && !scriptedHands && calibration.IsComplete)
             {
                 // 보정한 사람: 그 사람의 가드 자세가 로봇의 대기 자세로, 끝까지 뻗은 팔이 로봇의 다 뻗은 팔로 간다.
                 var modelGuard = new Vector3(-sideSign * readyPose.x, readyPose.y, readyPose.z) * length;

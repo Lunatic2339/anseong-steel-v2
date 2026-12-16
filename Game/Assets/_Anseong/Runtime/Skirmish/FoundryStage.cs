@@ -169,7 +169,8 @@ namespace Anseong.Skirmish
         {
             if(clash && duel.ReleaseAge>=0)
             {
-                float p=Mathf.InverseLerp(.12f,extended?3.45f:2.55f,duel.ReleaseAge);
+                float p=InVR ? YardProgress(duel.ReleaseAge) :
+                    Mathf.InverseLerp(.12f,extended?3.45f:2.55f,duel.ReleaseAge);
                 float u=p+p*(1-p)*(.67f*p+.16f);
                 var yard=new Vector3(-34,-.2f,730);
                 // Two quadratic arcs share the same tangent at the turn.
@@ -251,7 +252,9 @@ namespace Anseong.Skirmish
             if(cut || (!InVR && duel.FinishTime>=0))performer.Pose(duel,beats);
             arms.SetShield(guarding&&!clash,false,true);
             // The editor reel hides the blade. In VR the tracked right wrist carries it.
-            arms.SetSword((wide || InVR) && (duel.Act==1 || (cut && duel.ReleaseAge<0)));
+            // Solve the grip before hiding the intact renderer. The broken
+            // hilt uses that same transform throughout the recoil.
+            arms.SetSword((wide || InVR) && (duel.Act==1 || (cut && duel.ReleaseAge<FoundryFracture.HiltLife)));
             arms.SetPose(guarding&&!clash,InVR ? seat.Mech.guardSide : PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash,InVR && seat.Mech.leftPunch && elapsed-counterAt<.35f);
             arms.Apply(dt,false);
             Vector3 bind=rig.Tip;

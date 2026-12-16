@@ -112,7 +112,8 @@ namespace Anseong.Skirmish
             float strain=Smooth(beats.clash,beats.clash+.18f)*
                 (.6f+.24f*Mathf.Cos((t-beats.clash)*4.4f)+.18f*duel.Crush);
             float recoil=After(0,.18f)*(1-After(.18f,.81f));
-            float skid=After(.19f,.78f)*(1-After(duel.Extended?2.7f:1.83f,duel.Extended?3.7f:2.65f));
+            float recoverAt=duel.ReleaseDuration;
+            float skid=After(.19f,.78f)*(1-After(recoverAt-.95f,recoverAt-.03f));
             float release=After(0,.34f);
             float hold=lockIn*(1-release);
             float sink=.55f+hold*(.96f+strain)+2.18f*skid;
@@ -135,14 +136,16 @@ namespace Anseong.Skirmish
             var recover=After(.22f,.77f);
             left=Vector3.Lerp(left,new Vector3(.28f,-.21f,.67f),recover);
             right=Vector3.Lerp(right,new Vector3(.21f,-.58f,.27f),recover);
-            right=Vector3.Lerp(right,new Vector3(-.17f,-.13f,.54f),After(1.64f,duel.Extended?3.45f:2.52f));
+            right=Vector3.Lerp(right,new Vector3(-.17f,-.13f,.54f),After(1.64f,recoverAt-.16f));
             Hands(left,right);
         }
 
         void Hands(Vector3 left,Vector3 right)
         {
+            // Authored arm lengths are already in the model's frame. Keep the
+            // pilot's calibration for the next live sample, without remapping this pose.
             arms.SetHands(Vector3.zero,Quaternion.identity,
-                new Vector3(-shoulder.x,shoulder.y,shoulder.z)+left*reach,shoulder+right*reach);
+                new Vector3(-shoulder.x,shoulder.y,shoulder.z)+left*reach,shoulder+right*reach,scripted:true);
         }
 
         public Vector3 Bind(FoundryDuel duel,FoundryDuel.Timing beats,FoundryRig rig,out Vector3 direction)
@@ -150,11 +153,7 @@ namespace Anseong.Skirmish
             float age=duel.ReleaseAge;
             float brace=Mathf.SmoothStep(0,1,Mathf.InverseLerp(beats.clash-1.05f,beats.clash-.03f,duel.Time));
             float leave=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.68f,age));
-            // Keep the crossing near the centre of the short blade as the
-            // opposing guard advances. The tip of the greatsword runs past it.
-            // The contact runs along the lower near edge of the wide blade.
-            var contact=Vector3.Lerp(rig.Tip,rig.Grip,.27f+.14f*duel.Crush)
-                +robot.right*1.52f-Vector3.up*.82f;
+            var contact=rig.BindEdge(duel.Crush);
             direction=robot.forward;
             if(brace<=0 || leave>=1 || !arms.RightFist(out var grip,out var axis,out _,out _))return contact;
             var hand=arms.SwordHand;
@@ -163,11 +162,16 @@ namespace Anseong.Skirmish
             Quaternion start=hand.rotation;
             if(age<=0 || cutDirection.sqrMagnitude<.1f)
             {
-                // Solve about the wrist, not the centre of the grip.
-                var lead=robot.position+robot.rotation*new Vector3(-3,31,12);
-                var target=Vector3.Lerp(lead,contact,Mathf.SmoothStep(0,1,Mathf.InverseLerp(beats.clash-.05f,beats.clash,duel.Time)));
-                for(int k=0;k<3;k++)
+                // Keep the white mesh on the cockpit side of the ridge. Offset
+                // its centreline by the measured half-width along the common
+                // normal. Sparks still originate on the surface, not the axis.
+                var lead=robot.position+robot.rotation*new Vector3(.3f,33,12);
+                float meet=Mathf.SmoothStep(0,1,Mathf.InverseLerp(beats.clash-.10f,beats.clash,duel.Time));
+                float clearance=Mathf.Lerp(.71f,.65f,duel.Crush);
+                for(int k=0;k<5;k++)
                 {
+                    var normal=Vector3.Cross(rig.Tip-rig.Grip,contact-grip).normalized;
+                    var target=Vector3.Lerp(lead,contact+normal*clearance,meet);
                     hand.rotation=Quaternion.FromToRotation(axis,target-grip)*hand.rotation;
                     arms.RightFist(out grip,out axis,out _,out _);
                 }

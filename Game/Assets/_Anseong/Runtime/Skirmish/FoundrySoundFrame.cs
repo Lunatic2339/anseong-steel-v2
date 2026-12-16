@@ -22,6 +22,8 @@ namespace Anseong.Skirmish
             st.mech = pilot;
             st.gruntPosition = boss;
             st.gruntHp = duel.Health;
+            st.fistChain = duel.PunchCount;
+            st.heavyHit = duel.PunchCount == 3;
             bool ranged = duel.Clip == "ranged", fall = duel.Clip == "fall";
             bool clash = duel.Clip == "break";
             st.act = duel.Act - 1;

@@ -7,6 +7,7 @@ namespace Anseong.Skirmish
     // follow the animated hand, while the tip leaves its hierarchy at impact.
     public sealed class FoundryFracture : IDisposable
     {
+        public const float HiltLife = 1.18f;
         readonly Renderer source;
         readonly Transform hilt, tip;
         readonly Material stump, shard;
@@ -96,12 +97,12 @@ namespace Anseong.Skirmish
         {
             if (!active) return;
             age = Mathf.Max(0f,age);
-            hilt.gameObject.SetActive(age < 1.18f);
+            hilt.gameObject.SetActive(age < HiltLife);
             tip.gameObject.SetActive(age < 3.4f);
             float heat = Mathf.Exp(-age*4.8f);
             stump.SetFloat("_Heat",heat);
             shard.SetFloat("_Heat",heat);
-            stump.SetFloat("_Loss",Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.71f,1.18f,age)));
+            stump.SetFloat("_Loss",Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.71f,HiltLife,age)));
             shard.SetFloat("_Loss",Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(3.12f,3.4f,age)));
             float t = Mathf.Min(age,flight);
             float rest = age-t;
