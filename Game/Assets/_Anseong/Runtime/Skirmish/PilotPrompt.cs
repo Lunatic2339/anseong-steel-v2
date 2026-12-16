@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace Anseong.Skirmish
 {
     // 최종 격납고 패스가 일반 캔버스를 덮으므로 글자와 진행 막대를 같은 양안 패스에 그린다.
-    internal sealed class PilotPrompt
+    internal sealed partial class PilotPrompt
     {
         const int Size = 64;
         const FontStyle Style = FontStyle.Bold;
@@ -15,9 +15,9 @@ namespace Anseong.Skirmish
         static readonly Color Pale = new Color(.78f,.86f,.91f);
         static readonly string[] Topics = { "01 / 05    이동", "02 / 05    회피", "03 / 05    방패", "04 / 05    검 반격", "05 / 05    주먹" };
         static readonly string[] Actions = { "왼손 엄지로 스틱을 밀어 보세요", "오른손 엄지로 B를 누르세요",
-            "왼손을 턱 앞으로 올리고 그립을 쥐세요", "오른손을 어깨 앞에 두고 트리거를 당기세요", "주먹을 가슴 앞에 두고 트리거를 당기세요" };
+            "왼손을 턱 앞에 올리고 중지로 옆 버튼을 쥐세요", "오른손을 어깨 앞에 두고 검지로 트리거를 당기세요", "주먹을 가슴 앞에 두고 검지로 트리거를 당기세요" };
         static readonly string[] Tips = { "몸은 제자리에 두고 엄지만 움직이세요", "스틱을 놓고 B만 누르면 뒤로 피합니다",
-            "왼손 중지로 옆 버튼을 쥐고 마지막 공격까지 유지하세요", "파란 손처럼 왼쪽 아래로 한 번에 20cm 이상 휘두르세요",
+            "옆 버튼이 그립입니다. 마지막 공격까지 쥐고 계세요", "파란 손처럼 왼쪽 아래로 한 번에 20cm 이상 휘두르세요",
             "파란 손처럼 앞으로 뻗고 거두세요. 최대 3번 연속으로 칠 수 있어요" };
         readonly Mesh mesh = new Mesh { name = "Pilot | live instructions" };
         readonly List<Vector3> points = new List<Vector3>(512);
@@ -28,7 +28,7 @@ namespace Anseong.Skirmish
         readonly Material material;
         string lastHeader, lastAction, lastNote;
         int lastFill = -1, lastSkip = -1;
-        int lastControl, lastPressed;
+        int lastControl, lastPressed, lastPose;
         bool lastSuccess;
         internal bool Available => material && font;
 
@@ -47,9 +47,14 @@ namespace Anseong.Skirmish
         internal void Dispose()
         {
             Font.textureRebuilt -= Invalidate;
-            Object.Destroy(mesh);
-            if (material) Object.Destroy(material);
-            if (font) Object.Destroy(font);
+            void Release(Object item)
+            {
+                if (!item) return;
+                if (Application.isPlaying) Object.Destroy(item); else Object.DestroyImmediate(item);
+            }
+            Release(mesh);
+            Release(material);
+            Release(font);
         }
 
         internal void Title(CommandBuffer buffer, Matrix4x4 room, Vector3 center)
@@ -68,10 +73,10 @@ namespace Anseong.Skirmish
                 !aligned ? (step == 0 ? "어깨너비로 벌리고 파란 손에 맞추세요" : "팔꿈치를 내리고 파란 손에 맞추세요") :
                 lt && rt ? "그대로 잠시 유지하세요" : lt ? "오른쪽 트리거도 당기세요" : rt ? "왼쪽 트리거도 당기세요" :
                 "양쪽 검지로 앞쪽 트리거를 함께 당기세요";
-            Draw(buffer, frame, new Vector3(0,.26f,1.35f), .00162f,
+            Draw(buffer, frame, new Vector3(0,.33f,1.35f), .00162f,
                 step == 0 ? "팔 길이 보정    01 / 02" : "방어 자세 보정    02 / 02", action, note,
                 aligned ? (lt ? .5f : 0) + (rt ? .5f : 0) : 0, aligned && !paused,
-                control: -1, pressed: (lt ? 1 : 0) + (rt ? 2 : 0));
+                control: -1-step, pressed: (lt ? 1 : 0) + (rt ? 2 : 0));
         }
 
         internal void Practice(CommandBuffer buffer, Matrix4x4 frame, PilotTraining lesson, bool paused,
@@ -85,22 +90,23 @@ namespace Anseong.Skirmish
                 i == 3 && rt ? "트리거를 쥔 채 왼쪽 아래로 휘두르세요" :
                 i == 4 && (lt || rt) ? "트리거를 당긴 손을 앞으로 빠르게 뻗으세요" : Actions[i];
             Draw(buffer,frame,new Vector3(0,.15f,1.35f),.00166f,Topics[i],action,Tips[i],
-                lesson.Progress,lesson.Success,lesson.SkipProgress,i+1,(lt ? 1 : 0) + (rt ? 2 : 0));
+                lesson.Progress,lesson.Success,lesson.SkipProgress,i+1,(lt ? 1 : 0) + (rt ? 2 : 0) + (guard ? 4 : 0),
+                i < 2 ? 0 : Mathf.FloorToInt(Mathf.Repeat(lesson.PreviewTime,1.85f)*30));
         }
 
         void Draw(CommandBuffer buffer, Matrix4x4 frame, Vector3 at, float scale, string header,
             string action, string note, float progress = 0, bool success = false, float skip = -1,
-            int control = 0, int pressed = 0)
+            int control = 0, int pressed = 0, int pose = 0)
         {
             if (!Available) return;
             int fill = Mathf.RoundToInt(816 * progress), hold = Mathf.RoundToInt(240 * skip);
             if (header != lastHeader || action != lastAction || note != lastNote || lastFill != fill ||
-                lastSkip != hold || success != lastSuccess || control != lastControl || pressed != lastPressed)
+                lastSkip != hold || success != lastSuccess || control != lastControl || pressed != lastPressed || pose != lastPose)
             {
                 if (header != lastHeader || action != lastAction || note != lastNote || lastFill < 0 || control != lastControl)
-                    font.RequestCharactersInTexture(header + action + note + "조작 연습A 길게 눌러 건너뛰기ABXY왼손오른손검지중지스틱그립트리거",Size,Style);
+                    font.RequestCharactersInTexture(header + action + note + DiagramLetters,Size,Style);
                 lastHeader = header; lastAction = action; lastNote = note;
-                lastControl = control; lastPressed = pressed;
+                lastControl = control; lastPressed = pressed; lastPose = pose;
                 lastFill = fill; lastSkip = hold; lastSuccess = success;
                 points.Clear(); colors.Clear(); uv.Clear(); triangles.Clear();
                 Color accent = success ? Mint : Gold;
@@ -126,12 +132,7 @@ namespace Anseong.Skirmish
                     Label(header,0,59,26,340,accent);
                     Label(action,0,3,41,776,success ? Mint : Color.white);
                     Label(note,0,-54,27,772,Pale);
-                    if (control == -1 || control == 5)
-                    {
-                        Trigger(-72,"왼 검지",(pressed & 1) != 0);
-                        Trigger(72,"오른 검지",(pressed & 2) != 0);
-                    }
-                    else if (control > 0) Controller(control,success || fill > 0 || (control == 4 && (pressed & 2) != 0));
+                    Diagram(control,pressed,success || fill > 0,pose / 30f);
                 }
                 mesh.Clear(false);
                 mesh.SetVertices(points); mesh.SetUVs(0,uv); mesh.SetColors(colors);
@@ -139,59 +140,6 @@ namespace Anseong.Skirmish
                 material.mainTexture = font.material.mainTexture;
             }
             buffer.DrawMesh(mesh,frame * Matrix4x4.TRS(at,Quaternion.identity,Vector3.one * scale),material,0,0);
-        }
-
-        void Trigger(float x, string text, bool held)
-        {
-            Box(x,-149,130,58,held ? Mint : Ink);
-            Box(x,-120,130,4,held ? Mint : Gold);
-            Label(text,x,-149,23,114,held ? Ink : Pale);
-        }
-
-        // 컨트롤러를 위에서 내려다본 방향. 주황색 부분이 이번에 누를 버튼이다.
-        void Controller(int control, bool active)
-        {
-            bool right = control == 2 || control == 4;
-            float sign = right ? 1 : -1;
-            Color accent = active ? Mint : Gold;
-            var body = new Color(.11f,.145f,.18f);
-            var quiet = new Color(.30f,.34f,.4f);
-            Box(0,-307,83,83,Ink);
-            Disc(0,-346,41,Ink);
-            Disc(0,-227,84,Ink);
-            Disc(0,-227,77,body);
-            Box(0,-145,68,30,control == 4 ? accent : quiet);
-            Box(-sign*47,-311,18,55,control == 3 ? accent : quiet);
-            Disc(sign*33,-217,31,control == 1 ? accent : quiet);
-            Disc(sign*33,-217,23,Ink);
-            Disc(sign*33,-217,16,control == 1 ? accent : quiet);
-            Disc(-sign*31,-199,23,control == 2 ? accent : Ink);
-            Disc(-sign*25,-252,21,Ink);
-            Label(right ? "B" : "Y",-sign*31,-199,30,38,control == 2 ? Ink : Pale);
-            Label(right ? "A" : "X",-sign*25,-252,26,38,Pale);
-            Label(right ? "오른손" : "왼손",0,-345,22,71,Pale);
-            float y = control == 1 ? -217 : control == 2 ? -199 : control == 3 ? -311 : -145;
-            float side = control == 3 ? 1 : -1;
-            float inner = control == 1 ? 69 : control == 2 ? 59 : control == 3 ? 61 : 39;
-            Box((125+inner)*.5f*side,y,125-inner,3,accent);
-            Box(side*187,y,124,51,Ink);
-            Label(control == 1 ? "스틱" : control == 2 ? "B" : control == 3 ? "그립" : "트리거",
-                side*187,y,27,108,accent);
-        }
-
-        void Disc(float x, float y, float radius, Color color)
-        {
-            int start = points.Count;
-            const int slices = 32;
-            for (int i=0; i<slices; i++)
-            {
-                float a = i * (2f*Mathf.PI/slices);
-                points.Add(new Vector3(x+Mathf.Cos(a)*radius,y+Mathf.Sin(a)*radius));
-                colors.Add(color);
-                uv.Add(Vector2.left);
-                if (i<2) continue;
-                triangles.Add(start); triangles.Add(start+i); triangles.Add(start+i-1);
-            }
         }
 
         void Label(string text, float x, float y, float height, float width, Color color)

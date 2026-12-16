@@ -542,6 +542,30 @@ namespace Anseong.Skirmish
 
         internal void ReadTracked(Vector3 mechPosition, float dt) => ReadInput(mechPosition, default, true, dt);
 
+        internal void ReadDispatch(DispatchSequence sequence, float seconds, float dt, Vector3 eyeAnchor)
+        {
+            var space = trackingSpace != null ? trackingSpace : rig;
+            var frame = Quaternion.Euler(0,-SeatYaw,0);
+            Vector3? Point(InputAction track, InputAction pos, InputAction rotation)
+            {
+                if (!HeadTracked || !LivePose(track,pos,rotation)) return null;
+                var p=pos.ReadValue<Vector3>();
+                if (p.sqrMagnitude < .0001f) return null;
+                return frame*(space.TransformPoint(p)-eyeAnchor);
+            }
+            var l=Point(leftTracking,leftPosition,leftRotation);
+            var r=Point(rightTracking,rightPosition,rightRotation);
+            bool next=r.HasValue && rightPrimary.IsPressed();
+            bool trigger=(r.HasValue && rightTrigger.ReadValue<float>()>=triggerPress) ||
+                         (l.HasValue && leftTrigger.ReadValue<float>()>=triggerPress);
+            if (sequence.Tick(seconds,dt,l,r,next,trigger))
+            {
+                float amplitude=sequence.Approved ? .52f : .19f;
+                foreach (var node in new[]{XRNode.LeftHand,XRNode.RightHand})
+                    UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0,amplitude,sequence.Approved ? .11f : .04f);
+            }
+        }
+
         void ReadInput(Vector3 mechPosition, Vector3 gunnerPost, bool active, float dt)
         {
             if (rig == null || head == null) return;

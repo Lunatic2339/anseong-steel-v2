@@ -9,6 +9,7 @@ namespace Anseong.Skirmish
     internal sealed class FoundryEffects : IDisposable
     {
         readonly Transform arena, root, shot, charge, tracer, muzzleFlash, shock, dust, shadow;
+        FoundryFireworks fireworks;
         readonly Transform[] cuffs=new Transform[2], halos=new Transform[2], trails=new Transform[2];
         readonly Transform[] knuckles=new Transform[2];
         readonly Light[] fistLight=new Light[2];
@@ -143,6 +144,7 @@ namespace Anseong.Skirmish
         }
         public void Clear()
         {
+            fireworks?.Hide();
             burst=fracture=waveAt=-100;
             counterWave.gameObject.SetActive(false);
             counterFlash.gameObject.SetActive(false);
@@ -304,6 +306,16 @@ namespace Anseong.Skirmish
         {
             float t=d.Time;
             var cam=Quaternion.LookRotation(Vector3.ProjectOnPlane(rig.Head-eye,Vector3.up));
+            if(d.Extended && d.Clip=="fall")
+            {
+                float finale=t-rig.Timing(d.Take).duration+FoundryFireworks.Duration;
+                if(fireworks==null && finale>=0)
+                {
+                    var shader=Resources.Load<Shader>("FoundryCelebration");
+                    if(shader && shader.isSupported)fireworks=new FoundryFireworks(root,shader);
+                }
+                fireworks?.Draw(finale,eye,cam);
+            }
             bool breaking=d.Clip=="break";
             var timing=rig.Timing(d.Extended?"clash":"break");
             float power=0;
@@ -528,6 +540,7 @@ namespace Anseong.Skirmish
 
         public void Dispose()
         {
+            fireworks?.Dispose();
             foreach(var m in materials)if(Application.isPlaying)Object.Destroy(m);else Object.DestroyImmediate(m);
             if(root) { if(Application.isPlaying)Object.Destroy(root.gameObject);else Object.DestroyImmediate(root.gameObject); }
         }

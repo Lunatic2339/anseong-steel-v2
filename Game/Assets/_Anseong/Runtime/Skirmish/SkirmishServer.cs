@@ -390,7 +390,17 @@ namespace Anseong.Skirmish
             var bossMotion = view.BossMotion;
             session.ContactRules = settings.contactRules && bossMotion != null && bossMotion.HitsReady;
             if (bossMotion != null) { var touch = bossMotion.TakeTouch(); if (session.ContactRules) session.SetBossTouch(touch); }
-            accumulator = Mathf.Min(accumulator + Time.deltaTime, 0.25f);
+            // 승인 대기 중에도 추적과 양안 렌더링은 진행한다. 도입부 시계에 대기 시간을 누적하지 않는다.
+            bool waitForLaunch=false;
+            if (local.FoundryVR && !AutoRunning && st.stage==SceneStage.Entrance && CinemaStage.Live)
+            {
+                var desk=CinemaStage.Live.Dispatch;
+                float seconds=st.stageTimer+accumulator-SkirmishSettings.IntroLead;
+                if (seconds>=DispatchSequence.Start && seconds<DispatchSequence.End)
+                    local.ReadDispatch(desk,seconds,Paused ? 0f : Time.deltaTime,st.mech+local.MechEyeWorld);
+                waitForLaunch=desk.Waiting;
+            }
+            if (!waitForLaunch) accumulator = Mathf.Min(accumulator + Time.deltaTime, 0.25f);
             while (accumulator >= Step)
             {
                 accumulator -= Step;

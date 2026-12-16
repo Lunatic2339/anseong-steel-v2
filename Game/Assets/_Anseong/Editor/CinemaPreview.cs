@@ -165,6 +165,8 @@ namespace Anseong.EditorTools
                 first=28*fps;
                 frames=41*fps;
             }
+            bool dispatch=movie && Environment.GetEnvironmentVariable("CINEMA_DISPATCH")=="1";
+            if(dispatch){first=0;frames=12*fps;}
             bool inspect=!movie && Environment.GetEnvironmentVariable("CINEMA_EYES")=="1";
             // Approximate both eye views including head turns. No headset or XR runtime required.
             var angles=new (float seconds,float yaw,float pitch)[]{
@@ -179,9 +181,25 @@ namespace Anseong.EditorTools
             eye.targetTexture=target;
             eye.aspect=w/(float)h;
             bool initialiseSeat=true;
+            float consoleTime=29.5f;
             for(int i=first;i<frames;i++)
             {
                 float t=inspect?angles[i/2].seconds:movie?i/(float)fps:times[i];
+                if(dispatch)
+                {
+                    // Exercise three distinct strokes and deliberately wait before pushing.
+                    float stroke=Mathf.Repeat(Mathf.Max(0,t-2),1.95f);
+                    float x=.22f-.29f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.37f,stroke))+
+                            .29f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.7f,1.35f,stroke));
+                    Vector3 hand=new Vector3(x,-.18f,.36f);
+                    hand=Vector3.Lerp(hand,DispatchSequence.Button+Vector3.back*.15f,
+                        Mathf.SmoothStep(0,1,Mathf.InverseLerp(7.4f,8.15f,t)));
+                    hand=Vector3.Lerp(hand,DispatchSequence.Button,
+                        Mathf.SmoothStep(0,1,Mathf.InverseLerp(8.35f,8.85f,t)));
+                    c.Dispatch.Tick(consoleTime,1f/fps,null,hand,false,false);
+                    if(!c.Dispatch.Waiting)consoleTime+=1f/fps;
+                    t=consoleTime;
+                }
                 if(t<CinemaStage.Inside)
                 {
                     c.Draw(t);

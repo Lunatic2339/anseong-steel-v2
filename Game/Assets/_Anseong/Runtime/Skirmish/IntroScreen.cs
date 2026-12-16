@@ -206,7 +206,7 @@ namespace Anseong.Skirmish
                     sound.Play();
                     played = true;
                 }
-                if (paused) sound.Pause();
+                if (paused || cinema.Dispatch.Waiting) sound.Pause();
                 else if (played && !cutSeen) sound.UnPause();
                 cutSeen = clock >= s.IntroHandoff;
                 if (cutSeen && sound.isPlaying) sound.Stop();

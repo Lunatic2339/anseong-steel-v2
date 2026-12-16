@@ -144,6 +144,7 @@ namespace Anseong.Skirmish
 
         public void End()
         {
+            Dispatch.Reset();
             travel=0;
             RestoreRig();
             if(!showing)return;
@@ -169,6 +170,8 @@ namespace Anseong.Skirmish
         void OnDestroy()
         {
             ReleaseGraph();
+            deskText?.Dispose();
+            capText?.Dispose();
             if(!Application.isPlaying)return;
             if(set)Destroy(set);
             foreach(var resource in created)if(resource)Destroy(resource);
