@@ -126,6 +126,12 @@ struct Diagnostics {
 #endif
 
 guardbench::Guard *controller;
+#if defined(R7_LEFT_OTA)
+#if !defined(R7_CHECK_STATION) || defined(R7_CHECK_RIGHT)
+#error "OTA maintenance uses only the left L298N USB station"
+#endif
+#include "LeftOta.h"
+#endif
 void setup() {
     motor.begin();
 #if defined(R7_CHECK_STATION)
@@ -148,8 +154,18 @@ void setup() {
     static guardbench::Guard unit(motor,esp_random());
 #endif
     controller=&unit;
+#if defined(R7_LEFT_OTA)
+    leftota::begin();
+#endif
 }
 void loop() {
+#if defined(R7_LEFT_OTA)
+    if (leftota::locked) {
+        motor.drive(0);
+        delay(10);
+        return;
+    }
+#endif
     static uint32_t last=0;
     if (millis()-last>=3) {
 #if defined(R7_CHECK_STATION)
@@ -164,7 +180,16 @@ void loop() {
         controller->sample(value,last);
 #endif
     }
-    for (int i=0;i<64 && Serial.available();++i) controller->receive(Serial.read(),millis());
+    for (int i=0;i<64 && Serial.available();++i) {
+        char c=Serial.read();
+#if defined(R7_LEFT_OTA)
+        if (leftota::consume(c)) continue;
+#endif
+        controller->receive(c,millis());
+    }
     controller->tick(millis());
+#if defined(R7_LEFT_OTA)
+    if (!controller->active()) leftota::idle();
+#endif
     delay(1);
 }
