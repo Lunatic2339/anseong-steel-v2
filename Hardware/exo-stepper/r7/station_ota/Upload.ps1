@@ -45,19 +45,20 @@ if(!(Test-Path -LiteralPath $Python)){throw 'Select a Python 3 interpreter with 
 if(!$PSCmdlet.ShouldProcess("n17-$side $Address","Send $Hand station app and reboot via ArduinoOTA")){return}
 if($R8Game -and !$PSCmdlet.ShouldContinue(
     'Confirm unloaded, wire disconnected, both 12V supplies and external VIN isolated, USB power only, and covered test stand. This enables the authenticated unloaded Wi-Fi game. No game will be started.',
-    "Install 8.0G on $Hand?")){return}
+    "Install 8.0G on ${Hand}?")){return}
 $auth=ConvertTo-SecureString ([IO.File]::ReadAllText("$private\n17-$side.dpapi"))
 $runner=@'
 import importlib.util,sys,secrets
-spec=importlib.util.spec_from_file_location("espota",sys.argv[1])
+# Legacy Windows PowerShell strips embedded double quotes from -c arguments.
+spec=importlib.util.spec_from_file_location('espota',sys.argv[1])
 ota=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ota)
 ota.TIMEOUT=3
 ota.PROGRESS=False
 ota.update_progress=lambda v: None
 key=sys.stdin.readline().strip()
-if len(key)!=48 or not all(c in "0123456789ABCDEF" for c in key):
-    raise SystemExit("Invalid OTA key")
+if len(key)!=48 or not all(c in '0123456789ABCDEF' for c in key):
+    raise SystemExit('Invalid OTA key')
 raise SystemExit(ota.serve(sys.argv[2],sys.argv[3],3232,50000+secrets.randbelow(14000),
                           key,False,sys.argv[4],ota.FLASH))
 '@
