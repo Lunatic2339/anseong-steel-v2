@@ -53,6 +53,28 @@ struct Rig : guardbench::IO {
 
 void tests() {
     constexpr auto station=guardbench::Guard::Station;
+    for(int dir : {-1,1}) for(int count=4;count<=100;++count) for(int power : {1,35,80,100}) {
+        Rig c(station); c.exactPitch=true; c.run(105); c.check("TCAP,L,1234ABCD,4,100,100");
+        auto args="1234ABCD,C,"+std::to_string(dir)+","+std::to_string(count)+","+std::to_string(power);
+        c.command("TA,"+args); c.run(800); assert(!c.pulses);
+        for (int part=1;part<=(count+7)/8;++part) {
+            c.command("TB,"+args+","+std::to_string(part)); c.run(530);
+            assert(!c.enable && c.pulses==part && c.steps<=count);
+        }
+        c.check(",OK,1,"+std::to_string(dir*((count*4096+200)/400)));
+        assert(c.steps==count && c.peak==(power*255+50)/100);
+        c.command("TB,"+args+",1"); c.run(600); assert(!c.enable && c.steps==count);
+    }
+    for (std::string arg : {"3,35","101,35","8,0","8,101","8,-1","8,1.5","8,100X","8,010","8,1000"}) {
+        Rig c(station); c.command("TA,1234ABCD,C,1,"+arg); c.run(800);
+        c.command("TB,1234ABCD,C,1,8,100,1"); c.run(530);
+        assert(!c.pulses && c.output.find(",ARM,")==std::string::npos);
+    }
+    for (std::string arg : {"1,8,99,1","1,9,100,1","-1,8,100,1","1,8,100,2"}) {
+        Rig c(station); c.command("TA,1234ABCD,C,1,8,100"); c.run(800);
+        c.command("TB,1234ABCD,C,"+arg); c.check("ERR,4"); assert(!c.pulses);
+    }
+    std::cout<<"PASS: 776 signed custom strokes, PWM 1/35/80/100, replay, input bounds and changed commands\n";
     Rig lock(station); lock.guard.sample(-1,0); lock.guard.tick(102); lock.check(",WAIT,-1");
     lock.command("TA,1234ABCD,F,1"); lock.command("TB,1234ABCD,F,1"); assert(!lock.pulses);
     Rig cross(station); cross.fixturePulse(); cross.run(500); assert(!cross.pulses);
@@ -186,11 +208,12 @@ int main(int argc,char **argv) {
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
     const std::string profile=argc>3 ? argv[3] : "";
-    const bool station=profile=="S" || profile=="F" || profile=="Q";
+    const bool custom=profile=="C" && argc>5;
+    const bool station=profile=="S" || profile=="F" || profile=="Q" || custom;
     const bool fixture=profile=="fixture" || profile=="F";
     const bool quarter=profile=="quarter" || profile=="Q";
     Rig rig(station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
-    rig.exactPitch=quarter;
+    rig.exactPitch=quarter || custom;
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
@@ -223,8 +246,13 @@ int main(int argc,char **argv) {
     }
     closesocket(client); closesocket(listener); WSACleanup();
     std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
-    if (arms!=(series ? 3 : 1) || rig.peak!=(fixture?204:89)) return 5;
+    if (arms!=(mode=="repeat" ? 5 : series ? 3 : 1) || rig.peak!=(custom ? (atoi(argv[5])*255+50)/100 : fixture?204:89)) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
+    if (custom) {
+        int count=atoi(argv[4]);
+        if(rig.stuck && count>8) count=8;
+        return rig.enable || rig.steps!=arms*count || rig.pulses!=arms*((count+7)/8) ? 4 : 0;
+    }
     if (quarter) return rig.enable || rig.steps!=(rig.stuck ? 8 : arms*100) || rig.pulses!=(rig.stuck ? 1 : arms*13) ? 4 : 0;
     if (station) return rig.enable || rig.steps!=arms*(fixture && !rig.stuck ? 10 : 8) || rig.pulses!=arms ? 4 : 0;
     int expected=rig.stuck ? 8 : fixture ? arms*(rig.legacy ? 8 : 10) : 40;

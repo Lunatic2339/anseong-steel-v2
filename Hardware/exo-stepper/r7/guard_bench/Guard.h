@@ -17,6 +17,16 @@ class Guard {
     IO &io;
     const bool station;
     bool fixture, quarter;
+    bool custom=false;
+    int stepLimit=100, percent=35;
+    int target() const { return (stepLimit*4096+200)/400; }
+    int nearTarget() const { return target()-34<34 ? 34 : target()-34; }
+    int partLimit() const {
+        int remaining=stepLimit-totalSteps;
+        // Avoid a final 1–3 step pulse that cannot meet the 34-count minimum.
+        if (remaining>8 && remaining<12) return remaining/2;
+        return remaining<8 ? remaining : 8;
+    }
     int home=0, totalSteps=0, sense=0, lastNet=0;
     uint32_t pausedAt=0;
     const char *profile() const { return station ? "GT" : quarter ? "G9" : fixture ? "G8" : "G7"; }
@@ -35,6 +45,10 @@ class Guard {
             state==Fault ? "ERR" : state==Idle ? (station && raw<0 ? "WAIT" : "IDLE") : state==Armed ? "ARM" : "BUSY",
             state==Fault ? error : raw);
         io.send(msg);
+        if (station && state==Idle) {
+            snprintf(msg,sizeof msg,"TCAP,L,%08X,4,100,100",(unsigned)ticket);
+            io.send(msg);
+        }
         // Separate capability line keeps the original G8 status and 8-step command intact.
         if (fixture && !station && state==Idle) {
             snprintf(msg,sizeof msg,"CAP80,L,%08X,10",(unsigned)ticket);
@@ -44,7 +58,11 @@ class Guard {
     }
     void stop(uint32_t now,int code) {
         io.drive(0);
-        if (station) fixture=quarter=extended=false;
+        if (station) {
+            fixture=quarter=extended=custom=false;
+            stepLimit=100;
+            percent=35;
+        }
         ticket+=0x9E3779B9u;
         state=code ? Fault : Idle;
         error=code;
@@ -65,6 +83,7 @@ class Guard {
             for (int d=-1;d<=1;d+=2) {
                 if (station) {
                     // The station never remembers a mode between strokes. Both commands must agree.
+                    if (now-sampled>6) return;
                     bool matched=false;
                     for (char mode : "SFQ") {
                         if (!mode) break;
@@ -75,7 +94,24 @@ class Guard {
                         matched=true;
                         break;
                     }
-                    if (!matched || now-sampled>6) continue;
+                    if (!matched) {
+                        // Only canonical, bounded unsigned decimal fields; never truncate a setting.
+                        snprintf(expected,sizeof expected,"TA,%08X,C,%d,",(unsigned)ticket,d);
+                        size_t n=strlen(expected);
+                        unsigned count=0, power=0;
+                        if (strncmp(line,expected,n) || sscanf(line+n,"%3u,%3u",&count,&power)!=2 ||
+                            count<4 || count>100 || power<1 || power>100) continue;
+                        snprintf(expected+n,sizeof expected-n,"%u,%u",count,power);
+                        if (strcmp(line,expected)) continue;
+                        custom=quarter=true;
+                        fixture=false;
+                        stepLimit=(int)count;
+                        percent=(int)power;
+                    } else {
+                        custom=false;
+                        stepLimit=100;
+                        percent=35;
+                    }
                 } else {
                     snprintf(expected,sizeof expected,quarter ? "ARM90,%08X,%d" : fixture ? "ARM80,%08X,%d" : "ARM,%08X,%d",(unsigned)ticket,d);
                     if (strcmp(line,expected)) continue;
@@ -95,17 +131,21 @@ class Guard {
         if (!strcmp(line,expected)) { lastHeart=now; return; }
         if (quarter) {
             // No queued pulse. Each continuation needs its exact index, fresh input and stable rest.
-            snprintf(expected,sizeof expected,seq ? "NEXT90,%08X,%d" :
-                station ? "TB,%08X,Q,%d" : "B90,%08X,%d",(unsigned)ticket,seq+1);
+            if (custom)
+                snprintf(expected,sizeof expected,"TB,%08X,C,%d,%d,%d,%d",
+                    (unsigned)ticket,direction,stepLimit,percent,seq+1);
+            else
+                snprintf(expected,sizeof expected,seq ? "NEXT90,%08X,%d" :
+                    station ? "TB,%08X,Q,%d" : "B90,%08X,%d",(unsigned)ticket,seq+1);
             if (strcmp(line,expected) || now-lastHeart>120 || now-sampled>6 ||
                 (!seq && (state!=Armed || now-armedAt<600)) ||
-                (seq && (state!=Pause || now-pausedAt<250 || totalSteps>=100 || seq>=13))) {
+                (seq && (state!=Pause || now-pausedAt<250 || totalSteps>=stepLimit || seq>=13))) {
                 stop(now,4);
                 return;
             }
             if (diff(raw,origin)>12 || diff(raw,origin)<-12) { stop(now,5); return; }
             if (!seq) home=raw;
-            else if (sense*diff(raw,home)>=990) { stop(now,7); return; }
+            else if (sense*diff(raw,home)>=nearTarget()) { stop(now,7); return; }
             startPulse(now);
             return;
         }
@@ -133,12 +173,12 @@ class Guard {
         start=lastBlock=now;
         steps=0;
         state=Pulse;
-        io.drive(fixture ? 204 : 89);
+        io.drive(custom ? (percent*255+50)/100 : fixture ? 204 : 89);
         due=now+28;
     }
     bool mayStep(uint32_t now) {
         // At an ideal 400 half steps/rev, step 99 rounds to 1014 counts and step 100 to 1024.
-        if (quarter) return steps<8 && totalSteps+steps<100 && sense*diff(raw,home)<1024;
+        if (quarter) return steps<partLimit() && sense*diff(raw,home)<target();
         if (steps<8) return true;
         if (!extended || steps>=10 || now-sampled>6) return false;
         int delta=diff(raw,origin);
@@ -162,11 +202,11 @@ class Guard {
         char msg[72];
         snprintf(msg,sizeof msg,"%s,L,%08X,PART,%d,%d,%d",profile(),(unsigned)ticket,seq,totalSteps,net);
         io.send(msg);
-        if (sense*net>=990 && sense*net<=1058) {
+        if (sense*net>=nearTarget() && sense*net<=target()+34) {
             snprintf(msg,sizeof msg,"%s,L,%08X,OK,1,%d",profile(),(unsigned)ticket,net);
             io.send(msg);
             stop(now,0);
-        } else if (totalSteps>=100 || seq>=13) stop(now,7);
+        } else if (totalSteps>=stepLimit || seq>=13) stop(now,7);
         else {
             state=Pause;
             origin=raw;
@@ -214,7 +254,7 @@ public:
         if (quarter && seq) {
             int net=diff(raw,home);
             if (!sense && (net>12 || net< -12)) sense=net>0 ? 1 : -1;
-            if (sense*net>1058 || sense*dist< -12) stop(now,5);
+            if (sense*net>target()+34 || sense*dist< -12) stop(now,5);
         }
     }
     void tick(uint32_t now) {

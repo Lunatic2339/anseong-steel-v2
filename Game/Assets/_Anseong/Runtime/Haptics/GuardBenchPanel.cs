@@ -53,6 +53,25 @@ namespace Anseong.Haptics
             Text(x+228,453,84,66,value.ToString("00"),37,color,true,TextAnchor.MiddleRight);
         }
 
+        void SetNumber(int x,bool power,bool editable)
+        {
+            int n=power ? chosenPower : chosenSteps;
+            int min=power ? 1 : 4;
+            string value=power ? pwmText : angleText;
+            Text(x,435,98,41,power ? "PWM (%)" : "회전각 (°)",16,ink,true);
+            bool down=Button(x+97,435,39,41,"−",dim,editable && n>min);
+            string next=value;
+            if (editable) next=GUI.TextField(new Rect(x+142,435,87,41),value,8,input);
+            else Text(x+142,435,87,41,value,17,muted,false,TextAnchor.MiddleCenter);
+            bool up=Button(x+235,435,39,41,"+",dim,editable && n<100);
+            if (down || up)
+            {
+                n=Mathf.Clamp(n+(up ? 1 : -1),min,100);
+                next=power ? n.ToString() : (n*.9).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture);
+            }
+            if (next!=value) SetCustom(power ? angleText : next,power ? next : pwmText);
+        }
+
         void OnGUI()
         {
             if (label==null)
@@ -63,8 +82,8 @@ namespace Anseong.Haptics
             }
             var prev=GUI.matrix;
             Box(0,0,Screen.width,Screen.height,bg);
-            float scale=Mathf.Min(Screen.width/1080f,Screen.height/760f);
-            GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1080*scale)/2,(Screen.height-760*scale)/2,0),
+            float scale=Mathf.Min(Screen.width/1080f,Screen.height/836f);
+            GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1080*scale)/2,(Screen.height-836*scale)/2,0),
                 Quaternion.identity,Vector3.one*scale);
             bool edit=!running && loopPort==0 && !finishing;
             bool online=link!=null && ticket!=null && known;
@@ -75,7 +94,7 @@ namespace Anseong.Haptics
             int angle=old ? sensorRaw : rawField;
             string profile=loopPort!=0 ? "가상 보드" : link==null ? "미연결" : station ? "통합 보드" :
                 monitorOnly ? "진단 전용" : known ? (quarter ? "G9" : fixture ? "G8" : "G7")+" 기존 보드" : "응답 대기";
-            Text(32,13,390,22,"안성제철    /    R7    +    LEFT    /    v6.0",14,accent,true);
+            Text(32,13,390,22,"안성제철    /    R7    +    LEFT    /    v6.1",14,accent,true);
             Text(30,34,332,43,"왼손 장치 점검",28,ink,true);
             Text(345,24,137,41,profile,16,live || old ? green : muted,true,TextAnchor.MiddleRight);
             Text(510,24,48,41,"COM",15,muted,true);
@@ -127,24 +146,36 @@ namespace Anseong.Haptics
 
             Text(32,327,228,33,"점검 모드",18,ink,true);
             Text(231,327,815,33,"센서 점검은 모터 명령 0회     /     모터 시험은 방어 판정 1회마다 실행",15,muted,false,TextAnchor.MiddleRight);
-            string[] codes={"","S","F","Q"};
-            string[] names={"센서 점검","짧은 회전   7.2° · 35%","시험대   최대 9° · 80%","무부하   90° · 35%"};
-            for(int i=0;i<4;i++) {
+            string[] codes={"","S","F","Q","C"};
+            string[] names={"센서 점검","짧게  7.2° · 35%","시험대  최대 9° · 80%","무부하  90° · 35%","직접 설정"};
+            bool editable=edit && station && link!=null && !awaitingIdle;
+            for(int i=0;i<codes.Length;i++) {
                 bool chosen=station ? mode==codes[i] : i==0 && !old;
-                if (Button(32+257*i,365,245,50,names[i],chosen?accent:dim,
-                    edit && station && link!=null && !awaitingIdle))
-                    SelectMode(codes[i]);
-                if (chosen) Box(32+257*i,414,245,4,accent);
+                if (Button(32+205*i,365,194,50,names[i],chosen?accent:dim,editable && (i!=4 || Adjustable))) {
+                    if (i==4) SetCustom(angleText,pwmText);
+                    else SelectMode(codes[i]);
+                }
+                if (chosen) Box(32+205*i,414,194,4,accent);
             }
+            Box(32,425,1014,62,panel);
+            SetNumber(47,false,editable && Adjustable);
+            SetNumber(352,true,editable && Adjustable);
+            Text(651,429,380,27,!Adjustable ? "직접 설정은 v6.1 보드 연결 후 사용 가능" :
+                !CustomValid ? "입력 범위를 확인하세요" :
+                Custom ? $"명령각 {TargetAngle}   ·   PWM {chosenPower}%   ·   횟수 무제한" :
+                "숫자를 바꾸면 직접 설정으로 전환합니다",16,!CustomValid ? red : ink,true);
+            Text(651,456,380,24,"3.6~90°  (0.9° 단위 반올림)    /    PWM 1~100%",14,muted);
+            GUI.matrix=GUI.matrix*Matrix4x4.Translate(new Vector3(0,76,0));
             bool senseOnly=monitorOnly || station && mode=="";
-            string target=quarter ? "목표 90°" : station && mode=="F" || canExtend ? "최대 9°" : "목표 7.2°";
+            bool unload=Custom ? chosenSteps>10 || chosenPower>80 : quarter || !fixture || station && mode=="S";
+            string target=quarter ? "목표 "+TargetAngle : station && mode=="F" || canExtend ? "최대 9°" : "목표 7.2°";
             Result(0,"게임 방어 판정",blocks,blocks==0 ? "보스 내려치기 대기" : "방어 성공",accent);
             Result(1,"모터 명령",sent,preview || senseOnly || !known ? "출력 요청 없음" :
                 target+(lastSteps>0 ? "  ·  "+lastSteps+" 반스텝" : ""),ink);
             Result(2,"회전 확인",measured,quarter && parts>0 ? $"실측 {turnNet*360f/4096f:+0.0;-0.0}°  ·  {parts}구간" :
                 measured>0 ? $"직전 {lastDelta*360f/4096f:+0.0;-0.0}°" : sent>0 ? "회전 미확인" : "구동 후 엔코더로 확인",green);
             float progress=running && round!=null ? Mathf.Min(.98f,round.Ticks/329f) :
-                quarter && running && waiting ? Mathf.Min(1,Mathf.Abs(turnNet)/1024f) : measured>0 || blocks>0 ? 1 : 0;
+                quarter && running && waiting ? Mathf.Min(1,Mathf.Abs(turnNet)/(float)Mathf.Max(1,TargetCounts)) : measured>0 || blocks>0 ? 1 : 0;
             Box(32,542,1014,5,dim);
             if(progress>0) Box(32,542,1014*progress,5,running ? accent : measured>0 ? green : muted);
 
@@ -163,7 +194,7 @@ namespace Anseong.Haptics
             Text(235,553,811,44,note,15,tone,false,TextAnchor.MiddleRight);
             string condition=link==null ? "USB를 연결하거나 판정만 시험하세요." : senseOnly ?
                 "센서 점검 중  ·  모터 시험은 유효한 자석 신호와 시험대 확인이 필요합니다." :
-                quarter || !fixture || station && mode=="S" ? "착용 금지  ·  와이어와 하중을 분리하고 고정 시험대의 회전부 덮개를 닫으세요." :
+                unload ? "착용 금지  ·  와이어와 하중을 분리하고 고정 시험대의 회전부 덮개를 닫으세요." :
                 "착용 금지  ·  고정 시험대에서 남은 줄 길이를 확인하고 와이어와 회전부를 덮개로 가리세요.";
             Text(32,597,1014,31,condition,16,accent,true);
             bool enable=edit && MayConfirm;
@@ -175,7 +206,7 @@ namespace Anseong.Haptics
                     WaitForIdle(true);
             }
             else if (Button(223,641,239,48,benchConfirmed ? "시험대 확인 취소" : !MayConfirm ? "모터 잠금" :
-                quarter || !fixture || station && mode=="S" ? "분리·덮개 확인" : "고정·덮개 확인",benchConfirmed?green:accent,enable))
+                unload ? "분리·덮개 확인" : "고정·덮개 확인",benchConfirmed?green:accent,enable))
             {
                 if (benchConfirmed) { benchConfirmed=false; info="시험 준비를 취소했어요."; }
                 else ConfirmBench();
@@ -184,7 +215,7 @@ namespace Anseong.Haptics
             if (Button(474,641,210,48,"방어 판정만 시험",dim,edit)) CheckBlockOnly();
             string action=running ? (preview ? "게임 판정 중" : "키를 놓으면 중단") :
                 !benchConfirmed ? "모터 정지" : needRelease ? "스페이스 놓기" : Cooling ? $"재입력 대기 {retryAt-now:F1}초" :
-                $"스페이스 길게   ·   {measured+1} / {Limit}회";
+                station ? $"스페이스 길게   ·   {measured+1}회차   /   무제한" : $"스페이스 길게   ·   {measured+1} / {Limit}회";
             Box(696,641,350,48,benchConfirmed ? green : panel);
             Text(696,641,350,48,action,17,benchConfirmed ? bg : muted,true,TextAnchor.MiddleCenter);
             Text(32,706,1014,33,"키를 놓거나 창을 벗어나면 구동 중단    /    전압·장력은 측정하지 않습니다    /    USB 수신 및 결과는 Logs에 기록",14,muted);

@@ -6,20 +6,27 @@ import subprocess
 import time
 
 ROOT = Path('D:/AnseongBuilds')
-EXE = ROOT/'R7-Check-v6/R7-Guard.exe'
-SIM = ROOT/'_R7-Work-v6/Tests/GuardRig.exe'
-LOG = ROOT/'_R7-Work-v6/Tests/Logs'
+EXE = ROOT/'R7-Check-v6p1/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v6p1/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v6p1/Tests/Logs'
 LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
 
-def run(mode, fixture=False, quarter=False, station=None):
+def run(mode, fixture=False, quarter=False, station=None, custom=None):
     rig = None
+    extra=[]
+    if custom:
+        station='C'
+        angle,count,power=custom
+        extra=[str(count),str(power)]
     if station:
-        assert station in ('S','F','Q')
+        assert station in ('S','F','Q','C')
         fixture=station in ('S','F')
-        quarter=station=='Q'
+        quarter=station in ('Q','C')
     name = (f'station-{station}-' if station else 'quarter-' if quarter else 'fixture-' if fixture else '')+mode
+    if custom:
+        name+=f'-{count}-{power}'
     series = mode in ('series', 'legacy-series')
     interrupted = mode in ('focus','release','escape','between')
     out = LOG/f'Guard-{name}.log'
@@ -31,11 +38,13 @@ def run(mode, fixture=False, quarter=False, station=None):
         with socket.socket() as server:
             server.bind(('127.0.0.1', 0))
             port = str(server.getsockname()[1])
-        if interrupted or series:
+        if interrupted or series or mode=='repeat':
             args.extend(['-guardTestStop', 'series' if series else mode])
         if station:
             args.extend(['-guardMode', station])
-        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, station or ('quarter' if quarter else 'fixture' if fixture else 'spool')],
+        if custom:
+            args.extend(['-testAngle', str(angle), '-testPwm', str(power)])
+        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, station or ('quarter' if quarter else 'fixture' if fixture else 'spool')]+extra,
                                creationflags=HIDDEN, stdout=subprocess.PIPE)
         args.extend(['-guardRig', port])
         time.sleep(0.2)
@@ -47,19 +56,29 @@ def run(mode, fixture=False, quarter=False, station=None):
         rows = [line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
         assert rows and result.returncode == (3 if mode == 'jam' or interrupted else 0), (result.returncode,rows)
         checks = {'normal': ('STROKE',1,1,1) if fixture or quarter else ('COMPLETE',5,5,5),
-                  'legacy': ('STROKE',1,1,1), 'series': ('COMPLETE',3,3,3),
+                  'legacy': ('STROKE',1,1,1), 'series': ('STROKE' if station else 'COMPLETE',3,3,3),
+                  'repeat': ('STROKE',5,5,5),
                   'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
         state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
         entries = [r for r in csv.reader(rows) if len(r)==6 and r[0][:1].isdigit()]
         if rig:
             assert [r[1] for r in entries].count('CONNECT') == 1
-            assert [r[1] for r in entries].count('BEGIN') == (3 if series else 1)
+            assert [r[1] for r in entries].count('BEGIN') == (5 if mode=='repeat' else 3 if series else 1)
             assert entries[-1][1]=='USB_READY' and entries[-1][2].startswith('AS5600 '), entries
         assert entries[-2 if rig else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
         assert sum(r[1:3]==['GUARD','GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
-        if quarter:
+        if custom:
+            assert all(f'PWM={power}% / max {count} half steps' in r[2] for r in entries if r[1]=='COMMAND')
+            parts=[r[2] for r in entries if r[1]=='PART']
+            assert len(parts)==(1 if mode=='between' else acks*((count+7)//8))
+            assert all(abs(int(r[2])+4096*count/400)<1 for r in entries if r[1]=='ENCODER')
+            if mode=='repeat':
+                done=[float(r[0]) for r in entries if r[1]=='STROKE']
+                starts=[float(r[0]) for r in entries if r[1]=='BEGIN']
+                assert len(done)==5 and all(b-a>=1.499 for a,b in zip(done,starts[1:]))
+        elif quarter:
             parts=[r[2] for r in entries if r[1]=='PART']
             per_turn=[f'part={i} steps={min(8*i,100)} net={-round(4096*min(8*i,100)/400)}' for i in range(1,14)]
             assert parts==(per_turn[:1] if mode=='between' else per_turn*acks), entries
@@ -76,7 +95,7 @@ def run(mode, fixture=False, quarter=False, station=None):
                 assert sum(r[1]=='USB_READY' for r in entries)==3
                 done=[float(r[0]) for r in entries if r[1]=='STROKE']
                 starts=[float(r[0]) for r in entries if r[1]=='BEGIN']
-                assert len(done)==2 and all(b-a>=1.499 for a,b in zip(done,starts[1:]))
+                assert len(done)==(3 if station else 2) and all(b-a>=1.499 for a,b in zip(done,starts[1:]))
         with (LOG/f'Guard-{name}.csv').open('w',encoding='utf-8-sig',newline='') as f:
             writer=csv.writer(f)
             writer.writerow(['time_s','event','detail','blocks','commands','encoder_ok'])
@@ -164,7 +183,14 @@ def check_station_idle():
                 proc.wait()
 
 
+def check_custom():
+    for case,params in [('normal',(3.6,4,1)), ('normal',(30,33,70)), ('normal',(90,100,100)),
+                        ('repeat',(7.2,8,100)), ('release',(9,10,80)), ('between',(90,100,100)), ('jam',(90,100,100))]:
+        run(case,custom=params)
+
+
 if __name__ == '__main__':
+    check_custom()
     check_station_idle()
     for profile in ('S','F','Q'):
         for case in ('normal','series','jam','release'):
