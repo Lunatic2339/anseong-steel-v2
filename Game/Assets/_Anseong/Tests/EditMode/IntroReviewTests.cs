@@ -6,6 +6,58 @@ namespace Anseong.Tests
 {
     public class IntroReviewTests
     {
+        [Test]
+        public void SeatLandsWhenTheCockpitReachesFullScale()
+        {
+            var clip = Resources.Load<AudioClip>("AnseongSeatLock");
+            Assert.IsNotNull(clip);
+            Assert.AreEqual(2, clip.channels);
+            Assert.AreEqual(48000, clip.frequency);
+            Assert.AreEqual(134400, clip.samples);
+            Assert.Less(clip.length - .48f, SkirmishSettings.IntroOpen + SkirmishSettings.IntroTail);
+            var cue = new IntroScreen.SeatCue();
+            Assert.False(cue.TryStart(-.5f, clip, out _));
+            Assert.True(cue.TryStart(-.48f, clip, out int start));
+            Assert.Zero(start);
+            Assert.False(cue.TryStart(-.48f, clip, out _));
+            Assert.False(cue.TryStart(.4f, clip, out _));
+            var samples = new float[clip.samples * clip.channels];
+            Assert.True(clip.GetData(samples, 0));
+            // A single latch click can have the highest peak. Measure the shared
+            // low thump by the energy in a 40 ms window across the two channels.
+            int window = clip.frequency / 25 * clip.channels;
+            int peak = 0;
+            float highest = 0;
+            for (int startIndex=0; startIndex+window<=samples.Length; startIndex+=window)
+            {
+                float energy = 0;
+                for (int j=startIndex; j<startIndex+window; j+=2)
+                {
+                    float mono = samples[j] + samples[j+1];
+                    energy += mono*mono;
+                }
+                if (energy>highest) { peak = startIndex; highest = energy; }
+            }
+            float contact = (peak / clip.channels) / (float)clip.frequency - .48f;
+            Assert.That(contact, Is.InRange(1.27f, 1.36f));
+            Assert.Less(IntroScreen.MatchWeight(contact), .005f);
+        }
+
+        [Test]
+        public void SeatSkipsMissedSamplesAndRearmsOnReplay()
+        {
+            var clip = Resources.Load<AudioClip>("AnseongSeatLock");
+            var cue = new IntroScreen.SeatCue();
+            Assert.True(cue.TryStart(-.44f, clip, out int frame));
+            Assert.AreEqual(1920, frame);
+            Assert.False(cue.TryStart(0, clip, out _));
+            cue = default;
+            Assert.False(cue.TryStart(2.4f, clip, out _));
+            cue = default;
+            Assert.True(cue.TryStart(0, clip, out int cut));
+            Assert.AreEqual(23040, cut);
+        }
+
         [TestCase(58f)]
         [TestCase(55.7f)]
         public void ReviewOnlyPreparesTheRealEntrance(float cut)

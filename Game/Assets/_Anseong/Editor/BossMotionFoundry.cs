@@ -49,7 +49,11 @@ namespace Anseong.EditorTools
                 if(behaviour is SkirmishServer)Object.DestroyImmediate(behaviour);
                 else behaviour.enabled=false;
             }
-            foreach(var anim in scene.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<Animator>(true))) anim.enabled=false;
+            // As in VR, BossMotion must sample a fresh pose on each intro tick.
+            // FoundryRig disables this animator when it takes over at combat start.
+            var openingRig=motion.GetComponentInChildren<Animator>(true);
+            foreach(var anim in scene.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<Animator>(true)))
+                if(anim!=openingRig)anim.enabled=false;
             camera.enabled=true;
             motion.gameObject.SetActive(true);
             if(!loader)
@@ -70,6 +74,9 @@ namespace Anseong.EditorTools
         {
             var stage=new GameObject("Foundry stage").AddComponent<FoundryStage>();
             stage.eye=camera;stage.robot=view.Mech;stage.boss=motion.transform;
+            var openingRig=stage.boss.GetComponentInChildren<Animator>(true);
+            if(!openingRig || !openingRig.enabled || !openingRig.isHuman)
+                throw new InvalidDataException("The cockpit opening needs the boss animator to reset arm rotations each frame.");
             stage.reference=AssetDatabase.LoadAssetAtPath<GameObject>(BossModel).transform;
             stage.seat=input;stage.arms=arms;stage.loader=loader;
             stage.eyeOffset=new SerializedObject(input).FindProperty("mechEye").vector3Value;

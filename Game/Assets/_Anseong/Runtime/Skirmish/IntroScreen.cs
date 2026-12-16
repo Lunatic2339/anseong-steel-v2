@@ -17,6 +17,8 @@ namespace Anseong.Skirmish
         SkirmishSettings settings;
         VideoPlayer player;
         AudioSource sound;
+        AudioSource carriage;
+        SeatCue seatCue;
         Material material;
         Mesh sphere;
         Texture2D still;
@@ -101,6 +103,24 @@ namespace Anseong.Skirmish
             sound.spatialBlend = 0f;
             sound.ignoreListenerVolume = true;
             sound.priority = 0;
+            if (settings.Exhibition && settings.introVideo == "intro.mp4")
+            {
+                // The film source pauses at the cut. Keep the stereo seat sound independent
+                // of both that source and the factory ambience fade, but honour headset pause.
+                var clip = Resources.Load<AudioClip>("AnseongSeatLock");
+                if (clip)
+                {
+                    carriage = gameObject.AddComponent<AudioSource>();
+                    carriage.playOnAwake = false;
+                    carriage.clip = clip;
+                    carriage.spatialBlend = 0f;
+                    carriage.ignoreListenerVolume = true;
+                    carriage.ignoreListenerPause = false;
+                    carriage.priority = 1;
+                    carriage.volume = .84f;
+                }
+                else Debug.LogWarning("[Intro] Missing AnseongSeatLock");
+            }
             player = gameObject.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
             player.isLooping = false;
@@ -162,6 +182,12 @@ namespace Anseong.Skirmish
             if (!running) Run(s);
             // 50 Hz 규칙 틱 사이의 남은 시간까지 더한다. 양안 화면에서 같은 배율이 두 프레임씩 반복되지 않게 한다.
             float clock = st.stageTimer + subframe;
+            if (carriage && !paused && seatCue.TryStart(clock - s.IntroHandoff, carriage.clip, out int sample))
+            {
+                carriage.timeSamples = sample;
+                carriage.Play();
+                Debug.Log($"[Intro] 좌석 이동 · 전환 기준 {clock - s.IntroHandoff:F3}초 · sample {sample}");
+            }
             float want = clock - SkirmishSettings.IntroLead;
             if (player != null && prepared && !ended && !cutSeen)
             {
@@ -196,6 +222,7 @@ namespace Anseong.Skirmish
         /// <summary>등장 장면이 시작될 때: 화면을 보스 쪽(스토리보드 15번 카메라가 본 곳)에 세운다.</summary>
         void Run(SkirmishSettings s)
         {
+            seatCue = default;
             running = true; ended = false; played = false; cutSeen = false; leaving = 0f;
             fwd = s.IntroDirection;
             right = Vector3.Cross(Vector3.up, fwd).normalized;
@@ -206,6 +233,21 @@ namespace Anseong.Skirmish
         // 실제 양안 투영에 도달하기 직전에만 감속한다. 헤드셋 렌즈와 머리 추적은 유지한다.
         const float PushStart = -.48f, Peak = 1.02f, HandoffSeconds = .10f;
         internal const float FullScale = 1.30f;
+        public struct SeatCue
+        {
+            bool started;
+
+            // Use the same clock as the aperture, including a late first rendered frame.
+            public bool TryStart(float elapsed, AudioClip clip, out int sample)
+            {
+                sample = 0;
+                if (started || elapsed < PushStart || !clip) return false;
+                started = true;
+                sample = Mathf.RoundToInt((elapsed - PushStart) * clip.frequency);
+                return sample < clip.samples;
+            }
+        }
+
         public static float MatchWeight(float elapsed)
         {
             // 삼각형 속도 곡선을 적분한다. Peak에서 양쪽의 위치와 속도가 같다.
@@ -359,6 +401,7 @@ namespace Anseong.Skirmish
             LightScene(0f);
             if (running)
             {
+                if (carriage) carriage.Stop();
                 running = false;
                 leaving = Mathf.Max(shownScreen.z, shownHole.w);
                 if (settings.Exhibition && UnityEngine.XR.XRSettings.isDeviceActive)
@@ -409,6 +452,7 @@ namespace Anseong.Skirmish
 
         public void ReturnToTitle()
         {
+            if (carriage) carriage.Stop();
             if (player && (prepared || Preparing || played)) player.Stop();
             played = ended = prepared = Preparing = false;
             settings.introVideoSeconds = 0f;
@@ -459,6 +503,7 @@ namespace Anseong.Skirmish
 
         public void Close()
         {
+            if (carriage) carriage.Stop();
             window.Close();
             LightScene(0f);
             Detach();
