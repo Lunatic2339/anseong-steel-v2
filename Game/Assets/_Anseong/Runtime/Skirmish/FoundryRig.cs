@@ -11,11 +11,15 @@ namespace Anseong.Skirmish
     public sealed class FoundryRig
     {
         readonly Transform root, blade, barrel;
+        const float BladePivotOffset = 13f;
+        const int RightWrist = 42; // hand_r_041 in AS02
         readonly Transform[] bones;
         readonly Quaternion[] bind;
         readonly Dictionary<string, Take> clips = new Dictionary<string, Take>();
         readonly Joint[] shown, previous;
-        readonly float scale = 35f / 2.537f;
+        const float scale = 35f / 2.537f;
+        // Same right palm contact as Tools/boss_motion/bake.py, in Unity blade axes.
+        internal static readonly Vector3 PalmOffset = new Vector3(.073f,.16f,0f)*scale;
         int serial = -1;
         bool hasPose;
         float blendLength;
@@ -32,7 +36,10 @@ namespace Anseong.Skirmish
             for(int n=0;n<shown.Length;n++)
             {
                 Transform part=n<bones.Length?bones[n]:n==bones.Length?blade:barrel;
-                shown[n]=new Joint(inverse*(part.position-root.position)/scale-Vector3.up*.024f,
+                // The model pivot is halfway along the blade. The pose library
+                // stores the grip, so undo the pivot translation applied by Apply.
+                var anchor=part==blade ? Grip : part.position;
+                shown[n]=new Joint(inverse*(anchor-root.position)/scale-Vector3.up*.024f,
                                    inverse*part.rotation);
             }
             hasPose=true;
@@ -140,7 +147,7 @@ namespace Anseong.Skirmish
         public Vector3 Origin => root.position;
         public Vector3 Chest => bones[8].position;
         public Vector3 Head => bones[11].position;
-        public Vector3 Grip => blade.position - blade.forward*13;
+        public Vector3 Grip => blade.position - blade.forward*BladePivotOffset;
         public Vector3 Exhaust(int sign)
         {
             var torso=bones[8].rotation*Quaternion.Inverse(bind[8]);
@@ -299,13 +306,28 @@ namespace Anseong.Skirmish
             bool through=d.GuardFailed && hits.Length>0 && t>=hits[hits.Length-1];
             var path=through?new FollowThrough(id,take.timing,hits[hits.Length-1],t):default;
             float blend=hasPose?Mathf.SmoothStep(0,1,d.Time/blendLength):1;
+            Vector3 targetWrist=default;
             for(int n=0;n<shown.Length;n++)
             {
                 Joint sample=through?Release(take,path,n):take.Sample(t,n);
                 if(lateral!=null) sample=Joint.Mix(sample,lateral.Sample(t,n),sideways);
                 if(landing>0 && n>=thighs[0] && n<bones.Length)
                     sample=Joint.Mix(sample,clips["walk"].frames[0][n],landing);
-                if(blend<1) sample=Joint.Mix(previous[n],sample,blend);
+                if(blend<1)
+                {
+                    if(n==RightWrist)targetWrist=sample.p;
+                    var mixed=Joint.Mix(previous[n],sample,blend);
+                    if(n==bones.Length)
+                    {
+                        // A rotating fist carries the grip along an arc. Mix the
+                        // two palm offsets in blade space, including the opening
+                        // pose where the original rig anchors it at the wrist.
+                        var from=Quaternion.Inverse(previous[n].q)*(previous[n].p-previous[RightWrist].p);
+                        var to=Quaternion.Inverse(sample.q)*(sample.p-targetWrist);
+                        mixed.p=shown[RightWrist].p+mixed.q*Vector3.Lerp(from,to,blend);
+                    }
+                    sample=mixed;
+                }
                 shown[n]=sample;
             }
             // Add a short recoil to the sampled upper body, including both
@@ -360,7 +382,7 @@ namespace Anseong.Skirmish
                         p.y=Mathf.Lerp(p.y,1.42f,land*land)+Mathf.Abs(rock)*1.6f;
                         world=position+rotation*(p+flat*land*1.5f);
                     }
-                    blade.SetPositionAndRotation(world+q*Vector3.forward*13f,q);
+                    blade.SetPositionAndRotation(world+q*Vector3.forward*BladePivotOffset,q);
                 }
                 else barrel.SetPositionAndRotation(world,q);
             }

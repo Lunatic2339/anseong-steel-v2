@@ -10,11 +10,14 @@ namespace Anseong.Skirmish
         Transform shoulderL, shoulderR, chest, head, upperR, foreR, handR, upperL, foreL, handL, prop;
         Quaternion facing;
         float weight;
+        bool joinsFoundry;
 
         public void Bind(BossMotion motion)
         {
             var rig = motion.GetComponentInChildren<Animator>();
             if (!rig || !rig.isHuman) return;
+            var stage = FindAnyObjectByType<FoundryStage>();
+            joinsFoundry = stage && stage.boss == motion.transform;
             shoulderL = rig.GetBoneTransform(HumanBodyBones.LeftShoulder);
             shoulderR = rig.GetBoneTransform(HumanBodyBones.RightShoulder);
             hips = rig.GetBoneTransform(HumanBodyBones.Hips);
@@ -93,7 +96,12 @@ namespace Anseong.Skirmish
             foreL.rotation = Quaternion.AngleAxis(-20f * weight, handL.position - foreL.position) * foreL.rotation;
             var held = facing * Quaternion.LookRotation(new Vector3(0.47f, -0.6f, -0.65f), Vector3.right);
             handR.rotation = Quaternion.Slerp(handR.rotation, held * Quaternion.Inverse(grip), weight);
-            prop.SetPositionAndRotation(handR.position + handR.rotation * offset, handR.rotation * grip);
+            // Keep the original film match. As the arm lowers, settle the hilt
+            // into the curled fingers before the first combat sample.
+            var orientation = handR.rotation * grip;
+            var at = handR.position + handR.rotation * offset;
+            if (joinsFoundry) at += orientation * FoundryRig.PalmOffset * (1f - weight);
+            prop.SetPositionAndRotation(at, orientation);
         }
     }
 }
