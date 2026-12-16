@@ -26,6 +26,7 @@ namespace Anseong.Skirmish
         Vector3? craneContact;
         bool contacted;
         Vector2 pilot, velocity;
+        float rearPressure, rearWarning;
         float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
         bool automatic;
         Vector3 start, pursuit, finishAdvance;
@@ -88,6 +89,7 @@ namespace Anseong.Skirmish
             shotResult="";
             elapsed=opened=0;
             pilot=velocity=Vector2.zero;
+            rearPressure=rearWarning=0;
             counterAt=impactAt=wallAge=-100f;
             held=0;
             effects.Clear();
@@ -119,6 +121,21 @@ namespace Anseong.Skirmish
             return best;
         }
 
+        // 스틱 방향은 시선 기준이므로 실제 보스와 멀어지는 성분에만 후진 가속을 더한다.
+        internal static Vector2 WalkVelocity(Vector2 direction, Vector2 forward)
+        {
+            var steer=Vector2.ClampMagnitude(direction,1);
+            float retreat=Mathf.Clamp01(-Vector2.Dot(steer,forward));
+            return steer * Mathf.Lerp(7.25f,7.9f,retreat);
+        }
+
+        internal static bool RearBlocked(Vector2 intent, Vector2 forward, Vector2 requested, Vector2 actual)
+        {
+            if (Vector2.Dot(intent,forward)>=-.1f) return false;
+            float wanted=Vector2.Dot(requested,intent);
+            return wanted>.00001f && Vector2.Dot(actual,intent)<.3f*wanted;
+        }
+
         public void Step(float dt,Vector2 steer,bool guard,bool counter,bool wide)
         {
             if(duel.Finished) { Draw(0,false,wide); return; }
@@ -138,14 +155,35 @@ namespace Anseong.Skirmish
             Vector2 forward=(duel.Boss-pilot).normalized;
             // XR input already includes the pilot's gaze. Only the editor reel steers relative to the boss.
             Vector2 direction=InVR ? steer : forward*steer.y+new Vector2(forward.y,-forward.x)*steer.x;
-            if(InVR && dashTime>0)
+            bool dashing=InVR && dashTime>0;
+            if(dashing)
             {
                 // Ease in and out, keeping the normal arena limits.
                 dashTime=Mathf.Max(0,dashTime-dt);
                 velocity=dashVector*(Mathf.Sin(Mathf.PI*dashTime/.42f)*17f);
             }
-            else velocity=Vector2.MoveTowards(velocity,Vector2.ClampMagnitude(direction,1)*6.3f,dt*30);
-            if(!duel.Forced) pilot=FoundryDuel.ClampPlayer(pilot+velocity*dt,duel.Boss);
+            else
+            {
+                var target=InVR ? WalkVelocity(direction,forward) : Vector2.ClampMagnitude(direction,1)*6.3f;
+                velocity=Vector2.MoveTowards(velocity,target,dt*(InVR ? 36f : 30f));
+            }
+            if(!duel.Forced)
+            {
+                Vector2 requested=velocity*dt;
+                var next=FoundryDuel.ClampPlayer(pilot+requested,duel.Boss);
+                if(InVR)
+                {
+                    var intent=dashing ? dashVector : direction;
+                    bool blocked=RearBlocked(intent,forward,requested,next-pilot);
+                    rearPressure=blocked ? rearPressure+dt : 0;
+                    if(blocked && (dashing || rearPressure>=.07f)) rearWarning=.55f;
+                    else if(!blocked && intent.sqrMagnitude>.01f) rearWarning=0;
+                    else rearWarning=Mathf.Max(0,rearWarning-dt);
+                    if(blocked && !dashing && dt>0) velocity=(next-pilot)/dt;
+                }
+                pilot=next;
+            }
+            else rearWarning=rearPressure=0;
             duel.Tick(dt,pilot,guard && (!InVR || arms.ShieldReady),counter);
             if(duel.Clip=="ranged" && (duel.Whiffed||duel.Blocked||duel.Struck))
                 shotResult=duel.Whiffed?"포탄 회피":duel.Blocked?"포탄 방어":"포탄 피격";
@@ -252,6 +290,7 @@ namespace Anseong.Skirmish
             arms.SetPilotView(!wide);
             var beats=rig.Timing(duel.Take);
             if(cut || (!InVR && duel.FinishTime>=0))performer.Pose(duel,beats);
+            arms.AssistTrackedGuard=InVR && !duel.Forced;
             arms.SetShield(guarding&&!clash,false,true);
             // The editor reel hides the blade. In VR the tracked right wrist carries it.
             // Solve the grip before hiding the intact renderer. The broken
@@ -259,6 +298,7 @@ namespace Anseong.Skirmish
             arms.SetSword((wide || InVR) && (duel.Act==1 || (cut && duel.ReleaseAge<FoundryFracture.HiltLife)));
             arms.SetPose(guarding&&!clash,InVR ? seat.Mech.guardSide : PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash,InVR && seat.Mech.leftPunch && elapsed-counterAt<.35f);
             arms.Apply(dt,false);
+            if(InVR && clash)performer.ClearFlightView(duel.Time,beats.clash);
             Vector3 bind=rig.Tip;
             if(cut)
             {

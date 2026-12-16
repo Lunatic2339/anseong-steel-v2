@@ -65,6 +65,34 @@ namespace Anseong.Tests
             Assert.IsFalse(d.SwordCounter);
             Strike(false);
             Assert.Greater(d.Time,0);
+            for(int i=0;i<8;i++) Strike(false);
+            Assert.Less(d.Time,.065f,"타격 정지 직후에는 보스만 짧게 느려져야 한다");
+            for(int i=0;i<15;i++) Strike(false);
+            float last=d.Time;
+            Strike(false);
+            Assert.AreEqual(.0185f,d.Time-last,.0001f,"반동 뒤에는 기존 1막 피격 재생 속도인 1.85배로 복귀한다");
+        }
+
+        [TestCase(30)]
+        [TestCase(90)]
+        public void VR_제자리_첫_방어_후_대시_없이_주먹_반격이_열린다(int hz)
+        {
+            var d = new FoundryDuel(Sample,true);
+            d.StartFromIntro(Vector2.up*32);
+            for(int i=0;i<hz*240;i++)
+            {
+                d.SetVRPose(FinishPose.Tracking);
+                d.Tick(1f/hz,Vector2.zero,true,d.Act==1 && d.CounterOpen);
+                if(d.Act==2 && d.CounterWindow)
+                {
+                    Assert.True(d.CounterOpen,$"첫 반격 거리 {d.Boss.magnitude}");
+                    d.SetVRPose(FinishPose.Tracking);
+                    d.Tick(1f/hz,Vector2.zero,false,true);
+                    Assert.AreEqual(1,d.PunchCount);
+                    return;
+                }
+            }
+            Assert.Fail("2막 반격 구간에 도달하지 못했다");
         }
 
         internal static FoundryDuel.Timing Sample(string clip)

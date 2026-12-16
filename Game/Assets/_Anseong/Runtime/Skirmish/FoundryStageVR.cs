@@ -211,6 +211,7 @@ namespace Anseong.Skirmish
             seat.FinishStep=FinaleStep.None;
             seat.ChargeLevel=0;
             seat.MechTurn=0;
+            arms.AssistTrackedGuard=false;
             seat.SwordFight=seat.TwoFists=false;
             seat.Recenter();
             arms.ClearHands();
@@ -234,7 +235,8 @@ namespace Anseong.Skirmish
         void Hint(string title,string detail="",float progress=-1f)
         {
             var anchor=robot.position+seat.MechEyeWorld;
-            guide.Show(anchor,robot.rotation,title,detail,progress);
+            guide.Show(anchor,robot.rotation,title,detail,progress,
+                flight==Flight.Combat && !duel.Forced && rearWarning>0);
         }
 
         void ShowInstructions()
@@ -248,9 +250,10 @@ namespace Anseong.Skirmish
                     "양쪽 트리거를 당긴 채 두 손을 함께 뻗으세요":"가슴 앞으로 두 손을 당기고 양쪽 트리거를 유지하세요",
                     duel.FinishTime/FoundryDuel.FinishCharge);
             else if(duel.Forced) Hint("");
-            else if(duel.ApproachNeeded) Hint("한 걸음 더","보스를 보고 왼쪽 스틱을 앞으로 미세요");
+            else if(duel.ApproachNeeded) Hint(duel.Act==2 ? "주먹 거리까지 접근" : "한 걸음 더",
+                dashCooldown<=0f ? "보스를 보고 왼쪽 스틱 앞으로  +  B 대시" : "보스를 보고 왼쪽 스틱을 앞으로 미세요");
             else if(duel.CounterOpen) Hint(duel.Act==1?"지금  ·  검 반격":"지금  ·  주먹 반격",
-                duel.Act==1?"오른손 트리거를 당긴 채 크게 베세요":"트리거를 당긴 손으로 최대 3번 뻗으세요");
+                duel.Act==1?"오른손 트리거를 당긴 채 크게 베세요":"그립을 놓고 트리거를 당겨 앞으로 펀치");
             else if(duel.ComboOpen) Hint(duel.PunchCount==1?"1타 적중":"2연타 적중",
                 duel.PunchCount==1?"주먹을 이어서 뻗으세요":"한 번 더!",1f-duel.Time/FoundryDuel.ComboSeconds);
             else if(duel.PunchCount==3 && duel.PunchAge<.65f) Hint("3연타 성공");

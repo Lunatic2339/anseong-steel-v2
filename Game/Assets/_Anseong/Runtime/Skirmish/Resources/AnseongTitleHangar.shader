@@ -4,6 +4,7 @@ Shader "Anseong/TitleHangar"
     {
         _MainTex ("Yard", 2D) = "black" {}
         _Letters ("Lettering", 2D) = "black" {}
+        _ForceCo ("FORCE.CO", 2D) = "white" {}
         _Returning ("Show exit notice", Float) = 0
         _ControllerStart ("Controller start button", Float) = 0
         _Steel ("Workshop", 2D) = "gray" {}
@@ -29,7 +30,7 @@ Shader "Anseong/TitleHangar"
             #pragma target 3.5
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
-            sampler2D _MainTex, _Letters;
+            sampler2D _MainTex, _Letters, _ForceCo;
             float _Returning, _ControllerStart;
             float4 _StartRect;
             struct Input
@@ -87,13 +88,11 @@ Shader "Anseong/TitleHangar"
                 }
                 if (abs(layer - 7) < .5)
                 {
-                    float2 at = uv * float2(1,.75)+float2(0,.25);
-                    if (uv.y < .27) at.y -= .245*_Returning;
-                    float4 letter = tex2D(_Letters,at);
-                    float shadow = tex2D(_Letters,at+float2(-.002,.005)).a;
                     if (uv.y < .27)
                     {
                         if (_ControllerStart > .5) return 0;
+                        float2 at = uv * float2(1,.75)+float2(0,.25-.245*_Returning);
+                        float4 letter = tex2D(_Letters,at);
                         float2 edge = abs(uv-_StartRect.xy) - float2(lerp(_StartRect.z,.325,_Returning),_StartRect.w);
                         float box = max(edge.x,edge.y);
                         float outline = 1-smoothstep(.001,.005,abs(box));
@@ -101,7 +100,19 @@ Shader "Anseong/TitleHangar"
                         float3 buttonColor = lerp(float3(.007,.011,.016),float3(.93,.43,.13),outline);
                         return float4(lerp(buttonColor,letter.rgb,letter.a),max(max(outline,fill),letter.a));
                     }
-                    return float4(letter.rgb*letter.a,max(letter.a,shadow*.75));
+                    // Preserve the PDF wordmark's 4:1 artboard on this 2:1 panel.
+                    float2 mark = (uv-float2(.5,.757))/float2(.966,.483)+.5;
+                    float logo = saturate((1-tex2D(_ForceCo,saturate(mark)).r)*1.02);
+                    float shade = saturate(1-tex2D(_ForceCo,saturate(mark+float2(-.0015,.009))).r);
+                    // Reuse only the Korean lettering in the existing title atlas.
+                    float2 at = (uv-float2(.5,.419))*float2(2.48,1.86)+float2(.496,.774);
+                    float sub = tex2D(_Letters,clamp(at,float2(.04,.608),float2(.96,.97))).a;
+                    float dist = abs(uv.x-.5);
+                    float ruleMask = smoothstep(.177,.188,dist)*(1-smoothstep(.307,.318,dist))
+                               * (1-smoothstep(.002,.007,abs(uv.y-.419)));
+                    float accent = max(sub,ruleMask*.82);
+                    return float4(float3(1,.95,.85)*logo + float3(1,.59,.225)*accent,
+                                  max(max(logo,accent),shade*.78));
                 }
                 return float4(millSurface(uv,p,round(layer),i.normal),1);
             }

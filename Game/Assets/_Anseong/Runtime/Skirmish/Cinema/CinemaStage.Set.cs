@@ -255,9 +255,11 @@ namespace Anseong.Skirmish
             {
                 // 카메라만 전환한다. 관제석과 창틀은 헤드셋을 따라 움직이지 않는다.
                 booth.localScale=V(1.07f,1.07f,1);
-                float scroll=Dispatch.Active ? Dispatch.Scroll : S(32.1f,32.94f,t)+S(34,34.64f,t)+S(35.58f,36.33f,t);
+                float PageAt(float cue) => S(cue,cue+.48f,t);
+                float scroll=Dispatch.Active ? Dispatch.Scroll : PageAt(DispatchSequence.Alert)
+                    + PageAt(DispatchSequence.RemoteStop) + PageAt(DispatchSequence.Steelworks);
                 for(int i=0;i<4;i++)displays[i].localPosition=V(5*(i-scroll),0,3.42f);
-                fleet.mainTexture=panels[(Dispatch.Active ? Dispatch.Approved : t>=37.71f)?4:3];
+                fleet.mainTexture=panels[(Dispatch.Active ? Dispatch.Approved : t>=DispatchSequence.HoldAt)?4:3];
                 PrepareFeed(t);
             }
             ShowDispatch(dispatch && Dispatch.Active);

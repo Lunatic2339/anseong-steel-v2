@@ -246,6 +246,16 @@ namespace Anseong.Skirmish
         }
 
         /// <summary>등장 장면이 시작될 때: 화면을 보스 쪽(스토리보드 15번 카메라가 본 곳)에 세운다.</summary>
+        // VR 프레임 시계와 오디오 재생 위치는 긴 프레임에서 달라질 수 있다.
+        // 실제 음원 위치에서 교신을 멈추고, 일시 정지 중에는 그 위치를 유지한다.
+        public float DispatchClock(float fallback)
+        {
+            if (!played || !sound || !sound.clip || cutSeen) return fallback;
+            float t = sound.timeSamples / (float)sound.clip.frequency;
+            return t >= DispatchSequence.Start - 1f && t < DispatchSequence.End
+                ? Mathf.Max(DispatchSequence.Start,t) : fallback;
+        }
+
         void Run(SkirmishSettings s)
         {
             seatCue = default;

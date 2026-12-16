@@ -41,6 +41,9 @@ namespace Anseong.Skirmish
         void Handset(int control, bool left, Color key)
         {
             const float x = -233;
+            // 착용자가 내려다보는 기준. 스틱은 바깥쪽, 버튼과 그립은 안쪽이다.
+            float sideSign = left ? -1f : 1f;
+            float X(float offset) => x + sideSign * offset;
             var side = new Color(.27f,.37f,.48f);
             var rim = new Color(.50f,.64f,.78f);
             var black = new Color(.003f,.005f,.009f);
@@ -50,7 +53,7 @@ namespace Anseong.Skirmish
                 Vector2 Row(int k)
                 {
                     float u = k/22f;
-                    return new Vector2(x-11*u-15*u*u,-200-163*u);
+                    return new Vector2(X(11*u+15*u*u),-200-163*u);
                 }
                 float Radius(int k) => 52-24*Mathf.Sin(k/22f*1.99f);
                 Vector2 a = Row(i), b = Row(i+1);
@@ -61,27 +64,26 @@ namespace Anseong.Skirmish
                 Strip(-.45f,.58f,Shell,rim);
                 Strip(.58f,1,rim,side);
             }
-            Oval(x-26,-363,30,14,side,Edge);
-            Oval(x-26,-362,30,11,Shell,side);
-            Oval(x-26,-365,8,3,Edge,Rubber);
+            Oval(X(26),-363,30,14,side,Edge);
+            Oval(X(26),-362,30,11,Shell,side);
+            Oval(X(26),-365,8,3,Edge,Rubber);
             // 검지 받침
             Color trigger = control == 4 || control == 5 || control < 0 ? key : Edge;
-            Bar(x+42,-198,x+43,-232,30,black);
-            Bar(x+46,-197,x+49,-230,24,trigger);
-            Bar(x+50,-201,x+53,-228,4,Color.Lerp(trigger,Color.white,.43f));
+            Bar(X(42),-198,X(43),-232,30,black);
+            Bar(X(46),-197,X(49),-230,24,trigger);
+            Bar(X(50),-201,X(53),-228,4,Color.Lerp(trigger,Color.white,.43f));
             Oval(x,-191,67,43,rim,side);
             Oval(x,-183,67,43,Shell,rim);
             Oval(x,-180,64,41,black,side);
             Oval(x,-181,60,37,Rubber,black);
             // 윗면 버튼
-            float sign = left ? 1 : -1;
-            float sx = x+24*sign;
+            float sx = X(24);
             Oval(sx,-180,23,17,black,Edge);
             Oval(sx,-178,20,15,Rubber,black);
             Oval(sx,-171,15,13,Edge,black);
             Oval(sx,-165,18,13,control == 1 ? key : rim,Edge);
             Oval(sx,-164,14,10,control == 1 ? key : Rubber,Rubber);
-            float bx = x-24*sign;
+            float bx = X(-24);
             void Key(float px, float py, string name, bool on)
             {
                 Oval(px,py-3,14,12,black,Edge);
@@ -89,13 +91,13 @@ namespace Anseong.Skirmish
                 Label(name,px,py,18,22,on ? Rubber : Color.white);
             }
             Key(bx,-165,left ? "Y" : "B",control == 2);
-            Key(bx+6*sign,-193,left ? "X" : "A",false);
-            Oval(x+13*sign,-202,6,4,Edge,Rubber);
+            Key(bx+6*sideSign,-193,left ? "X" : "A",false);
+            Oval(X(13),-202,6,4,Edge,Rubber);
             // 손잡이 중앙의 길쭉한 그립 버튼
-            Bar(x-11,-245,x-16,-278,31,side);
-            Bar(x-11,-244,x-16,-276,24,control == 3 ? key : Rubber);
-            Bar(x-18,-244,x-22,-274,3,control == 3 ? Color.white : rim);
-            float tx = control == 1 ? sx : control == 2 ? bx : control == 3 ? x-13 : x+48;
+            Bar(X(-11),-245,X(-5),-278,31,side);
+            Bar(X(-11),-244,X(-5),-276,24,control == 3 ? key : Rubber);
+            Bar(X(-18),-244,X(-12),-274,3,control == 3 ? Color.white : rim);
+            float tx = control == 1 ? sx : control == 2 ? bx : control == 3 ? X(-8) : X(48);
             float ty = control == 1 || control == 2 ? -165 : control == 3 ? -263 : -227;
             float rad = control == 1 ? 25 : control == 2 ? 20 : control == 3 ? 29 : 19;
             Ring(tx,ty,rad,2.5f,key);

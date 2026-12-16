@@ -397,7 +397,8 @@ namespace Anseong.Skirmish
                 var desk=CinemaStage.Live.Dispatch;
                 float seconds=st.stageTimer+accumulator-SkirmishSettings.IntroLead;
                 if (seconds>=DispatchSequence.Start && seconds<DispatchSequence.End)
-                    local.ReadDispatch(desk,seconds,Paused ? 0f : Time.deltaTime,st.mech+local.MechEyeWorld);
+                    local.ReadDispatch(desk,intro ? intro.DispatchClock(seconds) : seconds,
+                        Paused ? 0f : Time.deltaTime,st.mech+local.MechEyeWorld);
                 waitForLaunch=desk.Waiting;
             }
             if (!waitForLaunch) accumulator = Mathf.Min(accumulator + Time.deltaTime, 0.25f);

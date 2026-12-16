@@ -102,7 +102,8 @@ namespace Anseong.Tests
             Assert.IsFalse(Hit(0f, false));
             for (int i = 0; i < 6; i++) Assert.IsFalse(Hit(1.4f));
             for (int i = 0; i < 3; i++) Assert.IsFalse(Hit(0));
-            for (int i = 0; i < 10; i++) Assert.IsFalse(Hit(1.25f));
+            for (int i = 0; i < 10; i++) Assert.IsFalse(Hit(1.05f));
+            Assert.IsTrue(Hit(1.15f));
         }
 
         [Test]

@@ -25,11 +25,12 @@ namespace Anseong.Skirmish
         public const float FinishImpact = FinishCharge + .30f;
         public const float FinishStop = DualStrike.Stop;
         public const float PunchInterval = .18f;
-        public const float PunchSpeed = 1.30f;
+        public const float PunchSpeed = 1.10f;
         public const float ComboSeconds = 1.65f;
         public const float SwordStop = .065f;
         const float AttackRate = 1.58f;
-        float impactHold;
+        const float SwordRecovery = .18f;
+        float impactHold, slowRemaining;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
         const float SwordRange = 31.5f;
@@ -123,7 +124,7 @@ namespace Anseong.Skirmish
         // The cockpit needs clearance for the sweep. Keep the step-in cost
         // relative to the new presentation distance in both directions.
         float Reach => Act == 1 ? SwordRange : FistRange;
-        float CounterReach => Reach + (Act == 1 ? 2.5f : Clip == "jump" ? 1.4f : .65f);
+        float CounterReach => Reach + (Act == 1 ? 2.5f : vr ? 2.6f : Clip == "jump" ? 1.4f : .65f);
         public float Crush => Clip=="break" ? Ease(motion.clash,motion.snap) : 0;
         public float ReleaseAge => Clip=="break" ? Time-motion.snap : -1;
         public float ReleaseDuration => length-motion.snap;
@@ -396,7 +397,7 @@ namespace Anseong.Skirmish
                 return;
             }
             Countered = true;
-            if(vr && Act==1)impactHold=SwordStop;
+            if(vr && Act==1) { impactHold=SwordStop; slowRemaining=SwordRecovery; }
             Health = Mathf.Max(0f, Health - CounterDamage);
             if (Health == 0f)
             {
@@ -443,7 +444,7 @@ namespace Anseong.Skirmish
 
             // 첫 근접 주먹 기회에는 한 걸음만큼 따라붙는다. 놓쳤을 때는 제자리에서도 다시 시도할 수 있다.
             from = Boss;
-            float shift = Clip == "shoulder" && !practiceStep ? Mathf.Min(2.7f, PlayerFront - player.y) : 0f;
+            float shift = Clip == "shoulder" && !practiceStep ? Mathf.Min(vr ? 1.85f : 2.7f, PlayerFront - player.y) : 0f;
             retreat = Arena(from - Facing * Mathf.Max(0f, shift));
         }
 
@@ -603,6 +604,9 @@ namespace Anseong.Skirmish
                     continue;
                 }
                 float rate=PlaybackRate();
+                // 반격이 실제로 들어간 직후만 상대의 반동을 늦춘다. 추적과 효과음은 실시간이다.
+                if(slowRemaining>0f)
+                    rate*=Mathf.SmoothStep(.25f,1f,1f-slowRemaining/SwordRecovery);
                 float stop = length;
                 if (vr && Clip=="break" && Time<motion.snap) stop=motion.snap;
                 if (HitIndex < HitCount) stop = ImpactTime;
@@ -616,6 +620,7 @@ namespace Anseong.Skirmish
                 }
                 else Time += slice * rate;
                 dt -= slice;
+                slowRemaining=Mathf.Max(0f,slowRemaining-slice);
                 if (Clip == "fall") FinishTime = FinishImpact + FinishStop + Time;
                 UpdatePosition(Clip=="walk" ? slice*rate : slice);
                 if (HitIndex < HitCount && Time >= ImpactTime) ResolveHit(guarding);

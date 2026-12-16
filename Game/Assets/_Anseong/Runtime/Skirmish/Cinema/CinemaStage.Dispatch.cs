@@ -102,9 +102,13 @@ namespace Anseong.Skirmish
 
     internal sealed partial class PilotPrompt
     {
+        static readonly string[] Transmission = {
+            "A구역 AI 로봇이 통제를 벗어났습니다.", "원격으로 정지시킬 수 있나?",
+            "불가능합니다. 제철소로 향하고 있습니다!", "ATLAS를 출격시켜."
+        };
         static readonly string[] Orders = {
             "한 손을 왼쪽으로 쓸어 넘기세요", "왼쪽으로 한 번 더 넘기세요", "왼쪽으로 넘겨 기체를 확인하세요",
-            "출격 버튼을 앞으로 눌러 주세요", "출격 승인 완료"
+            "ATLAS 출격 버튼을 눌러 주세요", "출격 승인 완료"
         };
 
         internal void Attach(Transform node,float scale)
@@ -123,10 +127,11 @@ namespace Anseong.Skirmish
         {
             if(!Available)return;
             int id=s.Approved?4:s.Page;
-            int pulse=id<3 ? (int)(s.Clock*6)%3 : 0;
+            int pulse=!s.CanAdvance && !s.Approved ? -1 : id<3 ? (int)(s.Clock*6)%3 : 0;
             if(lastFill==id && lastControl==pulse && lastSuccess==s.CanLaunch)return;
-            string title=cap ? (s.Approved?"승인":"출격") : Orders[id];
+            string title=cap ? (s.Approved?"승인":"출격") : pulse<0 ? Transmission[id] : Orders[id];
             string detail=cap ? "LAUNCH  READY" : id==4 ? "격납고 연결 중" :
+                         pulse<0 ? (id%2==0 ? "관제실  ·  교신 중" : "지휘관  ·  교신 중") :
                          id==3 ? "검지 트리거 또는 A 버튼" : "A 버튼으로도 넘길 수 있어요";
             font.RequestCharactersInTexture(title+detail,Size,Style);
             lastFill=id;lastControl=pulse;lastSuccess=s.CanLaunch;
@@ -144,7 +149,7 @@ namespace Anseong.Skirmish
                 for(int i=0;i<3;i++)
                 {
                     Box((i-1)*406,90,400,6,i<s.Page?tint:Edge);
-                    if(id>=3)continue;
+                    if(id>=3 || pulse<0)continue;
                     var c=pulse==2-i?tint:Edge;
                     for(int k=0;k<2;k++)
                     {

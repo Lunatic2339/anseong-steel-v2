@@ -327,7 +327,7 @@ namespace Anseong.Skirmish
                 if (FoundryFists && (left || !swing.Swinging))
                 {
                     float remaining = nextPunchAt - Time.unscaledTime;
-                    if (remaining > 0f && remaining <= .04f) return false;
+                    if (remaining > 0f && remaining <= .065f) return false;
                 }
                 // The Foundry uses the duel's range test. A sustained reach
                 // can score only once, until this hand slows or retracts.

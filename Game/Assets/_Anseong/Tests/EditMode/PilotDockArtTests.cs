@@ -19,6 +19,15 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void TitleUsesOriginalWideWordmark()
+        {
+            var wordmark = Resources.Load<Texture2D>("ForceCo");
+            Assert.IsNotNull(wordmark);
+            Assert.AreEqual(wordmark.height * 4, wordmark.width);
+            Assert.IsTrue(Resources.Load<Material>("TitleMill").HasProperty("_ForceCo"));
+        }
+
+        [Test]
         public void UsesTheSameMillSurfacesAsTheTitle()
         {
             var title = Resources.Load<Material>("TitleMill");

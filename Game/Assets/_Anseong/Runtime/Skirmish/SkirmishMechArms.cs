@@ -476,6 +476,10 @@ namespace Anseong.Skirmish
                 }
             }
             dualLift = Mathf.MoveTowards(dualLift, finishHold ? 1f : 0f, 3.8f * dt);
+            bool liftGuard=AssistTrackedGuard && guarding && guardShield && shieldOpen && !shieldBroken
+                           && handsTracked && !scriptedHands && leftCalibration.IsComplete;
+            guardLift=snap || !AssistTrackedGuard ? (liftGuard?1f:0f)
+                : Mathf.MoveTowards(guardLift,liftGuard?1f:0f,Mathf.Max(0,dt)*9f);
             var guard = guardSide == PilotSide.Left ? guardLeftPose : guardRightPose;
             if (snap || guarding || !left.started || Time.time >= holdLeftUntil)
                 Solve(left, -1f, handsTracked ? leftHandLocal : default,
@@ -486,7 +490,16 @@ namespace Anseong.Skirmish
             sleeves?.Update(left, right, dualLift, dualHeat);
         }
 
-        float guardRoll;
+        internal bool AssistTrackedGuard { get; set; }
+        float guardRoll, guardLift;
+        internal static Vector3 RaisedGuard(Vector3 target, float length, float weight)
+        {
+            // 보정한 턱 앞 자세가 방패 윗부분까지 올라오도록 한다. 이미 높은 손은 더 들지 않는다.
+            if(length<=0 || weight<=0)return target;
+            float lift = Mathf.Clamp(.065f - target.y/length,0f,.415f);
+            target.y += length * lift * weight;
+            return target;
+        }
 
         // 방패의 얇은 축은 로컬 Y, 바깥 면은 -Y. 팔꿈치와 손의 위치는 그대로 두고 둘을 잇는 축으로만 돌린다.
         // 장착 각도가 직각에서 조금 벗어나 있어 전완 방향으로 남는 성분까지 포함해 수직을 맞춘다.
@@ -530,6 +543,7 @@ namespace Anseong.Skirmish
                 // 보정한 사람: 그 사람의 가드 자세가 로봇의 대기 자세로, 끝까지 뻗은 팔이 로봇의 다 뻗은 팔로 간다.
                 var modelGuard = new Vector3(-sideSign * readyPose.x, readyPose.y, readyPose.z) * length;
                 target = calibration.Map(sideSign < 0f ? leftEyeLocal : rightEyeLocal, Vector3.zero, modelGuard, length);
+                if(sideSign<0 && !leftPunching) target=RaisedGuard(target,length,guardLift);
             }
             else if (handsTracked) target = handLocal * (length / humanReach);
             else

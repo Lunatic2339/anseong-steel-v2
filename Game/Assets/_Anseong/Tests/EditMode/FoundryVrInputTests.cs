@@ -292,6 +292,52 @@ namespace Anseong.Tests
             Assert.AreEqual(before + 1, seat.Mech.punchSeq);
         }
 
+        [Test]
+        public void 보정한_방패는_가드에서만_올리고_이미_높은_팔과_전진량은_유지한다()
+        {
+            var lift=typeof(SkirmishMechArms).GetMethod("RaisedGuard",BindingFlags.Static|BindingFlags.NonPublic);
+            Vector3 At(Vector3 p,float w)=>(Vector3)lift.Invoke(null,new object[]{p,10f,w});
+            var p=new Vector3(1,-3.5f,6);
+            Assert.AreEqual(p,At(p,0));
+            Assert.AreEqual(Vector3.up,At(Vector3.up,1));
+            var raised=At(p,1);
+            Assert.AreEqual(.65f,raised.y,.001f);
+            Assert.AreEqual(p.x,raised.x);
+            Assert.AreEqual(p.z,raised.z);
+        }
+
+        [Test]
+        public void 후진이_실제로_막힐_때만_안내하고_옆으로_움직이거나_손을_떼면_숨긴다()
+        {
+            var test=typeof(FoundryStage).GetMethod("RearBlocked",BindingFlags.Static|BindingFlags.NonPublic);
+            bool At(Vector2 pos,Vector2 stick,Vector2 step)
+            {
+                var actual=FoundryDuel.ClampPlayer(pos+step,Vector2.up*32)-pos;
+                return (bool)test.Invoke(null,new object[]{stick,Vector2.up,step,actual});
+            }
+            var wall=Vector2.down*3;
+            var back=Vector2.down*.1f;
+            Assert.True(At(wall,Vector2.down,back));
+            Assert.False(At(Vector2.zero,Vector2.down,back));
+            Assert.False(At(wall,Vector2.zero,back));
+            Assert.False(At(wall,Vector2.up,back));
+            Assert.False(At(wall,Vector2.down,Vector2.up*.1f));
+            var diagonal=(Vector2.down+Vector2.right).normalized;
+            Assert.False(At(wall,diagonal,diagonal*.1f));
+            Assert.False(At(Vector2.right*11,Vector2.right,Vector2.right*.1f));
+        }
+
+        [Test]
+        public void 이동은_후진이_더_빠르고_스틱_미입력은_멈춘다()
+        {
+            var speed=typeof(FoundryStage).GetMethod("WalkVelocity",BindingFlags.Static|BindingFlags.NonPublic);
+            Vector2 At(Vector2 p)=>(Vector2)speed.Invoke(null,new object[]{p,Vector2.up});
+            Assert.AreEqual(Vector2.zero,At(Vector2.zero));
+            Assert.Greater(At(Vector2.up).y,6.3f);
+            Assert.Greater(-At(Vector2.down).y,At(Vector2.up).y);
+            Assert.LessOrEqual(At(new Vector2(1,1)).magnitude,7.26f);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void 두_주먹_모두_가볍게_가속해_뻗어도_한번_입력된다(bool useLeft)

@@ -10,6 +10,33 @@ namespace Anseong.Tests
         const float Wait=DispatchSequence.HoldAt;
 
         [TestCase(30)]
+        [TestCase(90)]
+        public void 교신_끝마다_새_입력_한번만_받고_ATLAS_출격_명령_후_버튼이_켜진다(int hz)
+        {
+            var s=new DispatchSequence();
+            float dt=1f/hz;
+            var stops=new[]{31.51f,33.62f,36.25f,37.97f};
+            float t=DispatchSequence.Start;
+            for(int i=0;i<stops.Length;i++)
+            {
+                Assert.AreEqual(i,s.Page);
+                for(;t<stops[i];t+=dt)
+                {
+                    var swipe=Hand-Vector3.right*Mathf.Repeat(t*1.3f,.25f);
+                    Assert.False(s.Tick(t,dt,swipe,null,true,true));
+                    Assert.False(s.Waiting || s.CanLaunch);
+                }
+                Assert.False(s.Tick(t,dt,Hand,null,true,true));
+                Assert.True(s.CanAdvance);
+                Assert.AreEqual(i==3,s.CanLaunch);
+                Assert.False(s.Tick(t,dt,Hand,null,false,false));
+                Assert.True(s.Tick(t,dt,Hand,null,true,false));
+                Assert.False(s.Waiting);
+                Assert.AreEqual(i==3,s.Approved);
+            }
+        }
+
+        [TestCase(30)]
         [TestCase(72)]
         [TestCase(90)]
         [TestCase(120)]

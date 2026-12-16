@@ -48,6 +48,7 @@ namespace Anseong.Skirmish
             title.prompt = new PilotPrompt();
             title.commands = new CommandBuffer { name = "Anseong title hangar" };
             title.material = new Material(mill) { hideFlags = HideFlags.DontSave };
+            title.material.SetTexture("_ForceCo", Resources.Load<Texture2D>("ForceCo"));
             title.material.SetVector(Button, new Vector4(.5f, .139f, .211f, .091f));
             if (!File.Exists(Movie))
             {

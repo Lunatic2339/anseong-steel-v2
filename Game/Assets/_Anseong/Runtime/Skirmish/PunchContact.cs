@@ -177,7 +177,7 @@ namespace Anseong.Skirmish
                 return false;
             }
             rest = 0f;
-            if (advance < delta.magnitude * 0.65f) { travel = 0f; return false; }
+            if (advance < delta.magnitude * (countApproach ? .53f : .65f)) { travel = 0f; return false; }
             // 1인 VR은 가속 중의 거리도 포함한다. 실제 타격 속도는 Swing에서 다시 확인한다.
             if (ready && (countApproach || advance >= speed * dt)) travel += advance;
             return travel >= 0.08f;

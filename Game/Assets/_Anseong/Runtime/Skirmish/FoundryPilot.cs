@@ -148,6 +148,19 @@ namespace Anseong.Skirmish
                 new Vector3(-shoulder.x,shoulder.y,shoulder.z)+left*reach,shoulder+right*reach,scripted:true);
         }
 
+        // 벽으로 밀려나는 보스와 검이 시야 한가운데서 겹치지 않게 한 뒤 맞대기 전에 복귀한다.
+        public void ClearFlightView(float t,float clash)
+        {
+            float lower=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.37f,t))
+                       * (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(clash-2.1f,clash-1.15f,t)));
+            if(lower<=0 || !arms.RightFist(out _,out var axis,out _,out _))return;
+            var hand=arms.SwordHand;
+            wrist=hand.localRotation;
+            braced=true;
+            var clear=robot.rotation * new Vector3(.73f,-.55f,.53f);
+            hand.rotation=Quaternion.Slerp(Quaternion.identity,Quaternion.FromToRotation(axis,clear),lower)*hand.rotation;
+        }
+
         public Vector3 Bind(FoundryDuel duel,FoundryDuel.Timing beats,FoundryRig rig,out Vector3 direction)
         {
             float age=duel.ReleaseAge;

@@ -13,7 +13,7 @@ namespace Anseong.Skirmish
         static readonly Color Cyan = new Color(.42f, .94f, 1f);
         readonly RectTransform panel;
         readonly Text headline, instruction;
-        readonly Image track, fill;
+        readonly Image track, fill, rearLimit;
         readonly Font font;
         readonly SteelGlassHud instruments;
         readonly Transform cockpit;
@@ -36,6 +36,12 @@ namespace Anseong.Skirmish
             Element<Image>("Glass", panel, 0f, 0f, Width, 168f, new Color(.014f, .024f, .032f, .78f));
             Element<Image>("Left", panel, -Width / 2 + 3, 0f, 6f, 94f, accent);
             Element<Image>("Right", panel, Width / 2 - 3, 0f, 6f, 94f, accent);
+            var caution = new Color(1f,.73f,.34f);
+            rearLimit = Element<Image>("Rear limit", panel, 0f, 140f, 938f, 86f, new Color(.085f,.036f,.007f,.94f));
+            var notice = Label("Rear warning", 49, caution);
+            notice.rectTransform.SetParent(rearLimit.rectTransform, false);
+            notice.text = "뒤가 막혔어요   ·   옆으로 이동하세요";
+            rearLimit.gameObject.SetActive(false);
             headline = Label("Action", 66, accent);
             instruction = Label("Controls", 49, Color.white);
             track = Element<Image>("Charge", panel, 0f, -75f, TextWidth, 9f, new Color(.16f, .32f, .37f));
@@ -86,10 +92,11 @@ namespace Anseong.Skirmish
             instruments?.ShowDuel(duel, chest, hands, boost, dt);
         }
 
-        public void Show(Vector3 origin, Quaternion body, string title, string detail, float progress)
+        public void Show(Vector3 origin, Quaternion body, string title, string detail, float progress, bool rearBlocked = false)
         {
             bool hasTitle = !string.IsNullOrEmpty(title), hasDetail = !string.IsNullOrEmpty(detail);
-            bool visible = hasTitle || hasDetail;
+            bool visible = hasTitle || hasDetail || rearBlocked;
+            if (rearLimit.gameObject.activeSelf != rearBlocked) rearLimit.gameObject.SetActive(rearBlocked);
             if (panel.gameObject.activeSelf != visible) panel.gameObject.SetActive(visible);
             if (!visible) return;
 
