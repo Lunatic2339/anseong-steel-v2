@@ -14,6 +14,11 @@ namespace Anseong.Skirmish
         readonly Light[] fistLight=new Light[2];
         readonly Vector3[] releaseFrom=new Vector3[2], contactAt=new Vector3[2];
         readonly Transform air, strike;
+        readonly Transform counterWave,counterFlash;
+        readonly Material waveTone,hitTone;
+        float waveAt=-100;
+        Vector3 waveCentre;
+        bool lightContact;
         readonly Material cuffTone, haloTone, wakeTone, airTone, strikeTone;
         bool closing, touched;
         Vector3 hitCentre, hitChest;
@@ -108,6 +113,8 @@ namespace Anseong.Skirmish
                 fistLight[i]=lamp;
             }
             air=Part("Pressure wave",airTone=Layer(11),PrimitiveType.Quad);
+            counterWave=Part("Counter pressure",waveTone=Layer(13),PrimitiveType.Quad);
+            counterFlash=Part("Counter core",hitTone=Layer(12),PrimitiveType.Quad);
             strike=Part("Shared strike",strikeTone=Layer(12),PrimitiveType.Quad);
             charge=Part("Induction",chargeTone=Layer(4),PrimitiveType.Quad);
             shot=Part("Ion pulse",coreTone=Layer(5),PrimitiveType.Quad);
@@ -136,7 +143,9 @@ namespace Anseong.Skirmish
         }
         public void Clear()
         {
-            burst=fracture=-100;
+            burst=fracture=waveAt=-100;
+            counterWave.gameObject.SetActive(false);
+            counterFlash.gameObject.SetActive(false);
             ringStart=-10;
             launched=landed=-1;
             fired=deflected=missed=fractured=crashed=false;
@@ -386,16 +395,29 @@ namespace Anseong.Skirmish
                 var point=bindPoint+v*(u*(4+3*friction))-Vector3.up*3*u*u;
                 Stretch(s,point,v-Vector3.up*u,.053f*(1-u),(.43f+friction*.84f)*(1-u));
             }
-            if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact)
+            if(d.SwordCounter)
+            {
+                // Leave the wave at the contact point as the opponent recoils.
+                waveAt=time;
+                waveCentre=rig.Chest+(eye-rig.Chest).normalized*6.25f;
+            }
+            float wave=Mathf.Clamp01((time-waveAt)/.47f);
+            Pulse(counterWave,waveTone,waveCentre,36f,wave,1f-wave*wave);
+            Pulse(counterFlash,hitTone,waveCentre,13f,wave,Mathf.Max(0,1-3.4f*wave));
+            if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact || d.Glanced)
             {
                 burst=time;
-                impact=d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?bindPoint:
+                lightContact=d.Glanced && !d.Blocked && !d.Struck;
+                impact=d.SwordCounter?waveCentre:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
+                    d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?bindPoint:
                     eye+cam*new Vector3(-2.4f,-3.3f,7);
             }
             float age=time-burst;
+            if(lightContact && age<.1f && wave>=1f)
+                Pulse(counterFlash,hitTone,impact,5f,age*10f,.68f*(1f-age*10f));
             for(int i=0;i<sparks.Length;i++)
             {
-                float u=age/(.32f+.28f*(i%11)/10);
+                float u=lightContact?(i>=9?1f:age/.16f):age/(.32f+.28f*(i%11)/10);
                 if(u>=1){sparks[i].gameObject.SetActive(false);continue;}
                 var v=new Vector3(Mathf.Cos(i*2.4f),Mathf.Sin(i*2.4f)+.25f,Mathf.Cos(i*.71f)*.4f);
                 Stretch(sparks[i],impact+v*(age*(9+i%17))+Vector3.down*13*age*age,v,.056f*(1-u),.78f*(1-u));
@@ -412,7 +434,7 @@ namespace Anseong.Skirmish
                 glow.transform.position=beat>0?bindPoint:impact;
                 glow.color=new Color(1,.49f,.18f);
                 glow.range=15;
-                glow.intensity=Mathf.Max(0,1-age*5)*9+friction*6;
+                glow.intensity=Mathf.Max(0,1-age*5)*(lightContact?2f:9f)+friction*6;
             }
         }
         // Follow both solved arms. Pin the impact in the world while the boss

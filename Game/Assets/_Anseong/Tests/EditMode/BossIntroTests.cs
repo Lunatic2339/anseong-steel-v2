@@ -34,57 +34,29 @@ namespace Anseong.Tests
             finally { Object.DestroyImmediate(root.gameObject); }
         }
 
-        static TitleAim Point(float x, float y)
-        {
-            var seat = new Vector3(-95, 31, 125);
-            var facing = Quaternion.Euler(0, 90, 0);
-            var hand = new Vector3(.18f, -.3f, .4f);
-            return TitleAim.Project(new Ray(seat + facing * hand, facing * (new Vector3(x,y,3.5f)-hand)), seat, facing);
-        }
-
         [Test]
-        public void 시작_판정은_돌아간_좌석에서도_버튼과_같은_경계다()
+        public void 시작은_조준_없이_어느_손이든_새_버튼으로_한다()
         {
-            Assert.IsTrue(Point(-1.42f, -.43f).Hover);
-            Assert.IsTrue(Point(-2.03f, -.56f).Hover);
-            Assert.IsTrue(Point(-.81f, -.30f).Hover);
-            Assert.IsFalse(Point(-2.06f, -.43f).Hover);
-            Assert.IsFalse(Point(-.78f, -.43f).Hover);
-            Assert.IsFalse(Point(-1.42f, -.57f).Hover);
-            Assert.IsFalse(Point(-1.42f, -.29f).Hover);
-            Assert.IsFalse(TitleAim.Project(new Ray(Vector3.zero, Vector3.back), Vector3.zero, Quaternion.identity).Valid);
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void 시작은_가리킨_손으로_버튼_위에서_새로_당겨야_한다(bool left)
-        {
-            var buttons = new ExhibitionButtons();
-            var hit = Point(-1.42f, -.43f);
-            var miss = Point(0, 0);
-            bool Press(TitleAim aim, float pull, float other = 0) => left
-                ? buttons.StartPressed(aim, pull, miss, other, .5f)
-                : buttons.StartPressed(miss, other, aim, pull, .5f);
-            Assert.IsFalse(Press(hit, 1));
-            Assert.IsFalse(Press(hit, 0, 1), "반대쪽 트리거");
-            Assert.IsFalse(Press(miss, 1));
-            Assert.IsFalse(Press(hit, 1), "당긴 채 버튼으로 들어왔다");
-            Assert.IsFalse(Press(hit, 0));
-            Assert.IsTrue(Press(hit, .6f));
-            Assert.IsFalse(Press(hit, .4f));
-            Assert.IsFalse(Press(hit, .6f), "문턱에서 흔들려도 다시 눌리지 않는다");
-            Assert.IsFalse(Press(hit, 0));
-            Assert.IsFalse(Press(default, 0));
-            Assert.IsFalse(Press(hit, 1), "추적이 끊겼다 돌아오면 다시 놓아야 한다");
+            for (int i = 0; i < 11; i++)
+            {
+                int bit = 1 << i;
+                var buttons = new ExhibitionButtons();
+                Assert.IsFalse(buttons.StartPressed(bit, 2047));
+                Assert.IsFalse(buttons.StartPressed(0, 2047));
+                Assert.IsTrue(buttons.StartPressed(bit, 2047));
+                Assert.IsFalse(buttons.StartPressed(bit, 2047));
+                Assert.IsFalse(buttons.StartPressed(0, 0));
+                Assert.IsFalse(buttons.StartPressed(bit, 2047), "추적 복귀");
+                Assert.IsTrue(buttons.StartPressed(bit | (bit == 1 ? 2 : 1), 2047), "다른 버튼은 그대로 쥐어도 된다");
+            }
         }
 
         [Test]
         public void 시작과_보정_각_단계_사이에_트리거를_모두_놓는다()
         {
             var buttons = new ExhibitionButtons();
-            var hit = Point(-1.42f,-.43f);
-            Assert.IsFalse(buttons.StartPressed(default,0,hit,0,.5f));
-            Assert.IsTrue(buttons.StartPressed(default,0,hit,1,.5f));
+            Assert.IsFalse(buttons.StartPressed(0, 2047));
+            Assert.IsTrue(buttons.StartPressed(256, 2047));
             buttons.RequireRelease();
             Assert.IsFalse(buttons.ConfirmPose(true, false, true));
             Assert.IsFalse(buttons.ConfirmPose(true, true, true));

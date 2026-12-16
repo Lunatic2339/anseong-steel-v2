@@ -46,6 +46,7 @@ namespace Anseong.Skirmish
             if (duel.Struck) Cue(SkirmishEventKind.MechHit, seat);
             if (duel.Whiffed) Cue(ranged ? SkirmishEventKind.ShellMissed : SkirmishEventKind.GruntWhiffed, pilot);
             if (duel.Countered) Cue(fall ? SkirmishEventKind.FinaleBlow : SkirmishEventKind.PunchHit, source);
+            if (duel.Glanced) Cue(SkirmishEventKind.PunchBounced, source);
             if (duel.VRArmed && !armed) Cue(SkirmishEventKind.DualChargeReady, seat);
             if (duel.Clip == "boost" && Crossed(1.74f)) Cue(SkirmishEventKind.BossLanded, boss);
             if (clash)

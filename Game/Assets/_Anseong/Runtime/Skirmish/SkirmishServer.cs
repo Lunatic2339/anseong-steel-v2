@@ -12,7 +12,7 @@ namespace Anseong.Skirmish
     /// Z2 교전을 두 PC에 맞춰 돌린다. 규칙(<see cref="SkirmishSession"/>)은 서버(호스트)에서만 돌고, 상태는 1초에 30번 모든 PC에 보낸다.
     /// 호스트 = 메카(P1), 접속한 PC = 공중포대(P2). 사수 입력은 접속한 PC가 서버에 보낸다(비신뢰, 늦게 온 것은 덮어씀).
     /// 1인 장면은 예전 접속 인자가 있어도 로컬에서만 연다. 세션을 여는 것과 타이틀에서 게임을 시작하는 것은 별개다.
-    /// 전시(1인 게임)의 흐름: 대기 화면 → 시작을 가리키고 트리거(PC는 Enter) → 팔 보정 → 영상 → 전투 → 결과 화면 → 대기 화면.
+    /// 1인 전시 흐름은 대기 → 컨트롤러 버튼(PC는 Enter) → 팔 보정 → VR 조작 연습 → 영상 → 전투 → 결과 → 대기 순이다.
     /// 운영자 키(모니터 앞 키보드): Enter 시작(결과 화면에서는 대기 화면으로), N 지금 장면 넘기기, R 처음(대기 화면)으로, P 잠시 멈춤,
     /// C 착용자 정면 다시 맞추기, V 팔 보정 건너뛰기, F1 모니터의 안내 줄 켜고 끄기.
     /// 확인용: B 빈 자리 자동 켜고 끄기, G 혼자일 때 자리 바꾸기, K 차폐판 부수기.
@@ -334,8 +334,7 @@ namespace Anseong.Skirmish
             // 결과에서 넘어오는 프레임이나 헤드셋을 벗는 중에 쥔 버튼으로 다음 판을 시작하지 않는다.
             if (settings.Exhibition && local.StartPressed(title, st.phase == SkirmishPhase.Waiting && afterGameFor < 0f))
             {
-                // 왼쪽의 시작 버튼을 보고 누를 때도 보정과 영상의 정면은 좌석 기준을 유지한다.
-                Debug.Log("[Title] 시작 버튼을 가리키고 트리거를 눌렀습니다.");
+                Debug.Log("[Title] 컨트롤러 버튼으로 시작했습니다.");
                 if (hud != null) hud.Replace();
                 forcedStart = true;
             }
@@ -354,7 +353,7 @@ namespace Anseong.Skirmish
                     if (title) title.Hide();
                     if (intro) intro.PrepareMovie();
                     local.BeginCalibration();
-                    if (local.Dock && SkirmishLocalInput.CalibrationStep < 2) local.Dock.Begin();
+                    if (local.Dock && SkirmishLocalInput.CalibrationStep < 2) local.Dock.Begin(local.FoundryVR);
                     videoWait = 0f;
                 }
                 session.SetReady(true, true);
@@ -362,7 +361,8 @@ namespace Anseong.Skirmish
             UpdatePause(session.State);
             // 첫 틱에서 Setup에 들어간 뒤, 새 착용자의 입력을 실제로 읽은 프레임부터 진행한다.
             if (settings.Exhibition && st.stage == SceneStage.Setup && !Paused &&
-                (SkirmishLocalInput.CalibrationStep >= 2 || AutoRunning))
+                (AutoRunning || (SkirmishLocalInput.CalibrationStep >= 2 &&
+                    (!local.Dock || !local.Dock.Active || local.Dock.Training.Done))))
             {
                 videoWait += Time.unscaledDeltaTime;
                 if (!intro || !intro.Preparing || videoWait >= 8f) session.CompleteCalibration();
@@ -523,7 +523,7 @@ namespace Anseong.Skirmish
             const string always = "R 처음으로  ·  C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Waiting)
                 return (afterGameFor >= 0f ? "대기 화면 (앞사람이 헤드셋을 벗는 중)" :
-                    local.VrActive && settings.Exhibition ? "대기 화면  ·  시작을 가리키고 검지 트리거" : "대기 화면  ·  PC")
+                    local.VrActive && settings.Exhibition ? "대기 화면  ·  컨트롤러의 아무 버튼이나 눌러 시작" : "대기 화면  ·  PC")
                     + (settings.Exhibition && !local.MonitorStartAllowed ? "\n" : "\nEnter 시작  ·  ")
                     + "C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed)
@@ -537,7 +537,10 @@ namespace Anseong.Skirmish
             string where;
             if (st.phase == SkirmishPhase.Rebooting) where = "기체 재기동 중";
             else if (st.stage == SceneStage.Setup)
-                where = SkirmishLocalInput.CalibrationStep < 2 ? $"준비: 팔 보정 {SkirmishLocalInput.CalibrationStep + 1}/2 (V 건너뛰기)" : settings.Exhibition ? "등장 영상 준비 중" : "준비: 조작을 한 번씩 해 보는 중";
+                where = SkirmishLocalInput.CalibrationStep < 2 ? $"팔 보정 {SkirmishLocalInput.CalibrationStep + 1}/2 (V 건너뛰기)" :
+                    local.Dock && local.Dock.Active && !local.Dock.Training.Done ?
+                    $"조작 연습 {(int)local.Dock.Training.Step+1}/5 (A 길게 건너뛰기)" :
+                    settings.Exhibition ? "등장 영상 준비 중" : "조작을 한 번씩 해 보는 중";
             else if (st.stage == SceneStage.Drones) where = "자폭 드론 (막기 연습)";
             else if (st.stage == SceneStage.Entrance) where = "보스 등장";
             else if (st.finale != FinaleStep.None)

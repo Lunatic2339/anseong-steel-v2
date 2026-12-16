@@ -18,12 +18,16 @@ Shader "Anseong/FoundryExhaust"
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             float _Clock, _Power, _Mode;
-            struct Output { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; };
+            struct Output { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
             Output vert(appdata_base v)
             {
                 Output o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(Output,o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float3 p=mul(unity_ObjectToWorld,v.vertex).xyz;
                 if(_Mode<1.5 || _Mode==7)
                 {
@@ -158,6 +162,19 @@ Shader "Anseong/FoundryExhaust"
                     float glow=exp2(-24*radial*radial)*(.23+.19*arcs);
                     float3 c=float3(.047,.38,1.12)*glow+float3(.34,.91,1.26)*lineGlow;
                     result=half4(c*border,0);
+                }
+                else if(_Mode==13)
+                {
+                    float2 dir=p/max(r,.001);
+                    float n=noise(dir*4.6+r*2-t)*.72+noise(p*26-4*t)*.28;
+                    float d=r-(.065+.84*(1-pow(1-saturate(t),3)))-.096*(n-.5);
+                    float front=exp2(-5200*d*d);
+                    float wake=exp2(-213*(d+.04)*(d+.04));
+                    float rim=exp2(-3100*(d+.078*n+.042)*(d+.078*n+.042));
+                    float streak=pow(noise(dir*43),6)*exp2(-39*(d+.13)*(d+.13));
+                    float3 pressure=float3(.88,.76,.55)*front+float3(.14,.16,.19)*wake+
+                        float3(.61,.26,.055)*(rim+streak*3);
+                    result=half4(pressure*border*smoothstep(.16,.78,n),.09*wake*border);
                 }
                 else if(_Mode==11)
                 {

@@ -6,35 +6,6 @@ using UnityEngine.Video;
 
 namespace Anseong.Skirmish
 {
-    // 판정과 렌더링에 같은 판의 좌표를 쓴다. 단위는 격납고 좌석을 기준으로 한 미터다.
-    public readonly struct TitleAim
-    {
-        internal static readonly Vector3 Panel = new Vector3(-1.42f, .1f, 3.5f);
-        internal const float Width = 2.94f, Height = 1.47f;
-        internal static readonly Vector4 Button = new Vector4(.5f, .139f, .211f, .091f);
-        public readonly bool Valid, Hover;
-        internal readonly Vector3 Origin, Tip;
-
-        TitleAim(Vector3 origin, Vector3 tip, bool hover)
-        {
-            Valid = true; Origin = origin; Tip = tip; Hover = hover;
-        }
-
-        public static TitleAim Project(Ray ray, Vector3 seat, Quaternion facing)
-        {
-            var inverse = Quaternion.Inverse(facing);
-            var start = inverse * (ray.origin - seat);
-            var direction = inverse * ray.direction;
-            if (direction.z <= .001f) return default;
-            float distance = (Panel.z - start.z) / direction.z;
-            if (!(distance > 0 && distance < 12f)) return default;
-            var end = start + distance * direction;
-            float u = .5f + (end.x - Panel.x) / Width;
-            float v = .5f + (end.y - Panel.y) / Height;
-            return new TitleAim(start, end, Mathf.Abs(u - Button.x) <= Button.z && Mathf.Abs(v - Button.y) <= Button.w);
-        }
-    }
-
     // XR에서는 후처리가 눈별 렌더 타깃을 교체하기 전에 격납고, 보정 및 영상을 그린다.
     internal static class PilotScreen
     {
@@ -50,17 +21,12 @@ namespace Anseong.Skirmish
         static readonly int ControllerStart = Shader.PropertyToID("_ControllerStart");
         static readonly int Clock = Shader.PropertyToID("_Clock");
         static readonly int Button = Shader.PropertyToID("_StartRect");
-        static readonly int Hover = Shader.PropertyToID("_Hover");
-        static readonly int From = Shader.PropertyToID("_RayFrom");
-        static readonly int To = Shader.PropertyToID("_RayTo");
+        static readonly Vector3 PanelCenter = new Vector3(-1.42f, .1f, 3.5f);
         public static string Movie => Path.Combine(Application.streamingAssetsPath, "title.mp4");
         VideoPlayer player;
         Camera attached;
-        Mesh room, pointer;
-        MaterialPropertyBlock beam;
-        Vector3 seat;
-        Quaternion facing;
-        TitleAim left, right;
+        Mesh room;
+        PilotPrompt prompt;
         public bool Presented { get; private set; }
         Material material;
         CommandBuffer commands;
@@ -79,11 +45,10 @@ namespace Anseong.Skirmish
             root.transform.SetParent(parent, false);
             var title = root.AddComponent<TitleHangar>();
             title.room = BuildRoom();
-            title.beam = new MaterialPropertyBlock();
-            title.pointer = BuildPointer();
+            title.prompt = new PilotPrompt();
             title.commands = new CommandBuffer { name = "Anseong title hangar" };
             title.material = new Material(mill) { hideFlags = HideFlags.DontSave };
-            title.material.SetVector(Button, TitleAim.Button);
+            title.material.SetVector(Button, new Vector4(.5f, .139f, .211f, .091f));
             if (!File.Exists(Movie))
             {
                 Debug.LogWarning("[Title] 대기 영상이 없어 정지된 격납고에서 시작합니다.");
@@ -109,9 +74,6 @@ namespace Anseong.Skirmish
             };
             return title;
         }
-
-        internal TitleAim Project(Ray ray) => TitleAim.Project(ray, seat, facing);
-        internal void SetPointers(TitleAim a, TitleAim b) { left = a; right = b; }
 
         void Rendered(Camera camera)
         {
@@ -140,40 +102,16 @@ namespace Anseong.Skirmish
                     if (!player.isPlaying) player.Play();
                 }
             }
-            this.seat = seat;
-            facing = Quaternion.Euler(0, yaw, 0);
+            var facing = Quaternion.Euler(0, yaw, 0);
             var matrix = Matrix4x4.TRS(seat, facing, Vector3.one);
             commands.Clear();
             commands.ClearRenderTarget(true, true, Color.black);
             commands.DrawMesh(room, matrix, material, 0, 0);
-            bool aiming = controller && !returning;
-            if (aiming) { DrawPointer(left, matrix); DrawPointer(right, matrix); }
-            material.SetFloat(Hover, aiming && (left.Hover || right.Hover) ? 1f : 0f);
+            if (controller && !returning) prompt.Title(commands, matrix, PanelCenter);
             material.SetFloat(Returning, returning ? 1f : 0f);
-            material.SetFloat(ControllerStart, controller && !returning ? 1f : 0f);
+            material.SetFloat(ControllerStart, controller && !returning && prompt.Available ? 1f : 0f);
             material.SetFloat(Clock, Time.unscaledTime);
             if (!failed && player.texture) material.mainTexture = player.texture;
-        }
-
-        void DrawPointer(TitleAim aim, Matrix4x4 matrix)
-        {
-            if (!aim.Valid) return;
-            beam.SetVector(From, aim.Origin);
-            beam.SetVector(To, new Vector4(aim.Tip.x, aim.Tip.y, aim.Tip.z, aim.Hover ? 1 : 0));
-            commands.DrawMesh(pointer, matrix, material, 0, 1, beam);
-        }
-
-        static Mesh BuildPointer()
-        {
-            // 첫 사각형은 조준선, 두 번째는 버튼과 같은 깊이의 원형 커서다.
-            var mesh = new Mesh { name = "Title pointer" };
-            mesh.vertices = new[] {
-                new Vector3(-1,0,0), new Vector3(1,0,0), new Vector3(1,1,0), new Vector3(-1,1,0),
-                new Vector3(-1,-1,1), new Vector3(1,-1,1), new Vector3(1,1,1), new Vector3(-1,1,1)
-            };
-            mesh.triangles = new[] { 0,1,2,0,2,3,4,5,6,4,6,7 };
-            mesh.UploadMeshData(true);
-            return mesh;
         }
 
         public void Hide()
@@ -187,7 +125,6 @@ namespace Anseong.Skirmish
             if (!attached) return;
             Camera.onPostRender -= Rendered;
             Presented = false;
-            left = right = default;
             attached.RemoveCommandBuffer(pass, commands);
             attached = null;
             material.mainTexture = Texture2D.blackTexture;
@@ -198,7 +135,7 @@ namespace Anseong.Skirmish
         {
             commands?.Release();
             if (room) Destroy(room);
-            if (pointer) Destroy(pointer);
+            prompt?.Dispose();
             if (material) Destroy(material);
         }
 
@@ -226,7 +163,7 @@ namespace Anseong.Skirmish
                 indices.Add(i); indices.Add(i+3); indices.Add(i+2);
             }
             Panel(new Vector3(0,0,14), Vector3.right * 58, Vector3.up * 38, 0);
-            Panel(TitleAim.Panel, Vector3.right * TitleAim.Width, Vector3.up * TitleAim.Height, 7);
+            Panel(PanelCenter, Vector3.right * 2.94f, Vector3.up * 1.47f, 7);
             new HangarInterior(Panel).Build();
             var mesh = new Mesh { name = "Hangar portal and lettering" };
             mesh.SetVertices(points);

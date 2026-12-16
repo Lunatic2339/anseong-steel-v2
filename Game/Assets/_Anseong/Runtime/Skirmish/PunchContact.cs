@@ -89,19 +89,24 @@ namespace Anseong.Skirmish
     {
         const float Travel = .20f, MinSpeed = .85f;
         Vector3 displacement;
-        float elapsed, rest, waiting;
+        float elapsed, rest, waiting, contact;
         int samples;
         bool armed, spent;
 
         public void Reset()
         {
             displacement = default;
-            elapsed = rest = waiting = 0f;
+            elapsed = rest = waiting = contact = 0f;
             samples = 0;
             armed = spent = false;
         }
 
-        public bool Tick(bool held, Vector3 delta, Vector3 ahead, float dt, bool crossing)
+        public void ChangeWindow()
+        {
+            if(!spent)Reset();
+        }
+
+        public bool Tick(bool held, Vector3 delta, Vector3 ahead, float dt, bool crossing, bool assist=true)
         {
             if (!held || dt <= 0f || !PunchContact.TrySwordSpeed(delta / dt, ahead, dt, out float speed))
             {
@@ -111,6 +116,13 @@ namespace Anseong.Skirmish
             // 뒤로 거두는 프레임은 유효 속도가 0이어도 앞서 뻗은 거리를 취소한다.
             if (Vector3.Dot(displacement, delta) < -.5f * displacement.magnitude * delta.magnitude)
                 Reset();
+            // 빠른 동작은 20cm가 되기 직전에 이미 장갑을 지나칠 수 있다.
+            // 같은 동작 안에서만 잠깐 기억하고 반격 구간을 넘겨 쓰지 않는다.
+            if (!assist)
+            {
+                contact = crossing && speed >= .3f ? .08f : contact - dt;
+                crossing = contact > 0;
+            }
             if (speed < .3f)
             {
                 if (samples > 0) displacement += delta;
@@ -134,7 +146,7 @@ namespace Anseong.Skirmish
 
             // 팔 길이와 보정에 따라 모델이 짧게 보일 수 있다. 반격 범위 안에서만
             // 접촉을 우선하고, 6cm 더 진행하거나 감속하면 동작 자체도 받아 준다.
-            if (!crossing && travel < Travel + .06f && speed >= MinSpeed && waiting < .08f) return false;
+            if (!crossing && (!assist || (travel < Travel + .06f && speed >= MinSpeed && waiting < .08f))) return false;
             spent = true;
             return true;
         }

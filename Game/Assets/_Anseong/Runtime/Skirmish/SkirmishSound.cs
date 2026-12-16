@@ -141,10 +141,13 @@ namespace Anseong.Skirmish
         /// <summary>P1 화면이면 조종석의 걸음을 넘긴다. 발소리가 조종석이 내려앉는 순간과 정확히 같은 때에 난다.</summary>
         public void SetPilotFeel(MechCameraFeel feel) => pilotFeel = feel;
 
+        Cue counterImpact;
         void Build()
         {
             if (started) return;
             started = true;
+            var impact=Resources.Load<AudioClip>("AnseongCounterImpact");
+            counterImpact=impact ? new Cue { clips=new[]{impact}, volume=.95f } : thud;
             for (int i = 0; i < Voices; i++) voices.Add(Source("Voice " + i, false));
             musicSource = Source("Music", true);
             layerSources = new AudioSource[musicLayers != null ? musicLayers.Length : 0];
@@ -503,9 +506,21 @@ namespace Anseong.Skirmish
                             Play(thud, e.To, false, 0.8f + weight * 0.4f, 1f - weight * 0.18f, Key);
                             duck = Mathf.Max(duck, 0.7f + weight * 0.2f);
                         }
+                        else if(foundry)
+                        {
+                            Play(counterImpact,e.To,true,1f,1f,Key);
+                            duck=1f;
+                        }
                         else Clash(swordHit, e.To, false, 0.8f);
                         break;
-                    case SkirmishEventKind.PunchBounced: Clash(bounce, e.To, false, 0.5f, 0.7f); break;
+                    case SkirmishEventKind.PunchBounced:
+                        if(foundry && !st.swordBroken)
+                        {
+                            int ring=Play(swordHit,e.To,false,.45f,1.1f);
+                            if(ring>=0)cutAt[ring]=Time.time+.14f;
+                        }
+                        else Clash(bounce, e.To, false, 0.5f, 0.7f);
+                        break;
                     case SkirmishEventKind.GuardClosed: Clash(bounce, e.To, false, 0.4f, 0.6f, 0.8f); break;
                     case SkirmishEventKind.GuardBroken:
                     case SkirmishEventKind.EnemyStaggered: Play(bossStagger, e.To, false, 1f, 1f, Key); Play(metalCrash, e.To, false, 0.6f, 0.7f); break;

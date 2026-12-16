@@ -150,8 +150,10 @@ namespace Anseong.Skirmish
                 (duel.VRArmed ? FinaleStep.Armed : FinaleStep.Charge) : FinaleStep.None;
             seat.ChargeLevel=Mathf.Clamp01(duel.FinishTime/FoundryDuel.FinishCharge);
             // 직전에 그린 몸통과 오른팔을 함께 사용한다. 반격 기회 밖에서 한 동작은 저장하지 않는다.
-            seat.SetStrikeTarget(seat.SwordFight && duel.CounterOpen,
-                rig.Chest - Vector3.up * 5f, rig.Head, 6.5f, 14.5f);
+            bool armor = seat.SwordFight && !duel.CounterOpen;
+            // 방어 중에는 몸통뿐 아니라 넓은 어깨와 앞 장갑에 스친 검도 소리만 낸다.
+            seat.SetStrikeTarget(seat.SwordFight && duel.SwordInReach,
+                rig.Chest - Vector3.up * 5f, rig.Head, armor ? 10.5f : 6.5f, 14.5f, glanceOnly:armor);
             seat.ReadTracked(robot.position,reacquired || Time.deltaTime > .1f ? 0f : dt);
             var input=seat.Mech;
             bool struck=input.punchSeq!=lastStrike;
@@ -188,9 +190,11 @@ namespace Anseong.Skirmish
                     duel.SetVRPose(input.finishPose);
                     Step(dt,steer,input.guard,struck,false);
                     UpdateCombatSound(dt,dashed);
-                    if(duel.Blocked)Pulse(.46f,.08f);
+                    if(duel.SwordCounter)Pulse(.98f,.145f);
+                    else if(duel.Blocked)Pulse(.46f,.08f);
                     else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.16f);
                     else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
+                    else if(duel.Glanced)InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0,.22f,.036f);
                     if(duel.Finished)flight=Flight.Clear;
                     break;
             }

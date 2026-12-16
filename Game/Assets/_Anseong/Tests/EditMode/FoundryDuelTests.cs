@@ -9,6 +9,64 @@ namespace Anseong.Tests
     {
         const float Dt = .02f;
 
+        [Test]
+        public void VR_첫_공방은_빨라져도_반격_입력은_기존_시간을_보장한다()
+        {
+            float Open(bool vr)
+            {
+                var d = new FoundryDuel(Sample, true);
+                d.StartFromIntro(Vector2.up * 32);
+                if (vr) d.SetVRPose(FinishPose.Tracking);
+                int count = 0;
+                while (!d.CounterOpen && count < 2000) { d.Tick(.01f,Vector2.zero,true,false); count++; }
+                Assert.IsTrue(d.CounterOpen);
+                int frames = 0;
+                while (d.CounterOpen && frames < 500) { d.Tick(.01f,Vector2.zero,true,false); frames++; }
+                Assert.AreEqual(2.1f, frames * .01f,.02f);
+                return count * .01f;
+            }
+            float old = Open(false), current = Open(true);
+            TestContext.WriteLine($"First window {old:F2} -> {current:F2}");
+            Assert.Less(current, old * .8f);
+        }
+
+        [Test]
+        public void VR_빗맞은_검은_체력을_깎지_않고_새_반격만_묵직하게_한번_맞는다()
+        {
+            var d = new FoundryDuel(Sample, true);
+            d.StartFromIntro(Vector2.up * 32);
+            var audio = new FoundrySoundFrame();
+            void Strike(bool hit)
+            {
+                d.SetVRPose(FinishPose.Tracking);
+                d.Tick(.01f,Vector2.zero,true,hit);
+                audio.Read(d,Sample(d.Take),Vector3.zero,Vector3.forward*32,false);
+            }
+            Strike(true);
+            Assert.IsTrue(d.Glanced);
+            Assert.IsTrue(audio.Events.Exists(e=>e.Kind==SkirmishEventKind.PunchBounced));
+            Strike(true);
+            Assert.IsFalse(d.Glanced);
+            Strike(false);
+            Strike(true);
+            Assert.IsTrue(d.Glanced);
+            for (int i=0;i<1800 && !d.CounterOpen;i++) Strike(true);
+            Assert.IsTrue(d.CounterOpen);
+            Assert.AreEqual(100f,d.Health);
+            Strike(false);
+            Strike(true);
+            Assert.IsTrue(d.SwordCounter);
+            Assert.IsFalse(d.Glanced);
+            Assert.Less(d.Health,100f);
+            Assert.IsTrue(audio.Events.Exists(e=>e.Kind==SkirmishEventKind.PunchHit));
+            Assert.IsFalse(audio.Events.Exists(e=>e.Kind==SkirmishEventKind.PunchBounced));
+            for(int i=0;i<5;i++) Strike(true);
+            Assert.Zero(d.Time);
+            Assert.IsFalse(d.SwordCounter);
+            Strike(false);
+            Assert.Greater(d.Time,0);
+        }
+
         static FoundryDuel.Timing Sample(string clip)
         {
             switch (clip)

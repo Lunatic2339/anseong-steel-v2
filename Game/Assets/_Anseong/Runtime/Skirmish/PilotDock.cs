@@ -10,6 +10,10 @@ namespace Anseong.Skirmish
         CameraEvent pass;
         PilotDockArt art;
         PilotDisplay display;
+        PilotPrompt prompt;
+        internal readonly PilotTraining Training = new PilotTraining();
+        float alignedTime;
+        bool leftHeld, rightHeld, guarding, learning;
         CommandBuffer buffer;
         Camera attached;
         PilotHandGuide left, right;
@@ -19,6 +23,7 @@ namespace Anseong.Skirmish
         internal bool Active => active;
         internal bool Tracked => left.Tracked && right.Tracked;
         internal bool Aligned => left.Ready && right.Ready;
+        internal bool Stable => Aligned && alignedTime >= .12f;
 
         internal static PilotDock Create(Transform parent)
         {
@@ -35,13 +40,19 @@ namespace Anseong.Skirmish
             dock.left = new PilotHandGuide(-1);
             dock.right = new PilotHandGuide(1);
             dock.display = new PilotDisplay();
+            dock.prompt = new PilotPrompt();
             dock.buffer = new CommandBuffer { name = "Anseong pilot calibration" };
             return dock;
         }
 
-        internal void Begin()
+        internal void Begin(bool teach)
         {
             left.Reset(); right.Reset();
+            alignedTime = 0;
+            leftHeld = rightHeld = guarding = false;
+            learning = teach && prompt.Available;
+            if (learning) Training.Begin();
+            else Training.Skip();
             linkedAt = -1;
             sampledStep = 0;
             active = true;
@@ -57,8 +68,17 @@ namespace Anseong.Skirmish
 
         internal void Lost()
         {
+            alignedTime = 0;
+            Training.Lost();
             left.Read(0,false,default,default);
             right.Read(0,false,default,default);
+        }
+
+        internal void Input(int step, float dt, bool live, Vector2 stick, bool dash, bool guard, bool lt, bool rt, bool skip)
+        {
+            leftHeld = lt; rightHeld = rt; guarding = guard;
+            alignedTime = live && Aligned && dt <= .1f ? alignedTime + dt : 0;
+            if (step >= 2) Training.Tick(dt, live && Tracked, stick, dash, guard, lt, rt, skip, left.grip, right.grip);
         }
 
         internal void Present(Camera camera, SkirmishState st, Vector3 seat, float yaw, bool paused)
@@ -84,6 +104,7 @@ namespace Anseong.Skirmish
             if (sampledStep != step)
             {
                 sampledStep = step;
+                alignedTime = 0;
                 left.ChangeStep(step); right.ChangeStep(step);
             }
             if (step == 2 && linkedAt < 0) linkedAt = Time.time;
@@ -109,8 +130,14 @@ namespace Anseong.Skirmish
                     buffer.DrawMesh(art.rightArm,frame*ra,art.glove,0,pass,right.properties);
                 }
             }
-            display.Build(step,left,right,paused);
-            buffer.DrawMesh(display.mesh,frame,art.guide,0,0);
+            if (step < 2 || Training.Done)
+            {
+                bool assist = learning && step < 2;
+                display.Build(step,left,right,paused,assist);
+                buffer.DrawMesh(display.mesh,frame,art.guide,0,0);
+                if (assist) prompt.Calibration(buffer,frame,step,paused,Tracked,Aligned,leftHeld,rightHeld);
+            }
+            else prompt.Practice(buffer,frame,Training,paused,Tracked,leftHeld,rightHeld,guarding);
         }
 
         void Detach()
@@ -130,6 +157,7 @@ namespace Anseong.Skirmish
         void OnDestroy()
         {
             buffer?.Release();
+            prompt?.Dispose();
             if (display != null) Destroy(display.mesh);
         }
     }

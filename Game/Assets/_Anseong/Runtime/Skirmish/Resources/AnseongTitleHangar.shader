@@ -30,7 +30,7 @@ Shader "Anseong/TitleHangar"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             sampler2D _MainTex, _Letters;
-            float _Returning, _ControllerStart, _Hover;
+            float _Returning, _ControllerStart;
             float4 _StartRect;
             struct Input
             {
@@ -93,66 +93,17 @@ Shader "Anseong/TitleHangar"
                     float shadow = tex2D(_Letters,at+float2(-.002,.005)).a;
                     if (uv.y < .27)
                     {
-                        if (_ControllerStart > .5)
-                        {
-                            // 모니터 전용 키 이름 대신 삼각형과 '시작'만 보인다.
-                            float2 key = (uv-float2(.415,.139))*float2(2,1);
-                            float arrow = 1-smoothstep(-.003,.003,max(-.03-key.x,abs(key.y)-.025+key.x*.64));
-                            letter = uv.x < .475 ? float4(1,.52,.15,arrow)
-                                                  : tex2D(_Letters,at+float2(.089,0));
-                        }
+                        if (_ControllerStart > .5) return 0;
                         float2 edge = abs(uv-_StartRect.xy) - float2(lerp(_StartRect.z,.325,_Returning),_StartRect.w);
                         float box = max(edge.x,edge.y);
-                        float outline = 1-smoothstep(.001,.005+.005*_Hover,abs(box));
-                        float fill = (.78+.22*_Hover)*(1-smoothstep(0,.004,box));
+                        float outline = 1-smoothstep(.001,.005,abs(box));
+                        float fill =  .78*(1-smoothstep(0,.004,box));
                         float3 buttonColor = lerp(float3(.007,.011,.016),float3(.93,.43,.13),outline);
-                        buttonColor = lerp(buttonColor,lerp(float3(1,.48,.1),float3(1,.86,.55),outline),_Hover);
-                        letter.rgb = lerp(letter.rgb,float3(.024,.012,.003),_Hover);
                         return float4(lerp(buttonColor,letter.rgb,letter.a),max(max(outline,fill),letter.a));
                     }
                     return float4(letter.rgb*letter.a,max(letter.a,shadow*.75));
                 }
                 return float4(millSurface(uv,p,round(layer),i.normal),1);
-            }
-            ENDCG
-        }
-        Pass
-        {
-            ZTest Always ZWrite Off Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma target 3.5
-            #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
-            float4 _RayFrom, _RayTo;
-            struct Input { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output { float4 pos : SV_POSITION; float3 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
-            Output vert(Input v)
-            {
-                UNITY_SETUP_INSTANCE_ID(v);
-                Output o;
-                UNITY_INITIALIZE_OUTPUT(Output,o);
-                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.uv = v.vertex.xyz;
-                float3 eye = mul(unity_WorldToObject,float4(_WorldSpaceCameraPos,1)).xyz;
-                float3 side = cross(_RayTo.xyz-_RayFrom.xyz,eye-_RayFrom.xyz);
-                side *= rsqrt(max(dot(side,side),1e-8));
-                float3 ray = lerp(_RayFrom.xyz,_RayTo.xyz,v.vertex.y) + side * v.vertex.x * lerp(.0013,.007,v.vertex.y);
-                float3 dotPos = _RayTo.xyz + float3(v.vertex.xy * (.045+.009*_RayTo.w),0);
-                o.pos = UnityObjectToClipPos(lerp(ray,dotPos,v.vertex.z));
-                return o;
-            }
-            float4 frag(Output i) : SV_Target
-            {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-                float3 color = lerp(float3(.42,.87,1),float3(1,.75,.29),_RayTo.w);
-                if (i.uv.z < .5)
-                    return float4(color,(1-smoothstep(.28,1,abs(i.uv.x)))*lerp(.18,.85,i.uv.y));
-                float r = length(i.uv.xy);
-                float ink = max(1-smoothstep(.18,.29,r),1-smoothstep(.075,.19,abs(r-.68)));
-                return float4(lerp(float3(.008,.012,.015),1,ink),(1-smoothstep(.85,1,r))*lerp(.74,1,ink));
             }
             ENDCG
         }

@@ -27,6 +27,9 @@ namespace Anseong.Skirmish
         public const float PunchInterval = .18f;
         public const float PunchSpeed = 1.30f;
         public const float ComboSeconds = 1.65f;
+        public const float SwordStop = .065f;
+        const float AttackRate = 1.30f;
+        float impactHold;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
         const float SwordRange = 31.5f;
@@ -97,11 +100,16 @@ namespace Anseong.Skirmish
         public bool Struck { get; private set; }
         public bool Whiffed { get; private set; }
         public bool Countered { get; private set; }
+        public bool SwordCounter => Countered && Act == 1;
+        public bool Glanced { get; private set; }
+        public bool SwordInReach => Act==1 && !Forced && !Finished && Distance<=CounterReach
+            && (Clip!="hurt" || Time>=.52f);
         public int PunchCount { get; private set; }
         public float PunchAge => Time - lastPunch;
         public bool ComboOpen => PunchCount > 0 && PunchCount < 3 && Time < ComboSeconds &&
             Distance <= CounterReach + 3.5f; // 반격으로 밀려나는 3m까지 허용
-        public float NextHit => HitIndex < HitCount ? Mathf.Max(0f, ImpactTime - Time) : float.PositiveInfinity;
+        public float NextHit => HitIndex < HitCount ? Mathf.Max(0f, ImpactTime - Time)
+            / (vr && Clip!="ranged" ? AttackRate : 1f) : float.PositiveInfinity;
         public bool CounterWindow => !Finishing && AllBlocked && Time >= motion.open && Time < motion.recover;
         public bool ApproachNeeded => !Finishing && AllBlocked && Time < motion.recover && Distance > CounterReach;
         public bool CounterOpen => CounterWindow && !ApproachNeeded;
@@ -385,6 +393,7 @@ namespace Anseong.Skirmish
                 return;
             }
             Countered = true;
+            if(vr && Act==1)impactHold=SwordStop;
             Health = Mathf.Max(0f, Health - CounterDamage);
             if (Health == 0f)
             {
@@ -506,13 +515,39 @@ namespace Anseong.Skirmish
 
         float Ease(float start, float end) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, Time));
 
+        // Animation markers stay in clip seconds. Give the pilot the original
+        // response time and shorten the wind-up, regrouping and empty recovery.
+        float PlaybackRate()
+        {
+            if(CounterWindow)return Mathf.Min(1f,(motion.recover-motion.open)/2.1f);
+            if(!vr || Forced)return 1;
+            switch(Clip)
+            {
+                case "arrival":return Extended?1.85f:1.25f;
+                case "ready":return 1.9f;
+                case "walk":return 1.42f;
+                case "boost":return 1.28f;
+                case "ranged":return HitIndex==0?1f:1.65f;
+                case "hurt":return Act==1?1.54f:Time<ComboSeconds?1f:1.6f;
+                default:return HitIndex<HitCount?AttackRate:1.85f;
+            }
+        }
+
         public void Tick(float dt, Vector2 player, bool guarding, bool counter)
         {
-            Blocked = Struck = Whiffed = Countered = false;
+            Blocked = Struck = Whiffed = Countered = Glanced = false;
             if (Finished || !(dt > 0f)) return;
             this.player = player;
             var pose = vrPose;
             vrPose = FinishPose.Lost;
+            // A contact belongs to the frame the hand crossed the target.
+            // A window opening later in this tick cannot upgrade it to damage.
+            bool input=counter;
+            if(vr && Act==1 && counter)
+            {
+                Glanced=!previousPunch && SwordInReach && !CounterOpen;
+                counter=!previousPunch && CounterOpen;
+            }
             // During the original recoil, accept two fresh gestures. The six
             // possible bonus points stay below one round, preserving the last
             // defence and the two-hand finish even with three perfect chains.
@@ -524,7 +559,7 @@ namespace Anseong.Skirmish
                 Countered = true;
             }
             else if (TakeOpening(counter)) Counter();
-            previousPunch = counter;
+            previousPunch = input;
             while (dt > 0f && !Finished)
             {
                 if (vr && Finishing)
@@ -549,8 +584,15 @@ namespace Anseong.Skirmish
                     if (Finishing && FinishTime >= FinishImpact) Counter();
                     continue;
                 }
-                // 열린 자세만 조금 더 길게 유지한다. 발을 디딜 때와 일격 시점에는 재생 속도를 보존한다.
-                float rate = CounterWindow ? Mathf.Min(1f, (motion.recover - motion.open) / 2.1f) : 1f;
+                // Only hold the opponent. Head tracking, hands, audio and the
+                // world-space shock wave continue on the real frame clock.
+                if(impactHold>0)
+                {
+                    float pause=Mathf.Min(dt,impactHold);
+                    impactHold-=pause;dt-=pause;
+                    continue;
+                }
+                float rate=PlaybackRate();
                 float stop = length;
                 if (HitIndex < HitCount) stop = ImpactTime;
                 else if (AllBlocked && Time < motion.recover) stop = Time < motion.open ? motion.open : motion.recover;
@@ -564,7 +606,7 @@ namespace Anseong.Skirmish
                 else Time += slice * rate;
                 dt -= slice;
                 if (Clip == "fall") FinishTime = FinishImpact + FinishStop + Time;
-                UpdatePosition(slice);
+                UpdatePosition(Clip=="walk" ? slice*rate : slice);
                 if (HitIndex < HitCount && Time >= ImpactTime) ResolveHit(guarding);
                 if (!Countered && TakeOpening(counter)) Counter();
                 if (Time >= length) FinishClip();

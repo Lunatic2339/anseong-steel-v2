@@ -93,18 +93,18 @@ namespace Anseong.Skirmish
             Panel(1100+tile%6*304,960+tile/6*180,304,180,X+g.side*(step==0?445:556),425,Depth,304,180);
         }
 
-        internal void Build(int step, PilotHandGuide left, PilotHandGuide right, bool paused)
+        internal void Build(int step, PilotHandGuide left, PilotHandGuide right, bool paused, bool assist = false)
         {
             points.Clear(); uvs.Clear(); triangles.Clear(); dials.Clear();
             Panel(0,0,1672,942,X,Y,Depth,1672,942);
-            Panel(1728,step*320,1232,320,X,195,Depth,1232,320);
+            if (!assist) Panel(1728,step*320,1232,320,X,195,Depth,1232,320);
             bool wait = SkirmishLocalInput.CalibrationDeviceWait;
             Hand(left,step,wait);
             Hand(right,step,wait);
             int note = paused ? 8 : step==2 ? 3 : wait ? 6 :
                 !left.Tracked || !right.Tracked ? 4 : SkirmishLocalInput.CalibrationRelease ? 5 :
                 left.Ready && right.Ready ? step+1 : SkirmishLocalInput.CalibrationRetry ? 7 : 0;
-            Panel(0,960+note*120,1080,120,X,804,Depth,1080,120);
+            if (!assist) Panel(0,960+note*120,1080,120,X,804,Depth,1080,120);
             mesh.Clear(false);
             mesh.SetVertices(points); mesh.SetUVs(0,uvs); mesh.SetUVs(1,dials);
             mesh.SetTriangles(triangles,0,false);

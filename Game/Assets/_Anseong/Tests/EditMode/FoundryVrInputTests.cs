@@ -42,6 +42,10 @@ namespace Anseong.Tests
                 ""extend"": ""XRController"",
                 ""controls"": [
                     { ""name"": ""thumbstick"", ""layout"": ""Stick"" },
+                    { ""name"": ""primaryButton"", ""layout"": ""Axis"" },
+                    { ""name"": ""secondaryButton"", ""layout"": ""Axis"" },
+                    { ""name"": ""thumbstickClicked"", ""layout"": ""Axis"" },
+                    { ""name"": ""menu"", ""layout"": ""Axis"" },
                     { ""name"": ""trigger"", ""layout"": ""Axis"" },
                     { ""name"": ""grip"", ""layout"": ""Axis"" }
                 ]
@@ -164,6 +168,77 @@ namespace Anseong.Tests
                 playerUpdates?.SetValue(manager, previousUpdates);
                 UpdateInput.Invoke(null, null);
             }
+        }
+
+        [Test]
+        public void 실제_XR_입력_경로에서_양손_버튼과_스틱_클릭이_시작되고_방향만으로는_안_된다()
+        {
+            var title = root.AddComponent<TitleHangar>();
+            typeof(TitleHangar).GetProperty("Presented").SetValue(title,true);
+            Assert.False(seat.StartPressed(title,true));
+            Set(left,"thumbstick",Vector2.right);
+            Read();
+            Assert.False(seat.StartPressed(title,true));
+            foreach (object hand in new[] { left, right })
+            foreach (string key in new[] { "primaryButton", "secondaryButton", "thumbstickClicked", "menu", "trigger", "grip" })
+            {
+                if (hand == right && key == "menu") continue;
+                Set(hand,key,1f);
+                Read();
+                Assert.True(seat.StartPressed(title,true),key);
+                Assert.False(seat.StartPressed(title,true),key);
+                Set(hand,key,0f);
+                Read();
+                Assert.False(seat.StartPressed(title,true),key);
+            }
+        }
+
+        [Test]
+        public void 격납고의_두_자세를_마친_뒤_연습_입력은_전투로_새지_않는다()
+        {
+            // 렌더러 없이 실제 추적 입력, 양손 링, 자세 저장, 튜토리얼을 연결한다.
+            var dockType = Local.Assembly.GetType("Anseong.Skirmish.PilotDock");
+            var dock = root.AddComponent(dockType);
+            void Hand(string side, int sign)
+            {
+                var field = dockType.GetField(side, Instance);
+                field.SetValue(dock, Activator.CreateInstance(field.FieldType,Instance,null,new object[]{sign},null));
+            }
+            Hand("left",-1);
+            Hand("right",1);
+            Local.GetProperty("Dock",Instance).SetValue(seat,dock);
+            seat.BeginCalibration();
+            dockType.GetMethod("Begin",Instance).Invoke(dock,new object[]{false});
+            var p = (PilotTraining)dockType.GetField("Training",Instance).GetValue(dock);
+            p.Begin();
+            void Frames(int count) { for (int i=0;i<count;i++) Read(); }
+            Triggers(0);
+            Triggers(1);
+            Assert.Zero(SkirmishLocalInput.CalibrationStep);
+            Hands(true);
+            Frames(10);
+            Assert.AreEqual(1,SkirmishLocalInput.CalibrationStep);
+            Hands(false);
+            Frames(12);
+            Assert.AreEqual(1,SkirmishLocalInput.CalibrationStep);
+            Triggers(0);
+            Triggers(1);
+            Assert.True(arms.Calibrated);
+            Assert.False(p.Done);
+            Triggers(0);
+            Set(left,"thumbstick",Vector2.up);
+            Frames(35);
+            Assert.AreEqual(PilotTraining.Lesson.Dash,p.Step);
+            Assert.Zero(seat.Mech.move.sqrMagnitude);
+            Set(right,"secondaryButton",1f);
+            Read();
+            Assert.True(p.Success);
+            Assert.False(seat.Mech.dash);
+            Set(right,"primaryButton",1f);
+            Frames(51);
+            Assert.True(p.Done);
+            Assert.True(arms.Calibrated);
+            Assert.Zero(seat.Mech.punchSeq);
         }
 
         [Test]
