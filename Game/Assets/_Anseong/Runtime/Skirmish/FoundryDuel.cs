@@ -38,6 +38,9 @@ namespace Anseong.Skirmish
         Vector2 from, goal, player, retreat;
         float length, launch, walkRamp;
         bool dashed, practiceStep;
+        bool vr;
+        FinishPose vrPose;
+        float pairAge = -1f;
         Leg[] route;
         int leg;
 
@@ -76,6 +79,7 @@ namespace Anseong.Skirmish
             1, Extended ? 4 : 2);
         public float FinishTime { get; private set; } = -1f;
         public bool Finishing => FinishTime >= 0 && Clip != "fall";
+        public bool VRArmed => vr && Finishing && FinishTime >= FinishCharge;
         public bool Forced => Finishing || Clip == "break" || Clip == "fall";
         public bool Finished { get; private set; }
         public Vector2 Aim { get; private set; }
@@ -120,6 +124,17 @@ namespace Anseong.Skirmish
                 Facing = -Boss.normalized;
             }
             Enter("arrival");
+        }
+
+        // 도입 영상이 조종석으로 이어질 때는 이미 눈앞에 서 있는 보스를 인계받는다.
+        // 생성자에서 고른 기동 동작을 그 자리에서 재생하고 장거리 진입만 생략한다.
+        public void StartFromIntro(Vector2 currentBoss)
+        {
+            if (Clip != "arrival" || Time != 0f)
+                throw new InvalidOperationException("The intro must hand over before the first combat tick.");
+            Intro = false;
+            Boss = from = goal = currentBoss;
+            Facing = -currentBoss.normalized;
         }
 
         public static Vector2 ClampPlayer(Vector2 desired, Vector2 boss)
@@ -274,7 +289,7 @@ namespace Anseong.Skirmish
             }
             switch (Clip)
             {
-                case "arrival" when Extended:
+                case "arrival" when Intro:
                     Stage(Approach);
                     return;
                 case "fall":
@@ -300,6 +315,50 @@ namespace Anseong.Skirmish
                     break;
             }
             PositionForAttack();
+        }
+
+        // VR에서는 마지막 방어를 마치고 사거리에 들어오면 자세를 잡을 때까지 기다린다.
+        // 일반 반격 입력은 이 시점부터 두 손을 대신할 수 없다.
+        bool TakeOpening(bool pressed) => CounterOpen && (pressed || (vr && Health == CounterDamage));
+
+        // 한 틱에 한 번만 쓰는 추적 표본. 일시 정지 중에도 추적이 끊기면 충전을 지운다.
+        public void SetVRPose(FinishPose pose)
+        {
+            vr = true;
+            vrPose = pose;
+            if (Finishing && pose == FinishPose.Lost) ResetCharge();
+        }
+
+        void ResetCharge()
+        {
+            FinishTime = 0f;
+            pairAge = -1f;
+        }
+
+        void TickVRFinish(FinishPose pose, float dt)
+        {
+            const FinishPose held = FinishPose.Tracking | FinishPose.Held;
+            if ((pose & held) != held || (!VRArmed && pose != FinishPose.Ready))
+            {
+                ResetCharge();
+                return;
+            }
+            if (!VRArmed)
+            {
+                FinishTime += dt;
+                if (FinishTime >= FinishCharge - .00001f) FinishTime = FinishCharge;
+                return;
+            }
+
+            // 충전을 끝내고 기다리는 시간은 자유다. 한 손이 먼저 뻗은 순간부터만 차이를 잰다.
+            if (pairAge >= 0f) pairAge += dt;
+            else if ((pose & (FinishPose.LeftOut | FinishPose.RightOut)) != 0) pairAge = 0f;
+            if (pairAge > DualStrike.PairSeconds + .00001f) ResetCharge();
+            else if (pose == FinishPose.Extended)
+            {
+                FinishTime = FinishImpact;
+                Counter();
+            }
         }
 
         void Counter()
@@ -433,9 +492,16 @@ namespace Anseong.Skirmish
             Blocked = Struck = Whiffed = Countered = false;
             if (Finished || !(dt > 0f)) return;
             this.player = player;
-            if (counter && CounterOpen) Counter();
+            var pose = vrPose;
+            vrPose = FinishPose.Lost;
+            if (TakeOpening(counter)) Counter();
             while (dt > 0f && !Finished)
             {
+                if (vr && Finishing)
+                {
+                    TickVRFinish(pose, dt);
+                    return;
+                }
                 if (FinishTime >= 0 && FinishTime < FinishImpact + FinishStop)
                 {
                     float end = Finishing ? FinishImpact : FinishImpact + FinishStop;
@@ -470,7 +536,7 @@ namespace Anseong.Skirmish
                 if (Clip == "fall") FinishTime = FinishImpact + FinishStop + Time;
                 UpdatePosition(slice);
                 if (HitIndex < HitCount && Time >= ImpactTime) ResolveHit(guarding);
-                if (counter && !Countered && CounterOpen) Counter();
+                if (!Countered && TakeOpening(counter)) Counter();
                 if (Time >= length) FinishClip();
             }
         }

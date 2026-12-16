@@ -1,13 +1,12 @@
 using System;
-using System.Collections;
 using Anseong.Pilot;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Anseong.Skirmish
 {
     /// <summary>Opt-in single-player rehearsal. Only installed by the dedicated scene builder.</summary>
-    public sealed class FoundryStage : MonoBehaviour
+    [DefaultExecutionOrder(100)]
+    public sealed partial class FoundryStage : MonoBehaviour
     {
         public Camera eye;
         public Transform robot, boss, reference;
@@ -28,14 +27,12 @@ namespace Anseong.Skirmish
         bool contacted;
         Vector2 pilot, velocity;
         float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
-        bool running, automatic, overview, launched;
+        bool automatic;
         Vector3 start, pursuit, finishAdvance;
         Quaternion firstFacing;
         bool broken;
         FoundryPilot performer;
         FoundryFracture pieces;
-        string shotFolder;
-        int lastShot=-1;
         string shotResult;
         public FoundryDuel Duel => duel;
         public Vector2 Pilot => pilot;
@@ -43,19 +40,6 @@ namespace Anseong.Skirmish
         public string Cue { get; private set; }
         public Vector3 BossHead => rig.Head;
         public bool Automatic { get => automatic; set => automatic=value; }
-
-        IEnumerator Start()
-        {
-            Application.runInBackground=true;
-            while(loader && !loader.Loaded) yield return null;
-            var args=Environment.GetCommandLineArgs();
-            if(Array.IndexOf(args,"-foundryQuick")>=0)extended=false;
-            Begin();
-            int i=Array.IndexOf(args,"-foundryShots");
-            if(i>=0 && i+1<args.Length) shotFolder=args[i+1];
-            automatic=Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryAuto")>=0;
-            if(automatic) running=true;
-        }
 
         public void Begin()
         {
@@ -69,7 +53,6 @@ namespace Anseong.Skirmish
             arms.SetLocalPilot(true);
             arms.ClearHands();
             ResetDuel();
-            launched=true;
         }
 
         void ResetDuel()
@@ -93,9 +76,15 @@ namespace Anseong.Skirmish
             else Debug.Log("Foundry: no reachable gantry, using the open-ground recovery");
             duel=new FoundryDuel(rig.Timing,extended,site);
             rig.Reset();
+            if(InVR)
+            {
+                var local=transform.InverseTransformPoint(boss.position);
+                duel.StartFromIntro(new Vector2(local.x,local.z));
+                rig.FromOpening(transform.rotation*Quaternion.LookRotation(new Vector3(duel.Facing.x,0,duel.Facing.y)));
+                duel.SetVRPose(FinishPose.Lost);
+            }
             heading=Mathf.Atan2(duel.Boss.x,duel.Boss.y)*Mathf.Rad2Deg;
             pitch=extended?7:13;
-            lastShot=-1;
             shotResult="";
             elapsed=opened=0;
             pilot=velocity=Vector2.zero;
@@ -130,70 +119,12 @@ namespace Anseong.Skirmish
             return best;
         }
 
-        void Update()
-        {
-            if(!launched) return;
-            var k=Keyboard.current;
-            var mouse=Mouse.current;
-            if(k!=null)
-            {
-                if(k.rKey.wasPressedThisFrame){ResetDuel();running=true;}
-                if(k.f1Key.wasPressedThisFrame){extended=!extended;ResetDuel();}
-                if(k.tabKey.wasPressedThisFrame) overview=!overview;
-                if(k.fKey.wasPressedThisFrame){automatic=!automatic;running=true;}
-                if(k.enterKey.wasPressedThisFrame) running=true;
-                if(k.escapeKey.wasPressedThisFrame) Application.Quit();
-            }
-            if(!running) return;
-            var steer=Vector2.zero;
-            if(k!=null) steer=new Vector2((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),
-                (k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0));
-            bool guard=(k!=null&&k.spaceKey.isPressed)||(mouse!=null&&mouse.rightButton.isPressed);
-            bool counter=(k!=null&&k.eKey.wasPressedThisFrame)||(mouse!=null&&mouse.leftButton.wasPressedThisFrame);
-            Step(Mathf.Min(.06667f,Time.deltaTime),steer,guard,counter,overview);
-            if(!string.IsNullOrEmpty(shotFolder) && lastShot!=duel.Serial && duel.Time>.7f)
-            {
-                lastShot=duel.Serial;
-                ReviewFrame(System.IO.Path.Combine(shotFolder,$"{duel.Serial:D2}-{duel.Clip}.png"));
-            }
-            if(duel.Finished && automatic && Array.IndexOf(Environment.GetCommandLineArgs(),"-foundryQuit")>=0)
-            {
-                Debug.Log("FOUNDRY PLAYER COMPLETE "+elapsed);
-                Application.Quit();
-            }
-        }
-
-        void ReviewFrame(string path)
-        {
-            // A hidden standalone player can run without a readable back buffer.
-            var active=RenderTexture.active;
-            var previous=eye.targetTexture;
-            var rt=RenderTexture.GetTemporary(1100,688,24);
-            var image=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
-            try
-            {
-                eye.targetTexture=rt;
-                eye.Render();
-                RenderTexture.active=rt;
-                image.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
-                System.IO.Directory.CreateDirectory(shotFolder);
-                System.IO.File.WriteAllBytes(path,image.EncodeToPNG());
-            }
-            finally
-            {
-                eye.targetTexture=previous;
-                RenderTexture.active=active;
-                RenderTexture.ReleaseTemporary(rt);
-                Destroy(image);
-            }
-        }
-
         public void Step(float dt,Vector2 steer,bool guard,bool counter,bool wide)
         {
             if(duel.Finished) { Draw(0,false,wide); return; }
             elapsed+=dt;
             if(duel.CounterWindow) opened+=dt; else opened=0;
-            if(automatic)
+            if(automatic && !InVR)
             {
                 steer=Vector2.zero;
                 bool evade=duel.Clip=="ranged" && duel.Act==1;
@@ -205,10 +136,17 @@ namespace Anseong.Skirmish
             }
             if(duel.Forced) { steer=Vector2.zero;guard=counter=false;velocity=Vector2.zero; }
             Vector2 forward=(duel.Boss-pilot).normalized;
-            Vector2 direction=forward*steer.y+new Vector2(forward.y,-forward.x)*steer.x;
-            velocity=Vector2.MoveTowards(velocity,Vector2.ClampMagnitude(direction,1)*6.3f,dt*30);
+            // XR input already includes the pilot's gaze. Only the editor reel steers relative to the boss.
+            Vector2 direction=InVR ? steer : forward*steer.y+new Vector2(forward.y,-forward.x)*steer.x;
+            if(InVR && dashTime>0)
+            {
+                // Ease in and out, keeping the normal arena limits.
+                dashTime=Mathf.Max(0,dashTime-dt);
+                velocity=dashVector*(Mathf.Sin(Mathf.PI*dashTime/.42f)*17f);
+            }
+            else velocity=Vector2.MoveTowards(velocity,Vector2.ClampMagnitude(direction,1)*6.3f,dt*30);
             if(!duel.Forced) pilot=FoundryDuel.ClampPlayer(pilot+velocity*dt,duel.Boss);
-            duel.Tick(dt,pilot,guard,counter);
+            duel.Tick(dt,pilot,guard && (!InVR || arms.ShieldReady),counter);
             if(duel.Clip=="ranged" && (duel.Whiffed||duel.Blocked||duel.Struck))
                 shotResult=duel.Whiffed?"포탄 회피":duel.Blocked?"포탄 방어":"포탄 피격";
             if(duel.Blocked) held=.17f;
@@ -260,14 +198,14 @@ namespace Anseong.Skirmish
             bool clash=duel.Clip=="break";
             bool ending=duel.Clip=="fall" && duel.Time>.24f;
             bool cut=clash&&(!extended||duel.Time>.50f);
-            wide|=cut||ending;
+            wide=!InVR && (wide || cut || ending);
             performer.Restore();
             var offset=Travel(clash);
             Vector3 at=transform.TransformPoint(pilot.x,0,pilot.y);
             rig.Apply(duel,transform,offset,at);
             // Only the committed final move closes the extra cockpit clearance.
             // Keep this foot placement when the boss reels away.
-            if(duel.Finishing)
+            if(duel.Finishing && !InVR)
             {
                 var line=Vector3.ProjectOnPlane(boss.position-at,Vector3.up);
                 var push=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.06f,1.5f,duel.FinishTime));
@@ -296,16 +234,25 @@ namespace Anseong.Skirmish
             Quaternion body=transform.rotation*Quaternion.Euler(0,heading,0);
             robot.SetPositionAndRotation(at,body);
             var origin=at+body*eyeOffset;
-            seat.MechYaw=body.eulerAngles.y;
-            seat.PlaceCockpit(origin,!wide);
+            if(InVR)
+            {
+                seat.MechTurn=Mathf.DeltaAngle(seat.MechYaw,body.eulerAngles.y);
+                seat.FollowMech(at,dt);
+                origin=at+seat.MechEyeWorld;
+            }
+            else
+            {
+                seat.MechYaw=body.eulerAngles.y;
+                seat.PlaceCockpit(origin,!wide);
+            }
             arms.SetLocalPilot(!wide);
             arms.SetPilotView(!wide);
             var beats=rig.Timing(duel.Take);
-            if(cut || duel.FinishTime>=0)performer.Pose(duel,beats);
+            if(cut || (!InVR && duel.FinishTime>=0))performer.Pose(duel,beats);
             arms.SetShield(guarding&&!clash,false,true);
-            // Keep the player's weapon out of the cockpit review. It remains visible in the wide shot.
-            arms.SetSword(wide && (duel.Act==1 || (cut && duel.ReleaseAge<.68f)));
-            arms.SetPose(guarding&&!clash,PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash);
+            // The editor reel hides the blade. In VR the tracked right wrist carries it.
+            arms.SetSword((wide || InVR) && (duel.Act==1 || (cut && duel.ReleaseAge<0)));
+            arms.SetPose(guarding&&!clash,InVR ? seat.Mech.guardSide : PilotSide.Left,elapsed-counterAt<.35f,null,!guarding||clash,InVR && seat.Mech.leftPunch && elapsed-counterAt<.35f);
             arms.Apply(dt,false);
             Vector3 bind=rig.Tip;
             if(cut)
@@ -319,7 +266,12 @@ namespace Anseong.Skirmish
                 }
             }
             else if(broken){pieces.Clear();broken=false;}
-            if(cut || (extended && ending))
+            if(InVR)
+            {
+                // The tracked pose driver owns both eyes through the clash, skid and ending.
+                FadeTravel(clash ? duel.ReleaseAge : -1f);
+            }
+            else if(cut || (extended && ending))
             {
                 Cinematic(at,ending);
             }
@@ -471,31 +423,9 @@ namespace Anseong.Skirmish
             }
         }
 
-        void OnGUI()
-        {
-            if(!launched)return;
-            float s=Mathf.Min(Screen.width/1280f,Screen.height/800f);
-            var label=new GUIStyle(GUI.skin.label){fontSize=Mathf.Max(14,Mathf.RoundToInt(21*s)),fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};
-            string title;
-            if(!running)title=(extended?"FULL":"SHORT")+"    /    ENTER   Start    ·    F   Auto    ·    F1   Mode    ·    WASD   Move    ·    SPACE   Guard    ·    E   Counter";
-            else if(duel.Finished)title="CLEAR     /     R   Replay      ·      ESC   Exit";
-            else if(duel.Finishing)title=duel.FinishTime<FoundryDuel.FinishCharge?"CHARGING    /    BOTH ARMS":"DUAL PUNCH";
-            else if(duel.FinalOpening)title="E    /    DUAL PUNCH";
-            else if(duel.Forced)title=duel.Clip=="break"?(duel.Act==1?"CLASH":"ACT  II     /     FIST"):"FINAL";
-            else if(duel.ApproachNeeded)title="W    /    STEP IN";
-            else if(duel.CounterOpen)title=duel.Act==1?"E    /    COUNTER":"E    /    PUNCH";
-            else if(duel.Clip=="ranged" && duel.HitIndex==0)title="A   /   D     MOVE     ·     SPACE   GUARD";
-            else if(duel.NextHit<.75f)title="SPACE    /    GUARD";
-            else if(duel.GuardFailed)title="REGAIN BALANCE";
-            else title=(duel.Intro?"APPROACH":"ACT  "+(duel.Act==1?"I":"II"))+"     /     BOSS  "+duel.Health+"%       ·      TAB   View      ·      F   Auto"+(automatic?"  ON":"");
-            var r=new Rect(0,Screen.height-58*s,Screen.width,58*s);
-            GUI.color=new Color(.035f,.062f,.073f,.88f);GUI.DrawTexture(r,Texture2D.whiteTexture);
-            GUI.color=duel.CounterOpen?new Color(.76f,1,.4f):Color.white;
-            GUI.Label(r,title,label); GUI.color=Color.white;
-        }
-
         void OnDestroy()
         {
+            ReleaseVR();
             pieces?.Dispose();
             effects?.Dispose();
         }

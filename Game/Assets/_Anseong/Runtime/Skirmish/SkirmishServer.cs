@@ -70,6 +70,27 @@ namespace Anseong.Skirmish
         public int StatesReceived { get; private set; }
         public int GunnerInputsReceived { get; private set; }
         public SkirmishState CurrentState => IsSpawned && IsServer ? session.State : shown;
+        internal bool TitlePresented => title && title.Presented;
+
+        // Only the dedicated VR scene calls this, after the original intro has closed.
+        internal void FoundryControl(bool enter)
+        {
+            if (enter)
+            {
+                if (intro) intro.Close();
+                if (hud)
+                {
+                    hud.HideForMenu = true;
+                    hud.Show(session.State, settings, null, SkirmishSeat.Mech, local.VrActive, "");
+                }
+                enabled = false;
+                return;
+            }
+            ResetSession();
+            afterGameFor = -1f;
+            accumulator = endedFor = 0f;
+            enabled = true;
+        }
 
         /// <summary>씬을 만드는 에디터 메뉴가 장면별 수치를 넣는다.</summary>
         public void Configure(SkirmishSettings value) => settings = value;
@@ -239,7 +260,7 @@ namespace Anseong.Skirmish
         void ServerUpdate()
         {
             var st = session.State;
-            var keyboard = Keyboard.current;
+            var keyboard = local.FoundryVR ? null : Keyboard.current;
             if (keyboard != null)
             {
                 if (keyboard.rKey.wasPressedThisFrame) { ResetSession(); afterGameFor = -1f; }
@@ -470,7 +491,7 @@ namespace Anseong.Skirmish
         /// </summary>
         void OnGUI()
         {
-            if (review || !showOperatorLine || session == null || !IsSpawned || !IsServer || !settings.singlePlayer) return;
+            if (review || !showOperatorLine || session == null || !IsSpawned || !IsServer || !settings.singlePlayer || local.FoundryVR) return;
             if (AutoRunning && !autoIntro) return;
             if (operatorStyle == null)
             {

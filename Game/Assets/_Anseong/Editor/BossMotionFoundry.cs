@@ -59,8 +59,16 @@ namespace Anseong.EditorTools
             }
             loader.gameObject.SetActive(true);
             loader.enabled=true;
-            var stage=new GameObject("Foundry rehearsal").AddComponent<FoundryStage>();
+            var stage=ConfigureFoundry(camera,view,input,arms,motion,loader);
             stage.transform.SetPositionAndRotation(session.State.mech,facing);
+            if(withMap)OpenMapForCapture(camera);
+            return stage;
+        }
+
+        static FoundryStage ConfigureFoundry(Camera camera, SkirmishView view, SkirmishLocalInput input,
+            SkirmishMechArms arms, BossMotion motion, SkirmishMapLoader loader)
+        {
+            var stage=new GameObject("Foundry stage").AddComponent<FoundryStage>();
             stage.eye=camera;stage.robot=view.Mech;stage.boss=motion.transform;
             stage.reference=AssetDatabase.LoadAssetAtPath<GameObject>(BossModel).transform;
             stage.seat=input;stage.arms=arms;stage.loader=loader;
@@ -72,30 +80,50 @@ namespace Anseong.EditorTools
             stage.unlit=Shader.Find("Unlit/Color");
             stage.exhaust=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/FoundryExhaust.shader");
             stage.fracture=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/FoundryFracture.shader");
-            Debug.Log(MethodTag+"origin "+stage.transform.position+" facing "+facing.eulerAngles+" eye "+stage.eyeOffset+" camera "+camera.name+" loader "+loader+" library "+stage.library?.name);
             if(!stage.library||!stage.unlit||!stage.exhaust||!stage.fracture)throw new InvalidDataException("Missing foundry asset");
-            if(withMap)OpenMapForCapture(camera);
             return stage;
         }
 
-        public static void FoundryWindows()
+        public static void FoundryVR()
         {
             string copy=null;
             try
             {
-                var stage=PrepareFoundry(false);
+                // Retain the whole exhibition scene, including the opening players,
+                // calibration and original film-to-cockpit transition. Only add the fight.
+                var scene=EditorSceneManager.OpenScene(MapBossAct1ScenePath,OpenSceneMode.Single);
+                T Find<T>() where T:Component => scene.GetRootGameObjects()
+                    .SelectMany(x=>x.GetComponentsInChildren<T>(true)).Single();
+                var stage=ConfigureFoundry(Camera.main, Find<SkirmishView>(), Find<SkirmishLocalInput>(),
+                    Find<SkirmishMechArms>(), Find<BossMotion>(), Find<SkirmishMapLoader>());
+                stage.opening=Find<SkirmishServer>();
+                if(!stage.opening.isActiveAndEnabled || !stage.seat.isActiveAndEnabled)
+                    throw new InvalidDataException("Opening server or seat disabled");
+                foreach(var name in new[]{"title.mp4","intro.mp4","intro.58.png"})
+                    if(!File.Exists(Path.Combine(Application.streamingAssetsPath,name)))
+                        throw new FileNotFoundException(name);
+                // Keep the original tracked camera and its two eye targets in the disposable scene.
+                var origin=stage.eye.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>(true);
+                var driver=stage.eye.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
+                if(!origin || origin.Camera!=stage.eye || !driver || !stage.seat.gameObject.activeInHierarchy)
+                    throw new InvalidDataException("Foundry VR requires the original tracked cockpit");
+                if(!origin.enabled || !driver.enabled || stage.eye.stereoTargetEye!=StereoTargetEyeMask.Both)
+                    throw new InvalidDataException("Tracked stereo rig required");
+                stage.extended=true;
+                Debug.Log("[Foundry VR] Original title + dock + intro + tracked cockpit + Foundry, stereo="+stage.eye.stereoTargetEye);
                 copy=AssetDatabase.GenerateUniqueAssetPath("Assets/FoundryRehearsal.unity");
                 if(!EditorSceneManager.SaveScene(stage.gameObject.scene,copy,true))throw new IOException(copy);
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-                string path="Builds/Foundry/AnseongFoundry.exe";
+                string path="D:/AnseongBuilds/VR-Foundry/Anseong.exe";
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                     scenes=new[]{copy,MapScenePath},locationPathName=path,target=BuildTarget.StandaloneWindows64,
-                    options=BuildOptions.CompressWithLz4
+                    options=BuildOptions.CompressWithLz4,
+                    extraScriptingDefines=new[]{"USE_STICK_CONTROL_THUMBSTICKS"}
                 });
                 if(report.summary.result!=UnityEditor.Build.Reporting.BuildResult.Succeeded)
                     throw new Exception("Foundry build "+report.summary.result);
-                Debug.Log(MethodTag+"Built "+report.summary.totalSize+" bytes");
+                Debug.Log(MethodTag+"Built "+report.summary.totalSize+" bytes "+path);
             }
             finally
             {

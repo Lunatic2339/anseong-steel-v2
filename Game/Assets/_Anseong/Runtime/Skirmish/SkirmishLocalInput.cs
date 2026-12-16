@@ -119,6 +119,16 @@ namespace Anseong.Skirmish
         readonly ExhibitionButtons buttons = new ExhibitionButtons();
         XRManagerSettings startedXR;
         bool xrStarting;
+        // Foundry waits for a tracked headset and both grips. No monitor fallback.
+        internal bool FoundryVR { get; set; }
+        static bool LivePose(InputAction state, InputAction position, InputAction rotation) =>
+            state != null && state.controls.Count > 0 && Tracked(state)
+            && position.controls.Count > 0 && rotation.controls.Count > 0
+            && ArmCalibration.Finite(position.ReadValue<Vector3>()) && ArmCalibration.ValidRotation(rotation.ReadValue<Quaternion>());
+        internal bool HeadTracked => LivePose(headTracking, headPosition, headRotation);
+        internal bool HandsTracked => LivePose(leftTracking, leftPosition, leftRotation)
+            && LivePose(rightTracking, rightPosition, rightRotation)
+            && leftPosition.ReadValue<Vector3>().sqrMagnitude > .0001f && rightPosition.ReadValue<Vector3>().sqrMagnitude > .0001f;
         public bool MonitorStartAllowed => !xrStarting && startedXR == null && !VrActive && !XRSettings.isDeviceActive;
 
         // 공용 프로젝트의 XR 자동 시작은 꺼져 있다. 전시판에서 직접 연 로더만 종료한다.
@@ -140,7 +150,8 @@ namespace Anseong.Skirmish
             xrStarting = false;
             if (manager.activeLoader == null)
             {
-                Debug.LogWarning("[Skirmish] OpenXR 연결 실패. PC 입력을 사용합니다. PC Link 연결 후 다시 실행하세요.");
+                Debug.LogWarning(FoundryVR ? "[Foundry VR] OpenXR unavailable. Connect PC Link and relaunch."
+                    : "[Skirmish] OpenXR 연결 실패. PC 입력을 사용합니다. PC Link 연결 후 다시 실행하세요.");
                 yield break;
             }
             if (!isActiveAndEnabled) { manager.DeinitializeLoader(); yield break; }
@@ -484,15 +495,24 @@ namespace Anseong.Skirmish
         /// <param name="anchor">이 자리의 눈 위치(메카 눈 또는 공중포대 조종석).</param>
         public void Read(Vector3 mechPosition, Vector3 gunnerPost)
         {
+            bool active = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
+            if (FoundryVR && !active) { VrActive = false; Mech = default; return; }
+            ReadInput(mechPosition, gunnerPost, active, Time.deltaTime);
+        }
+
+        internal void ReadTracked(Vector3 mechPosition, float dt) => ReadInput(mechPosition, default, true, dt);
+
+        void ReadInput(Vector3 mechPosition, Vector3 gunnerPost, bool active, float dt)
+        {
             if (rig == null || head == null) return;
             exo?.Tick(Time.realtimeSinceStartupAsDouble);
             var anchor = Seat == SkirmishSeat.Mech ? mechPosition + MechEyeWorld : gunnerPost;
             bool wasVr = VrActive;
-            VrActive = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
+            VrActive = active;
             bool exoAllowed = VrActive && !useBot && Seat == SkirmishSeat.Mech && !MenuOpen && Time.timeScale > 0f;
             if (!exoAllowed && exo != null && exo.InUse) exo.StopAll(Time.realtimeSinceStartupAsDouble);
             if (VrActive && !wasVr) Recenter();
-            shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * Time.deltaTime) : 0f;
+            shownTurn = Seat == SkirmishSeat.Mech ? Mathf.MoveTowardsAngle(shownTurn, MechTurn, 45f * dt) : 0f;
             var bodyTurn = Quaternion.Euler(0f, shownTurn, 0f);
 
             Vector3 rightDirection, leftDirection, move;
@@ -554,8 +574,7 @@ namespace Anseong.Skirmish
                 guardSide = Vector3.Dot(leftWorld - head.position, head.right) < 0f ? PilotSide.Left : PilotSide.Right;
                 // 양손의 휘두르기는 따로 추적하고, 실제 타격 번호와 최소 간격은 공유한다.
                 if (!rightHeld) compareLocked = false;
-                bool canStrike = FinishStep == FinaleStep.None && !MenuOpen && !useBot && calibrationStep >= 2 && Time.deltaTime > 0f;
-                float dt = Time.deltaTime;
+                bool canStrike = FinishStep == FinaleStep.None && !MenuOpen && !useBot && calibrationStep >= 2 && dt > 0f;
                 var ahead = SkirmishMath.Flat(head.forward);
                 if (canStrike && rightValid && hasLastRight && !compareLocked)
                 {
@@ -590,7 +609,7 @@ namespace Anseong.Skirmish
                 bool guiding = Dock && Dock.Active;
                 // 리센터할 때 rig에는 실제 방에서의 머리 회전 보정값도 들어간다.
                 // 전시판의 표시·기록·보정 뒤 매핑은 모두 같은 조종석 정면을 쓴다.
-                var pilotFacing = Dock && Seat == SkirmishSeat.Mech ? Quaternion.Euler(0,SeatYaw,0) : rig.rotation;
+                var pilotFacing = (FoundryVR || Dock) && Seat == SkirmishSeat.Mech ? Quaternion.Euler(0,SeatYaw,0) : rig.rotation;
                 if (exo != null && exo.InUse)
                 {
                     double now = Time.realtimeSinceStartupAsDouble;
@@ -734,7 +753,8 @@ namespace Anseong.Skirmish
                 mechArms.SetLocalPilot(Seat == SkirmishSeat.Mech && !useBot);
                 mechArms.SetPilotView(Seat == SkirmishSeat.Mech);
                 // 차폐판을 버튼으로 펴는 방식에서는 다 펴진 동안에만 막을 수 있다.
-                guardHeld &= TwoFists || FinishStep != FinaleStep.None || ShieldBroken || mechArms.ShieldReady;
+                // Foundry deploys on grip, then checks ShieldReady at the actual hit.
+                guardHeld &= FoundryVR || TwoFists || FinishStep != FinaleStep.None || ShieldBroken || mechArms.ShieldReady;
             }
 
             PlaceCockpit(anchor, Seat == SkirmishSeat.Mech && !menuOpen);

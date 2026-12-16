@@ -55,12 +55,14 @@ function Invoke-FoundryUnity {
     } finally { Pop-Location }
 }
 Invoke-FoundryUnity -nographics -runTests -testPlatform EditMode -testFilter Anseong.Tests -testResults Logs/Foundry/test.xml -logFile Logs/Foundry/test.log
-Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryWindows -logFile Logs/Foundry/build.log
+Invoke-FoundryUnity -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryVR -logFile Logs/Foundry/build.log
 ```
 
-전투 규칙만 검사하려면 필터를 `Anseong.Tests.FoundryDuelTests`로 좁힌다. `Game/Logs/Foundry/test.xml`과 `build.log`에서 결과를 확인한다. 빌드는 조종석 씬의 임시 사본과 맵으로 [독립 시연](../../Game/Builds/Foundry/AnseongFoundry.exe)을 만든 뒤 사본을 정리한다.
+전투 규칙만 검사하려면 필터를 `Anseong.Tests.FoundryDuelTests`로 좁힌다. `Game/Logs/Foundry/test.xml`과 `build.log`에서 결과를 확인한다. 빌드는 현재 저장된 전시 씬을 임시 복제하고 원본 타이틀과 영상 전환, 캐릭터를 유지한 채 전투 인계용 FoundryStage를 추가한다. 보스전은 SceneStage.Fight부터 인계한다. 실행 파일은 [D 드라이브의 VR-Foundry](D:/AnseongBuilds/VR-Foundry/Anseong.exe)에 생성한다.
 
-[조작법](README.md)에 따라 같은 실행 파일에서 `F1`로 전체판과 단축판을 바꾼다. 실행 인자로 `-foundryAuto -foundryQuit`를 주면 전체판을 자동 완주한 뒤 종료한다. 여기에 `-foundryQuick`을 추가하면 58초 단축판으로 시작한다. 자동 완주 시 플레이어 로그에 `FOUNDRY PLAYER COMPLETE`가 남는다.
+- Quest Link에서 실행 파일을 열어 전체판을 시작한다. 단축판은 실행 인자 `-mode solo -foundryQuick`을 쓴다. [VR 조작법](README.md)을 따른다.
+- 기존 VR-Solo의 `title.mp4`, `intro.mp4`, `intro.58.png`와 새 빌드의 StreamingAssets 파일 해시를 비교한다. 실행 로그에서 `[Title]`의 `stereo=True`, 컨트롤러로 시작한 기록, `[Intro]` 영상 준비, `[Foundry VR] Original opening complete`를 순서대로 확인한다.
+- `-foundryProbe`는 로딩 상태만 기록하고 종료한다. 창을 숨기면 카메라의 렌더 콜백이 생략될 수 있다. 일반 실행에서 시작 화면과 실제 양안 출력을 확인한다.
 
 ## 3. 조종석 촬영과 영상
 

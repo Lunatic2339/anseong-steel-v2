@@ -1,0 +1,275 @@
+using System;
+using System.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using UnityEngine.XR;
+
+namespace Anseong.Skirmish
+{
+    // Only the Editor recorder drives Begin/Step without the live VR seat.
+    public sealed partial class FoundryStage
+    {
+        enum Flight { Opening, Combat, Paused, Clear }
+        public SkirmishServer opening;
+        readonly System.Collections.Generic.List<Behaviour> suspended=new System.Collections.Generic.List<Behaviour>();
+        Flight flight;
+        FoundryVrHud guide;
+        Image curtain;
+        InputAction accept, home;
+        bool InVR => guide != null;
+        bool hadTracking, acceptReleased, wasDashing;
+        int lastStrike;
+        float holdHome, dashTime, dashCooldown;
+        Vector2 dashVector;
+
+        static InputAction Button(string binding)
+        {
+            var action=new InputAction(type:InputActionType.Button,binding:binding);
+            action.Enable();
+            return action;
+        }
+
+        // The scene's own SkirmishServer owns the title, calibration, XR startup and film.
+        // No action map, camera or character is replaced during that sequence.
+        void Awake()
+        {
+            if(!opening)return;
+            seat.FoundryVR=true;
+            seat.UseBot=false;
+        }
+
+        IEnumerator Start()
+        {
+            if(!opening)yield break;
+            var args=Environment.GetCommandLineArgs();
+            extended=Array.IndexOf(args,"-foundryQuick")<0;
+            if(Array.IndexOf(args,"-foundryProbe")<0)yield break;
+            float until=Time.realtimeSinceStartup+40;
+            while(Time.realtimeSinceStartup<until && (!opening.TitlePresented || !opening.IsSpawned || !loader.Loaded))
+                yield return null;
+            yield return new WaitForSecondsRealtime(1);
+            Debug.Log("[Foundry VR] title="+opening.TitlePresented+" | spawn="+opening.IsSpawned+
+                " | map="+loader.Loaded+" | stereo="+eye.stereoTargetEye+
+                " | tracked camera="+eye.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>().isActiveAndEnabled+
+                " | HMD="+XRSettings.isDeviceActive+" | phase="+opening.CurrentState.phase+" | combat seconds="+elapsed);
+            Application.Quit();
+        }
+
+        void Suspend(Behaviour driver)
+        {
+            if(!driver || !driver.enabled)return;
+            suspended.Add(driver);
+            driver.enabled=false;
+        }
+
+        void EnterFight()
+        {
+            var firstBoss=boss.position;
+            transform.SetPositionAndRotation(robot.position,Quaternion.Euler(0,seat.MechYaw,0));
+            opening.FoundryControl(true);
+            Suspend(boss.GetComponent<BossMotion>());
+            Suspend(boss.GetComponent<BossPuppet>());
+            Suspend(boss.GetComponent<IntroBossPose>());
+            Suspend(boss.GetComponentInChildren<Animator>(true));
+            Suspend(arms);
+            seat.SetStrikeTarget(false,default,default,0,0);
+            seat.FinishStep=FinaleStep.None;
+            arms.IntroLower=0;
+            arms.DualPose(false,false,0);
+            accept=Button("<XRController>{RightHand}/primaryButton");
+            home=Button("<XRController>{LeftHand}/secondaryButton");
+            lastStrike=seat.Mech.punchSeq;
+            hadTracking=true;
+            acceptReleased=wasDashing=false;
+            flight=Flight.Combat;
+            guide=new FoundryVrHud(transform);
+            Begin();
+            Debug.Log("[Foundry VR] Original opening complete. Full="+extended+" | boss delta="+
+                Vector3.Distance(firstBoss,boss.position)+" | seated="+arms.Calibrated);
+        }
+
+        void Update()
+        {
+            if(!opening)return;
+            if(flight==Flight.Opening)
+            {
+                if(opening.IsSpawned && opening.IsServer && opening.CurrentState.phase==SkirmishPhase.Fighting &&
+                   opening.CurrentState.stage==SceneStage.Fight && loader.Loaded)EnterFight();
+                return;
+            }
+            var headset=InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            bool worn=!headset.TryGetFeatureValue(UnityEngine.XR.CommonUsages.userPresence,out bool present) || present;
+            bool head=worn && XRSettings.isDeviceActive && seat.HeadTracked;
+            bool live=head && seat.HandsTracked;
+            if(!live)
+            {
+                if(hadTracking)
+                {
+                    duel.SetVRPose(FinishPose.Lost);
+                    arms.ClearHands();
+                    if(flight==Flight.Combat)
+                    {
+                        flight=Flight.Paused;
+                        FadeTravel(-1);
+                    }
+                    velocity=Vector2.zero;
+                    holdHome=dashTime=0;
+                    acceptReleased=false;
+                    hadTracking=false;
+                    Debug.Log("[Foundry VR] Tracking lost. Paused.");
+                }
+                if(head) {
+                    seat.ReadTracked(robot.position,0);
+                    arms.ClearHands();
+                    Hint("컨트롤러 연결 대기","양손 컨트롤러를 헤드셋 앞에 들어 주세요");
+                }
+                return;
+            }
+            float dt=Mathf.Min(.05f,Time.deltaTime);
+            bool reacquired=!hadTracking;
+            if(reacquired)
+            {
+                hadTracking=true;
+                Debug.Log("[Foundry VR] HMD + both hands tracked");
+            }
+            bool playing=flight==Flight.Combat;
+            seat.SwordFight=playing && duel.Act==1 && !duel.Forced;
+            seat.TwoFists=playing && duel.Act==2 && !duel.Forced;
+            seat.FinishStep=playing && duel.Finishing ?
+                (duel.VRArmed ? FinaleStep.Armed : FinaleStep.Charge) : FinaleStep.None;
+            seat.ChargeLevel=Mathf.Clamp01(duel.FinishTime/FoundryDuel.FinishCharge);
+            seat.ReadTracked(robot.position,reacquired ? 0f : dt);
+            var input=seat.Mech;
+            bool struck=input.punchSeq!=lastStrike;
+            lastStrike=input.punchSeq;
+            if(!accept.IsPressed())acceptReleased=true;
+            bool confirmed=acceptReleased && accept.WasPressedThisFrame();
+            if(confirmed)acceptReleased=false;
+
+            holdHome=home.IsPressed()?holdHome+dt:0;
+            if(holdHome>=1.2f){ ToMenu(); return; }
+            switch(flight)
+            {
+                case Flight.Paused:
+                    if(confirmed)flight=Flight.Combat;
+                    break;
+                case Flight.Clear:
+                    if(confirmed){ ToMenu();return; }
+                    break;
+                case Flight.Combat:
+                    var local=transform.InverseTransformDirection(input.move);
+                    var steer=new Vector2(local.x,local.z);
+                    if(steer.sqrMagnitude<.12f*.12f)steer=Vector2.zero;
+                    dashCooldown=Mathf.Max(0,dashCooldown-dt);
+                    if(input.dash && !wasDashing && !duel.Forced && dashCooldown<=0)
+                    {
+                        dashTime=.42f;
+                        dashCooldown=3;
+                        dashVector=steer.sqrMagnitude>.04f ? steer.normalized : (pilot-duel.Boss).normalized;
+                    }
+                    wasDashing=input.dash;
+                    if(duel.Forced)dashTime=0;
+                    duel.SetVRPose(input.finishPose);
+                    Step(dt,steer,input.guard,struck,false);
+                    if(duel.Blocked)Pulse(.46f,.08f);
+                    else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
+                    if(duel.Finished)flight=Flight.Clear;
+                    break;
+            }
+            ShowInstructions();
+        }
+
+        void ToMenu()
+        {
+            flight=Flight.Opening;
+            holdHome=dashTime=dashCooldown=0;
+            seat.FinishStep=FinaleStep.None;
+            seat.ChargeLevel=0;
+            seat.MechTurn=0;
+            seat.SwordFight=seat.TwoFists=false;
+            seat.Recenter();
+            arms.ClearHands();
+            performer.Restore();
+            foreach(var driver in suspended)if(driver)driver.enabled=true;
+            suspended.Clear();
+            pieces.Dispose();
+            effects.Dispose();
+            pieces=null;
+            effects=null;
+            ReleaseVR();
+            opening.FoundryControl(false);
+        }
+
+        static void Pulse(float amount,float duration)
+        {
+            InputDevices.GetDeviceAtXRNode(XRNode.LeftHand).SendHapticImpulse(0,amount,duration);
+            InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0,amount,duration);
+        }
+
+        void Hint(string title,string detail="",float progress=-1f)
+        {
+            var anchor=robot.position+seat.MechEyeWorld;
+            guide.Show(anchor,robot.rotation,title,detail,progress);
+        }
+
+        void ShowInstructions()
+        {
+            if(holdHome>.14f)
+                Hint("처음으로 돌아가기","Y를 계속 누르세요",holdHome/1.2f);
+            else if(flight==Flight.Paused) Hint("추적 복구   ·   일시 정지","A  계속하기     ·     Y 길게  처음으로");
+            else if(flight==Flight.Clear) Hint("고로 방어 성공","A  처음으로");
+            else if(duel.Finishing)
+                Hint(duel.VRArmed?"양손 펀치":"양팔 충전",duel.VRArmed?
+                    "양쪽 트리거를 당긴 채 두 손을 함께 뻗으세요":"가슴 앞으로 두 손을 당기고 양쪽 트리거를 유지하세요",
+                    duel.FinishTime/FoundryDuel.FinishCharge);
+            else if(duel.Forced) Hint("");
+            else if(duel.ApproachNeeded) Hint("한 걸음 더","보스를 보고 왼쪽 스틱을 앞으로 미세요");
+            else if(duel.CounterOpen) Hint(duel.Act==1?"지금  ·  검 반격":"지금  ·  주먹 반격",
+                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 한 번 베세요":"검지 트리거를 당긴 채 주먹을 한 번 뻗으세요");
+            else if(duel.Clip=="ranged" && duel.HitIndex==0) Hint("원거리 공격","왼쪽 스틱으로 피하거나 왼쪽 그립을 쥐세요");
+            else if(duel.NextHit<1.3f || (duel.HitIndex>0 && !float.IsInfinity(duel.NextHit)))
+                Hint("방패 방어","마지막 타격까지 왼쪽 그립을 쥐세요");
+            else if(duel.GuardFailed) Hint("다음 공격을 준비하세요");
+            else if(duel.HitIndex>0 && duel.Clip!="ranged") Hint("방어 성공");
+            else Hint((duel.Act==1?"1막   ·   검":"2막   ·   주먹")+"     "+duel.Health+"%",
+                "왼쪽 스틱  이동     ·     B  회피     ·     왼쪽 그립  방어");
+        }
+
+        // Blink across the fast yard relocation. Never cut or animate the HMD itself.
+        void FadeTravel(float age)
+        {
+            float end=extended?3.45f:2.55f;
+            float opacity=Mathf.Min(Mathf.InverseLerp(.03f,.38f,age),Mathf.InverseLerp(end+.1f,end-.28f,age));
+            if(opacity<=0)
+            {
+                if(curtain)curtain.gameObject.SetActive(false);
+                return;
+            }
+            if(!curtain)
+            {
+                var screen=new GameObject("VR transition",typeof(Canvas)).GetComponent<Canvas>();
+                screen.renderMode=RenderMode.WorldSpace;
+                screen.sortingOrder=300;
+                screen.transform.SetParent(eye.transform,false);
+                screen.transform.localPosition=Vector3.forward*Mathf.Max(.25f,eye.nearClipPlane+.06f);
+                curtain=screen.gameObject.AddComponent<Image>();
+                curtain.rectTransform.sizeDelta=new Vector2(4,4);
+                curtain.raycastTarget=false;
+            }
+            curtain.gameObject.SetActive(true);
+            curtain.color=new Color(0,0,0,opacity);
+        }
+
+        void ReleaseVR()
+        {
+            guide?.Dispose();
+            if(curtain)Destroy(curtain.gameObject);
+            accept?.Dispose();
+            home?.Dispose();
+            guide=null;
+            curtain=null;
+            accept=home=null;
+        }
+    }
+}

@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Anseong.Skirmish;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Anseong.Tests
+{
+    // Exercise the actual XR action paths without an OpenXR runtime. The edit-mode
+    // assembly has no Input System reference, so keep the package calls here.
+    public class FoundryVrInputTests
+    {
+        const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        static readonly Type Local = typeof(SkirmishLocalInput);
+        static Type InputType(string name) => Type.GetType("UnityEngine.InputSystem." + name + ", Unity.InputSystem", true);
+        static readonly Type Input = InputType("InputSystem");
+        static readonly MethodInfo Delta = Input.GetMethod("QueueDeltaStateEvent");
+        static readonly MethodInfo UpdateInput = Input.GetMethod("Update", Type.EmptyTypes);
+        object manager;
+        PropertyInfo playerUpdates;
+        bool previousUpdates;
+        readonly List<object> devices = new List<object>();
+        object headset, left, right;
+        GameObject root;
+        SkirmishLocalInput seat;
+        SkirmishMechArms arms;
+        Transform head;
+        readonly Vector3 neutral = new Vector3(.2f, 1.65f, -.45f);
+        readonly Vector3 feet = new Vector3(41, 2, 76);
+        readonly Vector3 eye = new Vector3(0, 30, 2);
+        bool enabledByTest;
+
+        // Input System and OpenXR both register OculusTouchController, but
+        // disagree about the thumbstick type. Keep the real XRController pose
+        // controls and provide only the physical inputs this fixture feeds.
+        const string Controller = "FoundryTestXRController";
+        [OneTimeSetUp]
+        public void RegisterController()
+        {
+            const string layout = @"{
+                ""extend"": ""XRController"",
+                ""controls"": [
+                    { ""name"": ""thumbstick"", ""layout"": ""Stick"" },
+                    { ""name"": ""trigger"", ""layout"": ""Axis"" },
+                    { ""name"": ""grip"", ""layout"": ""Axis"" }
+                ]
+            }";
+            var matcher = typeof(Nullable<>).MakeGenericType(InputType("Layouts.InputDeviceMatcher"));
+            Input.GetMethod("RegisterLayout", new[] { typeof(string), typeof(string), matcher })
+                .Invoke(null, new object[] { layout, Controller, null });
+        }
+
+        [OneTimeTearDown]
+        public void RemoveController() => Input.GetMethod("RemoveLayout").Invoke(null, new object[] { Controller });
+
+        object Device(string layout, string hand = null)
+        {
+            var device = Input.GetMethod("AddDevice", new[] { typeof(string), typeof(string), typeof(string) })
+                .Invoke(null, new object[] { layout, null, null });
+            devices.Add(device);
+            if (hand != null)
+                Input.GetMethod("SetDeviceUsage", new[] { InputType("InputDevice"), typeof(string) })
+                    .Invoke(null, new[] { device, hand });
+            return device;
+        }
+
+        static void Set<T>(object device, string path, T value) where T : struct
+        {
+            var control = InputType("InputControl").GetProperty("Item").GetValue(device, new object[] { path });
+            Delta.MakeGenericMethod(typeof(T)).Invoke(null, new object[] { control, value, -1d });
+        }
+
+        void Read()
+        {
+            UpdateInput.Invoke(null, null);
+            Local.GetMethod("ReadTracked", Instance).Invoke(seat, new object[] { feet, 1f / 60f });
+        }
+
+        string Sample(string field)
+        {
+            var action = Local.GetField(field, Instance).GetValue(seat);
+            var value = action.GetType().GetMethod("ReadValueAsObject").Invoke(action, null);
+            return field + "=" + (value ?? "none");
+        }
+
+        bool Flag(string name) => (bool)Local.GetProperty(name, Instance).GetValue(seat);
+        void Hands(bool extended)
+        {
+            Set(left, "devicePosition", neutral + (extended ? new Vector3(-.2f, -.18f, .55f) : new Vector3(-.16f, -.1f, .18f)));
+            Set(right, "devicePosition", neutral + (extended ? new Vector3(.2f, -.18f, .61f) : new Vector3(.16f, -.1f, .18f)));
+        }
+
+        void Triggers(float value)
+        {
+            Set(left, "trigger", value);
+            Set(right, "trigger", value);
+            Read();
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            // InputActionState discards Editor updates. Temporarily use the same
+            // player update pass as the Input System's own EditMode tests.
+            manager = Input.GetProperty("manager", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            playerUpdates = manager.GetType().GetProperty("runPlayerUpdatesInEditMode");
+            previousUpdates = (bool)playerUpdates.GetValue(manager);
+            playerUpdates.SetValue(manager, true);
+            headset = Device("XRHMD");
+            left = Device(Controller, "LeftHand");
+            right = Device(Controller, "RightHand");
+            root = new GameObject("Foundry simulated rig");
+            var offset = new GameObject("Camera offset").transform;
+            offset.SetParent(root.transform, false);
+            offset.localPosition = Vector3.up * .12f;
+            head = new GameObject("Head").transform;
+            head.SetParent(offset, false);
+            head.localPosition = neutral;
+            arms = root.AddComponent<SkirmishMechArms>();
+            seat = root.AddComponent<SkirmishLocalInput>();
+            seat.Bind(root.transform, offset, head, null, null, null, null);
+            seat.BindMech(arms, eye);
+            seat.SetSeat(SkirmishSeat.Mech);
+            seat.MechYaw = 68;
+            seat.ExhibitionControls = true;
+            Local.GetProperty("FoundryVR", Instance).SetValue(seat, true);
+            // EditMode does not automatically enable ordinary MonoBehaviours.
+            enabledByTest = Local.GetField("headTracking", Instance).GetValue(seat) == null;
+            if (enabledByTest) Local.GetMethod("OnEnable", Instance).Invoke(seat, null);
+            foreach (var device in devices) Set(device, "trackingState", 3);
+            Set(headset, "centerEyePosition", neutral);
+            Set(headset, "centerEyeRotation", Quaternion.identity);
+            Set(left, "deviceRotation", Quaternion.identity);
+            Set(right, "deviceRotation", Quaternion.identity);
+            Hands(false);
+            Read();
+            if (!Flag("HeadTracked") || !Flag("HandsTracked"))
+            {
+                var pass = InputType("LowLevel.InputState").GetProperty("currentUpdateType").GetValue(null);
+                Assert.Fail($"XR input pass {pass}: " + string.Join(", ", Array.ConvertAll(new[] {
+                    "headTracking", "headPosition", "headRotation", "leftTracking", "leftPosition", "leftRotation",
+                    "rightTracking", "rightPosition", "rightRotation"
+                }, Sample)));
+            }
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            try
+            {
+                if (seat)
+                {
+                    seat.SkipCalibration();
+                    if (enabledByTest) Local.GetMethod("OnDisable", Instance).Invoke(seat, null);
+                }
+                if (root) UnityEngine.Object.DestroyImmediate(root);
+                foreach (var device in devices) Input.GetMethod("RemoveDevice").Invoke(null, new[] { device });
+                devices.Clear();
+            }
+            finally
+            {
+                playerUpdates?.SetValue(manager, previousUpdates);
+                UpdateInput.Invoke(null, null);
+            }
+        }
+
+        [Test]
+        public void 보정한_시점은_카메라_오프셋과_실제_머리_방향을_반영한다()
+        {
+            Assert.IsTrue(Flag("HeadTracked") && Flag("HandsTracked"));
+            seat.Recenter();
+            head.localRotation = Quaternion.Euler(0, 24, 0);
+            Set(headset, "centerEyeRotation", head.localRotation);
+            Set(left, "thumbstick", Vector2.up);
+            Read();
+            Assert.Less(Vector3.Distance(head.position, feet + seat.MechEyeWorld), .001f);
+            Assert.Less(Mathf.Abs(Mathf.DeltaAngle(head.eulerAngles.y, seat.MechYaw)), .01f);
+            Assert.Less(Vector3.Distance(head.forward, seat.Mech.move), .001f);
+            var before = head.position;
+            head.localPosition += .1f * Vector3.right;
+            Set(headset, "centerEyePosition", head.localPosition);
+            Read();
+            Assert.AreEqual(.1f, Vector3.Distance(head.position, before), .001f);
+        }
+
+        [Test]
+        public void 검을_든_동안_왼_그립으로_막고_오른_트리거와_휘두르기로_한번_반격한다()
+        {
+            seat.SwordFight = true;
+            Set(left, "trigger", 1f);
+            Read();
+            Assert.IsFalse(seat.Mech.guard);
+            Set(left, "grip", 1f);
+            Read();
+            Assert.IsTrue(seat.Mech.guard);
+            Set(left, "grip", 0f);
+            Set(right, "trigger", 1f);
+            Read();
+            Assert.IsFalse(seat.Mech.guard);
+            int before = seat.Mech.punchSeq;
+            Assert.AreEqual(0, before);
+            Set(right, "devicePosition", neutral + new Vector3(.23f, -.1f, .18f));
+            Read();
+            Assert.AreEqual(before + 1, seat.Mech.punchSeq);
+            Read();
+            Assert.AreEqual(before + 1, seat.Mech.punchSeq);
+        }
+
+        [Test]
+        public void 개인_보정_후_두_트리거와_양손을_함께_뻗어야_마무리한다()
+        {
+            seat.BeginCalibration();
+            Hands(true);
+            Triggers(0);
+            Triggers(1);
+            Assert.AreEqual(1, SkirmishLocalInput.CalibrationStep);
+            Hands(false);
+            Triggers(1);
+            Assert.AreEqual(1, SkirmishLocalInput.CalibrationStep);
+            Triggers(0);
+            Triggers(1);
+            Assert.IsTrue(arms.Calibrated);
+            seat.FinishStep = FinaleStep.Charge;
+            Read();
+            Assert.AreEqual(FinishPose.Ready, seat.Mech.finishPose);
+            seat.FinishStep = FinaleStep.Armed;
+            Set(right, "devicePosition", neutral + new Vector3(.2f, -.18f, .61f));
+            Read();
+            Assert.AreNotEqual(FinishPose.Extended, seat.Mech.finishPose);
+            Hands(true);
+            Read();
+            Assert.AreEqual(FinishPose.Extended, seat.Mech.finishPose);
+            Set(left, "trigger", 0f);
+            Read();
+            Assert.AreNotEqual(FinishPose.Extended, seat.Mech.finishPose);
+        }
+
+        [Test]
+        public void 머리나_손의_위치나_회전을_잃으면_양손_마무리를_중단한다()
+        {
+            seat.FinishStep = FinaleStep.Charge;
+            Triggers(1);
+            Assert.AreEqual(FinishPose.Ready, seat.Mech.finishPose);
+            foreach (var lost in devices)
+            foreach (var partialPose in new[] { 1, 2, 0 })
+            {
+                Set(lost, "trackingState", partialPose);
+                Read();
+                Assert.IsFalse(Flag(lost == headset ? "HeadTracked" : "HandsTracked"));
+                Assert.AreEqual(FinishPose.Lost, seat.Mech.finishPose);
+                Set(lost, "trackingState", 3);
+                Read();
+                Assert.AreEqual(FinishPose.Ready, seat.Mech.finishPose);
+            }
+        }
+    }
+}

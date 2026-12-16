@@ -373,6 +373,155 @@ namespace Anseong.Tests
             Assert.AreEqual(0f, d.Health);
         }
 
+        static void VRFrame(FoundryDuel d, FinishPose pose, float dt, bool counter = false)
+        {
+            d.SetVRPose(pose);
+            d.Tick(dt, Vector2.zero, false, counter);
+        }
+
+        static FoundryDuel VRLastGuard(bool extended)
+        {
+            var d = new FoundryDuel(Sample, extended);
+            float remaining = extended ? 10f : 20f;
+            for (int i = 0; i < 10000 && !d.Finishing; i++)
+            {
+                d.SetVRPose(FinishPose.Tracking);
+                d.Tick(Dt, Vector2.zero, true, d.Health > remaining && d.CounterOpen);
+            }
+            Assert.IsTrue(d.Finishing && d.Forced);
+            Assert.IsFalse(d.Countered || d.VRArmed);
+            Assert.AreEqual("jump", d.Clip);
+            Assert.AreEqual(remaining, d.Health);
+            return d;
+        }
+
+        [TestCase(true, 0f)]
+        [TestCase(true, -3f)]
+        [TestCase(false, 0f)]
+        public void VR_도입_영상의_보스가_제자리에서_기동해_첫_공격부터_양손_피니시까지_이어진다(bool extended, float x)
+        {
+            var d = new FoundryDuel(Sample, extended);
+            var at = new Vector2(x, SkirmishSettings.IntroBossDistance);
+            d.StartFromIntro(at);
+            Assert.AreEqual(extended ? "wake" : "arrival", d.Take);
+            Assert.AreEqual(-at.normalized, d.Facing);
+            int serial = d.Serial;
+            for (int i = 0; i < 300 && d.Clip == "arrival"; i++)
+            {
+                Assert.AreEqual(at, d.Boss);
+                VRFrame(d, FinishPose.Tracking, Dt);
+            }
+            Assert.AreEqual("cross", d.Clip);
+            Assert.AreEqual(serial + 1, d.Serial);
+            Assert.AreEqual(at, d.Boss);
+            Assert.IsFalse(d.Intro);
+
+            int counters = 0, finishes = 0;
+            bool bind = false;
+            var player = Vector2.zero;
+            for (int i = 0; i < 10000 && !d.Finished; i++)
+            {
+                if (d.ApproachNeeded) player -= d.Facing * (Dt * 4f);
+                player = FoundryDuel.ClampPlayer(player, d.Boss);
+                d.SetVRPose(d.VRArmed ? FinishPose.Extended :
+                    d.Finishing ? FinishPose.Ready : FinishPose.Tracking);
+                d.Tick(Dt, player, true, d.CounterOpen);
+                if (d.Clip == "break" && d.Health == 40f) bind = true;
+                if (!d.Countered) continue;
+                counters++;
+                if (d.Clip == "fall") finishes++;
+            }
+            Assert.IsTrue(bind && d.Finished);
+            Assert.AreEqual(2, d.Act);
+            Assert.AreEqual(extended ? 8 : 4, counters);
+            Assert.AreEqual(1, finishes);
+            Assert.AreEqual(0f, d.Health);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VR_양손을_당겨_충전하고_동시에_뻗는_순간에만_쓰러진다(bool extended)
+        {
+            var d = VRLastGuard(extended);
+            float pose = d.Time;
+            VRFrame(d, FinishPose.Tracking, 6f, true);
+            VRFrame(d, FinishPose.Extended, 2f, true);
+            Assert.AreEqual(0f, d.FinishTime);
+            Assert.AreEqual(pose, d.Time);
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds - Dt);
+            Assert.IsFalse(d.VRArmed);
+            VRFrame(d, FinishPose.Ready, Dt);
+            VRFrame(d, FinishPose.Ready, 5f);
+            Assert.IsTrue(d.VRArmed);
+            Assert.AreEqual(DualStrike.ChargeSeconds, d.FinishTime);
+            Assert.AreEqual(extended ? 10f : 20f, d.Health);
+            VRFrame(d, FinishPose.Extended, Dt);
+            Assert.IsTrue(d.Countered && !d.VRArmed);
+            Assert.AreEqual("fall", d.Clip);
+            Assert.AreEqual(FoundryDuel.FinishImpact, d.FinishTime);
+            Assert.AreEqual(0f, d.Health);
+            VRFrame(d, FinishPose.Extended, FoundryDuel.FinishStop - Dt, true);
+            Assert.AreEqual(0f, d.Time);
+            Assert.IsFalse(d.Countered);
+            VRFrame(d, FinishPose.Lost, Dt * 2f);
+            Assert.That(d.Time, Is.EqualTo(Dt).Within(.001f));
+            VRFrame(d, FinishPose.Extended, Sample(d.Take).duration, true);
+            Assert.IsTrue(d.Finished);
+            Assert.IsFalse(d.Countered);
+        }
+
+        [TestCase(FinishPose.Lost)]
+        [TestCase(FinishPose.Tracking)]
+        [TestCase(FinishPose.Held)]
+        public void VR_추적이나_트리거가_풀리면_다시_충전한다(FinishPose lost)
+        {
+            var d = VRLastGuard(false);
+            VRFrame(d, FinishPose.Ready, 1f);
+            d.Tick(Dt, Vector2.zero, true, true); // 새 추적 표본이 없으면 이전 자세를 반복 사용하지 않는다.
+            Assert.AreEqual(0f, d.FinishTime);
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds);
+            Assert.IsTrue(d.VRArmed);
+            d.SetVRPose(lost);
+            if (lost == FinishPose.Lost) Assert.IsFalse(d.VRArmed);
+            d.Tick(Dt, Vector2.zero, true, true);
+            VRFrame(d, FinishPose.Extended, Dt, true);
+            Assert.AreEqual(0f, d.FinishTime);
+            Assert.IsTrue(d.Finishing && !d.VRArmed);
+            Assert.AreEqual(20f, d.Health);
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds);
+            VRFrame(d, FinishPose.Extended, Dt);
+            Assert.IsTrue(d.Countered);
+        }
+
+        [TestCase(FinishPose.LeftOut)]
+        [TestCase(FinishPose.RightOut)]
+        public void VR_한쪽_주먹이_먼저_나가면_양손_시간차를_확인한다(FinishPose first)
+        {
+            var d = VRLastGuard(false);
+            var one = FinishPose.Tracking | FinishPose.Held | first;
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds);
+            VRFrame(d, one, Dt);
+            VRFrame(d, FinishPose.Extended, DualStrike.PairSeconds + Dt);
+            Assert.IsFalse(d.Countered || d.VRArmed);
+            Assert.AreEqual(20f, d.Health);
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds);
+            VRFrame(d, one, Dt);
+            VRFrame(d, FinishPose.Extended, DualStrike.PairSeconds);
+            Assert.IsTrue(d.Countered);
+        }
+
+        [Test]
+        public void VR_마지막_도약을_놓치면_양손을_모아도_충전할_수_없다()
+        {
+            var d = Until("jump");
+            VRFrame(d, FinishPose.Ready, d.NextHit + Dt, true);
+            Assert.IsTrue(d.Struck && d.GuardFailed);
+            VRFrame(d, FinishPose.Ready, DualStrike.ChargeSeconds);
+            VRFrame(d, FinishPose.Extended, Dt, true);
+            Assert.IsFalse(d.Finishing || d.VRArmed || d.Countered);
+            Assert.AreEqual(20f, d.Health);
+        }
+
         [TestCase(15)]
         [TestCase(30)]
         [TestCase(60)]

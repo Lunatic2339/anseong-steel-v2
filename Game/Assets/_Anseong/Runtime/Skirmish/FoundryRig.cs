@@ -24,6 +24,20 @@ namespace Anseong.Skirmish
         readonly Vector3[] startFeet=new Vector3[2];
         public void Reset() { hasPose=false; serial=-1; }
 
+        // Seed the first blend with the live, already posed character in the last
+        // cockpit frame. Use the same basis and sole offset as Apply below.
+        public void FromOpening(Quaternion facing)
+        {
+            Quaternion inverse=Quaternion.Inverse(facing);
+            for(int n=0;n<shown.Length;n++)
+            {
+                Transform part=n<bones.Length?bones[n]:n==bones.Length?blade:barrel;
+                shown[n]=new Joint(inverse*(part.position-root.position)/scale-Vector3.up*.024f,
+                                   inverse*part.rotation);
+            }
+            hasPose=true;
+        }
+
         struct Joint
         {
             public Vector3 p;
@@ -226,7 +240,7 @@ namespace Anseong.Skirmish
             {
                 Array.Copy(shown,previous,shown.Length);
                 serial=d.Serial;
-                blendLength=d.Countered?.12f:id=="walk"?.24f:id=="ready"?.36f:.28f;
+                blendLength=d.Clip=="arrival" && hasPose?.78f:d.Countered?.12f:id=="walk"?.24f:id=="ready"?.36f:.28f;
                 backwards=Vector2.Dot(d.Facing,d.WalkDirection)<0;
                 if(id=="walk" && hasPose)
                 {
