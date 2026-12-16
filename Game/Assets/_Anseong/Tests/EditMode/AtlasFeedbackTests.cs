@@ -13,6 +13,75 @@ namespace Anseong.Tests
     public class AtlasFeedbackTests
     {
         [Test]
+        public void FitNeedsTwoIndividualReachDistancesAndClearConfirmation()
+        {
+            var f=new AtlasFit(660,540,0);
+            long t=0;
+            int Sample(int mm,bool held=false,long ticks=0,bool confirm=false) =>
+                f.Tick(t+=15,true,true,mm,held,false,confirm,false,ticks,t-1,t-1);
+            Assert.Zero(Sample(300,true));
+            Assert.Zero(Sample(300,true));
+            Assert.Zero(Sample(300));
+            Assert.Zero(Sample(530,true)); // too short for L
+            Assert.Zero(Sample(300));
+            foreach(int reach in new[]{660,540})
+            {
+                Assert.AreEqual(reach,Sample(reach,true));
+                Assert.AreEqual(reach,Sample(reach,true));
+                Assert.AreEqual(AtlasFit.Phase.Fold,f.Step);
+                Assert.AreEqual(reach,Sample(reach-8,true));
+                Assert.AreEqual(reach-13,Sample(reach-13,true));
+                Assert.AreEqual(reach-13,Sample(reach-55,true));
+                while(f.Step==AtlasFit.Phase.Fold) Sample(reach-55,true);
+                Assert.AreEqual(AtlasFit.Phase.Settle,f.Step);
+                long measured=reach==660?120:-90;
+                for(int i=0;i<10;i++) Assert.Zero(Sample(reach-55,false,measured));
+            }
+            Assert.AreEqual(120,f.LeftTicks);
+            Assert.AreEqual(-90,f.RightTicks);
+            Assert.AreEqual(AtlasFit.Phase.Review,f.Step);
+            Assert.IsFalse(f.Enabled);
+            Sample(520,false,-170,true);
+            Assert.IsTrue(f.Enabled);
+            Assert.IsFalse(f.Active);
+        }
+
+        [TestCase("tracking")]
+        [TestCase("button")]
+        [TestCase("stop")]
+        [TestCase("paired")]
+        [TestCase("late")]
+        [TestCase("opposite")]
+        public void FitCancelsBothWithoutAutomaticRestart(string fault)
+        {
+            var f=new AtlasFit(550,590,0);
+            for(int i=1;i<=5;i++)
+                f.Tick(15*i,true,true,i==5?530:550,i>=3,false,false,false,0,15*i-1,0);
+            Assert.AreEqual(AtlasFit.Phase.Fold,f.Step);
+            Assert.AreEqual(20,f.Distance);
+            Assert.Zero(f.Tick(fault=="late"?151:90,fault!="tracking",fault!="paired",530,
+                fault!="button",fault=="opposite",false,fault=="stop",0,74,0));
+            Assert.AreEqual(AtlasFit.Phase.Off,f.Step);
+            Assert.Zero(f.Tick(200,true,true,550,false,false,false,false,0,200,200));
+            Assert.Zero(f.Tick(215,true,true,550,false,false,true,false,0,215,215));
+            Assert.IsFalse(f.Enabled);
+            Assert.IsFalse(f.Active);
+        }
+
+        [Test]
+        public void FitRequiresBoardAckAndMeasuredMovement()
+        {
+            var f=new AtlasFit(620,610,0);
+            f.Tick(2000,true,false,600,false,false,false,false,0,0,0);
+            Assert.AreEqual(AtlasFit.Phase.Off,f.Step);
+            f=new AtlasFit(620,610,0);
+            for(int i=1;i<33;i++)
+                f.Tick(15*i,true,true,i>=5?600:620,i>=3,false,false,false,0,15*i-1,15*i-1);
+            Assert.AreEqual(AtlasFit.Phase.Off,f.Step);
+            Assert.IsFalse(f.Enabled);
+        }
+
+        [Test]
         public void RateLimitsArePerHandAndNeverQueueAnotherPulse()
         {
             var g = new AtlasFeedback.Gate();

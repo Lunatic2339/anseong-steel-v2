@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 # Only the separated 8.0G launcher can request an unloaded game session key.
-param([switch]$CheckOnly,[switch]$WithMonitor,[switch]$UnloadedGame)
+param([switch]$CheckOnly,[switch]$WithMonitor,[switch]$UnloadedGame,[switch]$MeasureOnly)
+if($MeasureOnly){$UnloadedGame=$true}
 $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'Anseong.exe'
 $reader=Join-Path $PSScriptRoot 'ReadSensor.ps1'
@@ -11,8 +12,13 @@ $version=if($UnloadedGame){'8.0G'}else{'8.0L'}
 $mode=if($UnloadedGame){'BENCH'}else{'LOCKED'}
 if($UnloadedGame -and !$CheckOnly){
     if(Get-Process -Name Anseong,R7-Guard -ErrorAction SilentlyContinue){throw '기존 게임 또는 점검 앱을 닫으세요.'}
-    Write-Host '실제 모터가 동작합니다. 미착용 · 와이어와 하중 완전 분리 · 고정 시험대 · 덮개와 독립 차단 수단 필수' -ForegroundColor Yellow
-    if((Read-Host '양쪽 모두 확인 후 Y를 입력하면 무부하 VR을 시작합니다') -ne 'Y'){return}
+    if($MeasureOnly){
+        Write-Host '기록 전용 VR   ·   모터 구동 요청 없음   ·   양팔 거리와 엔코더 기록' -ForegroundColor Cyan
+    } else {
+        Write-Host '보정 중 실제 모터가 동작합니다. 미착용 · 와이어와 하중 완전 분리 · 고정 시험대 · 덮개와 독립 차단 수단 필수' -ForegroundColor Yellow
+        Write-Host '보정 중 B 또는 게임 창에서 F8로 연동 중지. 전원 차단을 대신할 수 없습니다.'
+        if((Read-Host '양쪽 모두 확인 후 Y를 입력하면 무부하 VR을 시작합니다') -ne 'Y'){return}
+    }
 }
 $failed=@()
 try {
@@ -44,6 +50,7 @@ try {
         Write-Host "기록  $env:ATLAS_REPORT"
         $options=@('-mode','solo','-atlasMonitor')
         if($UnloadedGame){$options+='-atlasUnloaded'}
+        if($MeasureOnly){$options+='-atlasMeasure'}
         $p=Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -ArgumentList $options -WindowStyle Normal -PassThru
         $gameId=$p.Id
         # Attach another monitor to this run without copying game credentials.
@@ -54,6 +61,17 @@ try {
     $env:ATLAS_SENSOR_L=$null
     $env:ATLAS_SENSOR_R=$null
     $env:ATLAS_REPORT=$null
+}
+if($gameId -gt 0 -and $UnloadedGame){
+    $reportTool=Join-Path $PSScriptRoot 'Results.ps1'
+    if(Test-Path -LiteralPath $reportTool){
+        try {
+            # Started only after game credentials were dropped in the parent.
+            $psExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            Start-Process -FilePath $psExe -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -ArgumentList @(
+                '-NoProfile','-NonInteractive','-File',('"{0}"' -f $reportTool),'-WaitForGame',"$gameId")
+        }catch{ Write-Warning '게임 종료 후 R8-Results.bat으로 결과를 확인하세요.' }
+    }
 }
 if($WithMonitor -and !$CheckOnly){
     & (Join-Path $PSScriptRoot 'R8Live.ps1') -GameId $gameId -CheckFailed:($failed.Count -gt 0)

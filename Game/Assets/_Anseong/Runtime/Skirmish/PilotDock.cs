@@ -13,6 +13,8 @@ namespace Anseong.Skirmish
         PilotPrompt prompt;
         MaterialPropertyBlock example;
         internal readonly PilotTraining Training = new PilotTraining();
+        internal Anseong.Haptics.AtlasFit Fit { get; set; }
+        bool Checking => learning && !Training.Done && Fit?.Active==true;
         float alignedTime;
         bool leftHeld, rightHeld, guarding, learning;
         CommandBuffer buffer;
@@ -49,6 +51,7 @@ namespace Anseong.Skirmish
 
         internal void Begin(bool teach)
         {
+            Fit=null;
             left.Reset(); right.Reset();
             alignedTime = 0;
             leftHeld = rightHeld = guarding = false;
@@ -80,7 +83,7 @@ namespace Anseong.Skirmish
         {
             leftHeld = lt; rightHeld = rt; guarding = guard;
             alignedTime = live && Aligned && dt <= .1f ? alignedTime + dt : 0;
-            if (step >= 2) Training.Tick(dt, live && Tracked, stick, dash, guard, lt, rt, skip, left.grip, right.grip);
+            if (step >= 2 && !Checking) Training.Tick(dt, live && Tracked, stick, dash, guard, lt, rt, skip, left.grip, right.grip);
         }
 
         void ExampleHand(Matrix4x4 frame, bool isLeft, Vector3 grip)
@@ -146,6 +149,11 @@ namespace Anseong.Skirmish
                     buffer.DrawMesh(art.rightHand,frame*rh,art.glove,0,pass,right.properties);
                     buffer.DrawMesh(art.rightArm,frame*ra,art.glove,0,pass,right.properties);
                 }
+            }
+            if (step>=2 && Checking)
+            {
+                prompt.MotorCheck(buffer,frame,Fit,paused,Tracked);
+                return;
             }
             if (learning && !paused && !SkirmishLocalInput.CalibrationDeviceWait)
             {

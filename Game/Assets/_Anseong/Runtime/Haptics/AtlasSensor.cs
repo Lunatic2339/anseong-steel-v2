@@ -24,6 +24,26 @@ namespace Anseong.Haptics
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly ConcurrentQueue<Marker> queue = new ConcurrentQueue<Marker>();
         volatile bool closed, exiting;
+        internal bool Unloaded => unloaded;
+        internal bool MeasureOnly { get; }
+        long encoder, readyAt, idleAt, guardId;
+        internal long Ticks => Interlocked.Read(ref encoder);
+        internal long ReadyAt => Interlocked.Read(ref readyAt);
+        internal long IdleAt => Interlocked.Read(ref idleAt);
+        internal long GuardId => Interlocked.Read(ref guardId);
+        void Observe(Marker mark, string result, string[] data)
+        {
+            if (!unloaded) return;
+            if (result=="Restart" || result=="SensorFault" || result=="OutputActive" ||
+                (result=="OK" && data[14]=="IDLE"))
+                Interlocked.Exchange(ref guardId,0);
+            if (result!="OK") return;
+            Interlocked.Exchange(ref encoder,long.Parse(data[17],System.Globalization.CultureInfo.InvariantCulture));
+            if (mark.kind=="Guard" && data[14]=="READY") Interlocked.Exchange(ref guardId,mark.id);
+            if (mark.kind=="Pose" && (data[14]=="READY" || data[14]=="RECOVER"))
+                Interlocked.Exchange(ref readyAt,mark.time);
+            if (data[14]=="PAUSED" && data[13]=="0") Interlocked.Exchange(ref idleAt,mark.time);
+        }
         struct Marker
         {
             public long id, time;
@@ -38,6 +58,7 @@ namespace Anseong.Haptics
             string[] args = (Environment.GetEnvironmentVariable(name) ?? "").Split('|');
             if (args.Length != 4) throw new InvalidOperationException(name);
             unloaded = args[2] == "8.0G";
+            MeasureOnly = unloaded && Array.IndexOf(Environment.GetCommandLineArgs(),"-atlasMeasure")>=0;
             if (unloaded)
             {
                 if (UnityEngine.Application.isEditor || UnityEngine.Application.isBatchMode ||
@@ -160,8 +181,7 @@ namespace Anseong.Haptics
                     if (!queue.TryDequeue(out var mark)) mark = new Marker { kind = "Sample", time = Now };
                     if (receipts && (mark.kind == "Pose" || mark.duration > 0) && Now - mark.time > 40)
                     {
-                        if(mark.kind!="Pose")
-                            csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},0,{Now-mark.time},0,Expired,,,,,,,,Missing,,,,");
+                        csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},0,{Now-mark.time},0,Expired,,,,,,,,Missing,,,,");
                         continue;
                     }
                     bool annotate = receipts && mark.id > 0;
@@ -171,7 +191,9 @@ namespace Anseong.Haptics
                         Array.Clear(game,20,12);
                         BitConverter.GetBytes(token).CopyTo(game,32);
                     }
-                    if (annotate) Annotate(query,mark);
+                    // A measurement session uses only status (kind 0), including
+                    // calibration, pause and shutdown. The marker stays local to CSV.
+                    if (!MeasureOnly && annotate) Annotate(query,mark);
                     rng.GetBytes(nonce);
                     nonce.CopyTo(query,4);
                     auth.ComputeHash(query,0,query.Length-32).CopyTo(query,query.Length-32);
@@ -200,10 +222,11 @@ namespace Anseong.Haptics
                     catch (SocketException) { }
                     long rtt = Now-last;
                     if (result == "OK" && rtt > 180) result = "Late";
+                    Observe(mark,result,data);
                     string fields = data == null ? ",,,,,," :
                         $"{data[1]},{data[3]},{data[4]},{data[10]},{data[6]},{data[12]},{data[13]}";
                     string model = data?.Length >= 18 ? string.Join(",",data,14,4) : ",,,";
-                    csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},{mark.duration},{last-mark.time},{rtt},{result},{fields},{(data==null ? "Missing" : annotate ? "Marker" : "Sensor")},{model}");
+                    csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},{mark.duration},{last-mark.time},{rtt},{result},{fields},{(data==null ? "Missing" : MeasureOnly ? "ReadOnly" : annotate ? "Marker" : "Sensor")},{model}");
                 }
             }
             catch (Exception e) { UnityEngine.Debug.LogWarning("[ATLAS] Sensor " + side + " stopped: " + e.GetType().Name); }

@@ -252,7 +252,8 @@ namespace Anseong.Skirmish
         /// <summary>건너뛴 판은 장치 없이 진행한다. 이전 착용자의 범위를 재사용하지 않는다.</summary>
         public void SkipCalibration()
         {
-            if (Dock) Dock.Training.Skip();
+            Feedback?.Disable();
+            if (Dock) { Dock.Fit=null; Dock.Training.Skip(); }
             CalibrationStep = calibrationStep = 2; CalibrationDeviceWait = false; CalibrationRelease = CalibrationRetry = false; exoCalibrating = false;
             exo?.StopAll(Time.realtimeSinceStartupAsDouble);
         }
@@ -503,7 +504,7 @@ namespace Anseong.Skirmish
             // 포스피드백 장치: 포트는 -exoLeft COM3 / -exoRight COM4. -exoLog <파일>을 주면 장치가 없어도 나가는 명령을 전부 적는다.
             if (IntroReview.Requested) return;
             var args = System.Environment.GetCommandLineArgs();
-            // Read-only pairing is mutually exclusive with the legacy motor transport.
+            // The ATLAS transport and the legacy motor transport are mutually exclusive.
             if (System.Array.IndexOf(args, "-atlasMonitor") >= 0)
             {
                 Feedback = AtlasFeedback.Open();
@@ -540,10 +541,13 @@ namespace Anseong.Skirmish
         /// <param name="anchor">이 자리의 눈 위치(메카 눈 또는 공중포대 조종석).</param>
         public void Read(Vector3 mechPosition, Vector3 gunnerPost)
         {
+            if (Feedback!=null && Feedback.Unloaded && Keyboard.current!=null && Keyboard.current.f8Key.isPressed)
+                Feedback.Disable();
             bool active = XRSettings.isDeviceActive && headRotation.controls.Count > 0;
             if (FoundryVR && !active)
             {
                 if (Dock && Dock.Active) { Dock.Lost(); buttons.RequireRelease(); }
+                if (Feedback?.Fit?.Active==true) Feedback.Disable();
                 VrActive = false; Mech = default; return;
             }
             ReadInput(mechPosition, gunnerPost, active, Time.deltaTime);
@@ -618,6 +622,7 @@ namespace Anseong.Skirmish
                 rightHeld = rightTrigger.ReadValue<float>() >= triggerPress;
                 leftHeld = leftTrigger.ReadValue<float>() >= triggerPress;
                 cancel = leftPrimary.ReadValue<float>() > 0.5f || rightSecondary.ReadValue<float>() > 0.5f;
+                if (Feedback?.Fit!=null && leftPrimary.IsPressed()) Feedback.Disable();
                 // P2: 왼손 옆 버튼(그립)을 쥐면 왼손이 가리키는 땅을 P1에게 짚어 준다.
                 mark = leftGrip.ReadValue<float>() > 0.5f;
                 // P1: 오른손 위쪽 버튼(B)으로 확 빠진다.
@@ -704,6 +709,25 @@ namespace Anseong.Skirmish
                     Dock.Track(calibrationStep, head.position, pilotFacing,
                         leftValid && Tracked(headTracking), new Pose(leftWorld, leftGripWorld),
                         rightValid, new Pose(rightWorld, rightGripWorld));
+                    if (FoundryVR && Feedback!=null && Feedback.Unloaded && calibrationStep>=2)
+                    {
+                        Dock.Fit=Feedback.Fit;
+                        if (Dock.Fit?.Active==true && !Dock.Training.Done)
+                        {
+                            bool live=exoAllowed && Dock.Tracked && HeadTracked && dt>0 && Time.unscaledDeltaTime<=.055f;
+                            Feedback.CheckFit(live,
+                                mechArms.ShoulderToHand(PilotSide.Left,head.position,pilotFacing,leftWorld),
+                                mechArms.ShoulderToHand(PilotSide.Right,head.position,pilotFacing,rightWorld),
+                                leftHeld,rightHeld,rightPrimary.IsPressed(),dash);
+                        }
+                    }
+                    if (FoundryVR && Feedback?.Unloaded==true && mechArms!=null)
+                        Feedback.Record(
+                            mechArms.ShoulderToHand(PilotSide.Left,head.position,pilotFacing,leftWorld),
+                            mechArms.ShoulderToHand(PilotSide.Right,head.position,pilotFacing,rightWorld),
+                            exoAllowed && Dock.Tracked && HeadTracked,leftHeld,rightHeld,
+                            calibrationStep==0?"SetupReach":calibrationStep==1?"SetupGuard":
+                                Dock.Fit?.Active==true?"Direction":"Practice");
                     Dock.Input(calibrationStep, dt, exoAllowed, stick, dash, guardHeld, leftHeld, rightHeld, rightPrimary.IsPressed());
                     if (FoundryVR)
                     {
@@ -738,6 +762,7 @@ namespace Anseong.Skirmish
                             float leftArm = mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld);
                             float rightArm = mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld);
                             if (FoundryVR) Feedback?.Calibration(calibrationStep, leftArm, rightArm);
+                            if (guiding && FoundryVR && Feedback!=null) Dock.Fit=Feedback.Fit;
                             if (exo != null && exo.Calibrate(calibrationStep + 1, leftArm, rightArm, now))
                             {
                                 exoCalibrating = true;

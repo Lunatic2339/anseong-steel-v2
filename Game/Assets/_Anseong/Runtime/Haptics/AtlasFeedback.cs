@@ -4,6 +4,128 @@ using Anseong.Skirmish;
 
 namespace Anseong.Haptics
 {
+    // A detached spool trial only. Controller distances are measured separately.
+    // Positive ticks mean an increasing AS5600 angle. No inference about cable tension.
+    public sealed class AtlasFit
+    {
+        public enum Phase { Sync, Release, Reach, Prime, Fold, Settle, Review, Off, Done }
+        public Phase Step { get; private set; }
+        public bool Right { get; private set; }
+        public bool Active => Step != Phase.Done;
+        public bool Enabled { get; private set; }
+        public int LeftReach { get; }
+        public int RightReach { get; }
+        public long LeftTicks { get; private set; }
+        public long RightTicks { get; private set; }
+        public int Distance { get; private set; }
+        public string Reason { get; private set; }
+        long since, lastMotion, origin, previousFrame;
+        // Same sign threshold, fold deadband and base jump allowance as 8.0G Motion.h.
+        const int SignTicks=32, FoldMm=10, JumpMm=30;
+        int start;
+        bool released;
+        public AtlasFit(int l, int r, long now)
+        {
+            LeftReach=l; RightReach=r; since=now;
+        }
+
+        public void Abort(string reason)
+        {
+            Reason=reason;
+            Step=Phase.Off;
+            Enabled=released=false;
+        }
+
+        // One arm only. A positive return always comes from the current tracked hand.
+        // A zero terminates the trial stream and is never sent as a target.
+        public int Tick(long now, bool tracked, bool calibrated, int mm, bool held, bool other,
+            bool confirm, bool stop, long ticks, long readyAt, long idleAt)
+        {
+            if (!Active) return 0;
+            if (stop && Step!=Phase.Off) { Abort("모터 연동을 중지했어요"); return 0; }
+            if (Step==Phase.Off || Step==Phase.Review)
+            {
+                if (!confirm && !held && !other && !stop) released=true;
+                if (tracked && released && confirm && !held && !other && !stop)
+                {
+                    Enabled=Step==Phase.Review;
+                    Step=Phase.Done;
+                }
+                return 0;
+            }
+            bool moving=Step==Phase.Prime || Step==Phase.Fold || Step==Phase.Settle;
+            if (moving && (!tracked || now-previousFrame>55 || !calibrated || mm<=0))
+            { Abort("추적 또는 보드 응답이 끊겼어요"); return 0; }
+            previousFrame=now;
+            if (Step==Phase.Sync)
+            {
+                if (calibrated) Step=Phase.Release;
+                else if (now-since>1800) Abort("보드 보정값을 확인하지 못했어요");
+                return 0;
+            }
+            if (!calibrated) { Abort("보드 연결을 확인하세요"); return 0; }
+            if (!tracked) { Step=Phase.Release; return 0; }
+            int reach=Right?RightReach:LeftReach;
+            if (Step==Phase.Release)
+            {
+                if (!held && !other && !confirm) Step=Phase.Reach;
+                return 0;
+            }
+            if (Step==Phase.Reach)
+            {
+                if (!held && !other) return 0;
+                if (other || mm<reach-45 || mm>reach+45) { Step=Phase.Release; return 0; }
+                Step=Phase.Prime; start=Math.Min(reach,mm); since=now;
+                return start;
+            }
+            if (Step==Phase.Settle)
+            {
+                if (now-since>1400) { Abort("정지 응답을 확인하지 못했어요"); return 0; }
+                if (idleAt<since+100) return 0;
+                long delta=ticks-origin;
+                if (Math.Abs(delta)<SignTicks || Math.Abs(delta)>Distance*4096/250+48)
+                { Abort("회전을 확인하지 못했어요"); return 0; }
+                if (Right) { RightTicks=delta; Step=Phase.Review; released=false; }
+                else { LeftTicks=delta; Right=true; Step=Phase.Release; }
+                Distance=0;
+                return 0;
+            }
+            if (!held || other || confirm)
+            {
+                if (Step==Phase.Prime || Distance==0) Step=Phase.Release;
+                else Abort("트리거를 놓아 회수를 멈췄어요");
+                return 0;
+            }
+            if (Step==Phase.Prime)
+            {
+                if (now-since>850) { Abort("모터 준비 응답이 없어요"); return 0; }
+                if (mm<start-8 || mm>reach+70) { Step=Phase.Release; return 0; }
+                if (readyAt>since && now-readyAt<55)
+                {
+                    origin=ticks; since=lastMotion=now; Step=Phase.Fold;
+                }
+                return start;
+            }
+            if (now-readyAt>=65 || mm>reach+80 || mm<start-130)
+            { Abort("손 위치 또는 응답 지연을 확인하세요"); return 0; }
+            // Use the first actual fold crossing, never a pre-selected stroke.
+            // Stop on the first measured signed change. Never pursue the arm farther.
+            int change=start-mm;
+            if (Distance==0)
+            {
+                if (change>JumpMm || change< -JumpMm || now-since>4500)
+                { Step=Phase.Release; return 0; }
+                if (change>=FoldMm) { Distance=change; lastMotion=now; }
+            }
+            else if (Math.Abs(ticks-origin)>=SignTicks || change+2<Distance || now-lastMotion>=100)
+            {
+                Step=Phase.Settle; since=now;
+                return 0;
+            }
+            return start-Distance;
+        }
+    }
+
     // Game intent only. No PWM values, winding, force calibration or motor command.
     public enum AtlasContact { None, Shield, Sword, LeftPunch, RightPunch }
 
@@ -47,7 +169,69 @@ namespace Anseong.Haptics
         long id;
         bool paused, ended;
         long nextPose;
-        int leftMm, rightMm;
+        int leftMm, rightMm, reachL, reachR;
+        long guardId;
+        bool sentFit, disabled;
+        readonly StreamWriter hands;
+        int run;
+        long nextFlush, nextReading;
+        public void Record(float l, float r, bool live, bool lt, bool rt, string stage)
+        {
+            if (hands==null) return;
+            long now=AtlasSensor.Now;
+            if (left.MeasureOnly && now>=nextReading && stage!="End")
+            {
+                ++id;
+                left.Mark(id,stage,live?Mm(l):0,0);
+                right.Mark(id,stage,live?Mm(r):0,0);
+                nextReading=now+15;
+            }
+            var f=Fit;
+            string state=f==null?"":f.Step.ToString();
+            string arm=f==null?"":f.Right?"R":"L";
+            // Actual VR samples are independent of the network and its throttling.
+            string buttons=stage=="End" || stage=="Combat" || stage=="Sword" || stage=="Shield" ||
+                stage.EndsWith("Punch",StringComparison.Ordinal) ? "," : $"{(lt?1:0)},{(rt?1:0)}";
+            hands.WriteLine($"{run},{now},{stage},{(live?1:0)},{(live?Mm(l):0)},{(live?Mm(r):0)},{buttons},{state},{arm},{f?.Distance??0},{left.Ticks},{right.Ticks},{(disabled?1:0)},{(f?.Enabled==true?1:0)},{f?.Reason}");
+            if (now>=nextFlush || stage=="End" || stage=="Reach" || stage=="Guard")
+            { hands.Flush(); nextFlush=now+500; }
+        }
+        public AtlasFit Fit { get; private set; }
+        public bool Unloaded => left.Unloaded && right.Unloaded;
+        public void Disable()
+        {
+            if (!Unloaded || left.MeasureOnly || disabled) return;
+            disabled=true;
+            if (Fit!=null && Fit.Active) Fit.Abort("모터 연동을 중지했어요");
+            End();
+        }
+
+        public void CheckFit(bool live, float l, float r, bool lt, bool rt, bool confirm, bool stop)
+        {
+            var f=Fit;
+            if (f==null || !f.Active || ended && f.Step!=AtlasFit.Phase.Off) return;
+            var arm=f.Right?right:left;
+            var now=AtlasSensor.Now;
+            bool paired=guardId>0 && left.GuardId==guardId && right.GuardId==guardId;
+            int mm=f.Tick(now,live,paired,Mm(f.Right?r:l),f.Right?rt:lt,f.Right?lt:rt,
+                confirm,stop,arm.Ticks,arm.ReadyAt,arm.IdleAt);
+            if (f.Step==AtlasFit.Phase.Off && !disabled)
+            {
+                disabled=true;
+                End();
+            }
+            else if (mm>0 && !disabled && now>=nextPose)
+            {
+                arm.Mark(++id,"Pose",mm,0);
+                sentFit=true;
+                nextPose=now+15;
+            }
+            else if (mm==0 && sentFit)
+            {
+                arm.Mark(++id,"Pause",0,0);
+                sentFit=false;
+            }
+        }
         public static AtlasFeedback Open()
         {
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-atlasMonitor") < 0) return null;
@@ -66,6 +250,16 @@ namespace Anseong.Haptics
             left = new AtlasSensor('L', folder);
             try { right = new AtlasSensor('R', folder); }
             catch { left.Dispose(); throw; }
+            if (Unloaded)
+            {
+                try
+                {
+                    File.WriteAllText(Path.Combine(folder,"mode.txt"),left.MeasureOnly?"MEASURE":"UNLOADED");
+                    hands=new StreamWriter(Path.Combine(folder,"hands.csv"),false,System.Text.Encoding.UTF8);
+                    hands.WriteLine("run,clockMs,stage,tracked,leftMm,rightMm,leftTrigger,rightTrigger,trial,trialHand,trialMm,lastLeftTicks,lastRightTicks,disabled,confirmed,reason");
+                }
+                catch { left.Dispose(); right.Dispose(); throw; }
+            }
         }
 
         static int Mm(float metres) => metres >= .05f && metres <= 1.5f ? (int)Math.Round(metres * 1000) : 0;
@@ -79,9 +273,18 @@ namespace Anseong.Haptics
         // The controller distances here are not proof of spool position or cable tension.
         public void Calibration(int step, float l, float r)
         {
+            if (step==0) { run++; Fit=null; }
+            Record(l,r,true,true,true,step==0?"Reach":"Guard");
+            if (disabled || left.MeasureOnly) return;
             paused = ended = false;
             Pose(l,r);
+            if (Unloaded && step==0) { reachL=leftMm; reachR=rightMm; Fit=null; guardId=0; sentFit=false; }
             Both(step == 0 ? "Reach" : "Guard");
+            if (Unloaded && step==1)
+            {
+                guardId=id;
+                Fit=new AtlasFit(reachL,reachR,AtlasSensor.Now);
+            }
         }
 
         void Both(string reason)
@@ -95,20 +298,24 @@ namespace Anseong.Haptics
         {
             if (ended) return;
             ended = paused = true;
+            sentFit=false;
             leftMm = rightMm = 0;
             Both("EndHold");
+            Record(0,0,false,false,false,"End");
         }
 
         public void Pause()
         {
             leftMm = rightMm = 0;
-            if (!paused) Both("Pause");
+            if (!paused && !ended && !left.MeasureOnly) Both("Pause");
             paused = true;
         }
 
         public void Contact(AtlasContact contact, long frame)
         {
-            if (ended) return;
+            if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
+                contact==AtlasContact.None?"Combat":contact.ToString());
+            if (left.MeasureOnly || ended || disabled || (Unloaded && (Fit==null || !Fit.Enabled))) return;
             if (leftMm == 0 || rightMm == 0) { Pause(); return; }
             paused = false;
             long now = AtlasSensor.Now;
@@ -132,6 +339,7 @@ namespace Anseong.Haptics
             End();
             left.Dispose();
             right.Dispose();
+            hands?.Dispose();
         }
     }
 }

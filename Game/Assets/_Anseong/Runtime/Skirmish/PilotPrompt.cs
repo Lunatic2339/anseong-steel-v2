@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Anseong.Haptics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -79,6 +80,37 @@ namespace Anseong.Skirmish
                 control: -1-step, pressed: (lt ? 1 : 0) + (rt ? 2 : 0));
         }
 
+        internal void MotorCheck(CommandBuffer buffer, Matrix4x4 frame, AtlasFit fit, bool paused, bool tracked)
+        {
+            string hand=fit.Right?"오른팔":"왼팔";
+            string header=$"무부하  ·  {hand}  {(fit.Right?fit.RightReach:fit.LeftReach)/10f:F1} cm";
+            string action=fit.Step switch
+            {
+                AtlasFit.Phase.Sync => "양팔 보정값 확인 중",
+                AtlasFit.Phase.Release => "양쪽 트리거와 버튼을 놓으세요",
+                AtlasFit.Phase.Reach => hand+"을 뻗고 그쪽 검지 트리거만 당기세요",
+                AtlasFit.Phase.Prime => "팔을 뻗은 채 잠깐 유지하세요",
+                AtlasFit.Phase.Fold => "트리거를 쥔 채 팔을 살짝 접으세요",
+                AtlasFit.Phase.Settle => "트리거를 놓으세요  ·  회전 확인 중",
+                AtlasFit.Phase.Review => "양쪽 모두 감기는 방향인가요?",
+                _ => fit.Reason
+            };
+            string note="장치 착용 금지  ·  와이어 분리  ·  B로 모터 중지";
+            if (fit.Step==AtlasFit.Phase.Review)
+            {
+                header=$"L  {fit.LeftTicks:+0;-0;0}     R  {fit.RightTicks:+0;-0;0}  틱";
+                note="실물 방향 확인 시 A  ·  반대이거나 모르면 B로 중지";
+            }
+            else if (fit.Step==AtlasFit.Phase.Off)
+            {
+                header="모터 연동 중지";
+                note="버튼을 놓은 뒤 A로 모터 없이 계속하세요";
+            }
+            if (paused || !tracked) action=paused?"일시 정지":"양손을 헤드셋 앞에 보여 주세요";
+            Draw(buffer,frame,new Vector3(0,.18f,1.35f),.00166f,header,action,note,
+                fit.Step==AtlasFit.Phase.Review?1:fit.Right ? .5f:0,fit.Step==AtlasFit.Phase.Review);
+        }
+
         internal void Practice(CommandBuffer buffer, Matrix4x4 frame, PilotTraining lesson, bool paused,
             bool tracked, bool lt, bool rt, bool guard)
         {
@@ -132,7 +164,7 @@ namespace Anseong.Skirmish
                     Label(header,0,59,26,340,accent);
                     Label(action,0,3,41,776,success ? Mint : Color.white);
                     Label(note,0,-54,27,772,Pale);
-                    Diagram(control,pressed,success || fill > 0,pose / 30f);
+                    if (control!=0) Diagram(control,pressed,success || fill > 0,pose / 30f);
                 }
                 mesh.Clear(false);
                 mesh.SetVertices(points); mesh.SetUVs(0,uv); mesh.SetColors(colors);
