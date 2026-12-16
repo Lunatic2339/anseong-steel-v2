@@ -6,7 +6,7 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-EXE = ROOT/'Game/Builds/R7-Guard-USB-v2/R7-Guard.exe'
+EXE = ROOT/'Game/Builds/R7-Guard-USB-v3/R7-Guard.exe'
 SIM = Path(__file__).resolve().parents[1]/'private/GuardRig.exe'
 LOG = ROOT/'Game/Logs'
 HIDDEN = subprocess.CREATE_NO_WINDOW

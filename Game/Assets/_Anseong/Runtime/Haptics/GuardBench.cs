@@ -12,7 +12,10 @@ namespace Anseong.Haptics
     public sealed partial class GuardBench : MonoBehaviour
     {
         const int Limit = 5;
-        string com = "14", ticket, info = "장치 없이 방어 판정부터 시험할 수 있어요.", last = "대기";
+        string com = "14", ticket, info = "실물 시험은 아래에서 USB를 먼저 연결하세요.", last = "대기";
+        int sensorRaw = -1;
+        string sensorPort;
+        bool sensorFault;
         int direction = -1, blocks, sent, measured, lastDelta, loopPort, sign;
         bool freeSpool, running, preview, armed, waiting, known, fault, finishing, autoStarted;
         double now, lastStatus, beat, nextAttack, request, frame, simTime, deadline;
@@ -83,6 +86,8 @@ namespace Anseong.Haptics
                 { info = "COM 뒤의 숫자를 확인하세요."; return; }
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; freeSpool = false;
+                preview = sensorFault = false;
+                blocks = sent = measured = lastDelta = 0;
                 last = "연결 확인 중";
                 info = "왼손 전용 펌웨어의 응답을 기다리는 중";
                 Record("CONNECT", loopPort != 0 ? "SIMULATOR" : "COM" + com);
@@ -183,22 +188,34 @@ namespace Anseong.Haptics
             if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
                 throw new IOException("bad board packet");
             known = true;
-            if (p[3]=="ERR") { Fail(Reason(p[4]),line); return; }
+            if (p[3]=="ERR") { sensorFault = p[4]=="1"; Fail(Reason(p[4]),line); return; }
+            // Only status packets contain an absolute angle. OK carries a sequence and a delta.
+            if (p[3]=="IDLE" || p[3]=="ARM" || p[3]=="BUSY")
+            {
+                if (p.Length!=5 || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095)
+                { sensorFault=true; Fail("AS5600 각도 값이 유효하지 않아요.",line); return; }
+                if ((ticket == p[2] && running) || (!running && p[3]=="IDLE"))
+                {
+                    sensorRaw = raw;
+                    sensorPort = loopPort != 0 ? "가상" : "COM"+com;
+                }
+            }
             if (!running)
             {
-                if (p[3]!="IDLE" || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095) return;
+                if (p[3]!="IDLE") return;
                 if (ticket != p[2])
                 {
                     if (probe && ticket != null) { Fail("검사 중 보드 재시작", "session changed"); return; }
-                    Record("IDLE","AS5600 "+raw);
+                    Record("IDLE","AS5600 "+sensorRaw);
                     last="연결됨";
+                    info="엔코더 인식 완료  ·  빈 스풀 확인 후 스페이스를 길게 누르세요.";
+                    freeSpool=false;
                 }
                 ticket=p[2];
                 lastStatus=now;
-                info="왼손 보드 연결됨  ·  AS5600 "+raw+"  ·  스풀 표시와 와이어 분리를 확인하세요.";
                 if (probe && ++samples == 20)
                 {
-                    Record("PROBE_OK","COM"+com+" 20 IDLE / AS5600 "+raw);
+                    Record("PROBE_OK","COM"+com+" 20 IDLE / AS5600 "+sensorRaw);
                     CloseLink();
                     FinishAuto(0);
                 }
@@ -246,12 +263,25 @@ namespace Anseong.Haptics
                     else Application.Quit();
                     return;
                 }
-                if (running && !preview && (dt>.18 || (loopPort==0 && (!held || !Application.isFocused))))
-                { Stop("키 해제, 포커스 이탈 또는 프레임 지연으로 중단했어요."); return; }
+                if (running && !preview && dt>.18) { Stop("프레임 지연으로 중단했어요."); return; }
+                if (running && !preview && loopPort==0 && (!held || !Application.isFocused))
+                {
+                    Stop(!Application.isFocused ? "창을 벗어나 연결을 해제했어요." :
+                        sent==0 ? "첫 방어 전에 키를 놓았어요. 모터 명령은 0회입니다." : "키를 놓아 시험을 멈췄어요.");
+                    return;
+                }
                 link?.Poll(Parse);
                 if (finishing) return;
                 if (link!=null && now-lastStatus>(known ? .42 : 5.0))
                 { Fail("보드 응답 없음  ·  검증용 펌웨어와 COM 번호를 확인하세요.","timeout"); return; }
+                if (!running && loopPort==0 && kb!=null && kb.spaceKey.wasPressedThisFrame &&
+                    (ticket==null || !freeSpool))
+                {
+                    info=ticket==null ? "먼저 USB를 연결하고 엔코더 인식을 확인하세요." :
+                        "먼저 빈 스풀 확인을 누른 뒤 스페이스를 다시 누르세요.";
+                    Record("BLOCKED",ticket==null ? "NO_USB" : "SPOOL_NOT_CONFIRMED");
+                    return;
+                }
                 if (!running && ticket!=null && ((loopPort!=0 && !autoStarted) ||
                     (kb!=null && kb.spaceKey.wasPressedThisFrame && freeSpool)))
                 {
@@ -285,7 +315,8 @@ namespace Anseong.Haptics
                         if (!preview)
                         {
                             waiting=true; request=now;
-                            link.Send("B,"+ticket+","+(++sent));
+                            link.Send("B,"+ticket+","+(sent+1));
+                            sent++;
                             Record("COMMAND","8 half steps");
                         }
                         if (blocks==Limit && preview) Complete();

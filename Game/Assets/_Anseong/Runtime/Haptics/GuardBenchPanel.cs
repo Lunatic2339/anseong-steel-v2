@@ -44,6 +44,22 @@ namespace Anseong.Haptics
             Text(x+96,190,180,36,"/ 05",19,muted);
             Text(x+20,237,280,28,sub,15,ink);
         }
+        void SensorPanel()
+        {
+            bool live=link!=null && ticket!=null && sensorRaw>=0;
+            bool stale=!live && sensorRaw>=0;
+            Color color=sensorFault ? red : live ? green : stale ? accent : ink;
+            string state=sensorFault ? "센서 오류" : live ? (loopPort!=0 ? "가상 수신" : "인식됨") :
+                link!=null ? "확인 중" : stale ? "연결 해제" : "연결 대기";
+            Box(530,20,470,96,panel);
+            Box(530,20,4,96,color);
+            Text(550,27,310,30,"엔코더  AS5600    /    "+state,18,color,true);
+            Text(820,27,160,30,live ? sensorPort : "수신 중지",16,muted,false,TextAnchor.MiddleRight);
+            string reading=sensorRaw<0 ? "USB 연결 후 표시" : (stale ? "마지막 수신  " : "원시값  ")+sensorRaw;
+            Text(550,59,265,44,reading,sensorRaw<0 ? 19 : 23,live ? ink : muted,true);
+            if (sensorRaw>=0)
+                Text(825,59,155,44,(sensorRaw*360f/4096f).ToString("F1")+"°",26,live ? ink : muted,true,TextAnchor.MiddleRight);
+        }
         void OnGUI()
         {
             if (label==null)
@@ -56,14 +72,17 @@ namespace Anseong.Haptics
             Box(0,0,Screen.width,Screen.height,bg);
             float s=Mathf.Min(Screen.width/1040f,Screen.height/660f);
             GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1040*s)/2,(Screen.height-660*s)/2,0),Quaternion.identity,Vector3.one*s);
-            Text(40,22,700,23,"안성제철    /    R7    +    LEFT",14,accent,true);
-            Text(38,49,720,50,"왼팔 방어 신호 시험",34,ink,true);
-            string conn=loopPort!=0 ? "가상 보드" : link!=null ? known ? "왼손 연결   COM"+com : "연결 확인 중" : "USB 미연결";
-            Text(731,32,268,34,conn,17,known ? green : muted,true,TextAnchor.MiddleRight);
-            Text(40,95,830,25,"보스 내려치기를 자동으로 막습니다. 방어 판정 한 번에 8반스텝씩 최대 5회 동작합니다.",16,muted);
-            Stat(0,"방어 성공",blocks,blocks==0 ? "게임 판정 대기" : "GruntBlocked",accent);
-            Stat(1,"회전 명령",sent,preview ? "판정만 시험 중" : "1회 목표  7.2°",ink);
-            Stat(2,"엔코더 확인",measured,measured==0 ? "AS5600 측정 대기" : "직전 변화  "+(lastDelta*360f/4096f).ToString("+0.0;-0.0")+"°",green);
+            bool online=ticket!=null && link!=null;
+            string mode=loopPort!=0 ? "가상 보드" : preview ? "판정만 시험  /  모터 명령 없음" :
+                online ? "왼손 연결  /  COM"+com : link!=null ? "연결 확인 중" : "USB 미연결";
+            Text(40,20,480,24,"안성제철    /    R7    +    LEFT",14,accent,true);
+            Text(38,43,480,48,"왼팔 방어 신호 시험",32,ink,true);
+            Text(40,90,480,27,mode,17,online ? green : accent,true);
+            SensorPanel();
+            Stat(0,"방어 성공",blocks,blocks==0 ? "게임 판정 대기" : "보스 내려치기 방어",accent);
+            Stat(1,"모터 명령",sent,preview ? "판정 전용  ·  명령 전송 안 함" : "방어 1회당 7.2° 목표",ink);
+            Stat(2,"회전 확인",measured,measured==0 ? (sent>0 ? "회전 미확인" : "명령 후 확인된 회전 횟수") :
+                "직전 변화  "+(lastDelta*360f/4096f).ToString("+0.0;-0.0")+"°",green);
             Box(40,290,960,118,panel);
             Text(60,298,240,44,last,24,fault?red:ink,true);
             Text(255,298,724,44,info,16,fault?red:muted,false,TextAnchor.MiddleRight);
@@ -79,7 +98,7 @@ namespace Anseong.Haptics
             Text(40,462,56,42,"COM",16,muted,true);
             if (link==null && !running) com=GUI.TextField(new Rect(96,462,82,42),com,3,input);
             else Text(96,462,82,42,com,18,ink,true,TextAnchor.MiddleCenter);
-            if (Button(190,462,153,42,link==null ? "USB 연결" : "연결 해제",dim,!running && loopPort==0))
+            if (Button(190,462,153,42,link==null ? "1  USB 연결" : "연결 해제",link==null ? accent : dim,!running && loopPort==0))
             {
                 if (link==null) Connect();
                 else Stop("USB 연결을 해제했어요.");
@@ -87,17 +106,28 @@ namespace Anseong.Haptics
             bool edit=!running && loopPort==0;
             if (Button(357,462,145,42,direction<0 ? "기본 방향  −" : "반대 방향  +",dim,edit))
             { direction=-direction; freeSpool=false; }
-            if (Button(518,462,246,42,freeSpool ? "[ V ]   빈 스풀 확인함" : "[    ]   빈 스풀 확인",freeSpool?green:dim,edit && known))
+            if (Button(518,462,246,42,freeSpool ? "[ V ]   빈 스풀 확인함" : "2  빈 스풀 확인",freeSpool?green:accent,edit && online))
+            {
                 freeSpool=!freeSpool;
-            if (Button(779,462,221,42,running ? "정지   ESC" : "장치 없이 판정 시험",running ? red : accent,running || link==null))
+                info=freeSpool ? "키를 누른 뒤 첫 방어까지 약 2초 걸려요." : "빈 스풀 확인을 취소했어요.";
+                Record("SPOOL",freeSpool ? "CONFIRMED" : "CANCELLED");
+            }
+            if (Button(779,462,221,42,running ? "정지   ESC" : "판정만 · 모터 명령 0회",running ? red : dim,running || link==null))
             {
                 if (running) Stop("사용자 정지");
                 else Begin(true);
             }
-            Box(40,528,960,70,freeSpool ? green : panel);
-            var fg=freeSpool ? bg : ink;
-            Text(60,540,195,46,"SPACE  길게",21,fg,true);
-            Text(245,540,735,46,"누르는 동안 방어를 반복합니다. 키를 놓으면 바로 중단합니다.",17,fg);
+            bool ready=online && freeSpool;
+            Box(40,528,960,70,ready ? green : panel);
+            var fg=ready ? bg : ink;
+            string step=preview ? "판정 전용" : !online ? "1  USB 연결" : loopPort!=0 ? "가상 시험" :
+                !freeSpool ? "2  빈 스풀 확인" : "3  SPACE 길게";
+            string guide=preview ? "모터 명령은 0회입니다. 실물 시험은 USB 연결부터 시작하세요." :
+                !online ? "왼쪽 보드를 연결하면 오른쪽 위에 엔코더 값이 표시됩니다." :
+                !freeSpool && loopPort==0 ? "와이어와 하중을 분리한 뒤 위의 빈 스풀 확인을 누르세요." :
+                "방어할 때마다 한 번씩 최대 5회 움직입니다. 키를 놓으면 중단합니다.";
+            Text(60,540,195,46,step,21,fg,true);
+            Text(255,540,720,46,guide,17,fg);
             Text(40,610,960,30,"왼손 검증 전용 펌웨어 필요    /    창을 벗어나면 실물 시험 중단    /    실행 폴더의 Logs에 기록",14,muted);
             GUI.matrix=prev;
         }
