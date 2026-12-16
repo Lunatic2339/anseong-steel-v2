@@ -143,6 +143,13 @@ namespace Anseong.Skirmish
         public void PrepareMovie()
         {
             if (!player || prepared || Preparing) return;
+            if (CinemaStage.Live)
+            {
+                sound.clip = CinemaStage.Live.score;
+                settings.introVideoSeconds = sound.clip.length;
+                prepared = true;
+                return;
+            }
             Preparing = true;
             player.Prepare();
         }
@@ -189,6 +196,25 @@ namespace Anseong.Skirmish
                 Debug.Log($"[Intro] 좌석 이동 · 전환 기준 {clock - s.IntroHandoff:F3}초 · sample {sample}");
             }
             float want = clock - SkirmishSettings.IntroLead;
+            if (CinemaStage.Live)
+            {
+                var cinema = CinemaStage.Live;
+                cinema.Present(want, st.mech + cinema.stage.seat.MechEyeWorld);
+                if (want >= 0f && !played && !paused && sound.clip)
+                {
+                    sound.time = Mathf.Min(want, sound.clip.length - .01f);
+                    sound.Play();
+                    played = true;
+                }
+                if (paused) sound.Pause();
+                else if (played && !cutSeen) sound.UnPause();
+                cutSeen = clock >= s.IntroHandoff;
+                if (cutSeen && sound.isPlaying) sound.Stop();
+                float dark = CinemaStage.Blackout(want);
+                Apply(cinema.TransformEye(eye), Texture2D.blackTexture, Vector4.zero, new Vector4(-1f, -1f, 0f, dark));
+                Listen(Smooth((clock - s.IntroHandoff) / SkirmishSettings.IntroOpen));
+                return;
+            }
             if (player != null && prepared && !ended && !cutSeen)
             {
                 if (paused || clock >= s.IntroHandoff)
@@ -397,6 +423,7 @@ namespace Anseong.Skirmish
         /// <summary>등장 장면이 아닐 때: 하던 중이었으면 남은 어둠과 화면을 걷고 영상을 멈춘다.</summary>
         void Finish(Vector3 eye, float dt)
         {
+            if (running && CinemaStage.Live) { CinemaStage.Live.End(); sound.Stop(); }
             window.Close();
             LightScene(0f);
             if (running)
@@ -452,6 +479,7 @@ namespace Anseong.Skirmish
 
         public void ReturnToTitle()
         {
+            if (CinemaStage.Live) { CinemaStage.Live.End(); sound.Stop(); }
             if (carriage) carriage.Stop();
             if (player && (prepared || Preparing || played)) player.Stop();
             played = ended = prepared = Preparing = false;
@@ -503,6 +531,7 @@ namespace Anseong.Skirmish
 
         public void Close()
         {
+            if (CinemaStage.Live) { CinemaStage.Live.End(); if (sound) sound.Stop(); }
             if (carriage) carriage.Stop();
             window.Close();
             LightScene(0f);

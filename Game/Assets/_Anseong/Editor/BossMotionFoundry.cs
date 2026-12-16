@@ -117,6 +117,7 @@ namespace Anseong.EditorTools
                 if(!origin.enabled || !driver.enabled || stage.eye.stereoTargetEye!=StereoTargetEyeMask.Both)
                     throw new InvalidDataException("Tracked stereo rig required");
                 stage.extended=true;
+                if(Environment.GetEnvironmentVariable("ANSEONG_CINEMA")=="1")AttachCinema(stage);
                 Debug.Log("[Foundry VR] Original title + dock + intro + tracked cockpit + Foundry, stereo="+stage.eye.stereoTargetEye);
                 copy=AssetDatabase.GenerateUniqueAssetPath("Assets/FoundryRehearsal.unity");
                 if(!EditorSceneManager.SaveScene(stage.gameObject.scene,copy,true))throw new IOException(copy);
