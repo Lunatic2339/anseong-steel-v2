@@ -94,9 +94,13 @@ namespace Anseong.Haptics
             int angle=old ? sensorRaw : rawField;
             string profile=loopPort!=0 ? "가상 보드" : link==null ? "미연결" : station ? "통합 보드" :
                 monitorOnly ? "진단 전용" : known ? (quarter ? "G9" : fixture ? "G8" : "G7")+" 기존 보드" : "응답 대기";
-            Text(32,13,390,22,"안성제철    /    R7    +    LEFT    /    v6.2",14,accent,true);
-            Text(30,34,332,43,"왼손 장치 점검",28,ink,true);
-            Text(345,24,137,41,profile,16,live || old ? green : muted,true,TextAnchor.MiddleRight);
+            Text(32,13,194,22,"안성제철   /   R7   /   v7",14,accent,true);
+            Text(30,34,193,43,HandName+" 장치 점검",25,ink,true);
+            bool switchable=link==null && edit;
+            if (Button(222,24,70,41,"왼손",!right ? accent : dim,switchable)) ChooseHand(false);
+            if (Button(299,24,76,41,"오른손",right ? accent : dim,switchable)) ChooseHand(true);
+            if (!switchable) Box(right ? 299 : 222,65,right ? 76 : 70,3,accent);
+            Text(380,24,110,41,wrongHand ? "좌우 불일치" : profile,15,wrongHand ? red : live || old ? green : muted,true,TextAnchor.MiddleCenter);
             Text(510,24,48,41,"COM",15,muted,true);
             if (link==null && edit) com=GUI.TextField(new Rect(561,24,74,41),com,3,input);
             else Text(562,24,72,41,com,18,ink,true,TextAnchor.MiddleCenter);
@@ -115,7 +119,7 @@ namespace Anseong.Haptics
             string usb=link==null ? "미연결" : live || old ? "수신 중" :
                 lostResponse || seen>0 ? "수신 중단" : "응답 대기";
             Reading(0,"01   USB · ESP32",usb,seen>0 ? "수신 "+seen+"회    ·    누락 구간 "+missing :
-                old ? "기존 보드 연결됨" : "왼손 보드  /  115200 bps",live || old ? green : link!=null ? accent : muted);
+                old ? "기존 보드 연결됨" : HandName+" 보드  /  115200 bps",live || old ? green : link!=null ? accent : muted);
             Reading(1,"02   엔코더 · AS5600",readOk || old ? "응답 정상" : !live ? "대기" :
                 ack==2 ? "응답 없음" : ack==5 ? "시간 초과" : "읽기 오류",
                 live ? (readOk ? "0x36    ·    "+khz+" kHz    ·    "+readable+"회" :
@@ -145,10 +149,12 @@ namespace Anseong.Haptics
             { zero=zero<0 ? angle : -1; Record("ZERO",zero.ToString()); }
 
             Text(32,327,228,33,"점검 모드",18,ink,true);
-            Text(231,327,815,33,"센서 점검은 모터 명령 0회     /     모터 시험은 방어 판정 1회마다 실행",15,muted,false,TextAnchor.MiddleRight);
+            string directionNote=right && station && link!=null ? (encoderSign==0 ? "방향 미확인 · 짧게 7.2°부터" :
+                encoderSign>0 ? "기본 방향에서 센서 값 감소" : "기본 방향에서 센서 값 증가") : "센서 점검 중 구동 없음";
+            Text(231,327,815,33,directionNote+"     /     "+HandName+" "+Cue+" 판정    /    손 변경은 연결 해제 후",15,muted,false,TextAnchor.MiddleRight);
             string[] codes={"","S","F","Q","C","T"};
             string[] names={"센서 점검","짧게 7.2° · 35%","최대 9° · 80%","무부하 90° · 35%","직접 설정","30° 유지 80%"};
-            bool editable=edit && station && link!=null && !awaitingIdle;
+            bool editable=edit && station && link!=null && !awaitingIdle && !wrongHand;
             for(int i=0;i<codes.Length;i++) {
                 bool chosen=station ? mode==codes[i] : i==0 && !old;
                 if (Button(32+170*i,365,164,50,names[i],chosen?accent:dim,
@@ -162,19 +168,20 @@ namespace Anseong.Haptics
             Box(32,425,1014,62,panel);
             SetNumber(47,false,editable && Adjustable);
             SetNumber(352,true,editable && Adjustable);
-            Text(651,429,380,27,!Adjustable ? "직접 설정은 v6.1 보드 연결 후 사용 가능" :
+            Text(651,429,380,27,!Adjustable ? "직접 설정은 통합 보드 연결 후 사용 가능" :
                 !CustomValid ? "입력 범위를 확인하세요" :
                 SingleTurn ? $"30°까지 {chosenPower}%   ·   도달 후 80% 고정" :
                 Custom ? $"명령각 {TargetAngle}   ·   PWM {chosenPower}%   ·   횟수 무제한" :
                 "숫자를 바꾸면 직접 설정으로 전환합니다",16,!CustomValid ? red : ink,true);
             Text(651,456,380,24,SingleTurn ? "스페이스를 놓으면 해제   /   준비부터 최대 30초" :
                 TurnAvailable ? "3.6~90°   /   30° 입력 시 80% 유지   /   PWM 1~100%" :
-                "3.6~90°   /   30° 유지에는 v6.2 보드 필요",14,SingleTurn ? accent : muted);
+                "3.6~90°   /   PWM 1~100%   /   L298N",14,SingleTurn ? accent : muted);
             GUI.matrix=GUI.matrix*Matrix4x4.Translate(new Vector3(0,76,0));
             bool senseOnly=monitorOnly || station && mode=="";
             bool unload=Custom ? chosenSteps>10 || chosenPower>80 : quarter || !fixture || station && mode=="S";
             string target=quarter || SingleTurn ? "목표 "+TargetAngle : station && mode=="F" || canExtend ? "최대 9°" : "목표 7.2°";
-            Result(0,"게임 방어 판정",blocks,blocks==0 ? "보스 내려치기 대기" : "방어 성공",accent);
+            Result(0,HandName+" "+Cue+" 판정",blocks,blocks==0 ? right ? "오른손 반격 대기" : "보스 내려치기 대기" :
+                right ? "오른손 펀치 적중" : "방어 성공",accent);
             Result(1,"모터 명령",sent,preview || senseOnly || !known ? "출력 요청 없음" :
                 target+(lastSteps>0 ? "  ·  "+lastSteps+" 반스텝" : ""),ink);
             Result(2,holding ? "30° 도달 · 유지 중" : "회전 확인",measured,SingleTurn && (reached.HasValue || lastSteps>0 || fault) ? TurnSummary :
@@ -187,7 +194,10 @@ namespace Anseong.Haptics
 
             string note=info, title=last;
             Color tone=fault ? red : ink;
-            if (live && !Good) {
+            if (wrongHand && link!=null) {
+                title="좌우 불일치"; tone=red;
+                note="모터 잠금  ·  연결 해제 후 실제 보드와 같은 손과 COM 번호를 선택하세요.";
+            } else if (live && !Good) {
                 title=readOk ? "자기장 확인" : "센서 통신 확인"; tone=readOk ? accent : red;
                 note=!readOk ? "자석 상태는 판단할 수 없어요. 센서 전원·GND·SDA·SCL을 확인하세요." :
                     field=="FIELD_STRONG" ? "자기장이 너무 강해요. 센서와 자석 사이 간격을 확인하세요." :
@@ -196,6 +206,10 @@ namespace Anseong.Haptics
             } else if (live && station && !driveReady) { title="모터 잠금"; note="출력 초기화 실패  ·  배선 및 펌웨어를 확인하세요."; tone=red; }
             else if (live && monitorOnly) { title="센서 전용"; note="현재 보드는 진단 전용입니다. 통합 펌웨어에서 모터 시험이 열립니다."; }
             else if (station && link!=null && !live && seen>0) { title="수신 중단"; note="진단값을 기다립니다. 구동 준비가 해제됐어요."; tone=red; }
+            else if (link!=null && NeedsDirection && !running) {
+                title="방향 확인 필요"; tone=accent;
+                note="오른손은 ‘짧게 7.2°’로 실제 엔코더 방향을 먼저 확인해야 30° 유지가 열려요.";
+            }
             Text(32,553,209,44,title,20,tone,true);
             Text(235,553,811,44,note,15,tone,false,TextAnchor.MiddleRight);
             string condition=link==null ? "USB를 연결하거나 판정만 시험하세요." : senseOnly ?
@@ -219,7 +233,7 @@ namespace Anseong.Haptics
                 else ConfirmBench();
                 Record(fixture ? "FIXTURE" : "SPOOL",benchConfirmed ? "CONFIRMED" : "CANCELLED");
             }
-            if (Button(474,641,210,48,"방어 판정만 시험",dim,edit)) CheckBlockOnly();
+            if (Button(474,641,210,48,Cue+" 판정만 시험",dim,edit)) CheckBlockOnly();
             string action=holding ? $"80% 유지   ·   자동 해제까지 {Mathf.Max(0,(float)(deadline-now)):F1}초" :
                 releasing ? "해제 후 각도 확인 중" : running ? (preview ? "게임 판정 중" : "키를 놓으면 중단") :
                 !benchConfirmed ? "모터 정지" : needRelease ? "스페이스 놓기" : Cooling ? $"재입력 대기 {retryAt-now:F1}초" :

@@ -3,8 +3,18 @@
 #include <esp_random.h>
 #include "Guard.h"
 
-// R7 left ESP32 bench only. No OTA, Wi-Fi, free-running motor command or manual jog.
-struct LeftPort : guardbench::IO {
+// Revised R7 bench. Both boards use L298N + 17HS3430. No STEP/DIR or wireless commands.
+#if defined(R7_CHECK_RIGHT)
+#ifndef R7_CHECK_STATION
+#error "Right requires the R7 L298N station profile"
+#endif
+constexpr auto benchProfile=guardbench::Guard::RightStation;
+constexpr char benchHand='R';
+#else
+constexpr auto benchProfile=guardbench::Guard::Station;
+constexpr char benchHand='L';
+#endif
+struct BenchPort : guardbench::IO {
     const int pins[4]={25,26,27,14};
     int phase=0;
     uint8_t duty=0;
@@ -106,8 +116,8 @@ struct Diagnostics {
             agc=bytes[0]; mag=((bytes[1]&15)<<8)|bytes[2];
         }
         char row[96];
-        snprintf(row,sizeof row,"ASGT,L,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d",
-            (unsigned long)sequence++,khz,dataHigh,clockHigh,ack,status,raw,agc,mag,reason,motor.ready?1:0);
+        snprintf(row,sizeof row,"ASGT,%c,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d",
+            benchHand,(unsigned long)sequence++,khz,dataHigh,clockHigh,ack,status,raw,agc,mag,reason,motor.ready?1:0);
         motor.send(row);
         sent=millis();
     }
@@ -128,7 +138,7 @@ void setup() {
 #error "Select a single bench profile"
 #elif defined(R7_CHECK_STATION)
     diagnostics.bus=bus;
-    static guardbench::Guard unit(motor,esp_random(),guardbench::Guard::Station);
+    static guardbench::Guard unit(motor,esp_random(),benchProfile);
 #elif defined(R7_UNLOADED_QUARTER)
     static guardbench::Guard unit(motor,esp_random(),guardbench::Guard::Quarter);
 #elif defined(R7_GUARDED_FIXTURE_80)

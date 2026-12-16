@@ -6,14 +6,14 @@ import subprocess
 import time
 
 ROOT = Path('D:/AnseongBuilds')
-EXE = ROOT/'R7-Check-v6p2/R7-Guard.exe'
-SIM = ROOT/'_R7-Work-v6p2/Tests/GuardRig.exe'
-LOG = ROOT/'_R7-Work-v6p2/Tests/Logs'
+EXE = ROOT/'R7-Check-v7/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v7/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v7/Tests/Logs'
 LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
 
-def run(mode, fixture=False, quarter=False, station=None, custom=None):
+def run(mode, fixture=False, quarter=False, station=None, custom=None, right=False):
     rig = None
     extra=[]
     if custom:
@@ -27,11 +27,13 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
     name = (f'station-{station}-' if station else 'quarter-' if quarter else 'fixture-' if fixture else '')+mode
     if custom:
         name+=f'-{count}-{power}'
+    if right:
+        name='right-'+name
     series = mode in ('series', 'legacy-series')
     interrupted = mode in ('focus','release','escape','between')
     out = LOG/f'Guard-{name}.log'
     args = [EXE, '-batchmode', '-screen-width', '1040', '-screen-height', '660',
-            '-logFile', out]
+            '-logFile', out, '-checkHand', 'R' if right else 'L']
     if mode == 'preview':
         args.extend(['-guardPreview', '1'])
     else:
@@ -44,7 +46,8 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
             args.extend(['-guardMode', 'C' if custom else station])
         if custom:
             args.extend(['-testAngle', str(angle), '-testPwm', str(power)])
-        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, station or ('quarter' if quarter else 'fixture' if fixture else 'spool')]+extra,
+        profile=station or ('quarter' if quarter else 'fixture' if fixture else 'spool')
+        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, ('R' if right else '')+profile]+extra,
                                creationflags=HIDDEN, stdout=subprocess.PIPE)
         args.extend(['-guardRig', port])
         time.sleep(0.2)
@@ -61,12 +64,15 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
                   'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
         state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
         entries = [r for r in csv.reader(rows) if len(r)==6 and r[0][:1].isdigit()]
+        trial=[r for r in entries if r[1]!='DIRECTION']
+        if right and station=='S' and acks:
+            assert any(r[1:3]==['DIRECTION','1'] for r in entries), entries
         if rig:
             assert [r[1] for r in entries].count('CONNECT') == 1
             assert [r[1] for r in entries].count('BEGIN') == (5 if mode=='repeat' else 3 if series else 1)
-            assert entries[-1][1]=='USB_READY' and entries[-1][2].startswith('AS5600 '), entries
-        assert entries[-2 if rig else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
-        assert sum(r[1:3]==['GUARD','GruntBlocked'] for r in entries) == guards
+            assert trial[-1][1]=='USB_READY' and trial[-1][2].startswith('AS5600 '), entries
+        assert trial[-2 if rig else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
+        assert sum(r[1:3]==['GUARD','PunchHit' if right else 'GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
         if station=='T':
@@ -75,7 +81,7 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None):
             for key in ('HOLD','RELEASE','TURN'):
                 assert sum(r[1]==key for r in entries)==acks, entries
             assert all(r[2].startswith('PWM=80 steps=33 ') for r in entries if r[1]=='HOLD')
-            assert all(abs(int(r[2])-338)<=1 for r in entries if r[1]=='ENCODER')
+            assert all(abs(int(r[2])-(-338 if right else 338))<=1 for r in entries if r[1]=='ENCODER')
             holds=[float(r[0]) for r in entries if r[1]=='HOLD']
             releases=[float(r[0]) for r in entries if r[1]=='RELEASE']
             assert all(b-a>=1.199 for a,b in zip(holds,releases))
@@ -193,6 +199,45 @@ def check_station_idle():
                 proc.wait()
 
 
+def check_hand_mismatch(hand):
+    other='R' if hand=='L' else 'L'
+    out=LOG/f'Guard-wrong-hand-{hand}.log'
+    with socket.socket() as server:
+        server.bind(('127.0.0.1',0))
+        server.listen()
+        server.settimeout(15)
+        proc=subprocess.Popen([EXE,'-batchmode','-nographics','-logFile',out,'-guardRig',
+                               str(server.getsockname()[1]),'-checkHand',hand,'-guardMode','S'],
+                              cwd=EXE.parent,creationflags=HIDDEN)
+        try:
+            conn,_=server.accept()
+            with conn:
+                conn.settimeout(3)
+                conn.sendall(f'GT,{other},1234ABCD,IDLE,1460\n'.encode('ascii'))
+                assert proc.wait(timeout=8)==6
+                assert conn.recv(256)==b''
+            rows=[line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
+            assert list(csv.reader(rows))[-1][1:]==['WRONG_HAND',hand,'0','0','0']
+            (LOG/f'Guard-wrong-hand-{hand}.csv').write_text('time_s,event,detail,blocks,commands,encoder_ok\n'+'\n'.join(rows)+'\n',encoding='utf-8-sig')
+            print('PASS hand mismatch, no transmission',hand,flush=True)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def check_right():
+    for hand in ('L','R'):
+        check_hand_mismatch(hand)
+    for case in ('normal','series','jam'):
+        run(case,station='S',right=True)
+    for case,params in [('normal',(30,33,100)),('normal',(30,33,35)),('release',(30,33,80)),('normal',(35.1,39,75))]:
+        run(case,custom=params,right=True)
+    for profile in ('Q','F'):
+        run('normal',station=profile,right=True)
+    run('preview',right=True)
+
+
 def check_turn():
     for case,power in [('normal',100),('normal',35),('jam',100),('release',80),('series',80)]:
         run(case,custom=(30,33,power))
@@ -205,6 +250,7 @@ def check_custom():
 
 
 if __name__ == '__main__':
+    check_right()
     check_turn()
     check_custom()
     check_station_idle()

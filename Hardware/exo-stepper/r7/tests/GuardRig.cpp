@@ -44,6 +44,19 @@ struct Rig : guardbench::IO {
         }
     }
     void ready() { command("ARM,1234ABCD,1"); run(800); }
+    void rightRun(int duration,const std::string &ticket) {
+        for (int i=0;i<duration;i++) {
+            if (i%60==0) command("R,H,"+ticket);
+            run(1,false);
+        }
+    }
+    void rightCalibrate() {
+        command("R,TA,1234ABCD,S,-1"); rightRun(800,"1234ABCD");
+        command("R,TB,1234ABCD,S,1"); rightRun(400,"1234ABCD");
+        check("GT,R,1234ABCD,OK,1,");
+        check(std::string("T30,R,B06C2586,341,36,80,")+(inverted ? "-1" : "1"));
+        assert(steps==8 && pulses==1);
+    }
     void turn(int power=100,int dir=-1,bool reverseSensor=true) {
         inverted=reverseSensor; exactPitch=true;
         auto args="1234ABCD,T,"+std::to_string(dir)+",341,"+std::to_string(power)+",80";
@@ -57,11 +70,41 @@ struct Rig : guardbench::IO {
     void extendedPulse(std::string steps="10",int dir=1) {
         command("ARM80,1234ABCD,"+std::to_string(dir)); run(800); command("B80,1234ABCD,1,"+steps);
     }
-    void check(const std::string &needle) { assert(!enable && output.find(needle)!=std::string::npos); }
+    void check(const std::string &needle) {
+        if (enable || output.find(needle)==std::string::npos) std::cerr<<"Expected "<<needle<<"\n"<<output;
+        assert(!enable && output.find(needle)!=std::string::npos);
+    }
 };
 
 void tests() {
     constexpr auto station=guardbench::Guard::Station;
+    constexpr auto right=guardbench::Guard::RightStation;
+    Rig opposite(right); opposite.run(105,false);
+    opposite.check("T30,R,1234ABCD,341,36,80,0");
+    opposite.command("TA,1234ABCD,S,-1"); opposite.run(800);
+    opposite.command("TB,1234ABCD,S,1"); opposite.run(400);
+    assert(opposite.pulses==0 && opposite.output.find(",ARM,")==std::string::npos);
+    opposite.command("R,TA,1234ABCD,T,-1,341,100,80"); opposite.rightRun(800,"1234ABCD");
+    opposite.command("R,TB,1234ABCD,T,-1,341,100,80,1"); assert(!opposite.pulses);
+    Rig left(station); left.command("R,TA,1234ABCD,S,1"); left.run(800);
+    left.command("R,TB,1234ABCD,S,1"); assert(!left.pulses);
+    for(bool flipped : {false,true}) for(int dir : {-1,1}) {
+        Rig t(right); t.inverted=flipped; t.exactPitch=true;
+        t.rightCalibrate();
+        auto args="B06C2586,T,"+std::to_string(dir)+",341,70,80";
+        t.command("R,TA,"+args); t.rightRun(800,"B06C2586");
+        t.command("R,TB,"+args+",1"); t.rightRun(900,"B06C2586");
+        assert(t.steps==41 && t.current==204 && t.pulses==2);
+        t.command("R,TR,B06C2586"); t.run(90,false);
+        t.check("GT,R,B06C2586,OK,1,"+std::to_string((flipped ? -1:1)*dir*338));
+        assert(t.output.find(",L,")==std::string::npos);
+        t.guard.sample(-1,t.now); t.run(200,false);
+        t.check(",341,36,80,0");
+    }
+    Rig cancelRight(right); cancelRight.command("R,TA,1234ABCD,F,-1"); cancelRight.rightRun(800,"1234ABCD");
+    cancelRight.command("R,TB,1234ABCD,F,1"); cancelRight.rightRun(52,"1234ABCD");
+    assert(cancelRight.enable); cancelRight.command("X"); assert(!cancelRight.enable);
+    std::cout<<"PASS: R/L command isolation, right encoder calibration both signs, hold, sensor loss, stop\n";
     for (int dir : {-1,1}) for (int power : {1,35,80,100}) {
         Rig t(station); t.run(110); t.check("T30,L,1234ABCD,341,36,80");
         t.turn(power,dir);
@@ -246,15 +289,21 @@ int main(int argc,char **argv) {
     if (client==INVALID_SOCKET) return 3;
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
-    const std::string profile=argc>3 ? argv[3] : "";
+    std::string profile=argc>3 ? argv[3] : "";
+    const bool right=profile.size()>1 && profile[0]=='R';
+    if (right) profile.erase(0,1);
     const bool custom=profile=="C" && argc>5;
     const bool turn=profile=="T" && argc>5;
     const bool station=profile=="S" || profile=="F" || profile=="Q" || custom || turn;
     const bool fixture=profile=="fixture" || profile=="F";
     const bool quarter=profile=="quarter" || profile=="Q";
-    Rig rig(station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
+    Rig rig(right ? guardbench::Guard::RightStation : station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
     rig.exactPitch=quarter || custom || turn;
-    rig.inverted=turn;
+    rig.inverted=turn && !right;
+    if (turn && right) {
+        rig.rightCalibrate();
+        rig.output.clear(); rig.steps=rig.pulses=rig.peak=0;
+    }
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
@@ -262,17 +311,22 @@ int main(int argc,char **argv) {
     rig.stuck=argc>2 && std::string(argv[2])=="jam";
     int arms=0, diagnostic=0;
     std::string request;
-    auto start=GetTickCount64();
+    auto start=GetTickCount64()-rig.now;
+    diagnostic=rig.now/100;
     while (GetTickCount64()-start<50000) {
         rig.run((int)(GetTickCount64()-start)-rig.now,false);
         if (station && rig.now>=diagnostic*100) {
-            rig.output+="ASGT,L,"+std::to_string(diagnostic++)+",400,1,1,0,35,"+std::to_string(rig.angle)+",64,2000,MAG_OK,1\n";
+            rig.output+=(right ? "ASGT,R," : "ASGT,L,")+std::to_string(diagnostic++)+",400,1,1,0,35,"+std::to_string(rig.angle)+",64,2000,MAG_OK,1\n";
         }
         char buf[128];
         int size=recv(client,buf,sizeof buf,0);
         if (!size || (size<0 && WSAGetLastError()!=WSAEWOULDBLOCK)) break;
         for(int i=0;i<size;i++) {
             if (buf[i]=='\n') {
+                if (right && request!="X") {
+                    if (request.compare(0,2,"R,")) return 8;
+                    request.erase(0,2);
+                }
                 if (request.compare(0,3,"TA,")==0 || request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
                 request.clear();
             } else request+=buf[i];
