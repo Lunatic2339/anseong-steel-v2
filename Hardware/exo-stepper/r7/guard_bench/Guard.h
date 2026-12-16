@@ -8,6 +8,7 @@
 // Bench only. T holds the last phase under a live operator lease, never rewinds.
 namespace guardbench {
 struct IO {
+    virtual bool driveReady() const { return true; }
     virtual void drive(uint8_t pwm) = 0;
     virtual void step(int dir) = 0;
     virtual void send(const char *line) = 0;
@@ -20,6 +21,9 @@ class Guard {
     int encoderSign;
     bool fixture, quarter;
     bool custom=false, single=false;
+    // Explicit right-only unloaded check. Never entered by sensor failure.
+    bool motorOnly=false, coolOff=false;
+    uint32_t stoppedAt=0;
     // On this left R7, all three successful 7.2 degree tests with DIR -1 increased RAW.
     // One 30-degree trial only. 4096 * 30 / 360 = 341.33 encoder counts.
     static constexpr int goal=341, lower=336, upper=351, maxSteps=36;
@@ -52,6 +56,12 @@ class Guard {
     bool live() const { return state!=Idle && state!=Fault; }
     void report(uint32_t now) {
         char msg[80];
+        if (motorOnly) {
+            snprintf(msg,sizeof msg,"GT,R,%08X,%s,%d",(unsigned)ticket,state==Armed ? "OARM":"OPULSE",percent);
+            io.send(msg);
+            lastReport=now;
+            return;
+        }
         if (state==Holding) {
             snprintf(msg,sizeof msg,"GT,%c,%08X,HOLD,%d,%d,%d",hand,(unsigned)ticket,steps,arrival,diff(raw,home));
             io.send(msg);
@@ -65,6 +75,10 @@ class Guard {
         if (station && state==Idle) {
             snprintf(msg,sizeof msg,"TCAP,%c,%08X,4,100,100",hand,(unsigned)ticket);
             io.send(msg);
+            if (hand=='R' && io.driveReady()) {
+                snprintf(msg,sizeof msg,"OCAP,R,%08X,8,100",(unsigned)ticket);
+                io.send(msg);
+            }
             if (hand=='R')
                 snprintf(msg,sizeof msg,"T30,R,%08X,%d,%d,80,%d",(unsigned)ticket,goal,maxSteps,encoderSign);
             else
@@ -80,6 +94,7 @@ class Guard {
     }
     void stop(uint32_t now,int code) {
         io.drive(0);
+        if (motorOnly) { motorOnly=false; stoppedAt=now; coolOff=true; }
         if (station) {
             if (single && (state==Pulse || state==Holding) && code && code!=1 && raw>=0) {
                 char msg[72];
@@ -98,6 +113,12 @@ class Guard {
     }
     void guard(uint32_t now) {
         if (!live()) return;
+        if (motorOnly) {
+            if (!io.driveReady() || now-sampled>25) stop(now,1);
+            else if (now-lastHeart>=150 || now-armedAt>=2500) stop(now,2);
+            else if (state==Pulse && now-start>=200) stop(now,3);
+            return;
+        }
         if (now-sampled>25 || raw<0 || (state==Holding && now-sampled>10)) stop(now,1);
         else if (now-lastHeart>=220 || now-armedAt>=30000) stop(now,2);
         else if (state==Pulse && now-start>(single ? 720u : 220u)) stop(now,3);
@@ -112,6 +133,22 @@ class Guard {
             memmove(line,line+2,strlen(line+2)+1);
         }
         char expected[40];
+        if (hand=='R' && state==Idle && !strncmp(line,"OA,",3)) {
+            if (!io.driveReady() || now-sampled>25 || (coolOff && now-stoppedAt<1500)) return;
+            for (int d=-1;d<=1;d+=2) {
+                snprintf(expected,sizeof expected,"OA,%08X,%d,",(unsigned)ticket,d);
+                size_t n=strlen(expected);
+                unsigned power=0;
+                if (strncmp(line,expected,n) || sscanf(line+n,"%3u",&power)!=1 || !power || power>100) continue;
+                snprintf(expected+n,sizeof expected-n,"%u",power);
+                if (strcmp(line,expected)) continue;
+                motorOnly=true; percent=(int)power; direction=d;
+                lastHeart=armedAt=now; seq=steps=0; state=Armed;
+                report(now);
+                return;
+            }
+            return;
+        }
         if (state==Idle && raw>=0 && now-sampled<=25) {
             for (int d=-1;d<=1;d+=2) {
                 if (station) {
@@ -166,6 +203,14 @@ class Guard {
         if (!live()) return;
         snprintf(expected,sizeof expected,"H,%08X",(unsigned)ticket);
         if (!strcmp(line,expected)) { lastHeart=now; return; }
+        if (motorOnly) {
+            snprintf(expected,sizeof expected,"OB,%08X,%d,%d",(unsigned)ticket,direction,percent);
+            if (strcmp(line,expected) || state!=Armed || now-armedAt<600 || now-lastHeart>100) {
+                stop(now,4); return;
+            }
+            startPulse(now);
+            return;
+        }
         if (single) {
             if (state==Holding) {
                 snprintf(expected,sizeof expected,"TR,%08X",(unsigned)ticket);
@@ -229,7 +274,7 @@ class Guard {
         start=lastBlock=now;
         steps=0;
         state=Pulse;
-        io.drive((single || custom) ? (percent*255+50)/100 : fixture ? 204 : 89);
+        io.drive((single || custom || motorOnly) ? (percent*255+50)/100 : fixture ? 204 : 89);
         due=now+28;
     }
     bool mayStep(uint32_t now) {
@@ -308,6 +353,10 @@ public:
         bool wasValid=raw>=0;
         raw=value;
         sampled=now;
+        if (motorOnly) {
+            if (value<0 || value>=4096) { raw=-1; encoderSign=0; }
+            return;
+        }
         if (value<0 || value>=4096) {
             raw=-1;
             if (hand=='R') encoderSign=0;
@@ -343,6 +392,18 @@ public:
     void tick(uint32_t now) {
         guard(now);
         if (state==Pulse && (int32_t)(now-due)>=0) {
+            if (motorOnly) {
+                if (steps<8) {
+                    io.step(direction); ++steps; due=now+16;
+                } else {
+                    io.drive(0);
+                    char msg[56];
+                    snprintf(msg,sizeof msg,"GT,R,%08X,ODONE,8,%d",(unsigned)ticket,percent);
+                    io.send(msg);
+                    stop(now,0);
+                }
+                return;
+            }
             if ((quarter || station) && now-sampled>6) { stop(now,1); return; }
             if (single && steps && steps%8==0 && progress()<lower) {
                 // Verify forward travel without dropping coil drive between blocks.

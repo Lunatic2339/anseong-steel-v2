@@ -15,7 +15,9 @@ struct Rig : guardbench::IO {
     uint32_t now=0;
     std::string output;
     explicit Rig(bool fixture=false) : guard(*this,0x1234ABCD,fixture) { guard.sample(angle,0); }
-    explicit Rig(guardbench::Guard::Profile profile) : guard(*this,0x1234ABCD,profile) { guard.sample(angle,0); }
+    explicit Rig(guardbench::Guard::Profile profile, int initial=4060) : guard(*this,0x1234ABCD,profile),angle(initial) { guard.sample(angle,0); }
+    bool readyForOutput=true;
+    bool driveReady() const override { return readyForOutput; }
     void drive(uint8_t duty) override {
         if (duty && !enable) ++pulses;
         if (enable && duty==204) ++holdChanges;
@@ -79,6 +81,51 @@ struct Rig : guardbench::IO {
 void tests() {
     constexpr auto station=guardbench::Guard::Station;
     constexpr auto right=guardbench::Guard::RightStation;
+    {
+        Rig blind(right,-1); blind.stuck=true; blind.run(110,false);
+        blind.check("GT,R,1234ABCD,WAIT,-1");
+        blind.check("OCAP,R,1234ABCD,8,100");
+        for (auto cmd : {"R,TA,1234ABCD,S,-1","R,TA,1234ABCD,T,-1,341,80,80","R,OA,1234ABCD,-1,0",
+                         "R,OA,1234ABCD,-1,101","R,OA,1234ABCD,0,35","R,OA,1234ABCD,-1,035",
+                         "OA,1234ABCD,-1,35","R,OB,1234ABCD,-1,35"}) {
+            blind.command(cmd); assert(!blind.guard.active() && !blind.enable);
+        }
+        blind.command("R,OA,1234ABCD,-1,35"); blind.rightRun(750,"1234ABCD");
+        blind.check("OARM,35");
+        blind.command("R,OB,1234ABCD,-1,35"); blind.rightRun(300,"1234ABCD");
+        blind.check("GT,R,1234ABCD,ODONE,8,35");
+        blind.check("GT,R,B06C2586,WAIT,-1");
+        assert(blind.steps==8 && blind.pulses==1 && blind.peak==89 && !blind.holdChanges);
+        assert(blind.output.find(",OK,")==std::string::npos);
+        blind.command("R,OA,B06C2586,1,100"); assert(!blind.guard.active());
+        blind.run(1600,false); blind.command("R,OA,1234ABCD,-1,35"); assert(!blind.guard.active());
+        blind.command("R,OA,B06C2586,1,100"); blind.rightRun(750,"B06C2586");
+        blind.command("R,OB,B06C2586,1,100"); blind.rightRun(50,"B06C2586");
+        assert(blind.enable && blind.current==255); blind.command("X"); blind.run(300,false);
+        assert(!blind.enable && blind.steps==10 && blind.pulses==2);
+        Rig noDrive(right,-1); noDrive.readyForOutput=false; noDrive.run(110,false);
+        noDrive.command("R,OA,1234ABCD,-1,35");
+        assert(!noDrive.guard.active() && noDrive.output.find("OCAP")==std::string::npos);
+        Rig leftOnly(station,-1); leftOnly.run(110,false); leftOnly.command("OA,1234ABCD,-1,35");
+        assert(!leftOnly.guard.active() && leftOnly.output.find("OCAP")==std::string::npos);
+        for(int i=0;i<6;++i) {
+            Rig r(right,-1); r.stuck=true; r.command("R,OA,1234ABCD,1,1");
+            if (i==0) r.command("R,OB,1234ABCD,1,1");
+            else if (i==1) r.rightRun(2550,"1234ABCD");
+            else {
+                r.rightRun(750,"1234ABCD");
+                if (i==2) r.command("R,OB,1234ABCD,1,100");
+                else {
+                    r.command("R,OB,1234ABCD,1,1"); assert(r.enable && r.current==3);
+                    if (i==3) r.run(155,false);
+                    if (i==4) { r.now+=30; r.guard.tick(r.now); }
+                    if (i==5) r.command("R,OB,1234ABCD,1,1");
+                }
+            }
+            assert(!r.enable && r.pulses==(i>=3 ? 1 : 0) && r.output.find("ODONE")==std::string::npos);
+        }
+        std::cout<<"PASS: unloaded right, absent sensor, isolation, PWM, release, watchdogs, duplicate, cooldown\n";
+    }
     Rig opposite(right); opposite.run(105,false);
     opposite.check("T30,R,1234ABCD,341,36,80,0");
     opposite.command("TA,1234ABCD,S,-1"); opposite.run(800);
@@ -294,7 +341,8 @@ int main(int argc,char **argv) {
     if (right) profile.erase(0,1);
     const bool custom=profile=="C" && argc>5;
     const bool turn=profile=="T" && argc>5;
-    const bool station=profile=="S" || profile=="F" || profile=="Q" || custom || turn;
+    const bool unloaded=right && profile=="O";
+    const bool station=profile=="S" || profile=="F" || profile=="Q" || custom || turn || unloaded;
     const bool fixture=profile=="fixture" || profile=="F";
     const bool quarter=profile=="quarter" || profile=="Q";
     Rig rig(right ? guardbench::Guard::RightStation : station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
@@ -308,7 +356,8 @@ int main(int argc,char **argv) {
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
     rig.legacy=mode=="legacy" || mode=="legacy-series";
-    rig.stuck=argc>2 && std::string(argv[2])=="jam";
+    rig.stuck=unloaded || mode=="jam";
+    if (unloaded) rig.angle=-1;
     int arms=0, diagnostic=0;
     std::string request;
     auto start=GetTickCount64()-rig.now;
@@ -316,7 +365,9 @@ int main(int argc,char **argv) {
     while (GetTickCount64()-start<50000) {
         rig.run((int)(GetTickCount64()-start)-rig.now,false);
         if (station && rig.now>=diagnostic*100) {
-            rig.output+=(right ? "ASGT,R," : "ASGT,L,")+std::to_string(diagnostic++)+",400,1,1,0,35,"+std::to_string(rig.angle)+",64,2000,MAG_OK,1\n";
+            rig.output+=(right ? "ASGT,R," : "ASGT,L,")+std::to_string(diagnostic++);
+            rig.output+=unloaded ? (mode=="absent" ? ",400,1,1,2,-1,-1,-1,-1,NO_ACK,1\n" : ",400,1,1,0,87,0,128,0,FIELD_WEAK,1\n") :
+                ",400,1,1,0,35,"+std::to_string(rig.angle)+",64,2000,MAG_OK,1\n";
         }
         char buf[128];
         int size=recv(client,buf,sizeof buf,0);
@@ -327,7 +378,7 @@ int main(int argc,char **argv) {
                     if (request.compare(0,2,"R,")) return 8;
                     request.erase(0,2);
                 }
-                if (request.compare(0,3,"TA,")==0 || request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
+                if (request.compare(0,3,"OA,")==0 || request.compare(0,3,"TA,")==0 || request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
                 request.clear();
             } else request+=buf[i];
             rig.guard.receive(buf[i],rig.now);

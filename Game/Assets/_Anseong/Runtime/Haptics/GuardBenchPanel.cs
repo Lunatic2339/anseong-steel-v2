@@ -69,7 +69,9 @@ namespace Anseong.Haptics
                 n=Mathf.Clamp(n+(up ? 1 : -1),min,100);
                 next=power ? n.ToString() : (n*.9).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture);
             }
-            if (next!=value) SetCustom(power ? angleText : next,power ? next : pwmText);
+            if (next==value) return;
+            if (MotorOnly && power) SetOpenPower(next);
+            else SetCustom(power ? angleText : next,power ? next : pwmText);
         }
 
         void OnGUI()
@@ -94,8 +96,8 @@ namespace Anseong.Haptics
             int angle=old ? sensorRaw : rawField;
             string profile=loopPort!=0 ? "가상 보드" : link==null ? "미연결" : station ? "통합 보드" :
                 monitorOnly ? "진단 전용" : known ? (quarter ? "G9" : fixture ? "G8" : "G7")+" 기존 보드" : "응답 대기";
-            Text(32,13,194,22,"안성제철   /   R7   /   v7",14,accent,true);
-            Text(30,34,193,43,HandName+" 장치 점검",25,ink,true);
+            Text(32,13,186,22,"안성제철  /  R7  /  v7.1",14,accent,true);
+            Text(30,34,186,43,HandName+" 장치 점검",22,ink,true);
             bool switchable=link==null && edit;
             if (Button(222,24,70,41,"왼손",!right ? accent : dim,switchable)) ChooseHand(false);
             if (Button(299,24,76,41,"오른손",right ? accent : dim,switchable)) ChooseHand(true);
@@ -151,42 +153,60 @@ namespace Anseong.Haptics
             Text(32,327,228,33,"점검 모드",18,ink,true);
             string directionNote=right && station && link!=null ? (encoderSign==0 ? "방향 미확인 · 짧게 7.2°부터" :
                 encoderSign>0 ? "기본 방향에서 센서 값 감소" : "기본 방향에서 센서 값 증가") : "센서 점검 중 구동 없음";
-            Text(231,327,815,33,directionNote+"     /     "+HandName+" "+Cue+" 판정    /    손 변경은 연결 해제 후",15,muted,false,TextAnchor.MiddleRight);
-            string[] codes={"","S","F","Q","C","T"};
-            string[] names={"센서 점검","짧게 7.2° · 35%","최대 9° · 80%","무부하 90° · 35%","직접 설정","30° 유지 80%"};
+            bool suggestOpen=OpenAvailable && live && !Good && driveReady;
+            Text(231,327,815,33,MotorOnly ? "무부하 전용     /     펀치 판정·각도 측정·위치 유지 없음" :
+                right && link!=null && station && Fresh && driveReady && !running && !awaitingIdle && seen>=10 && !OpenAvailable ?
+                "‘모터만 시험’에는 오른손 v7.1 펌웨어가 필요합니다." :
+                suggestOpen ? "엔코더 없이 무부하 구동을 확인하려면 오른쪽 끝 ‘모터만 시험’을 선택하세요." :
+                directionNote+"     /     "+HandName+" "+Cue+" 판정    /    손 변경은 연결 해제 후",15,
+                MotorOnly || suggestOpen ? accent : muted,false,TextAnchor.MiddleRight);
+            string[] codes={"","S","F","Q","C","T","O"};
+            string[] names={"센서 점검","짧게 7.2° · 35%","최대 9° · 80%","90° · 35%","직접 설정","30° 유지 80%","모터만 시험"};
             bool editable=edit && station && link!=null && !awaitingIdle && !wrongHand;
-            for(int i=0;i<codes.Length;i++) {
+            int pitch=right ? 146 : 170;
+            for(int i=0;i<(right ? 7 : 6);i++) {
                 bool chosen=station ? mode==codes[i] : i==0 && !old;
-                if (Button(32+170*i,365,164,50,names[i],chosen?accent:dim,
-                    editable && (i!=4 || Adjustable) && (i!=5 || TurnAvailable))) {
+                if (Button(32+pitch*i,365,pitch-7,50,names[i],chosen?accent:i==6 && suggestOpen ? green : dim,
+                    editable && (i!=4 || Adjustable) && (i!=5 || TurnAvailable) && (i!=6 || OpenAvailable))) {
                     if (i==5) SetCustom("30",pwmText);
                     else if (i==4) SetCustom(SingleTurn ? "7.2" : angleText,pwmText);
                     else SelectMode(codes[i]);
                 }
-                if (chosen) Box(32+170*i,414,164,4,accent);
+                if (chosen) Box(32+pitch*i,414,pitch-7,4,accent);
             }
             Box(32,425,1014,62,panel);
-            SetNumber(47,false,editable && Adjustable);
-            SetNumber(352,true,editable && Adjustable);
-            Text(651,429,380,27,!Adjustable ? "직접 설정은 통합 보드 연결 후 사용 가능" :
+            if (MotorOnly) Text(47,435,290,41,"8반스텝 고정    /    각도 미측정",16,ink,true);
+            else SetNumber(47,false,editable && Adjustable);
+            SetNumber(352,true,editable && (MotorOnly ? OpenAvailable : Adjustable));
+            Text(651,429,380,27,MotorOnly ? chosenPower==0 ? "PWM 1~100% 입력" : "1회 출력 후 자동 해제" :
+                !Adjustable ? "직접 설정은 통합 보드 연결 후 사용 가능" :
                 !CustomValid ? "입력 범위를 확인하세요" :
                 SingleTurn ? $"30°까지 {chosenPower}%   ·   도달 후 80% 고정" :
                 Custom ? $"명령각 {TargetAngle}   ·   PWM {chosenPower}%   ·   횟수 무제한" :
                 "숫자를 바꾸면 직접 설정으로 전환합니다",16,!CustomValid ? red : ink,true);
-            Text(651,456,380,24,SingleTurn ? "스페이스를 놓으면 해제   /   준비부터 최대 30초" :
+            Text(651,456,380,24,MotorOnly ? "PWM 1~100%   /   매회 무부하 확인 필요" :
+                SingleTurn ? "스페이스를 놓으면 해제   /   준비부터 최대 30초" :
                 TurnAvailable ? "3.6~90°   /   30° 입력 시 80% 유지   /   PWM 1~100%" :
                 "3.6~90°   /   PWM 1~100%   /   L298N",14,SingleTurn ? accent : muted);
             GUI.matrix=GUI.matrix*Matrix4x4.Translate(new Vector3(0,76,0));
             bool senseOnly=monitorOnly || station && mode=="";
-            bool unload=Custom ? chosenSteps>10 || chosenPower>80 : quarter || !fixture || station && mode=="S";
+            bool unload=Custom ? chosenSteps>10 || chosenPower>80 : MotorOnly || quarter || !fixture || station && mode=="S";
             string target=quarter || SingleTurn ? "목표 "+TargetAngle : station && mode=="F" || canExtend ? "최대 9°" : "목표 7.2°";
-            Result(0,HandName+" "+Cue+" 판정",blocks,blocks==0 ? right ? "오른손 반격 대기" : "보스 내려치기 대기" :
-                right ? "오른손 펀치 적중" : "방어 성공",accent);
-            Result(1,"모터 명령",sent,preview || senseOnly || !known ? "출력 요청 없음" :
-                target+(lastSteps>0 ? "  ·  "+lastSteps+" 반스텝" : ""),ink);
-            Result(2,holding ? "30° 도달 · 유지 중" : "회전 확인",measured,SingleTurn && (reached.HasValue || lastSteps>0 || fault) ? TurnSummary :
-                quarter && parts>0 ? $"실측 {turnNet*360f/4096f:+0.0;-0.0}°  ·  {parts}구간" :
-                measured>0 ? $"직전 {lastDelta*360f/4096f:+0.0;-0.0}°" : sent>0 ? "회전 미확인" : "구동 후 엔코더로 확인",green);
+            if (MotorOnly) {
+                Result(0,"모터 명령",sent,"스페이스로 1회만 요청",accent);
+                Result(1,"출력 완료 응답",openDone ? 1 : 0,openDone ? "8반스텝 출력 종료" : "8반스텝 완료 미확인",ink);
+                Box(716,442,330,92,panel);
+                Text(730,452,290,27,"실제 회전",16,muted,true);
+                Text(730,484,290,34,"미측정   ·   직접 확인 필요",18,accent,true);
+            } else {
+                Result(0,HandName+" "+Cue+" 판정",blocks,blocks==0 ? right ? "오른손 반격 대기" : "보스 내려치기 대기" :
+                    right ? "오른손 펀치 적중" : "방어 성공",accent);
+                Result(1,"모터 명령",sent,preview || senseOnly || !known ? "출력 요청 없음" :
+                    target+(lastSteps>0 ? "  ·  "+lastSteps+" 반스텝" : ""),ink);
+                Result(2,holding ? "30° 도달 · 유지 중" : "회전 확인",measured,SingleTurn && (reached.HasValue || lastSteps>0 || fault) ? TurnSummary :
+                    quarter && parts>0 ? $"실측 {turnNet*360f/4096f:+0.0;-0.0}°  ·  {parts}구간" :
+                    measured>0 ? $"직전 {lastDelta*360f/4096f:+0.0;-0.0}°" : sent>0 ? "회전 미확인" : "구동 후 엔코더로 확인",green);
+            }
             float progress=running && round!=null ? Mathf.Min(.98f,round.Ticks/329f) :
                 quarter && running && waiting ? Mathf.Min(1,Mathf.Abs(turnNet)/(float)Mathf.Max(1,TargetCounts)) : measured>0 || blocks>0 ? 1 : 0;
             Box(32,542,1014,5,dim);
@@ -196,14 +216,14 @@ namespace Anseong.Haptics
             Color tone=fault ? red : ink;
             if (wrongHand && link!=null) {
                 title="좌우 불일치"; tone=red;
-                note="모터 잠금  ·  연결 해제 후 실제 보드와 같은 손과 COM 번호를 선택하세요.";
-            } else if (live && !Good) {
+                note="연결 해제 후 실제 보드와 같은 손과 COM 번호를 선택하세요.";
+            } else if (live && !Good && !MotorOnly) {
                 title=readOk ? "자기장 확인" : "센서 통신 확인"; tone=readOk ? accent : red;
                 note=!readOk ? "자석 상태는 판단할 수 없어요. 센서 전원·GND·SDA·SCL을 확인하세요." :
                     field=="FIELD_STRONG" ? "자기장이 너무 강해요. 센서와 자석 사이 간격을 확인하세요." :
                     (statusBits&32)==0 ? "엔코더가 응답하지만 자석을 감지하지 못해요. 자석 위치와 간격을 확인하세요." :
                     "자기장이 약해요. 자석과 센서의 중심과 간격을 확인하세요.";
-            } else if (live && station && !driveReady) { title="모터 잠금"; note="출력 초기화 실패  ·  배선 및 펌웨어를 확인하세요."; tone=red; }
+            } else if (live && station && !driveReady) { title="출력 초기화 실패"; note="배선 및 펌웨어를 확인하세요."; tone=red; }
             else if (live && monitorOnly) { title="센서 전용"; note="현재 보드는 진단 전용입니다. 통합 펌웨어에서 모터 시험이 열립니다."; }
             else if (station && link!=null && !live && seen>0) { title="수신 중단"; note="진단값을 기다립니다. 구동 준비가 해제됐어요."; tone=red; }
             else if (link!=null && NeedsDirection && !running) {
@@ -212,7 +232,8 @@ namespace Anseong.Haptics
             }
             Text(32,553,209,44,title,20,tone,true);
             Text(235,553,811,44,note,15,tone,false,TextAnchor.MiddleRight);
-            string condition=link==null ? "USB를 연결하거나 판정만 시험하세요." : senseOnly ?
+            string condition=link==null ? "USB를 연결하거나 판정만 시험하세요." : senseOnly && OpenAvailable ?
+                "센서 점검 중  ·  각도 시험에는 정상 자석 신호가 필요합니다. ‘모터만 시험’은 무부하 전용입니다." : senseOnly ?
                 "센서 점검 중  ·  모터 시험은 유효한 자석 신호와 시험대 확인이 필요합니다." :
                 SingleTurn ? "착용 금지  ·  무부하 고정 시험대와 덮개 확인  ·  도달 후 PWM 80% 유지  ·  키 해제 또는 시간 만료 시 풀림" :
                 unload ? "착용 금지  ·  와이어와 하중을 분리하고 고정 시험대의 회전부 덮개를 닫으세요." :
@@ -226,17 +247,18 @@ namespace Anseong.Haptics
                 if (Button(223,641,239,48,"정지 후 재확인",dim,edit && known && now-lastStatus>1))
                     WaitForIdle(true);
             }
-            else if (Button(223,641,239,48,benchConfirmed ? "시험대 확인 취소" : !MayConfirm ? "모터 잠금" :
+            else if (Button(223,641,239,48,benchConfirmed ? "시험대 확인 취소" : !MayConfirm ? LockLabel : MotorOnly ? "무부하 · 덮개 확인" :
                 SingleTurn ? "무부하 · 80% 유지 확인" : unload ? "분리·덮개 확인" : "고정·덮개 확인",benchConfirmed?green:accent,enable))
             {
                 if (benchConfirmed) { benchConfirmed=false; info="시험 준비를 취소했어요."; }
                 else ConfirmBench();
                 Record(fixture ? "FIXTURE" : "SPOOL",benchConfirmed ? "CONFIRMED" : "CANCELLED");
             }
-            if (Button(474,641,210,48,Cue+" 판정만 시험",dim,edit)) CheckBlockOnly();
+            if (Button(474,641,210,48,Cue+" 판정만 시험",dim,edit && !MotorOnly)) CheckBlockOnly();
             string action=holding ? $"80% 유지   ·   자동 해제까지 {Mathf.Max(0,(float)(deadline-now)):F1}초" :
                 releasing ? "해제 후 각도 확인 중" : running ? (preview ? "게임 판정 중" : "키를 놓으면 중단") :
                 !benchConfirmed ? "모터 정지" : needRelease ? "스페이스 놓기" : Cooling ? $"재입력 대기 {retryAt-now:F1}초" :
+                MotorOnly ? "스페이스 약 1초   ·   1회 출력" :
                 station ? $"스페이스 길게   ·   {measured+1}회차   /   무제한" : $"스페이스 길게   ·   {measured+1} / {Limit}회";
             Box(696,641,350,48,benchConfirmed ? green : panel);
             Text(696,641,350,48,action,17,benchConfirmed ? bg : muted,true,TextAnchor.MiddleCenter);

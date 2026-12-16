@@ -19,6 +19,7 @@ struct BenchPort : guardbench::IO {
     int phase=0;
     uint8_t duty=0;
     bool ready=false;
+    bool driveReady() const override { return ready; }
     void begin() {
         pinMode(32,OUTPUT); pinMode(33,OUTPUT);
         drive(0);

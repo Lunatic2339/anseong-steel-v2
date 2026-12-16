@@ -6,9 +6,9 @@ import subprocess
 import time
 
 ROOT = Path('D:/AnseongBuilds')
-EXE = ROOT/'R7-Check-v7/R7-Guard.exe'
-SIM = ROOT/'_R7-Work-v7/Tests/GuardRig.exe'
-LOG = ROOT/'_R7-Work-v7/Tests/Logs'
+EXE = ROOT/'R7-Check-v7p1/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v7p1/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v7p1/Tests/Logs'
 LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
@@ -21,7 +21,7 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
         station='T' if angle==30 else 'C'
         extra=[str(count),str(power)]
     if station:
-        assert station in ('S','F','Q','C','T')
+        assert station in ('S','F','Q','C','T') or (right and station=='O')
         fixture=station in ('S','F')
         quarter=station in ('Q','C')
     name = (f'station-{station}-' if station else 'quarter-' if quarter else 'fixture-' if fixture else '')+mode
@@ -62,7 +62,10 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
                   'legacy': ('STROKE',1,1,1), 'series': ('STROKE' if station else 'COMPLETE',3,3,3),
                   'repeat': ('STROKE',5,5,5),
                   'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
-        state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
+        if station=='O':
+            state, guards, commands, acks = ('STOP' if interrupted else 'OUTPUT_ONLY',0,1,0)
+        else:
+            state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
         entries = [r for r in csv.reader(rows) if len(r)==6 and r[0][:1].isdigit()]
         trial=[r for r in entries if r[1]!='DIRECTION']
         if right and station=='S' and acks:
@@ -70,8 +73,14 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
         if rig:
             assert [r[1] for r in entries].count('CONNECT') == 1
             assert [r[1] for r in entries].count('BEGIN') == (5 if mode=='repeat' else 3 if series else 1)
-            assert trial[-1][1]=='USB_READY' and trial[-1][2].startswith('AS5600 '), entries
-        assert trial[-2 if rig else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
+            if station=='O':
+                expected='NO_ACK' if mode=='absent' else 'FIELD_WEAK'
+                assert any(r[1]=='SENSOR' and r[2].startswith(expected) for r in entries), entries
+                assert all(r[1] not in ('HOLD','TURN','STROKE','GUARD','ENCODER','TRACE') for r in entries)
+                assert sum(r[1]=='OUTPUT_ONLY' for r in entries)==int(not interrupted)
+            else:
+                assert trial[-1][1]=='USB_READY' and trial[-1][2].startswith('AS5600 '), entries
+        assert trial[-2 if rig and station!='O' else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
         assert sum(r[1:3]==['GUARD','PunchHit' if right else 'GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
@@ -227,6 +236,8 @@ def check_hand_mismatch(hand):
 
 
 def check_right():
+    for case in ('normal','absent','release','focus','escape'):
+        run(case,station='O',right=True)
     for hand in ('L','R'):
         check_hand_mismatch(hand)
     for case in ('normal','series','jam'):
