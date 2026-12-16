@@ -3,9 +3,16 @@
 param(
     [ValidateSet(-1,0,1)][int]$LeftWind = 0,
     [ValidateSet(-1,0,1)][int]$RightWind = 0,
-    [ValidateSet('both','left','right')][string]$Side = 'both'
+    [ValidateSet('both','left','right')][string]$Side = 'both',
+    [switch]$LeftOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($LeftOnly) {
+    if ($RightWind -ne 0 -or ($PSBoundParameters.ContainsKey('Side') -and $Side -ne 'left')) {
+        throw 'Standalone left demo cannot build the right board.'
+    }
+    $Side = 'left'
+}
 $local = Join-Path $PSScriptRoot 'private'
 New-Item -ItemType Directory -Path $local -Force | Out-Null
 $keys = Join-Path $local 'access.json'
@@ -40,8 +47,9 @@ foreach ($arm in @('left','right')) {
     if ($Side -ne 'both' -and $arm -ne $Side) { continue }
     $wind = if ($arm -eq 'right') { $RightWind } else { $LeftWind }
     $mode = if ($wind -eq 0) { 'locked' } else { "bench_$wind" }
-    $out = Join-Path $local "$arm-$mode"
-    Write-Host "R7 $arm $mode -> $out"
-    & arduino-cli compile --fqbn esp32:esp32:esp32 --libraries (Join-Path $PSScriptRoot 'libraries') --output-dir $out (Join-Path $PSScriptRoot "r7_$arm")
+    $target = if ($LeftOnly) { 'left_demo' } else { $arm }
+    $out = Join-Path $local "$target-$mode"
+    Write-Host "R7 $target $mode -> $out"
+    & arduino-cli compile --fqbn esp32:esp32:esp32 --libraries (Join-Path $PSScriptRoot 'libraries') --output-dir $out (Join-Path $PSScriptRoot "r7_$target")
     if ($LASTEXITCODE) { throw "R7 $arm compile failed ($LASTEXITCODE)" }
 }

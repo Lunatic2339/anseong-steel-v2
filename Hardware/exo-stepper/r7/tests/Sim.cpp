@@ -128,17 +128,19 @@ void test(bool right) {
 
 // Replay the actual Windows player's event times with a stationary virtual hand at guard.
 // The 20 ms hand updates and heartbeats are synthetic. No device or network is opened.
-int replay() {
+int replay(bool leftOnly) {
     Rig left(false), right(true);
-    left.calibrate(); right.calibrate();
+    left.calibrate();
+    if (!leftOnly) right.calibrate();
     int at, previous = 0, count[2] = {}, ends[2] = {};
     std::string side, command;
     while (std::cin >> at >> side >> command) {
         if (at < previous || at > 600000 || (side != "Left" && side != "Right")) return 2;
         left.run(at-previous, true, true);
-        right.run(at-previous, true, true);
+        if (!leftOnly) right.run(at-previous, true, true);
         previous = at;
         int i = side == "Right";
+        if (leftOnly && i) continue; // game still logs the right VR hand's actions
         Rig &arm = i ? right : left;
         arm.sendLine(command);
         if (command == "N") {
@@ -147,12 +149,15 @@ int replay() {
             arm.require("S,GRIP,100,0,350,3,1"); ++count[i];
         }
     }
-    if (!std::cin.eof() || !count[0] || !count[1] || !ends[0] || !ends[1]) return 3;
+    if (!std::cin.eof() || !count[0] || !ends[0] || (!leftOnly && (!count[1] || !ends[1]))) return 3;
+    if (leftOnly && (count[1] || ends[1] || right.steps || right.duty)) return 4;
     for (auto arm : {&left, &right}) {
+        if (leftOnly && arm == &right) continue;
         arm->sendLine("X"); arm->require("S,OFF,0,0,-1,0,0");
     }
     std::cout << "PASS at " << at << " ms: grip L=" << count[0] << " R=" << count[1]
-              << ", N L=" << ends[0] << " R=" << ends[1] << ", final X both OFF\n";
+              << ", N L=" << ends[0] << " R=" << ends[1]
+              << (leftOnly ? ", final X left OFF, right unused\n" : ", final X both OFF\n");
     return 0;
 }
 
@@ -200,7 +205,8 @@ int serve(bool right, int port) {
 #endif
 
 int main(int argc, char **argv) {
-    if (argc == 2 && std::string(argv[1]) == "--replay") return replay();
+    if (argc == 2 && std::string(argv[1]) == "--replay") return replay(false);
+    if (argc == 2 && std::string(argv[1]) == "--replay-left") return replay(true);
 #ifdef _WIN32
     if (argc == 3) return serve(argv[1][0] == 'R', atoi(argv[2]));
 #endif

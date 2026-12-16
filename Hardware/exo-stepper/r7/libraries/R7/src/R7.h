@@ -8,13 +8,18 @@
 #include "Local.h" // Build.ps1 creates the ignored, per-installation keys
 #include "Controller.h"
 
+#ifndef R7_LEFT_ONLY
+#define R7_LEFT_ONLY 0
+#endif
 namespace r7 {
+static_assert(!(R7_RIGHT && R7_LEFT_ONLY), "standalone demo uses the left driver only");
+constexpr bool accessPoint = R7_RIGHT || R7_LEFT_ONLY;
 static_assert(R7_WIND >= -1 && R7_WIND <= 1, "invalid direction");
 constexpr int SDA_PIN = 21, SCL_PIN = 22;
 constexpr int ENA = 32, ENB = 33, INPUTS[] = {25, 26, 27, 14};
 constexpr int STEP_PIN = 18, DIR_PIN = 19, ENABLE_PIN = 23;
 constexpr int PORT = 3333;
-constexpr const char *hostName = R7_RIGHT ? "n17-right" : "n17-left";
+constexpr const char *hostName = R7_LEFT_ONLY ? "n17-left-demo" : R7_RIGHT ? "n17-right" : "n17-left";
 WiFiServer listener(PORT);
 WiFiClient peer;
 bool online = false, connected = false, broken = false, otaBusy = false;
@@ -115,12 +120,15 @@ void closeSession() {
 }
 void startNetwork() {
     WiFi.setHostname(hostName);
-    const IPAddress base(192,168,4,1);
+    const IPAddress base(192,168,R7_LEFT_ONLY ? 7 : 4,1);
     const IPAddress netmask(255,255,255,0);
-#if R7_RIGHT
+#if R7_RIGHT || R7_LEFT_ONLY
     WiFi.mode(WIFI_AP);
-    WiFi.softAPConfig(base, base, netmask);
-    WiFi.softAP(R7_SSID, R7_WIFI, 1, false, 2);
+    if (!WiFi.softAPConfig(base, base, netmask) ||
+        !WiFi.softAP(R7_LEFT_ONLY ? "N17-LEFT" : R7_SSID, R7_WIFI, 1, false, R7_LEFT_ONLY ? 1 : 2)) {
+        WiFi.mode(WIFI_OFF);
+        return;
+    }
 #else
     WiFi.mode(WIFI_STA);
     WiFi.config(IPAddress(192,168,4,200), base, netmask);
@@ -134,12 +142,12 @@ void startNetwork() {
     ArduinoOTA.onError([](ota_error_t) { closeSession(); otaBusy = false; });
 }
 void serviceNetwork(uint32_t now) {
-    bool up = R7_RIGHT ? WiFi.softAPIP()[0] != 0 : WiFi.status() == WL_CONNECTED;
+    bool up = accessPoint ? WiFi.softAPIP()[0] != 0 : WiFi.status() == WL_CONNECTED;
     if (!up) {
         if (online) { closeSession(); listener.end(); ArduinoOTA.end(); online = false; }
         // The left unit can boot before the right access point.
         static uint32_t retry = 0;
-        if (!R7_RIGHT && now - retry > 5000) { retry = now; WiFi.reconnect(); }
+        if (!accessPoint && now - retry > 5000) { retry = now; WiFi.reconnect(); }
         return;
     }
     if (!online) {

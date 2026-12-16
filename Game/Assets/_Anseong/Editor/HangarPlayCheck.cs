@@ -22,6 +22,7 @@ namespace Anseong.EditorTools
             Build(folder, BuildOptions.Development, Array.Empty<string>());
             File.WriteAllText(folder + "/solo.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo\r\n");
             File.WriteAllText(folder + "/R7.bat", "@echo off\r\nstart \"\" \"%~dp0Anseong.exe\" -mode solo -exoR7 -exoLog \"%~dp0R7-%RANDOM%.csv\"\r\n");
+            File.Copy("../Hardware/exo-stepper/r7/R7-Left.bat", folder + "/R7-Left.bat", true);
         }
 
         // Tools/Build-IntroReview.ps1이 영상의 마지막 구간과 별도 실행 파일을 한 폴더에 준비한다.

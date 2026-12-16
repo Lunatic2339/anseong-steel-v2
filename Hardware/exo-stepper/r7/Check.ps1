@@ -1,9 +1,11 @@
 # Read-only link check. Close the game first. Sends only the identity query and heartbeat.
 [CmdletBinding()]
-param([string]$Left = '192.168.4.200', [string]$Right = '192.168.4.1', [int]$Port = 3333)
+param([string]$Left = '192.168.4.200', [string]$Right = '192.168.4.1', [int]$Port = 3333, [switch]$LeftOnly)
 $ErrorActionPreference = 'Stop'
+if ($LeftOnly -and !$PSBoundParameters.ContainsKey('Left')) { $Left = '192.168.7.1' }
 $errorsFound = 0
 foreach ($side in 'L','R') {
+    if ($LeftOnly -and $side -eq 'R') { continue }
     $address = if ($side -eq 'L') { $Left } else { $Right }
     $client = [Net.Sockets.TcpClient]::new()
     try {

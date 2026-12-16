@@ -32,11 +32,11 @@ namespace Anseong.Tests
             public bool Reply = true;
             public bool Native => listener == null;
 
-            public Board(string side, bool allowNative = false)
+            public Board(string side, bool allowNative = false, string simulator = null)
             {
                 id = side;
                 var host = IPAddress.Loopback;
-                if (!allowNative || !int.TryParse(Environment.GetEnvironmentVariable("R7_TEST_" + side), out int port))
+                if (!allowNative || !int.TryParse(Environment.GetEnvironmentVariable("R7_TEST_" + (simulator ?? side)), out int port))
                 {
                     listener = new TcpListener(host, 0);
                     listener.Start();
@@ -110,7 +110,7 @@ namespace Anseong.Tests
             double end = Now + timeout;
             do
             {
-                left.Pump(); right.Pump(); exo.Tick(Now);
+                left.Pump(); right?.Pump(); exo.Tick(Now);
                 if (play) { exo.SendArm(L, .35f, Now); exo.SendArm(R, .35f, Now); }
                 if (until()) return;
                 Thread.Sleep(3);
@@ -181,6 +181,53 @@ namespace Anseong.Tests
             play = false; exo.StopAll(Now);
             Wait(() => !Grip(L)); Assert.False(exo.InUse);
             TestContext.WriteLine(left.Native ? "Native C++ L/R via TCP" : "C# TCP peers");
+        }
+
+        [Test]
+        public void LeftDemoCalibratesAloneAndNeverMirrorsRightHits()
+        {
+            clock.Restart(); play = false;
+            left = new Board("L", true, "DEMO");
+            exo = new ExoOutput(left.Address, null, null, left.Native ? Path.GetFullPath("Logs/R7-left-wire.csv") : null);
+            Wait(() => exo.TryGetStatus(L, out _));
+            WaitFor(60);
+            Assert.AreEqual(ExoLinkState.Off, exo.State(R));
+            for (int stage = 1; stage <= 2; ++stage)
+            {
+                Assert.True(exo.Calibrate(stage, stage == 1 ? .63f : .35f, .50f, Now));
+                Wait(() => !exo.CalibrationRunning, 8);
+                Assert.AreEqual(ExoCalibration.Done, exo.Calibration(L));
+                Assert.AreEqual(ExoCalibration.Skipped, exo.Calibration(R));
+            }
+            Assert.False(exo.Ready(L));
+            play = true; exo.StartAuto(Now);
+            Wait(() => exo.Ready(L));
+            Assert.False(exo.Ready(R));
+            bool Grip() => exo.TryGetStatus(L, out var status) && status.State == "GRIP";
+            void Cue(SkirmishEventKind kind, bool leftHit = false)
+            {
+                foreach (var arm in new[] { L, R })
+                    exo.Send(arm, SkirmishExoRules.CommandFor(kind, arm, new ExoCueSettings(), leftHit, true), kind.ToString(), Now);
+            }
+
+            Cue(SkirmishEventKind.PunchHit);
+            WaitFor(70);
+            Assert.False(Grip());
+            if (!left.Native) StringAssert.DoesNotContain("R,255", left.Received);
+            exo.TrackingLost(R, Now);
+            Assert.True(exo.Ready(L));
+            foreach (var kind in new[] { SkirmishEventKind.GruntBlocked, SkirmishEventKind.GruntPerfectBlock,
+                         SkirmishEventKind.PunchHit, SkirmishEventKind.FinaleCaught, SkirmishEventKind.FinaleBlow })
+            {
+                Cue(kind, kind == SkirmishEventKind.PunchHit);
+                Wait(Grip);
+                Cue(SkirmishEventKind.GruntDown);
+                Wait(() => !Grip());
+            }
+            exo.TrackingLost(L, Now);
+            play = false;
+            Wait(() => exo.TryGetStatus(L, out var status) && status.State == "OFF");
+            Assert.False(exo.InUse || exo.Ready(L) || exo.Connected(R));
         }
 
         [Test]
