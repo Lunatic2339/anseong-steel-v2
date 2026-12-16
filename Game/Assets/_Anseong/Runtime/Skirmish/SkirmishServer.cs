@@ -72,11 +72,18 @@ namespace Anseong.Skirmish
         public SkirmishState CurrentState => IsSpawned && IsServer ? session.State : shown;
         internal bool TitlePresented => title && title.Presented;
 
+        // 전투 중에는 이 컴포넌트의 Update가 꺼져 있다. 믹서는 FoundryStage가 매 프레임 갱신한다.
+        internal void PlayFoundry(FoundrySoundFrame frame, float dt)
+        {
+            if (sound) sound.Show(frame.State, settings, frame.Events, SkirmishSeat.Mech, dt, foundry: true);
+        }
+
         // Only the dedicated VR scene calls this, after the original intro has closed.
         internal void FoundryControl(bool enter)
         {
             if (enter)
             {
+                if (title) title.Hide();
                 if (intro) intro.Close();
                 if (hud)
                 {
@@ -86,6 +93,7 @@ namespace Anseong.Skirmish
                 enabled = false;
                 return;
             }
+            if (sound) sound.StopCombat();
             ResetSession();
             afterGameFor = -1f;
             accumulator = endedFor = 0f;

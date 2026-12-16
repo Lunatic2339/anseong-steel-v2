@@ -470,6 +470,49 @@ namespace Anseong.Tests
             Assert.IsFalse(d.Countered);
         }
 
+        [TestCase(30)]
+        [TestCase(90)]
+        public void VR_전체판_소리는_모든_방어와_반격에_맞고_막전환과_엔딩은_한번만_난다(int hz)
+        {
+            var duel = new FoundryDuel(Sample, true);
+            duel.StartFromIntro(Vector2.up * SkirmishSettings.IntroBossDistance);
+            var audio = new FoundrySoundFrame();
+            var counts = new Dictionary<SkirmishEventKind, int>();
+            int Heard(SkirmishEventKind kind) => counts.TryGetValue(kind, out int n) ? n : 0;
+            int blocks = 0, sword = 0, fist = 0;
+            var player = Vector2.zero;
+            for (int i = 0; i < 300 * hz && !duel.Finished; i++)
+            {
+                if (duel.ApproachNeeded) player -= duel.Facing * (4f / hz);
+                player = FoundryDuel.ClampPlayer(player, duel.Boss);
+                duel.SetVRPose(duel.VRArmed ? FinishPose.Extended :
+                    duel.Finishing ? FinishPose.Ready : FinishPose.Tracking);
+                duel.Tick(1f / hz, player, true, duel.CounterOpen);
+                if (duel.Blocked) blocks++;
+                audio.Read(duel, duel.Clip == "break" ? Sample(duel.Take) : default, Vector3.zero, Vector3.forward * 32, false);
+                Assert.AreEqual(SceneStage.Fight, audio.State.stage);
+                Assert.AreEqual(duel.Act - 1, audio.State.act);
+                foreach (var cue in audio.Events)
+                {
+                    counts[cue.Kind] = Heard(cue.Kind) + 1;
+                    if (cue.Kind != SkirmishEventKind.PunchHit) continue;
+                    if (audio.State.swordBroken) fist++; else sword++;
+                }
+            }
+            Assert.True(duel.Finished);
+            Assert.Greater(blocks, 0);
+            Assert.AreEqual(blocks, Heard(SkirmishEventKind.GruntBlocked) + Heard(SkirmishEventKind.ShellBlocked));
+            Assert.AreEqual(4, sword);
+            Assert.AreEqual(3, fist);
+            Assert.AreEqual(2, Heard(SkirmishEventKind.BossCannonFired));
+            foreach (var cue in new[]{SkirmishEventKind.SwordBroken, SkirmishEventKind.ActChanged, SkirmishEventKind.DualChargeReady,
+                SkirmishEventKind.FinaleBlow, SkirmishEventKind.GruntDown})
+                Assert.AreEqual(1, Heard(cue), cue.ToString());
+            Assert.AreEqual(SkirmishPhase.Cleared, audio.State.phase);
+            audio.Read(duel, default, Vector3.zero, Vector3.zero, false);
+            Assert.IsEmpty(audio.Events);
+        }
+
         [TestCase(FinishPose.Lost)]
         [TestCase(FinishPose.Tracking)]
         [TestCase(FinishPose.Held)]

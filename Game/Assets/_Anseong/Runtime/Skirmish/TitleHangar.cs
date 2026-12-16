@@ -134,7 +134,11 @@ namespace Anseong.Skirmish
                 Presented = false;
                 Camera.onPostRender -= Rendered;
                 Camera.onPostRender += Rendered;
-                if (!failed && !player.isPlaying) player.Play();
+                if (!failed)
+                {
+                    player.SetDirectAudioMute(0, false);
+                    if (!player.isPlaying) player.Play();
+                }
             }
             this.seat = seat;
             facing = Quaternion.Euler(0, yaw, 0);
@@ -174,13 +178,18 @@ namespace Anseong.Skirmish
 
         public void Hide()
         {
+            // 대기 영상은 AudioListener를 통하지 않는다. 카메라가 먼저 해제돼도 재생을 끝낸다.
+            if (player && (attached || player.isPlaying))
+            {
+                player.SetDirectAudioMute(0, true);
+                player.Stop();
+            }
             if (!attached) return;
             Camera.onPostRender -= Rendered;
             Presented = false;
             left = right = default;
             attached.RemoveCommandBuffer(pass, commands);
             attached = null;
-            if (player) player.Stop();
             material.mainTexture = Texture2D.blackTexture;
         }
 

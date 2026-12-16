@@ -300,8 +300,26 @@ namespace Anseong.Skirmish
             if (limiter == null) limiter = ear.gameObject.AddComponent<SkirmishLimiter>();
         }
 
+        internal void StopCombat()
+        {
+            if (!started) return;
+            foreach (var a in voices) a.Stop();
+            Array.Clear(voiceUntil, 0, Voices);
+            Array.Clear(cutAt, 0, Voices);
+            void StopLoop(AudioSource a) { a.Stop(); a.volume = 0f; }
+            StopLoop(musicSource);
+            foreach (var a in layerSources) StopLoop(a);
+            StopLoop(rotorSource);
+            StopLoop(ambienceSource);
+            StopLoop(cannonSource);
+            StopLoop(droneSource);
+            StopLoop(alarmSource);
+            musicOn = false;
+            duck = cannonUntil = 0f;
+        }
+
         /// <summary>이번 프레임의 상태와 그 틱의 사건으로 소리를 낸다. 화면을 그릴 때 같이 부른다.</summary>
-        public void Show(SkirmishState st, SkirmishSettings s, IReadOnlyList<SkirmishEvent> events, SkirmishSeat seat, float dt)
+        public void Show(SkirmishState st, SkirmishSettings s, IReadOnlyList<SkirmishEvent> events, SkirmishSeat seat, float dt, bool foundry = false)
         {
             if (st == null || s == null) return;
             Build();
@@ -321,10 +339,12 @@ namespace Anseong.Skirmish
             bool charge = s.Exhibition && fighting && st.finale == FinaleStep.Charge;
             bool hush = s.Exhibition && fighting && st.finale == FinaleStep.Armed;
             if (charge || hush) duck = Mathf.Max(duck, hush ? 1f : .62f);
-            Loop(ambienceSource, ambience, true, st.mech, true, ambienceVolume * (hush ? .12f : 1f), dt, 0.5f);
+            bool title = s.Exhibition && st.phase == SkirmishPhase.Waiting;
+            Loop(ambienceSource, ambience, !title, st.mech, true, ambienceVolume * (hush ? .12f : foundry ? .4f : 1f), dt, 0.5f);
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
             bool fightStage = st.stage == SceneStage.None || st.stage == SceneStage.Fight;
-            Music(playMusic && boss && fighting && fightStage, st.act, st.finale != FinaleStep.None, dt);
+            // 새 2막 전투는 첫 막부터 드럼 A를, 두 번째 막에서는 B까지 쓴다.
+            Music(playMusic && boss && fighting && fightStage, st.act + (foundry ? 1 : 0), st.finale != FinaleStep.None, dt);
             // 전시판에는 헬기가 없어서 그 지속음 채널로 양팔의 모터음을 낸다.
             if (s.Exhibition)
             {
@@ -370,7 +390,7 @@ namespace Anseong.Skirmish
                 bossMotion = FindFirstObjectByType<BossMotion>();
                 if (bossMotion != null) bossFootfalls = bossMotion.Footfalls;
             }
-            if (bossMotion != null)
+            if (!foundry && bossMotion != null)
             {
                 if (bossMotion.Footfalls != bossFootfalls)
                 {
@@ -378,7 +398,7 @@ namespace Anseong.Skirmish
                     if (bossAlive) { Play(bossStep, st.gruntPosition, false); bossStepped = true; }
                 }
             }
-            else if (bossMoving)
+            else if (bossMoving && (!foundry || st.gruntStep == GruntStep.Approach))
             {
                 bossStepIn -= dt;
                 if (bossStepIn <= 0f) { bossStepIn = bossStepEvery; Play(bossStep, st.gruntPosition, false); bossStepped = true; }
@@ -393,6 +413,7 @@ namespace Anseong.Skirmish
                 {
                     case GruntAttack.Thrust: Play(bossThrust, at, false); break;
                     case GruntAttack.Slam:
+                    case GruntAttack.JumpSlam:
                     case GruntAttack.BigSlam: Play(bossSlamSwing, at, false, st.gruntAttack == GruntAttack.BigSlam ? 1.3f : 1f); break;
                     case GruntAttack.CallSwarm: break;
                     default: Play(bossSwing, at, false); break;
@@ -401,7 +422,7 @@ namespace Anseong.Skirmish
             lastStep = st.gruntStep;
 
             // 조종석의 충격(떨림, 내려앉음, 손의 진동, 타격 멈춤): 소리와 같은 사건에서 같은 순간에 낸다. P1 화면에서만.
-            if (pilotFeel != null && !gunner && joltScale > 0f)
+            if (!foundry && pilotFeel != null && !gunner && joltScale > 0f)
             {
                 var jolt = SkirmishImpactFeel.Sum(events, st, bossStepped);
                 SkirmishImpactFeel.Apply(jolt, pilotFeel, joltScale);
@@ -446,7 +467,8 @@ namespace Anseong.Skirmish
                         Play(big ? cannonFireBig : cannonFire, e.From, false, 1f, 1f, Key, late);
                         Play(cannonBoom, e.From, false, big ? 1f : 0.7f, big ? 0.85f : 1f, Key, late);
                         // 날아오는 소리는 가장 커지는 때(파일의 0.55초쯤)가 닿는 순간에 오도록 맞춘다.
-                        float travel = Vector3.Distance(e.From, e.To) / Mathf.Max(1f, big ? s.bossChargedSpeed : s.bossShellSpeed);
+                        float travel = foundry ? FoundryDuel.ShotEnd - FoundryDuel.ShotStart :
+                            Vector3.Distance(e.From, e.To) / Mathf.Max(1f, big ? s.bossChargedSpeed : s.bossShellSpeed);
                         const float peak = 0.55f;
                         float pitch = travel < peak ? Mathf.Min(peak / Mathf.Max(0.1f, travel), 1.6f) : 1f;
                         Play(shellIncoming, st.mech, !gunner, big ? 1f : 0.7f, pitch * (big ? 0.85f : 1f), Mid, Mathf.Max(0f, travel - peak / pitch));

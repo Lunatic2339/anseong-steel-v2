@@ -15,6 +15,7 @@ namespace Anseong.Skirmish
         readonly System.Collections.Generic.List<Behaviour> suspended=new System.Collections.Generic.List<Behaviour>();
         Flight flight;
         FoundryVrHud guide;
+        FoundrySoundFrame combatSound;
         Image curtain;
         InputAction accept, home;
         bool InVR => guide != null;
@@ -85,8 +86,16 @@ namespace Anseong.Skirmish
             flight=Flight.Combat;
             guide=new FoundryVrHud(transform);
             Begin();
+            combatSound=new FoundrySoundFrame();
+            UpdateCombatSound(0f,false);
             Debug.Log("[Foundry VR] Original opening complete. Full="+extended+" | boss delta="+
                 Vector3.Distance(firstBoss,boss.position)+" | seated="+arms.Calibrated);
+        }
+
+        void UpdateCombatSound(float dt,bool dashed)
+        {
+            combatSound.Read(duel,rig.Timing(duel.Take),robot.position,boss.position,dashed);
+            opening.PlayFoundry(combatSound,dt);
         }
 
         void Update()
@@ -111,6 +120,7 @@ namespace Anseong.Skirmish
                     if(flight==Flight.Combat)
                     {
                         flight=Flight.Paused;
+                        AudioListener.pause=true;
                         FadeTravel(-1);
                     }
                     velocity=Vector2.zero;
@@ -152,17 +162,19 @@ namespace Anseong.Skirmish
             switch(flight)
             {
                 case Flight.Paused:
-                    if(confirmed)flight=Flight.Combat;
+                    if(confirmed){AudioListener.pause=false;flight=Flight.Combat;}
                     break;
                 case Flight.Clear:
                     if(confirmed){ ToMenu();return; }
+                    UpdateCombatSound(dt,false);
                     break;
                 case Flight.Combat:
                     var local=transform.InverseTransformDirection(input.move);
                     var steer=new Vector2(local.x,local.z);
                     if(steer.sqrMagnitude<.12f*.12f)steer=Vector2.zero;
                     dashCooldown=Mathf.Max(0,dashCooldown-dt);
-                    if(input.dash && !wasDashing && !duel.Forced && dashCooldown<=0)
+                    bool dashed=input.dash && !wasDashing && !duel.Forced && dashCooldown<=0;
+                    if(dashed)
                     {
                         dashTime=.42f;
                         dashCooldown=3;
@@ -172,6 +184,7 @@ namespace Anseong.Skirmish
                     if(duel.Forced)dashTime=0;
                     duel.SetVRPose(input.finishPose);
                     Step(dt,steer,input.guard,struck,false);
+                    UpdateCombatSound(dt,dashed);
                     if(duel.Blocked)Pulse(.46f,.08f);
                     else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
                     if(duel.Finished)flight=Flight.Clear;
@@ -263,6 +276,8 @@ namespace Anseong.Skirmish
 
         void ReleaseVR()
         {
+            if(combatSound!=null)AudioListener.pause=false;
+            combatSound=null;
             guide?.Dispose();
             if(curtain)Destroy(curtain.gameObject);
             accept?.Dispose();
