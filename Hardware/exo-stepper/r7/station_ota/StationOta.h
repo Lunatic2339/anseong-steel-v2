@@ -6,8 +6,8 @@
 #include <ArduinoOTA.h>
 #include <esp_ota_ops.h>
 
-namespace leftota {
-constexpr char host[]="n17-left";
+namespace stationota {
+constexpr const char* host=benchHand=='L' ? "n17-left" : "n17-right";
 constexpr uint16_t port=3232;
 struct Config {
     char ssid[33], key[65], digest[65];
@@ -40,7 +40,7 @@ static bool valid(const Config& c) {
 }
 static bool save(char* packet) {
     // USB only. No echo. Neither the build nor OTA image contains a network key.
-    if(strncmp(packet,"!N17L,",6)) return false;
+    if(strncmp(packet,"!N17",4) || packet[4]!=benchHand || packet[5]!=',') return false;
     char* ssid=packet+6;
     char* split=strchr(ssid,',');
     if(!split) return false;
@@ -53,7 +53,7 @@ static bool save(char* packet) {
     memcpy(c.digest,end+1,64);
     if(!valid(c)) return false;
     Preferences nvs;
-    if(!nvs.begin("n17-left",false)) return false;
+    if(!nvs.begin(host,false)) return false;
     bool ok=nvs.putBytes("net1",&c,sizeof c)==sizeof c;
     nvs.end();
     memset(&c,0,sizeof c);
@@ -74,10 +74,10 @@ static bool consume(char c) {
         if(ok) {
             locked=true;
             motor.drive(0);
-            Serial.println("OTAGT,L,SAVED");
+            Serial.printf("OTAGT,%c,SAVED\n",benchHand);
             Serial.flush();
             ESP.restart();
-        } else Serial.println("OTAGT,L,REJECT");
+        } else Serial.printf("OTAGT,%c,REJECT\n",benchHand);
     } else if(c!='\r') {
         if(used<sizeof line-1) line[used++]=c;
         else reject=true;
@@ -88,7 +88,7 @@ static bool consume(char c) {
 static void begin() {
     Config c{};
     Preferences nvs;
-    if(!nvs.begin("n17-left",true)) return;
+    if(!nvs.begin(host,true)) return;
     bool ok=nvs.getBytes("net1",&c,sizeof c)==sizeof c;
     nvs.end();
     if(!ok || !valid(c) || !esp_ota_get_next_update_partition(nullptr)) return;
@@ -102,11 +102,11 @@ static void begin() {
     ArduinoOTA.onStart([](){
         locked=true;
         motor.drive(0);
-        Serial.println("OTAGT,L,UPDATING");
+        Serial.printf("OTAGT,%c,UPDATING\n",benchHand);
     });
     ArduinoOTA.onError([](ota_error_t e){
         motor.drive(0);
-        Serial.printf("OTAGT,L,ERROR,%u\n",unsigned(e));
+        Serial.printf("OTAGT,%c,ERROR,%u\n",benchHand,unsigned(e));
         // Never resume an interrupted write or replay queued bench commands.
         if(locked) { Serial.flush(); ESP.restart(); }
     });
@@ -136,9 +136,9 @@ static void idle() {
     }
     if(now-lastReport>=1500 && Serial.availableForWrite()>96) {
         lastReport=now;
-        Serial.printf("OTAGT,L,7.3,%s,%s,%d,%d\n",listening?"READY":configured?"JOIN":"SETUP",
+        Serial.printf("OTAGT,%c,7.3,%s,%s,%d,%d\n",benchHand,listening?"READY":configured?"JOIN":"SETUP",
                       listening?bound.toString().c_str():"0.0.0.0",
                       configured?int(WiFi.status()):-1,listening?WiFi.RSSI():0);
     }
 }
-} // namespace leftota
+} // namespace stationota

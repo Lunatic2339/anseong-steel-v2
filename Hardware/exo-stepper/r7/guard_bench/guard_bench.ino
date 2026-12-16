@@ -126,11 +126,11 @@ struct Diagnostics {
 #endif
 
 guardbench::Guard *controller;
-#if defined(R7_LEFT_OTA)
-#if !defined(R7_CHECK_STATION) || defined(R7_CHECK_RIGHT)
-#error "OTA maintenance uses only the left L298N USB station"
+#if defined(R7_STATION_OTA)
+#if !defined(R7_CHECK_STATION)
+#error "OTA maintenance uses only the L298N USB station"
 #endif
-#include "LeftOta.h"
+#include "StationOta.h"
 #endif
 void setup() {
     motor.begin();
@@ -154,13 +154,13 @@ void setup() {
     static guardbench::Guard unit(motor,esp_random());
 #endif
     controller=&unit;
-#if defined(R7_LEFT_OTA)
-    leftota::begin();
+#if defined(R7_STATION_OTA)
+    stationota::begin();
 #endif
 }
 void loop() {
-#if defined(R7_LEFT_OTA)
-    if (leftota::locked) {
+#if defined(R7_STATION_OTA)
+    if (stationota::locked) {
         motor.drive(0);
         delay(10);
         return;
@@ -182,14 +182,14 @@ void loop() {
     }
     for (int i=0;i<64 && Serial.available();++i) {
         char c=Serial.read();
-#if defined(R7_LEFT_OTA)
-        if (leftota::consume(c)) continue;
+#if defined(R7_STATION_OTA)
+        if (stationota::consume(c)) continue;
 #endif
         controller->receive(c,millis());
     }
     controller->tick(millis());
-#if defined(R7_LEFT_OTA)
-    if (!controller->active()) leftota::idle();
+#if defined(R7_STATION_OTA)
+    if (!controller->active()) stationota::idle();
 #endif
     delay(1);
 }
