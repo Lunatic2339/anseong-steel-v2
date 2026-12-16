@@ -10,7 +10,9 @@
 #endif
 
 namespace stationota {
-#if defined(R7_SENSOR_STATUS)
+#if defined(R8_LOCKED)
+constexpr char version[]="8.0L";
+#elif defined(R7_SENSOR_STATUS)
 constexpr char version[]="7.4";
 #else
 constexpr char version[]="7.3";
@@ -102,6 +104,9 @@ static void begin() {
     if(!ok || !valid(c) || !esp_ota_get_next_update_partition(nullptr)) return;
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+#if defined(R8_LOCKED)
+    WiFi.setSleep(false);
+#endif
     WiFi.setHostname(host);
     WiFi.setAutoReconnect(true);
     ArduinoOTA.setPort(port);

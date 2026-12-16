@@ -1,14 +1,15 @@
 # Only the app image from this build, on the physically identified board.
 # Requires PowerShell 7 on Windows, Python, and the ESP32 Arduino 3.3.12 tools.
 [CmdletBinding(SupportsShouldProcess)]
-param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,
+param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,[switch]$R8Locked,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA",
       [string]$Python="$env:LOCALAPPDATA\Python\pythoncore-3.14-64\python.exe",
       [string]$WifiInterface='Wi-Fi 2',[string]$Address)
 $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
 $private=Join-Path $OutDir 'Private'
-if($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
+if($R8Locked){$OutDir=Join-Path $OutDir 'R8-Locked'}
+elseif($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
 $binding=Get-Content "$private\$side.json" -Raw | ConvertFrom-Json
 if(!$Address){$Address=$binding.Address}
 if($Address -notmatch '^172\.30\.1\.[0-9]{1,3}$' -or ([ipaddress]$Address).GetAddressBytes()[3] -in 0,255) {

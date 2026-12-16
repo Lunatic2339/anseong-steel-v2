@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using Anseong.Haptics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -118,6 +119,7 @@ namespace Anseong.Skirmish
             {
                 if(hadTracking)
                 {
+                    seat.Feedback?.Pause();
                     duel.SetVRPose(FinishPose.Lost);
                     arms.ClearHands();
                     if(flight==Flight.Combat)
@@ -193,19 +195,42 @@ namespace Anseong.Skirmish
                     Step(dt,steer,input.guard,struck,false);
                     UpdateGlass(dt);
                     UpdateCombatSound(dt,dashed);
-                    if(duel.SwordCounter)Pulse(.98f,.145f);
-                    else if(duel.Blocked)Pulse(.46f,.08f);
-                    else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.16f);
-                    else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
-                    else if(duel.Glanced)InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0,.22f,.036f);
+                    if (!RouteFeedback(struck, input.leftPunch))
+                    {
+                        if(duel.SwordCounter)Pulse(.98f,.145f);
+                        else if(duel.Blocked)Pulse(.46f,.08f);
+                        else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.16f);
+                        else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
+                        else if(duel.Glanced)InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0,.22f,.036f);
+                    }
                     if(duel.Finished)flight=Flight.Clear;
                     break;
             }
             ShowInstructions();
         }
 
+        bool RouteFeedback(bool struck, bool left)
+        {
+            var link = seat.Feedback;
+            if (link == null) return false;
+            bool live = !seat.UseBot && !seat.MenuOpen && arms.Calibrated && !automatic &&
+                Time.timeScale > 0 && Time.unscaledDeltaTime <= .1f && seat.HandsTracked && seat.HeadTracked;
+            var contact = AtlasFeedback.Read(duel, live, struck, left);
+            if (duel.Finished || duel.Clip == "fall") link.End();
+            else if (!live || (duel.Forced && contact == AtlasContact.None)) link.Pause();
+            else link.Contact(contact, Time.frameCount);
+            if (contact == AtlasContact.None) return false;
+
+            var node = AtlasFeedback.Left(contact) ? XRNode.LeftHand : XRNode.RightHand;
+            float amplitude = contact == AtlasContact.Shield ? .46f :
+                contact == AtlasContact.Sword ? .98f : duel.PunchCount == 3 ? 1f : .78f;
+            InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amplitude, AtlasFeedback.Duration(contact)*.001f);
+            return true;
+        }
+
         void ToMenu()
         {
+            seat.Feedback?.End();
             flight=Flight.Opening;
             holdHome=dashTime=dashCooldown=0;
             seat.FinishStep=FinaleStep.None;

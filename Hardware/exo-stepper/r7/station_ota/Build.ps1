@@ -1,14 +1,21 @@
 # Build only. No flash operations, board access or credentials.
-param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,
+param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,[switch]$R8Locked,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA")
 $sketch=$Hand.ToLowerInvariant()+'_ota'
 $ErrorActionPreference='Stop'
-if($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
+if($R8Locked){
+    $OutDir=Join-Path $OutDir 'R8-Locked'
+    $SensorStatus=$true
+} elseif($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
 $src=Join-Path (Split-Path -Parent $PSScriptRoot) 'guard_bench'
 $dest=Join-Path $OutDir $sketch
 New-Item -ItemType Directory -Force -Path $dest,"$OutDir\bin","$OutDir\build" | Out-Null
 $prefix="#define R7_CHECK_STATION 1" + [Environment]::NewLine + "#define R7_STATION_OTA 1" + [Environment]::NewLine
 if($Hand -eq 'Right'){$prefix+="#define R7_CHECK_RIGHT 1"+[Environment]::NewLine}
+if($R8Locked){
+    $prefix+="#define R8_LOCKED 1"+[Environment]::NewLine
+    Copy-Item -LiteralPath "$PSScriptRoot/../../atlas/Contact.h","$PSScriptRoot/../../r8-draft/Preview.h" -Destination $dest -Force
+}
 if($SensorStatus){
     $prefix+="#define R7_SENSOR_STATUS 1"+[Environment]::NewLine
     Copy-Item -LiteralPath "$PSScriptRoot\SensorStatus.h" -Destination $dest -Force

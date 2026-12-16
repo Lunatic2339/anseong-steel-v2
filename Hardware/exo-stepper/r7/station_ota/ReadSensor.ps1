@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA",
       [string]$WifiInterface='Wi-Fi 2',[string]$Address,
-      [ValidateRange(1,180)][int]$Count=10)
+      [ValidateRange(1,180)][int]$Count=10,[switch]$AtlasSession)
 $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
 $private=Join-Path $OutDir 'Private'
@@ -50,9 +50,19 @@ try {
             continue
         }
         $d=$ascii.GetString($data,20,$signed-20).Split(',')
-        if($d.Length -ne 14 -or $d[0] -ne '7.4'){throw 'Incompatible status format'}
+        $isR8=$d.Length -eq 18 -and $d[0] -eq '8.0L' -and $d[16] -eq 'LOCKED'
+        if(!$isR8 -and ($d.Length -ne 14 -or $d[0] -ne '7.4')){throw 'Incompatible status format'}
+        if($AtlasSession){
+            if($d[8] -ne '0' -or $d[11] -ne 'MAG_OK' -or $d[13] -ne '0' -or [int]$d[4] -gt 180){
+                throw "Sensor $letter is not ready for monitoring"
+            }
+            # Pass only the scoped sensor-read key to this process's monitor child.
+            # Never write credentials to the report or the command line.
+            [Environment]::SetEnvironmentVariable("ATLAS_SENSOR_$letter", "$local|$Address|$($d[0])|"+[Convert]::ToBase64String($key),'Process')
+        }
         $ok++
         [pscustomobject]@{
+            Version=$d[0];Model=$d[14];PreviewPct=$d[15];Lock=$d[16];Ticks=$d[17]
             Hand=$letter;Boot=$d[1];UptimeMs=[long]$d[2];Sequence=[long]$d[3];ReportAgeMs=[int]$d[4]
             GoodTotal=[long]$d[5];BadTotal=[long]$d[6];KHz=[int]$d[7];Ack=[int]$d[8]
             Status=[int]$d[9];Raw=[int]$d[10];Magnet=$d[11];RSSI=[int]$d[12];PWM=[int]$d[13]

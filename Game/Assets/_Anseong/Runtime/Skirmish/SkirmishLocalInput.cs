@@ -87,6 +87,7 @@ namespace Anseong.Skirmish
         [SerializeField, Tooltip("P1 화면에 두 손의 지시선을 그린다. 보스전의 P1은 겨눌 것이 없어서 끈다(포를 쓰는 장면에서만 켠다).")] bool mechLines;
 
         ExoOutput exo;
+        internal AtlasFeedback Feedback { get; private set; }
         readonly SkirmishExoRules.BuildingFeedback buildingFeedback = new SkirmishExoRules.BuildingFeedback();
         /// <summary>포스피드백 장치로 나가는 길(기록 포함). 헤드셋이 없어도 있다.</summary>
         public ExoOutput Exo => exo;
@@ -502,6 +503,12 @@ namespace Anseong.Skirmish
             // 포스피드백 장치: 포트는 -exoLeft COM3 / -exoRight COM4. -exoLog <파일>을 주면 장치가 없어도 나가는 명령을 전부 적는다.
             if (IntroReview.Requested) return;
             var args = System.Environment.GetCommandLineArgs();
+            // Read-only pairing is mutually exclusive with the legacy motor transport.
+            if (System.Array.IndexOf(args, "-atlasMonitor") >= 0)
+            {
+                Feedback = AtlasFeedback.Open();
+                return;
+            }
             bool r7 = System.Array.IndexOf(args, "-exoR7") >= 0;
             exo = new ExoOutput(ExoArmLink.PortFromCommandLine(args, "-exoLeft") ?? (r7 ? ExoTcpLink.Left : null),
                 ExoArmLink.PortFromCommandLine(args, "-exoRight") ?? (r7 ? ExoTcpLink.Right : null),
@@ -510,6 +517,8 @@ namespace Anseong.Skirmish
 
         void OnDisable()
         {
+            Feedback?.Dispose();
+            Feedback = null;
             exo?.Dispose();
             exo = null;
             if (startedXR != null && startedXR.activeLoader != null) startedXR.DeinitializeLoader();
@@ -728,6 +737,7 @@ namespace Anseong.Skirmish
                         {
                             float leftArm = mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld);
                             float rightArm = mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld);
+                            if (FoundryVR) Feedback?.Calibration(calibrationStep, leftArm, rightArm);
                             if (exo != null && exo.Calibrate(calibrationStep + 1, leftArm, rightArm, now))
                             {
                                 exoCalibrating = true;
@@ -755,6 +765,13 @@ namespace Anseong.Skirmish
                         }
                     }
                     // 포스피드백 장치: 보정을 마친 뒤 두 팔의 어깨→손 거리를 보낸다. 장치가 팔을 펴기 시작하면 미리 풀고, 굽히면 늘어진 만큼 빨리 감는다.
+                    if (Feedback != null && FoundryVR && calibrationStep >= 2)
+                    {
+                        if (exoAllowed && leftValid && rightValid && HeadTracked && dt > 0)
+                            Feedback.Pose(mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld),
+                                mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld));
+                        else Feedback.Pause();
+                    }
                     if (exo != null && exoAllowed && ExoPlay && calibrationStep >= 2 && exo.InUse)
                     {
                         double now = Time.realtimeSinceStartupAsDouble;

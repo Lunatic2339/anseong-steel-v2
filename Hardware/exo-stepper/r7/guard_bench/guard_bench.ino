@@ -23,6 +23,10 @@ struct BenchPort : guardbench::IO {
     void begin() {
         pinMode(32,OUTPUT); pinMode(33,OUTPUT);
         drive(0);
+#if defined(R8_LOCKED)
+        for(int pin : pins) { pinMode(pin,OUTPUT); digitalWrite(pin,LOW); }
+        return;
+#endif
         for (int pin : pins) {
             if (!ledcAttach(pin,20000,8)) return;
             ledcWrite(pin,0);
@@ -34,6 +38,12 @@ struct BenchPort : guardbench::IO {
         for (int i=0;i<4;++i) ledcWrite(pins[i],pattern[phase]&(1<<i) ? duty : 0);
     }
     void drive(uint8_t pwm) override {
+#if defined(R8_LOCKED)
+        // Hardware output lock, independent of all preview states.
+        duty=0;
+        digitalWrite(32,LOW); digitalWrite(33,LOW);
+        return;
+#else
         duty=pwm;
         if (!duty || !ready) {
             digitalWrite(32,LOW); digitalWrite(33,LOW);
@@ -42,6 +52,7 @@ struct BenchPort : guardbench::IO {
         }
         apply();
         digitalWrite(32,HIGH); digitalWrite(33,HIGH);
+#endif
     }
     void step(int dir) override {
         phase=(phase+dir+8)%8;
@@ -172,7 +183,12 @@ void loop() {
         bool report=millis()-diagnostics.sent>=100;
         diagnostics.measure(controller->active(),report);
         last=millis();
+#if defined(R8_LOCKED)
+        sensorstatus::model.observe(last,diagnostics.raw,diagnostics.ack==0 &&
+            diagnostics.status>=0 && (diagnostics.status&0x38)==0x20);
+#else
         controller->sample(diagnostics.usable(last),last);
+#endif
         if (report) {
             diagnostics.publish(controller->active());
 #if defined(R7_SENSOR_STATUS)
@@ -190,7 +206,9 @@ void loop() {
 #if defined(R7_STATION_OTA)
         if (stationota::consume(c)) continue;
 #endif
+#if !defined(R8_LOCKED)
         controller->receive(c,millis());
+#endif
     }
     controller->tick(millis());
 #if defined(R7_STATION_OTA)
