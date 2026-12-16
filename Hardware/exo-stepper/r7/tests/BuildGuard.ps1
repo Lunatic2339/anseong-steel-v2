@@ -1,10 +1,14 @@
 # Build the same runtime sources with no maps, Resources or StreamingAssets.
+param([string]$BuildRoot='D:/AnseongBuilds')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../../../..").Path
 $game=Join-Path $root Game
-$work=Join-Path $game 'Library/GuardProject'
+$work=Join-Path $BuildRoot '_R7-Work-v6/Unity'
+$out=Join-Path $BuildRoot 'R7-Check-v6'
 $source=Join-Path $game 'Assets/_Anseong/Runtime'
-$previous=@($env:UNITY_WHO,$env:R7_GUARD_CAPTURE)
+$previous=@($env:UNITY_WHO,$env:R7_GUARD_CAPTURE,$env:GIT_DIR)
+$gitDir=git -C $root rev-parse --absolute-git-dir
+if ($LASTEXITCODE) {throw 'Cannot locate the repository lock directory'}
 foreach ($sub in 'Assets/Runtime','Assets/Editor','Packages','ProjectSettings','Logs') {
     New-Item -ItemType Directory -Force -Path (Join-Path $work $sub) | Out-Null
 }
@@ -26,15 +30,15 @@ Push-Location $work
 try {
     $env:UNITY_WHO='player-cockpit-R7-guard'
     $env:R7_GUARD_CAPTURE='1'
-    & 'C:/Program Files/Git/bin/bash.exe' ../../../Tools/unity-turn.sh -batchmode -projectPath . -quit -executeMethod Anseong.EditorTools.GuardBenchBuild.Build -logFile Logs/Guard-build.log
+    $env:GIT_DIR=$gitDir
+    & 'C:/Program Files/Git/bin/bash.exe' "$($root.Replace('\','/'))/Tools/unity-turn.sh" -batchmode -projectPath . -quit -executeMethod Anseong.EditorTools.GuardBenchBuild.Build -logFile Logs/Guard-build.log
     if ($LASTEXITCODE) { throw "Check $work/Logs/Guard-build.log" }
-    $out=Join-Path $game 'Builds/R7-Guard-USB-v5p3'
     New-Item -Path $out -ItemType Directory -Force | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath "$work/Builds/R7-Guard" | Where-Object { $_.Name -notlike '*DoNotShip*' -and $_.Name -ne 'Logs' }) {
         Copy-Item -LiteralPath $item.FullName -Destination $out -Recurse -Force
     }
     Write-Host "$out/R7-Guard.exe"
 } finally {
-    $env:UNITY_WHO,$env:R7_GUARD_CAPTURE=$previous
+    $env:UNITY_WHO,$env:R7_GUARD_CAPTURE,$env:GIT_DIR=$previous
     Pop-Location
 }

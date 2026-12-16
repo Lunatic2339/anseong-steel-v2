@@ -15,11 +15,11 @@ struct IO {
 class Guard {
     enum State { Idle, Armed, Pulse, Settle, Pause, Fault } state = Idle;
     IO &io;
-    const bool fixture;
-    const bool quarter;
+    const bool station;
+    bool fixture, quarter;
     int home=0, totalSteps=0, sense=0, lastNet=0;
     uint32_t pausedAt=0;
-    const char *profile() const { return quarter ? "G9" : fixture ? "G8" : "G7"; }
+    const char *profile() const { return station ? "GT" : quarter ? "G9" : fixture ? "G8" : "G7"; }
     int beforeRelease=0, atEight=0;
     bool extended=false;
     uint32_t ticket, lastHeart=0, armedAt=0, lastBlock=0, start=0, due=0, lastReport=0, sampled=0;
@@ -32,11 +32,11 @@ class Guard {
     void report(uint32_t now) {
         char msg[80];
         snprintf(msg,sizeof msg,"%s,L,%08X,%s,%d",profile(),(unsigned)ticket,
-            state==Fault ? "ERR" : state==Idle ? "IDLE" : state==Armed ? "ARM" : "BUSY",
+            state==Fault ? "ERR" : state==Idle ? (station && raw<0 ? "WAIT" : "IDLE") : state==Armed ? "ARM" : "BUSY",
             state==Fault ? error : raw);
         io.send(msg);
         // Separate capability line keeps the original G8 status and 8-step command intact.
-        if (fixture && state==Idle) {
+        if (fixture && !station && state==Idle) {
             snprintf(msg,sizeof msg,"CAP80,L,%08X,10",(unsigned)ticket);
             io.send(msg);
         }
@@ -44,6 +44,7 @@ class Guard {
     }
     void stop(uint32_t now,int code) {
         io.drive(0);
+        if (station) fixture=quarter=extended=false;
         ticket+=0x9E3779B9u;
         state=code ? Fault : Idle;
         error=code;
@@ -62,8 +63,23 @@ class Guard {
         char expected[40];
         if (state==Idle && raw>=0 && now-sampled<=25) {
             for (int d=-1;d<=1;d+=2) {
-                snprintf(expected,sizeof expected,quarter ? "ARM90,%08X,%d" : fixture ? "ARM80,%08X,%d" : "ARM,%08X,%d",(unsigned)ticket,d);
-                if (strcmp(line,expected)) continue;
+                if (station) {
+                    // The station never remembers a mode between strokes. Both commands must agree.
+                    bool matched=false;
+                    for (char mode : "SFQ") {
+                        if (!mode) break;
+                        snprintf(expected,sizeof expected,"TA,%08X,%c,%d",(unsigned)ticket,mode,d);
+                        if (strcmp(line,expected)) continue;
+                        fixture=mode=='F';
+                        quarter=mode=='Q';
+                        matched=true;
+                        break;
+                    }
+                    if (!matched || now-sampled>6) continue;
+                } else {
+                    snprintf(expected,sizeof expected,quarter ? "ARM90,%08X,%d" : fixture ? "ARM80,%08X,%d" : "ARM,%08X,%d",(unsigned)ticket,d);
+                    if (strcmp(line,expected)) continue;
+                }
                 direction=d;
                 lastHeart=armedAt=now;
                 seq=observed=travel=0;
@@ -79,7 +95,8 @@ class Guard {
         if (!strcmp(line,expected)) { lastHeart=now; return; }
         if (quarter) {
             // No queued pulse. Each continuation needs its exact index, fresh input and stable rest.
-            snprintf(expected,sizeof expected,seq ? "NEXT90,%08X,%d" : "B90,%08X,%d",(unsigned)ticket,seq+1);
+            snprintf(expected,sizeof expected,seq ? "NEXT90,%08X,%d" :
+                station ? "TB,%08X,Q,%d" : "B90,%08X,%d",(unsigned)ticket,seq+1);
             if (strcmp(line,expected) || now-lastHeart>120 || now-sampled>6 ||
                 (!seq && (state!=Armed || now-armedAt<600)) ||
                 (seq && (state!=Pause || now-pausedAt<250 || totalSteps>=100 || seq>=13))) {
@@ -94,11 +111,15 @@ class Guard {
         }
         snprintf(expected,sizeof expected,fixture ? "B80,%08X,%d" : "B,%08X,%d",(unsigned)ticket,seq+1);
         extended=false;
-        if (fixture && strcmp(line,expected)) {
+        if (station) {
+            snprintf(expected,sizeof expected,"TB,%08X,%c,1",(unsigned)ticket,fixture ? 'F' : 'S');
+            extended=fixture;
+        } else if (fixture && strcmp(line,expected)) {
             snprintf(expected,sizeof expected,"B80,%08X,1,10",(unsigned)ticket);
             extended=true;
         }
-        if (state!=Armed || strcmp(line,expected) || seq>=(fixture ? 1 : 5) ||
+        if (state!=Armed || strcmp(line,expected) || seq>=(station || fixture ? 1 : 5) ||
+            (station && now-sampled>6) ||
             now-armedAt<600 || (seq && now-lastBlock<1500) || now-lastHeart>120) {
             stop(now,4);
             return;
@@ -139,10 +160,10 @@ class Guard {
         totalSteps+=steps;
         lastNet=net;
         char msg[72];
-        snprintf(msg,sizeof msg,"G9,L,%08X,PART,%d,%d,%d",(unsigned)ticket,seq,totalSteps,net);
+        snprintf(msg,sizeof msg,"%s,L,%08X,PART,%d,%d,%d",profile(),(unsigned)ticket,seq,totalSteps,net);
         io.send(msg);
         if (sense*net>=990 && sense*net<=1058) {
-            snprintf(msg,sizeof msg,"G9,L,%08X,OK,1,%d",(unsigned)ticket,net);
+            snprintf(msg,sizeof msg,"%s,L,%08X,OK,1,%d",profile(),(unsigned)ticket,net);
             io.send(msg);
             stop(now,0);
         } else if (totalSteps>=100 || seq>=13) stop(now,7);
@@ -153,9 +174,10 @@ class Guard {
         }
     }
 public:
-    enum Profile { Spool, Fixture, Quarter };
+    enum Profile { Spool, Fixture, Quarter, Station };
+    bool active() const { return live(); }
     Guard(IO &port,uint32_t seed,Profile mode) :
-        io(port), fixture(mode==Fixture), quarter(mode==Quarter), ticket(seed) {}
+        io(port), station(mode==Station), fixture(mode==Fixture), quarter(mode==Quarter), ticket(seed) {}
     Guard(IO &port,uint32_t seed,bool guardedFixture=false) :
         Guard(port,seed,guardedFixture ? Fixture : Spool) {}
     void receive(char c,uint32_t now) {
@@ -173,10 +195,15 @@ public:
     }
     void sample(int value,uint32_t now) {
         guard(now);
+        bool wasValid=raw>=0;
         raw=value;
         sampled=now;
         if (value<0 || value>=4096) {
             raw=-1;
+            if (station && state==Idle) {
+                if (wasValid) stop(now,0);
+                return;
+            }
             if (state!=Fault) stop(now,1);
             return;
         }
@@ -193,7 +220,7 @@ public:
     void tick(uint32_t now) {
         guard(now);
         if (state==Pulse && (int32_t)(now-due)>=0) {
-            if (quarter && now-sampled>6) { stop(now,1); return; }
+            if ((quarter || station) && now-sampled>6) { stop(now,1); return; }
             if (mayStep(now)) {
                 io.step(direction);
                 steps++;
@@ -212,10 +239,10 @@ public:
                 return;
             }
             int delta=diff(raw,origin);
-            if (fixture) {
+            if (fixture || station) {
                 char trace[72];
-                if (extended)
-                    snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta,steps);
+                if (extended || station)
+                    snprintf(trace,sizeof trace,"%s,L,%08X,TRACE,%d,%d,%d,%d",profile(),(unsigned)ticket,seq,beforeRelease,delta,steps);
                 else
                     snprintf(trace,sizeof trace,"G8,L,%08X,TRACE,%d,%d,%d",(unsigned)ticket,seq,beforeRelease,delta);
                 io.send(trace);
@@ -235,9 +262,9 @@ public:
             origin=raw;
             state=Armed;
             char msg[64];
-            snprintf(msg,sizeof msg,"%s,L,%08X,OK,%d,%d",fixture ? "G8" : "G7",(unsigned)ticket,seq,delta);
+            snprintf(msg,sizeof msg,"%s,L,%08X,OK,%d,%d",profile(),(unsigned)ticket,seq,delta);
             io.send(msg);
-            if (fixture || seq==5) stop(now,0);
+            if (station || fixture || seq==5) stop(now,0);
         }
         if (now-lastReport>=100) report(now);
     }

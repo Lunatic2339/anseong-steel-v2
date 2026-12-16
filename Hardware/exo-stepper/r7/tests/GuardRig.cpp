@@ -52,6 +52,29 @@ struct Rig : guardbench::IO {
 };
 
 void tests() {
+    constexpr auto station=guardbench::Guard::Station;
+    Rig lock(station); lock.guard.sample(-1,0); lock.guard.tick(102); lock.check(",WAIT,-1");
+    lock.command("TA,1234ABCD,F,1"); lock.command("TB,1234ABCD,F,1"); assert(!lock.pulses);
+    Rig cross(station); cross.fixturePulse(); cross.run(500); assert(!cross.pulses);
+    Rig mismatch(station); mismatch.command("TA,1234ABCD,S,1"); mismatch.run(800);
+    mismatch.command("TB,1234ABCD,F,1"); mismatch.check("ERR,4"); assert(!mismatch.pulses);
+    for (std::string mode : {"S","F","Q"}) {
+        Rig bench(station); bench.exactPitch=mode=="Q";
+        bench.command("TA,1234ABCD,"+mode+",-1"); bench.run(800);
+        assert(!bench.pulses); bench.command("TB,1234ABCD,"+mode+",1"); bench.run(530);
+        if (mode=="Q") for(int i=2;i<=13;i++) {
+            bench.command("NEXT90,1234ABCD,"+std::to_string(i)); bench.run(530);
+        }
+        bench.check("GT,L,1234ABCD,OK,1,-"+std::string(mode=="Q" ? "1024" : mode=="F" ? "100" : "80"));
+        assert(bench.peak==(mode=="F"?204:89));
+        bench.command("TB,1234ABCD,"+mode+",1"); bench.run(100);
+        assert(!bench.enable && bench.pulses==(mode=="Q"?13:1));
+        Rig bad(station);
+        bad.command("TA,1234ABCD,"+mode+",1"); bad.run(800); bad.command("TB,1234ABCD,"+mode+",1");
+        bad.run(40); bad.guard.sample(-1,bad.now); bad.check("ERR,1");
+        bad.run(600); assert(!bad.enable && bad.pulses==1);
+    }
+    std::cout<<"PASS: GT idle no magnet, mode isolation, 35/80/90, replay, disconnect under load\n";
     constexpr auto quarter=guardbench::Guard::Quarter;
     for (int dir : {-1,1}) {
         Rig ideal(quarter); ideal.exactPitch=true;
@@ -162,26 +185,31 @@ int main(int argc,char **argv) {
     if (client==INVALID_SOCKET) return 3;
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
-    const bool fixture=argc>3 && std::string(argv[3])=="fixture";
-    const bool quarter=argc>3 && std::string(argv[3])=="quarter";
-    Rig rig(quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
+    const std::string profile=argc>3 ? argv[3] : "";
+    const bool station=profile=="S" || profile=="F" || profile=="Q";
+    const bool fixture=profile=="fixture" || profile=="F";
+    const bool quarter=profile=="quarter" || profile=="Q";
+    Rig rig(station ? guardbench::Guard::Station : quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
     rig.exactPitch=quarter;
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
     rig.legacy=mode=="legacy" || mode=="legacy-series";
     rig.stuck=argc>2 && std::string(argv[2])=="jam";
-    int arms=0;
+    int arms=0, diagnostic=0;
     std::string request;
     auto start=GetTickCount64();
     while (GetTickCount64()-start<50000) {
         rig.run((int)(GetTickCount64()-start)-rig.now,false);
+        if (station && rig.now>=diagnostic*100) {
+            rig.output+="ASGT,L,"+std::to_string(diagnostic++)+",400,1,1,0,35,"+std::to_string(rig.angle)+",64,2000,MAG_OK,1\n";
+        }
         char buf[128];
         int size=recv(client,buf,sizeof buf,0);
         if (!size || (size<0 && WSAGetLastError()!=WSAEWOULDBLOCK)) break;
         for(int i=0;i<size;i++) {
             if (buf[i]=='\n') {
-                if (request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
+                if (request.compare(0,3,"TA,")==0 || request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
                 request.clear();
             } else request+=buf[i];
             rig.guard.receive(buf[i],rig.now);
@@ -198,6 +226,7 @@ int main(int argc,char **argv) {
     if (arms!=(series ? 3 : 1) || rig.peak!=(fixture?204:89)) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
     if (quarter) return rig.enable || rig.steps!=(rig.stuck ? 8 : arms*100) || rig.pulses!=(rig.stuck ? 1 : arms*13) ? 4 : 0;
+    if (station) return rig.enable || rig.steps!=arms*(fixture && !rig.stuck ? 10 : 8) || rig.pulses!=arms ? 4 : 0;
     int expected=rig.stuck ? 8 : fixture ? arms*(rig.legacy ? 8 : 10) : 40;
     return rig.enable || rig.steps!=expected || rig.pulses!=(fixture ? arms : rig.stuck ? 1 : 5) ? 4 : 0;
 }

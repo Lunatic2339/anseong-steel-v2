@@ -12,6 +12,18 @@ namespace Anseong.Haptics
     public sealed partial class GuardBench : MonoBehaviour
     {
         bool fixture, quarter;
+        bool station, monitorOnly, driveReady;
+        string mode="", field="", sensorLogPath;
+        int rawField=-1, agc=-1, magnitude=-1, khz, statusBits=-1, ack=-1, dataPin, clockPin;
+        int seen, readable, good, streak, missing, lastSeq=-1, zero=-1;
+        readonly int[] history=new int[100];
+        double lastDiag=-10;
+        StreamWriter sensorLog;
+        bool Fresh => link!=null && seen>0 && now-lastDiag<.45;
+        bool Good => Fresh && field=="MAG_OK";
+        bool StationReady => station && Good && driveReady && streak>=5 && ticket!=null && now-lastStatus<.35;
+        bool MayConfirm => link!=null && ticket!=null && !awaitingIdle && !monitorOnly &&
+            (station ? StationReady && mode!="" : known);
         int parts, turnNet;
         double continueAt;
         int Limit => fixture && !preview ? 3 : 5;
@@ -55,12 +67,13 @@ namespace Anseong.Haptics
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // Continue listening while unfocused. Drive still requires focus.
             QualitySettings.vSyncCount = 0;
-            if (!Application.isBatchMode) Screen.SetResolution(1040, 660, false);
+            if (!Application.isBatchMode) Screen.SetResolution(1080, 760, false);
             now = frame = Time.realtimeSinceStartupAsDouble;
             try
             {
                 string path = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Logs");
                 Directory.CreateDirectory(path);
+                sensorLogPath=Path.Combine(path,"Sensor-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".csv");
                 log = new StreamWriter(Path.Combine(path, "Guard-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".csv"),
                     false, new UTF8Encoding(true)) { AutoFlush = true };
                 log.WriteLine("time_s,event,detail,blocks,commands,encoder_ok");
@@ -84,6 +97,8 @@ namespace Anseong.Haptics
                 Connect();
             }
             else if (Arg("-guardPreview") == "1") Begin(true);
+            else if (!Application.isBatchMode && int.TryParse(Arg("-checkPort"),out int selected) && selected>=1 && selected<=999)
+            { com=selected.ToString(); Connect(); }
         }
 
         void Record(string kind, string note)
@@ -104,6 +119,11 @@ namespace Anseong.Haptics
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; benchConfirmed = false;
                 awaitingIdle = fixture = quarter = false; stoppedTicket = null; releasedDelta=null;
+                station=monitorOnly=driveReady=false;
+                field=mode="";
+                lastSeq=zero=sensorRaw=-1;
+                seen=readable=good=streak=missing=0;
+                lastDiag=-10;
                 parts=turnNet=0; continueAt=0;
                 canExtend = needRelease = false; lastSteps=0;
                 lostResponse=false; lastBytes=lastInvalid=idleSamples=0; nextHealth=now+10;
@@ -136,7 +156,7 @@ namespace Anseong.Haptics
             link = null;
             if (old != null)
             {
-                try { if (known && !probe) old.Send("X"); } catch (Exception) { }
+                try { if (known && !probe && (!station || armed || waiting || running)) old.Send("X"); } catch (Exception) { }
                 old.Dispose();
             }
             known = armed = waiting = benchConfirmed = awaitingIdle = false;
@@ -212,8 +232,37 @@ namespace Anseong.Haptics
             finishing = true;
             exitCode = code; quitAt = now + 0.45;
         }
+        void SelectMode(string choice)
+        {
+            if (running || !station || mode==choice) return;
+            benchConfirmed=needRelease=false;
+            preview=false; mode=choice; fixture=true; quarter=mode=="Q";
+            blocks=sent=measured=sign=lastDelta=lastSteps=parts=turnNet=0;
+            last=choice=="" ? "센서 점검" : "시험 선택";
+            info=choice=="" ? "모터 출력 없이 상태만 확인합니다." : "모터는 아직 정지 상태입니다. 아래 시험 조건을 확인하세요.";
+            Record("MODE",choice=="" ? "SENSOR" : choice);
+        }
+        void CheckBlockOnly()
+        {
+            if (running || finishing || loopPort!=0) return;
+            if (link==null) { Begin(true); return; }
+            benchConfirmed=needRelease=false;
+            blocks=sent=measured=lastDelta=lastSteps=parts=turnNet=sign=0;
+            // Keep the current USB session. No arming, motor or stop command in this test.
+            var trial=new GuardBenchRound(true);
+            while (!trial.Finished)
+            {
+                var result=trial.Tick();
+                if (!result.HasValue) continue;
+                blocks=1; Record("GUARD",result.Value.ToString()); break;
+            }
+            last=blocks==1 ? "방어 성공" : "판정 미확인";
+            info="방어 판정만 검사했어요. 모터 명령 0회  ·  USB 연결 유지";
+            Record("SIGNAL_ONLY",info);
+        }
         void ConfirmBench()
         {
+            if (!MayConfirm) return;
             benchConfirmed=true;
             needRelease=false;
             blocks=sent=measured=sign=lastDelta=lastSteps=0;
@@ -225,7 +274,7 @@ namespace Anseong.Haptics
         void Begin(bool dry)
         {
             if (probe || running || finishing || (dry && link != null)) return;
-            if (!dry && (!known || ticket==null || !benchConfirmed || needRelease || Cooling ||
+            if (!dry && (!MayConfirm || !benchConfirmed || needRelease || Cooling ||
                 (loopPort==0 && !Application.isFocused))) return;
             if (dry || !NextStroke) blocks = sent = measured = sign = lastDelta = lastSteps = 0;
             preview = dry; fault = false; running = true;
@@ -237,10 +286,11 @@ namespace Anseong.Haptics
             nextAttack = now + .6; deadline = now + 26;
             last = "준비";
             info = dry ? "모터 명령 없이 실제 게임 판정만 반복합니다." : "스페이스를 놓거나 창을 벗어나면 중단합니다.";
-            Record("BEGIN", dry ? "NO_DEVICE" : (quarter ? "UNLOADED90 DIR " : fixture ? "FIXTURE80 DIR " : "DIR ")+direction);
+            Record("BEGIN", dry ? "NO_DEVICE" : (quarter ? "UNLOADED90 DIR " : station && mode=="S" ? "SHORT35 DIR " : fixture ? "FIXTURE80 DIR " : "DIR ")+direction);
             if (!dry)
             {
-                link.Send((quarter ? "ARM90," : fixture ? "ARM80," : "ARM,") + ticket + "," + direction);
+                link.Send(station ? $"TA,{ticket},{mode},{direction}" :
+                    (quarter ? "ARM90," : fixture ? "ARM80," : "ARM,") + ticket + "," + direction);
                 request = now; beat = 0;
             }
         }
@@ -280,10 +330,62 @@ namespace Anseong.Haptics
             "7" => "90° 도달 미확인  ·  추가로 감지 않고 멈췄어요.",
             _ => "보드 오류 " + code
         };
+        void ReadDiagnostic(string line)
+        {
+            bool integrated=line.StartsWith("ASGT,",StringComparison.Ordinal);
+            var p=line.Split(',');
+            if (p.Length!=(integrated ? 13 : 12) || p[1]!="L" || integrated && p[12]!="0" && p[12]!="1") return;
+            int[] v=new int[11];
+            for (int i=2;i<=10;i++) if (!int.TryParse(p[i],out v[i])) return;
+            if (v[2]<0 || (v[3]!=100 && v[3]!=400) || v[4]<0 || v[4]>1 || v[5]<0 || v[5]>1 ||
+                v[6]<-1 || v[6]>5 || v[7]<-1 || v[7]>255 || v[8]<-1 || v[8]>4095 ||
+                v[9]<-1 || v[9]>255 || v[10]<-1 || v[10]>4095 ||
+                (v[7]>=0 && (v[6]!=0 || v[8]<0))) return;
+            if ((known && (!station || !integrated)) || (seen>0 && monitorOnly==integrated))
+            { Fail("펌웨어가 변경됐어요. 다시 연결하세요.","diagnostic profile change",true); return; }
+            string label=p[11];
+            if (v[7]>=0)
+            {
+                int flags=v[7]&0x38;
+                string expected=(flags&24)==24 ? "STATUS_INVALID" : (flags&16)!=0 ? "FIELD_WEAK" :
+                    (flags&8)!=0 ? "FIELD_STRONG" : flags==32 ? "MAG_OK" : "NO_MAGNET";
+                if (label!=expected) return;
+            }
+            else if (label!="BUS_INIT" && label!="NO_ACK" && label!="TIMEOUT" && label!="BUS_ERROR" && label!="READ_ERROR") return;
+            bool gap=lastSeq>=0 && (v[2]!=lastSeq+1 || now-lastDiag>.45);
+            if (gap) { missing++; streak=0; zero=-1; }
+            if (seen==0 || label!=field || gap) Record("SENSOR",label+" status="+v[7]+" seq="+v[2]);
+            lastSeq=v[2]; lastDiag=now; field=label; monitorOnly=!integrated;
+            driveReady=integrated && p[12]=="1";
+            khz=v[3]; dataPin=v[4]; clockPin=v[5]; ack=v[6]; statusBits=v[7]; rawField=v[8]; agc=v[9]; magnitude=v[10];
+            history[seen%100]=label=="MAG_OK" ? 2 : statusBits<0 || label=="STATUS_INVALID" ? 0 : 1;
+            seen++;
+            if (statusBits>=0 && label!="STATUS_INVALID") readable++;
+            if (Good) { good++; streak++; } else { zero=-1; streak=0; }
+            if (monitorOnly) { lastStatus=now; awaitingIdle=lostResponse=false; }
+            if (!Good || gap || !driveReady)
+            {
+                benchConfirmed=false;
+                if (running) Fail("센서 상태가 바뀌어 모터를 정지했어요.",label);
+            }
+            if (sensorLogPath==null) return;
+            try
+            {
+                if (sensorLog==null)
+                {
+                    sensorLog=new StreamWriter(sensorLogPath,false,new UTF8Encoding(true)) { AutoFlush=true };
+                    sensorLog.WriteLine("pc_time,tag,hand,sequence,kHz,SDA,SCL,ack,status,raw,agc,magnitude,result,pwm_ready");
+                }
+                sensorLog.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+","+line+(integrated?"":","));
+            }
+            catch (IOException) { sensorLogPath=null; }
+        }
         void Parse(string line)
         {
             if (link==null || finishing) return;
-            if (fixture && !quarter && !running && ticket!=null && line=="CAP80,L,"+ticket+",10")
+            if (line.StartsWith("ASGT,L,",StringComparison.Ordinal) || line.StartsWith("AS56,L,",StringComparison.Ordinal))
+            { ReadDiagnostic(line); return; }
+            if (!station && fixture && !quarter && !running && ticket!=null && line=="CAP80,L,"+ticket+",10")
             {
                 if (probe && !canExtend) Record("CAP80","10 half steps supported");
                 canExtend=true;
@@ -296,8 +398,9 @@ namespace Anseong.Haptics
                 if (running) Fail("보드 재시작으로 구동을 중단했어요.","board boot");
                 return;
             }
-            bool incomingQuarter=line.StartsWith("G9,L,",StringComparison.Ordinal);
-            bool incomingFixture=incomingQuarter || line.StartsWith("G8,L,",StringComparison.Ordinal);
+            bool incomingStation=line.StartsWith("GT,L,",StringComparison.Ordinal);
+            bool incomingQuarter=incomingStation ? mode=="Q" : line.StartsWith("G9,L,",StringComparison.Ordinal);
+            bool incomingFixture=incomingStation || incomingQuarter || line.StartsWith("G8,L,",StringComparison.Ordinal);
             if (!incomingFixture && !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
             var p = line.Split(',');
             if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
@@ -306,15 +409,27 @@ namespace Anseong.Haptics
                 if (!awaitingIdle) Fail("보드 응답 형식 오류", "bad board packet");
                 return;
             }
-            if (known && (incomingFixture!=fixture || incomingQuarter!=quarter))
+            if (monitorOnly || (known && (incomingStation!=station || incomingFixture!=fixture || incomingQuarter!=quarter)))
             {
                 benchConfirmed=false;
                 if (!awaitingIdle) Fail("펌웨어가 변경됐어요. USB 연결을 다시 확인하세요.", "profile changed");
                 return;
             }
+            station=incomingStation;
             fixture=incomingFixture;
             quarter=incomingQuarter;
             known = true;
+            if (station && p[3]=="WAIT" && p.Length==5 && p[4]=="-1")
+            {
+                if (running) { Fail("센서 미확인  ·  구동 중단",line); return; }
+                if (ticket!=null || awaitingIdle) Record("LOCKED","WAIT");
+                ticket=stoppedTicket=null;
+                benchConfirmed=awaitingIdle=lostResponse=false;
+                lastStatus=now; lastBytes=link.BytesRead; lastInvalid=link.InvalidBytes;
+                sensorFault=true;
+                if (probe && ++samples==20) { Record("PROBE_WAIT","sensor not ready"); CloseLink(); FinishAuto(3); }
+                return;
+            }
             if (p[3]=="ERR")
             {
                 benchConfirmed=false;
@@ -370,11 +485,13 @@ namespace Anseong.Haptics
                 }
                 else if (ticket != p[2])
                 {
+                    if (station) sensorFault=false;
                     if (probe && ticket != null) { Fail("검사 중 보드 재시작", "session changed"); return; }
-                    if (ticket!=null) Record("SESSION_CHANGED","new board session while idle");
+                    if (ticket!=null) { zero=-1; streak=0; Record("SESSION_CHANGED","new board session while idle"); }
                     Record("IDLE","AS5600 "+sensorRaw);
                     last=ticket!=null ? "보드 재연결" : "연결됨";
                     info=ticket!=null ? "대기 중 보드 세션 변경  ·  전원과 USB 상태를 확인하세요." :
+                        station ? "통합 보드 연결  ·  현재 출력은 꺼져 있어요." :
                         quarter ? "90° 전용  ·  와이어와 하중을 분리하고 고정 시험대 덮개를 확인하세요." :
                         fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. 스페이스 한 번에 1회 동작합니다." :
                         "엔코더 인식 완료  ·  팔과 와이어를 분리한 경우에만 시험하세요.";
@@ -431,8 +548,8 @@ namespace Anseong.Haptics
             if (fixture && !quarter && p[3]=="TRACE")
             {
                 int steps=8;
-                if (!waiting || releasedDelta.HasValue || p.Length!=(canExtend ? 8 : 7) || p[4]!="1" ||
-                    (canExtend && (!int.TryParse(p[7],out steps) || steps<8 || steps>10)) ||
+                if (!waiting || releasedDelta.HasValue || p.Length!=(station || canExtend ? 8 : 7) || p[4]!="1" ||
+                    ((station || canExtend) && (!int.TryParse(p[7],out steps) || steps<8 || steps>10 || station && mode=="S" && steps!=8)) ||
                     !int.TryParse(p[5],out int before) || before < -136 || before > 136 ||
                     !int.TryParse(p[6],out int after) || after < -136 || after > 136)
                 { Fail("센서 변화량 기록 오류",line); return; }
@@ -505,6 +622,11 @@ namespace Anseong.Haptics
                 }
                 link?.Poll(Parse);
                 if (finishing) return;
+                if (station && benchConfirmed && !Fresh)
+                {
+                    benchConfirmed=false;
+                    if (running) { Fail("센서 진단 수신이 중단됐어요.","stale ASGT"); return; }
+                }
                 if (awaitingIdle)
                 {
                     if (NextStroke && now-lastStatus>.42) { ResponseTimeout(); return; }
@@ -518,7 +640,17 @@ namespace Anseong.Haptics
                 {
                     // Test input is confined to the loopback rig. No COM port here.
                     pressed=false;
-                    if (!autoStarted) { autoStarted=true; ConfirmBench(); pressed=true; }
+                    if (!autoStarted && (!station || StationReady))
+                    {
+                        autoStarted=true;
+                        if (station)
+                        {
+                            string choice=Arg("-guardMode");
+                            if (choice!="S" && choice!="F" && choice!="Q") { FinishAuto(5); return; }
+                            SelectMode(choice);
+                        }
+                        ConfirmBench(); pressed=true;
+                    }
                     else if (NextStroke)
                     {
                         bool series=Arg("-guardTestStop")=="series";
@@ -583,10 +715,10 @@ namespace Anseong.Haptics
                         if (!preview)
                         {
                             waiting=true; request=now;
-                            link.Send(quarter ? "B90,"+ticket+",1" :
+                            link.Send(station ? $"TB,{ticket},{mode},1" : quarter ? "B90,"+ticket+",1" :
                                 fixture ? "B80,"+ticket+(canExtend ? ",1,10" : ",1") : "B,"+ticket+","+(sent+1));
                             sent++;
-                            Record("COMMAND",(quarter ? "90 deg / max 100" : canExtend ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
+                            Record("COMMAND",(quarter ? "90 deg / max 100" : canExtend || station && mode=="F" ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
                         }
                         if (blocks==Limit && preview) Complete();
                         break;
@@ -620,7 +752,7 @@ namespace Anseong.Haptics
                 Record("SPOOL","FOCUS_LOST");
             }
         }
-        void OnDisable() { CloseLink(); log?.Dispose(); log=null; }
+        void OnDisable() { CloseLink(); log?.Dispose(); log=null; sensorLog?.Dispose(); sensorLog=null; }
     }
 }
 #endif

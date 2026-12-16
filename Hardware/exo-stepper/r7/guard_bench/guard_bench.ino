@@ -49,14 +49,86 @@ struct LeftPort : guardbench::IO {
     }
 } motor;
 
+#if defined(R7_CHECK_STATION)
+// Auxiliary I2C reads and speed changes happen only with both bridges off.
+struct Diagnostics {
+    uint32_t sequence=0, sent=0, goodSince=0;
+    bool bus=false, clockOk=false, stable=false;
+    int khz=0, status=-1, raw=-1, ack=-1, dataHigh=0, clockHigh=0;
+    const char *reason="BUS_INIT";
+    bool read(uint8_t reg,uint8_t *bytes) {
+        Wire.beginTransmission(0x36);
+        Wire.write(reg);
+        if (Wire.endTransmission(false) || Wire.requestFrom((uint8_t)0x36,(size_t)3)!=3) return false;
+        for (int i=0;i<3;++i) {
+            int n=Wire.read();
+            if (n<0) return false;
+            bytes[i]=(uint8_t)n;
+        }
+        return true;
+    }
+    void measure(bool active,bool report) {
+        const int want=active || (sequence/20)%2 ? 400 : 100;
+        if (bus && (want!=khz || !clockOk)) {
+            khz=want;
+            clockOk=Wire.setClock(khz*1000);
+        }
+        raw=status=ack=-1;
+        reason="BUS_INIT";
+        if (!clockOk) return;
+        dataHigh=digitalRead(21); clockHigh=digitalRead(22);
+        if (!active && report) {
+            Wire.beginTransmission(0x36);
+            ack=Wire.endTransmission(true);
+            if (ack) {
+                reason=ack==2 ? "NO_ACK" : ack==5 ? "TIMEOUT" : "BUS_ERROR";
+                return;
+            }
+        }
+        uint8_t bytes[3];
+        if (!read(0x0B,bytes)) { reason="READ_ERROR"; return; }
+        ack=0;
+        status=bytes[0];
+        raw=((bytes[1]&15)<<8)|bytes[2];
+        reason=(status&0x18)==0x18 ? "STATUS_INVALID" :
+            status&0x10 ? "FIELD_WEAK" : status&0x08 ? "FIELD_STRONG" :
+            status&0x20 ? "MAG_OK" : "NO_MAGNET";
+    }
+    int usable(uint32_t now) {
+        if (status<0 || (status&0x38)!=0x20 || !motor.ready) { stable=false; return -1; }
+        if (!stable) { stable=true; goodSince=now; }
+        return now-goodSince>=500 ? raw : -1;
+    }
+    void publish(bool active) {
+        uint8_t bytes[3];
+        int agc=-1, mag=-1;
+        if (!active && status>=0 && read(0x1A,bytes)) {
+            agc=bytes[0]; mag=((bytes[1]&15)<<8)|bytes[2];
+        }
+        char row[96];
+        snprintf(row,sizeof row,"ASGT,L,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d",
+            (unsigned long)sequence++,khz,dataHigh,clockHigh,ack,status,raw,agc,mag,reason,motor.ready?1:0);
+        motor.send(row);
+        sent=millis();
+    }
+} diagnostics;
+#endif
+
 guardbench::Guard *controller;
 void setup() {
     motor.begin();
+#if defined(R7_CHECK_STATION)
+    Serial.setTxBufferSize(512);
+#endif
     Serial.begin(115200);
-    if (!Wire.begin(21,22,400000)) motor.ready=false;
+    bool bus=Wire.begin(21,22,400000);
+    if (!bus) motor.ready=false;
     Wire.setTimeOut(5);
-#if defined(R7_UNLOADED_QUARTER) && defined(R7_GUARDED_FIXTURE_80)
+#if (defined(R7_UNLOADED_QUARTER) + defined(R7_GUARDED_FIXTURE_80) + defined(R7_CHECK_STATION)) > 1
 #error "Select a single bench profile"
+#elif defined(R7_CHECK_STATION)
+    diagnostics.bus=bus;
+    static guardbench::Guard unit(motor,esp_random(),guardbench::Guard::Station);
 #elif defined(R7_UNLOADED_QUARTER)
     static guardbench::Guard unit(motor,esp_random(),guardbench::Guard::Quarter);
 #elif defined(R7_GUARDED_FIXTURE_80)
@@ -69,9 +141,17 @@ void setup() {
 void loop() {
     static uint32_t last=0;
     if (millis()-last>=3) {
+#if defined(R7_CHECK_STATION)
+        bool report=millis()-diagnostics.sent>=100;
+        diagnostics.measure(controller->active(),report);
+        last=millis();
+        controller->sample(diagnostics.usable(last),last);
+        if (report) diagnostics.publish(controller->active());
+#else
         int value=motor.readAngle();
         last=millis();
         controller->sample(value,last);
+#endif
     }
     for (int i=0;i<64 && Serial.available();++i) controller->receive(Serial.read(),millis());
     controller->tick(millis());

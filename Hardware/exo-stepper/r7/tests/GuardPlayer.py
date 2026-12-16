@@ -5,16 +5,21 @@ import socket
 import subprocess
 import time
 
-ROOT = Path(__file__).resolve().parents[4]
-EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p3/R7-Guard.exe'
-SIM = Path(__file__).resolve().parents[1]/'private/GuardRig.exe'
-LOG = ROOT/'Game/Logs'
+ROOT = Path('D:/AnseongBuilds')
+EXE = ROOT/'R7-Check-v6/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v6/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v6/Tests/Logs'
+LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
 
-def run(mode, fixture=False, quarter=False):
+def run(mode, fixture=False, quarter=False, station=None):
     rig = None
-    name = ('quarter-' if quarter else 'fixture-' if fixture else '')+mode
+    if station:
+        assert station in ('S','F','Q')
+        fixture=station in ('S','F')
+        quarter=station=='Q'
+    name = (f'station-{station}-' if station else 'quarter-' if quarter else 'fixture-' if fixture else '')+mode
     series = mode in ('series', 'legacy-series')
     interrupted = mode in ('focus','release','escape','between')
     out = LOG/f'Guard-{name}.log'
@@ -28,7 +33,9 @@ def run(mode, fixture=False, quarter=False):
             port = str(server.getsockname()[1])
         if interrupted or series:
             args.extend(['-guardTestStop', 'series' if series else mode])
-        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, 'quarter' if quarter else 'fixture' if fixture else 'spool'],
+        if station:
+            args.extend(['-guardMode', station])
+        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, station or ('quarter' if quarter else 'fixture' if fixture else 'spool')],
                                creationflags=HIDDEN, stdout=subprocess.PIPE)
         args.extend(['-guardRig', port])
         time.sleep(0.2)
@@ -62,7 +69,7 @@ def run(mode, fixture=False, quarter=False):
         if mode=='jam':
             assert any('ERR,6' in s for s in out.read_text(encoding='utf-8-sig').splitlines())
         if fixture and not interrupted:
-            steps = 8 if mode=='jam' or mode.startswith('legacy') else 10
+            steps = 8 if station=='S' or mode=='jam' or mode.startswith('legacy') else 10
             delta = 0 if mode=='jam' else -10*steps
             assert [r[2] for r in entries if r[1]=='TRACE']==[f'before_off={delta} after_65ms={delta} steps={steps}']*commands
             if series:
@@ -119,7 +126,50 @@ def check_idle_recovery(corrupt):
                 proc.wait()
 
 
+def check_station_idle():
+    """Change sensor states on one open session. Recovery must never request arm or movement."""
+    out=LOG/'Guard-station-idle.log'
+    packets=[('NO_ACK',2,-1,-1),('READ_ERROR',0,-1,-1),('FIELD_WEAK',0,87,0),
+             ('FIELD_STRONG',0,43,100),('NO_MAGNET',0,3,0),('MAG_OK',0,35,2000)]
+    with socket.socket() as server:
+        server.bind(('127.0.0.1',0))
+        server.listen()
+        server.settimeout(15)
+        proc=subprocess.Popen([EXE,'-batchmode','-nographics','-logFile',out,'-guardRig',
+                               str(server.getsockname()[1]),'-guardTestStop','idle'],
+                              cwd=EXE.parent,creationflags=HIDDEN)
+        try:
+            conn,_=server.accept()
+            with conn:
+                conn.settimeout(3)
+                for i,(status,ack,flags,raw) in enumerate(packets+packets[-1:]*7):
+                    phase=f'IDLE,{raw}' if status=='MAG_OK' else 'WAIT,-1'
+                    packet=(f'ASGT,L,{i},400,1,1,{ack},{flags},{raw},64,1000,{status},1\n'
+                            f'GT,L,1234ABCD,{phase}\n')
+                    conn.sendall(packet.encode('ascii'))
+                    time.sleep(.10)
+                time.sleep(.60)
+                conn.sendall(b'GT,L,1234ABCD,IDLE,2000\n')
+                assert proc.wait(timeout=8)==3
+                assert conn.recv(4096)==b''
+            rows=[line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
+            entries=list(csv.reader(rows))
+            assert [r[2].split()[0] for r in entries if r[1]=='SENSOR']==[p[0] for p in packets], entries
+            assert all(r[-3:]==['0','0','0'] for r in entries) and entries[-1][1]=='USB_READY'
+            (LOG/'Guard-station-idle.csv').write_text('time_s,event,detail,blocks,commands,encoder_ok\n'+'\n'.join(rows)+'\n',encoding='utf-8-sig')
+            print('PASS station sensor faults, recovery and zero transmissions',flush=True)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 if __name__ == '__main__':
+    check_station_idle()
+    for profile in ('S','F','Q'):
+        for case in ('normal','series','jam','release'):
+            run(case,station=profile)
+    run('between',station='Q')
     for case in ('normal','between','jam','focus','release','escape','series'):
         run(case, quarter=True)
     for corrupt in (False, True):
