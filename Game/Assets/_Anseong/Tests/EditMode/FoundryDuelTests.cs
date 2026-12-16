@@ -312,6 +312,67 @@ namespace Anseong.Tests
             Assert.AreEqual(extended ? 2 : 1, jumps);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void 마지막_도약을_막지_못하면_반격을_누르고_있어도_마무리가_시작되지_않는다(bool evade)
+        {
+            var d = Until("jump");
+            d.Tick(1.6f - d.Time, Vector2.zero, false, true);
+            Vector2 player = evade ? new Vector2(11f, -3f) : Vector2.zero;
+            d.Tick(d.NextHit + Dt, player, evade, true);
+            Assert.IsTrue(evade ? d.Whiffed : d.Struck);
+            Assert.IsTrue(d.GuardFailed);
+            d.Tick(Sample("jump").recover - d.Time + Dt, player, true, true);
+            Assert.AreEqual("jump", d.Clip);
+            Assert.IsFalse(d.Finishing || d.Forced || d.Countered || d.CounterWindow);
+            Assert.AreEqual(-1f, d.FinishTime);
+            Assert.AreEqual(20f, d.Health);
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void 마지막_양손_펀치는_모은_뒤_한번만_맞고_잠시_멈췄다가_쓰러진다(bool extended, bool hold)
+        {
+            var d = new FoundryDuel(Sample, extended);
+            float remaining = extended ? 10f : 20f;
+            for (int i = 0; i < 10000 && !(d.Health == remaining && d.CounterOpen); i++)
+                d.Tick(Dt, Vector2.zero, true, d.CounterOpen);
+            Assert.AreEqual("jump", d.Clip);
+            Assert.IsTrue(d.CounterOpen);
+            Assert.AreEqual(-1f, d.FinishTime);
+            float pose = d.Time;
+            d.Tick(Dt, Vector2.zero, false, true);
+            Assert.IsTrue(d.Finishing && d.Forced);
+            Assert.IsFalse(d.Countered || d.CounterOpen || d.CounterWindow);
+            Assert.AreEqual(remaining, d.Health);
+
+            d.Tick(FoundryDuel.FinishCharge - d.FinishTime, Vector2.zero, false, hold);
+            Assert.That(d.FinishTime, Is.EqualTo(1.7f).Within(.001f));
+            d.Tick(FoundryDuel.FinishImpact - d.FinishTime - .01f, Vector2.zero, false, hold);
+            Assert.That(d.FinishTime, Is.EqualTo(1.99f).Within(.001f));
+            Assert.IsTrue(d.Finishing && d.Forced);
+            Assert.IsFalse(d.Countered || d.CounterWindow);
+            Assert.AreEqual(remaining, d.Health);
+            Assert.AreEqual("jump", d.Clip);
+            Assert.AreEqual(pose, d.Time);
+
+            d.Tick(.02f, Vector2.zero, false, hold);
+            Assert.IsTrue(d.Countered && d.Forced && !d.Finishing);
+            Assert.AreEqual(0f, d.Health);
+            Assert.AreEqual("fall", d.Clip);
+            d.Tick(FoundryDuel.FinishStop - .02f, Vector2.zero, false, hold);
+            Assert.AreEqual(0f, d.Time);
+            Assert.IsFalse(d.Countered);
+            d.Tick(.04f, Vector2.zero, false, hold);
+            Assert.That(d.Time, Is.InRange(.01f, .05f));
+            Assert.That(d.FinishTime, Is.EqualTo(2.23f).Within(.02f));
+            Assert.IsFalse(d.Countered);
+            d.Tick(Sample(d.Take).duration, Vector2.zero, false, hold);
+            Assert.IsTrue(d.Finished);
+            Assert.IsFalse(d.Countered);
+            Assert.AreEqual(0f, d.Health);
+        }
+
         [TestCase(15)]
         [TestCase(30)]
         [TestCase(60)]
@@ -383,9 +444,9 @@ namespace Anseong.Tests
             Assert.That(intro, Is.InRange(9f, 10f));
             Assert.That(clash - intro, Is.InRange(44f, 47f));
             Assert.That(second - clash, Is.InRange(15f, 17f));
-            Assert.That(collapse - second, Is.InRange(44f, 47f));
+            Assert.That(collapse - second, Is.InRange(46f, 49f));
             Assert.That(frame * dt - collapse, Is.InRange(14f, 16f));
-            Assert.That(frame * dt, Is.InRange(128f, 132f));
+            Assert.That(frame * dt, Is.InRange(130f, 134f));
             Assert.GreaterOrEqual(closest, 26.49f);
             Assert.Less(d.Boss.x, -8f);
             Assert.Greater((d.Boss - player).magnitude, 35f);

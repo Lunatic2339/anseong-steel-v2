@@ -12,6 +12,8 @@ namespace Anseong.Skirmish
         readonly Quaternion[] rest;
         readonly Vector3 pelvis;
         readonly SkirmishMechArms arms;
+        public Transform LeftHand { get; }
+        public Transform RightHand => arms.SwordHand;
         readonly Vector3 shoulder;
         readonly float reach;
         Quaternion wrist;
@@ -27,6 +29,7 @@ namespace Anseong.Skirmish
             var bones=robot.GetComponentsInChildren<Transform>(true);
             Transform Bone(string name)=>bones.First(x=>x.name=="mixamorig:"+name);
             hips=Bone("Hips"); spine=Bone("Spine"); head=Bone("Head");
+            LeftHand=Bone("LeftHand");
             joints=new[]{spine,head,Bone("LeftUpLeg"),Bone("LeftLeg"),Bone("LeftFoot"),
                                    Bone("RightUpLeg"),Bone("RightLeg"),Bone("RightFoot")};
             rest=joints.Select(x=>x.localRotation).ToArray();
@@ -63,49 +66,81 @@ namespace Anseong.Skirmish
             foot.rotation=rotation;
         }
 
-        public void Pose(FoundryDuel duel,FoundryDuel.Timing beats,bool ending)
+        // Carry both elbows back together, then drive the hips just ahead of
+        // the fists. Keep the two wrists on one clock through contact and recoil.
+        void Finish(FoundryDuel duel)
+        {
+            float clock=duel.FinishTime;
+            float fall=duel.Clip=="fall"?duel.Time:0;
+            float Ramp(float t,float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,t));
+            float lift=Ramp(clock,0,.43f);
+            float load=Ramp(clock,.43f,FoundryDuel.FinishCharge);
+            float drive=Ramp(clock,FoundryDuel.FinishCharge-.09f,FoundryDuel.FinishImpact);
+            float extend=Ramp(clock,FoundryDuel.FinishCharge,FoundryDuel.FinishImpact);
+            float give=Ramp(fall,.03f,.19f);
+            float recover=Ramp(fall,.32f,1.41f);
+            float lower=Ramp(fall,1.35f,duel.Extended?4.5f:2.45f);
+            float down=Ramp(fall,duel.Extended?6:1.4f,duel.Extended?10.7f:4.3f);
+            float lean=4*lift-8*load+21*drive-4*give-4*recover+6*down;
+            float sink=.54f*lift+.8f*load-.41f*drive-.38f*recover+.34f*down;
+            var shift=robot.rotation*new Vector3(0,-sink,-.75f*load+1.54f*drive-.79f*recover);
+            hips.position+=shift;
+            Plant(2,shift,robot.rotation*new Vector3(-.49f,0,2.7f)*lift);
+            Plant(5,shift,robot.rotation*new Vector3(.68f,0,-1.4f)*lift);
+            spine.rotation=Quaternion.AngleAxis(lean,robot.right)*
+                Quaternion.AngleAxis(-8.5f*drive*(1-recover),robot.up)*spine.rotation;
+            head.rotation=Quaternion.AngleAxis(-lean*.61f+down*22,robot.right)*head.rotation;
+            var chamber=Vector3.Lerp(new Vector3(.145f,.015f,.79f),new Vector3(.055f,.025f,.65f),load);
+            var fist=Vector3.Lerp(chamber,new Vector3(.187f,-.14f,.95f),extend);
+            fist+=new Vector3(-.025f,.04f,-.066f)*give;
+            fist=Vector3.Lerp(fist,new Vector3(.11f,-.21f,.64f),recover);
+            var left=Vector3.Lerp(new Vector3(.16f,-.74f,.04f),fist,lift);
+            var right=Vector3.Lerp(new Vector3(-.05f,-.35f,.6f),new Vector3(-fist.x,fist.y,fist.z),lift);
+            left=Vector3.Lerp(left,new Vector3(.13f,-.67f-down*.15f,.18f),lower);
+            right=Vector3.Lerp(right,new Vector3(.08f,-.82f,.14f),lower);
+            Hands(left,right);
+        }
+
+        public void Pose(FoundryDuel duel,FoundryDuel.Timing beats)
         {
             posed=true;
+            if(duel.FinishTime>=0){Finish(duel);return;}
             float t=duel.Time,age=duel.ReleaseAge;
             float Smooth(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,t));
             float After(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,age));
-            float lockIn=ending?0:Smooth(beats.clash-1.54f,beats.clash-.06f);
-            float strain=ending?0:Smooth(beats.clash,beats.clash+.18f)*
+            float lockIn=Smooth(beats.clash-1.54f,beats.clash-.06f);
+            float strain=Smooth(beats.clash,beats.clash+.18f)*
                 (.6f+.24f*Mathf.Cos((t-beats.clash)*4.4f)+.18f*duel.Crush);
             float recoil=After(0,.18f)*(1-After(.18f,.81f));
             float skid=After(.19f,.78f)*(1-After(duel.Extended?2.7f:1.83f,duel.Extended?3.7f:2.65f));
             float release=After(0,.34f);
             float hold=lockIn*(1-release);
-            float down=ending?Smooth(duel.Extended?6:1.4f,duel.Extended?10.7f:4.3f):0;
-            float sink=.55f+hold*(.96f+strain)+2.18f*skid+.34f*down;
-            float lean=ending?9+6*down:6+hold*(6+6*strain)-20*recoil+13*skid;
+            float sink=.55f+hold*(.96f+strain)+2.18f*skid;
+            float lean=6+hold*(6+6*strain)-20*recoil+13*skid;
             var shift=robot.rotation*new Vector3(-.54f*hold,-sink,-.46f*hold-1.12f*skid);
             hips.position+=shift;
-            float step=ending?1:Mathf.Clamp01(.35f+.65f*(hold+skid));
+            float step=Mathf.Clamp01(.35f+.65f*(hold+skid));
             Plant(2,shift,robot.rotation*new Vector3(-.49f,0,2.7f)*step);
             Plant(5,shift,robot.rotation*new Vector3(.68f,0,-1.4f)*step);
             spine.rotation=Quaternion.AngleAxis(lean,robot.right)*Quaternion.AngleAxis(-10*hold+15*recoil,robot.up)*spine.rotation;
-            head.rotation=Quaternion.AngleAxis(-lean*.61f+down*22+skid*8,robot.right)*head.rotation;
+            head.rotation=Quaternion.AngleAxis(-lean*.61f+skid*8,robot.right)*head.rotation;
 
             var left=new Vector3(.13f,-.67f,.18f);
             var right=new Vector3(-.10f,-.36f,.55f);
-            if(ending)
-            {
-                right=Vector3.Lerp(new Vector3(-.21f,-.12f,.74f),new Vector3(.08f,-.82f,.14f),Smooth(.7f,duel.Extended?4.5f:2.45f));
-                left.y-=down*.15f;
-            }
-            else
-            {
-                // Close the elbows on the bind. The shield arm braces the sword wrist.
-                left=Vector3.Lerp(left,new Vector3(.52f,-.16f-.11f*strain,.68f),lockIn);
-                right=Vector3.Lerp(right,new Vector3(-.21f,-.18f-.13f*strain,.71f),lockIn);
-                right=Vector3.Lerp(right,new Vector3(.37f,.36f,.64f),recoil);
-                left=Vector3.Lerp(left,new Vector3(-.33f,.10f,.62f),recoil);
-                var recover=After(.22f,.77f);
-                left=Vector3.Lerp(left,new Vector3(.28f,-.21f,.67f),recover);
-                right=Vector3.Lerp(right,new Vector3(.21f,-.58f,.27f),recover);
-                right=Vector3.Lerp(right,new Vector3(-.17f,-.13f,.54f),After(1.64f,duel.Extended?3.45f:2.52f));
-            }
+            // Close the elbows on the bind. The shield arm braces the sword wrist.
+            left=Vector3.Lerp(left,new Vector3(.52f,-.16f-.11f*strain,.68f),lockIn);
+            right=Vector3.Lerp(right,new Vector3(-.21f,-.18f-.13f*strain,.71f),lockIn);
+            right=Vector3.Lerp(right,new Vector3(.37f,.36f,.64f),recoil);
+            left=Vector3.Lerp(left,new Vector3(-.33f,.10f,.62f),recoil);
+            var recover=After(.22f,.77f);
+            left=Vector3.Lerp(left,new Vector3(.28f,-.21f,.67f),recover);
+            right=Vector3.Lerp(right,new Vector3(.21f,-.58f,.27f),recover);
+            right=Vector3.Lerp(right,new Vector3(-.17f,-.13f,.54f),After(1.64f,duel.Extended?3.45f:2.52f));
+            Hands(left,right);
+        }
+
+        void Hands(Vector3 left,Vector3 right)
+        {
             arms.SetHands(Vector3.zero,Quaternion.identity,
                 new Vector3(-shoulder.x,shoulder.y,shoulder.z)+left*reach,shoulder+right*reach);
         }

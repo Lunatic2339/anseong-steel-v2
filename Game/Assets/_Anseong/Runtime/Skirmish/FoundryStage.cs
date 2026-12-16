@@ -29,7 +29,7 @@ namespace Anseong.Skirmish
         Vector2 pilot, velocity;
         float heading, pitch, wallAge, counterAt, impactAt, held, opened, elapsed;
         bool running, automatic, overview, launched;
-        Vector3 start, pursuit;
+        Vector3 start, pursuit, finishAdvance;
         Quaternion firstFacing;
         bool broken;
         FoundryPilot performer;
@@ -76,7 +76,7 @@ namespace Anseong.Skirmish
         {
             performer.Restore();
             transform.SetPositionAndRotation(start,firstFacing);
-            pursuit=Vector3.zero;
+            pursuit=finishAdvance=Vector3.zero;
             pieces.Clear();
             broken=false;
             presentation.elapsed=0;
@@ -213,7 +213,7 @@ namespace Anseong.Skirmish
                 shotResult=duel.Whiffed?"포탄 회피":duel.Blocked?"포탄 방어":"포탄 피격";
             if(duel.Blocked) held=.17f;
             else held=Mathf.Max(0,held-dt);
-            if(duel.Countered) counterAt=elapsed;
+            if(duel.Countered && duel.Clip!="fall") counterAt=elapsed;
             if(duel.Struck||duel.Blocked) impactAt=elapsed;
             if(duel.Clip=="break")
             {
@@ -258,13 +258,23 @@ namespace Anseong.Skirmish
         void Draw(float dt,bool guarding,bool wide)
         {
             bool clash=duel.Clip=="break";
-            bool ending=duel.Clip=="fall" && duel.Time>(extended?1.25f:.8f);
+            bool ending=duel.Clip=="fall" && duel.Time>.24f;
             bool cut=clash&&(!extended||duel.Time>.50f);
             wide|=cut||ending;
             performer.Restore();
             var offset=Travel(clash);
             Vector3 at=transform.TransformPoint(pilot.x,0,pilot.y);
             rig.Apply(duel,transform,offset,at);
+            // Only the committed final move closes the extra cockpit clearance.
+            // Keep this foot placement when the boss reels away.
+            if(duel.Finishing)
+            {
+                var line=Vector3.ProjectOnPlane(boss.position-at,Vector3.up);
+                var push=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.06f,1.5f,duel.FinishTime));
+                var drive=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.6f,FoundryDuel.FinishImpact,duel.FinishTime));
+                finishAdvance=line.normalized*Mathf.Max(0,line.magnitude-23.4f)*(.7f*push+.3f*drive);
+            }
+            at+=finishAdvance;
             if(craneContact.HasValue && !contacted && wallAge>=0)
             {
                 contacted=true;
@@ -291,7 +301,7 @@ namespace Anseong.Skirmish
             arms.SetLocalPilot(!wide);
             arms.SetPilotView(!wide);
             var beats=rig.Timing(duel.Take);
-            if(cut || ending)performer.Pose(duel,beats,ending);
+            if(cut || duel.FinishTime>=0)performer.Pose(duel,beats);
             arms.SetShield(guarding&&!clash,false,true);
             // Keep the player's weapon out of the cockpit review. It remains visible in the wide shot.
             arms.SetSword(wide && (duel.Act==1 || (cut && duel.ReleaseAge<.68f)));
@@ -335,6 +345,13 @@ namespace Anseong.Skirmish
                 float target=Mathf.Atan2(origin.y-at.y-aim,Mathf.Max(10,to.magnitude-eyeOffset.z))*Mathf.Rad2Deg;
                 pitch=Mathf.Lerp(pitch,target,1-Mathf.Exp(-dt*4.2f));
                 float kick=Mathf.Exp(-18*(elapsed-impactAt))*1.3f;
+                if(duel.FinishTime>=0)
+                {
+                    float hit=duel.FinishTime-FoundryDuel.FinishImpact;
+                    float lean=Mathf.SmoothStep(0,1,Mathf.Clamp01(duel.FinishTime/.45f));
+                    pitch=Mathf.Lerp(pitch,19.5f,lean);
+                    if(hit>=0)kick+=Mathf.Sin(32*hit)*Mathf.Exp(-8*hit)*2.8f;
+                }
                 if(extended && duel.Clip=="walk")
                 {
                     float beat=Mathf.Repeat(duel.WalkCycles*2,1)*6.3f;
@@ -344,6 +361,7 @@ namespace Anseong.Skirmish
                 eye.transform.SetPositionAndRotation(origin,body*Quaternion.Euler(pitch-kick,0,0));
             }
             effects.Show(duel,rig,origin,elapsed,wallAge,craneContact,bind,at);
+            effects.Finish(duel.FinishTime,performer.LeftHand,performer.RightHand,rig.Chest);
             Cue=GetCue();
         }
 
@@ -414,6 +432,9 @@ namespace Anseong.Skirmish
         string GetCue()
         {
             if(duel.Finished)return "완료";
+            if(duel.Finishing)return duel.FinishTime<FoundryDuel.FinishCharge?"양팔 충전":"양손 펀치";
+            if(duel.Clip=="fall" && duel.Time<.87f)return "양손 펀치 적중";
+            if(duel.FinalOpening)return "양손 반격 기회";
             if(duel.Clip=="shoulder" && duel.HitIndex==2 && !duel.GuardFailed && !duel.CounterOpen && duel.Time<rig.Timing("shoulder").open)
                 return "한 걸음 전진";
             if(duel.ApproachNeeded)return "한 걸음 전진";
@@ -458,6 +479,8 @@ namespace Anseong.Skirmish
             string title;
             if(!running)title=(extended?"FULL":"SHORT")+"    /    ENTER   Start    ·    F   Auto    ·    F1   Mode    ·    WASD   Move    ·    SPACE   Guard    ·    E   Counter";
             else if(duel.Finished)title="CLEAR     /     R   Replay      ·      ESC   Exit";
+            else if(duel.Finishing)title=duel.FinishTime<FoundryDuel.FinishCharge?"CHARGING    /    BOTH ARMS":"DUAL PUNCH";
+            else if(duel.FinalOpening)title="E    /    DUAL PUNCH";
             else if(duel.Forced)title=duel.Clip=="break"?(duel.Act==1?"CLASH":"ACT  II     /     FIST"):"FINAL";
             else if(duel.ApproachNeeded)title="W    /    STEP IN";
             else if(duel.CounterOpen)title=duel.Act==1?"E    /    COUNTER":"E    /    PUNCH";

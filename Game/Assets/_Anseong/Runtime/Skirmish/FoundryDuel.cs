@@ -21,6 +21,9 @@ namespace Anseong.Skirmish
         public const float AimLock = 1.5f;
         public const float ShotStart = 1.6f;
         public const float ShotEnd = 2.53f;
+        public const float FinishCharge = DualStrike.ChargeSeconds;
+        public const float FinishImpact = FinishCharge + .30f;
+        public const float FinishStop = DualStrike.Stop;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
         const float SwordRange = 31.5f;
@@ -71,7 +74,9 @@ namespace Anseong.Skirmish
         public float Health { get; private set; } = 100f;
         public int Round => Mathf.Clamp(1 + (int)((Act == 1 ? 100f - Health : 40f - Health) / CounterDamage),
             1, Extended ? 4 : 2);
-        public bool Forced => Clip == "break" || Clip == "fall";
+        public float FinishTime { get; private set; } = -1f;
+        public bool Finishing => FinishTime >= 0 && Clip != "fall";
+        public bool Forced => Finishing || Clip == "break" || Clip == "fall";
         public bool Finished { get; private set; }
         public Vector2 Aim { get; private set; }
         public bool Flying => Clip == "ranged" && Time >= ShotStart && Time < ShotEnd;
@@ -84,9 +89,10 @@ namespace Anseong.Skirmish
         public bool Whiffed { get; private set; }
         public bool Countered { get; private set; }
         public float NextHit => HitIndex < HitCount ? Mathf.Max(0f, ImpactTime - Time) : float.PositiveInfinity;
-        public bool CounterWindow => AllBlocked && Time >= motion.open && Time < motion.recover;
-        public bool ApproachNeeded => AllBlocked && Time < motion.recover && Distance > CounterReach;
+        public bool CounterWindow => !Finishing && AllBlocked && Time >= motion.open && Time < motion.recover;
+        public bool ApproachNeeded => !Finishing && AllBlocked && Time < motion.recover && Distance > CounterReach;
         public bool CounterOpen => CounterWindow && !ApproachNeeded;
+        public bool FinalOpening => CounterOpen && Health == CounterDamage;
 
         float Distance => (player - Boss).magnitude;
         int HitCount => Clip == "ranged" ? 1 : motion.hits?.Length ?? 0;
@@ -298,6 +304,13 @@ namespace Anseong.Skirmish
 
         void Counter()
         {
+            // The final counter commits both arms. Damage belongs to the impact,
+            // never to the input or the start of the wind-up.
+            if (Health == CounterDamage && FinishTime < 0)
+            {
+                FinishTime = 0;
+                return;
+            }
             Countered = true;
             Health -= CounterDamage;
             if (Health == 0f)
@@ -423,6 +436,23 @@ namespace Anseong.Skirmish
             if (counter && CounterOpen) Counter();
             while (dt > 0f && !Finished)
             {
+                if (FinishTime >= 0 && FinishTime < FinishImpact + FinishStop)
+                {
+                    float end = Finishing ? FinishImpact : FinishImpact + FinishStop;
+                    float remaining = end - FinishTime;
+                    if (dt < remaining)
+                    {
+                        FinishTime = Mathf.Min(end, FinishTime + dt);
+                        dt = 0;
+                    }
+                    else
+                    {
+                        FinishTime = end;
+                        dt -= remaining;
+                    }
+                    if (Finishing && FinishTime >= FinishImpact) Counter();
+                    continue;
+                }
                 // 열린 자세만 조금 더 길게 유지한다. 발을 디딜 때와 일격 시점에는 재생 속도를 보존한다.
                 float rate = CounterWindow ? Mathf.Min(1f, (motion.recover - motion.open) / 2.1f) : 1f;
                 float stop = length;
@@ -437,6 +467,7 @@ namespace Anseong.Skirmish
                 }
                 else Time += slice * rate;
                 dt -= slice;
+                if (Clip == "fall") FinishTime = FinishImpact + FinishStop + Time;
                 UpdatePosition(slice);
                 if (HitIndex < HitCount && Time >= ImpactTime) ResolveHit(guarding);
                 if (counter && !Countered && CounterOpen) Counter();

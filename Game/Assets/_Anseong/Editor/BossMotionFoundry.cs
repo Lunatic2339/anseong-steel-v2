@@ -145,7 +145,8 @@ namespace Anseong.EditorTools
             bool wide=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="yes";
             bool extended=Environment.GetEnvironmentVariable("FOUNDRY_QUICK")!="yes";
             bool stride=film && extended && Environment.GetEnvironmentVariable("FOUNDRY_STRIDE")=="yes";
-            string dir=FoundryLog+(extended?"long/":"")+(stride?"stride":film?wide?"body":"eye":"probe");
+            bool finish=film && Environment.GetEnvironmentVariable("FOUNDRY_FINISH")=="yes";
+            string dir=FoundryLog+(extended?"long/":"")+(finish?"finish":stride?"stride":film?wide?"body":"eye":"probe");
             Directory.CreateDirectory(dir);
             // Re-simulate every tick, including the prefix of an interrupted recording.
             int start=0;
@@ -227,7 +228,8 @@ namespace Anseong.EditorTools
                 var d=stage.Duel;
                 if(last!=d.Serial){Debug.Log(MethodTag+f+" "+d.Clip+" "+d.Boss+" hp "+d.Health);last=d.Serial;}
                 timings.WriteLine(FormattableString.Invariant($"{f}\t{d.Clip}\t{d.Time:F4}\t{d.Act}\t{d.Health}\t{d.Boss.x:F3}\t{d.Boss.y:F3}\t{stage.Pilot.x:F3}\t{stage.Pilot.y:F3}\t{stage.Cue}\t{d.HitIndex}\t{d.GuardFailed}\t{d.Intro}\t{d.Round}\t{d.Take}"));
-                if(f>=start && (film || f%(extended&&!d.Forced?45:12)==0 || d.Blocked || d.Countered)) Render(f);
+                if(f>=start && (!finish || d.FinishTime>=0 || (d.Clip=="jump" && d.Round==(extended?4:2))) &&
+                    (film || f%(extended&&!d.Forced?45:12)==0 || d.Blocked || d.Countered)) Render(f);
                 frames=f+1;
                 if(d.Finished && ++ending>=28)break;
             }

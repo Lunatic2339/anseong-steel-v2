@@ -30,6 +30,14 @@ def cue(row):
             text = "양팔로 받아내고 밀어내기"
         elif 10.75 <= t < 12.2:
             text = "다시 눌리는 검"
+    elif text in ("양손 반격 기회", "양팔 충전", "양손 펀치", "양손 펀치 적중"):
+        tag = "결전"
+        text = {
+            "양손 반격 기회": "마지막 방어 성공    /    반격 기회",
+            "양팔 충전": "두 주먹을 당겨 충전",
+            "양손 펀치": "두 주먹을 동시에 뻗기",
+            "양손 펀치 적중": "양손 펀치    /    마지막 일격",
+        }[text]
     elif take == "collapse":
         tag = "결전"
         if text == "완료":
@@ -143,7 +151,7 @@ def chapters(rows):
         "1막    검": "1막 · 검",
         "막 전환": "반격과 힘겨루기",
         "2막    주먹": "2막 · 주먹",
-        "결전": "마지막 일격과 정지",
+        "결전": "양손 펀치와 엔딩",
     }
     output = [";FFMETADATA1", "title=안성제철 · 보스전"]
     start = 0
@@ -227,6 +235,12 @@ def main():
     with (work / "eye.tsv").open(encoding="utf-8-sig") as file:
         rows = list(csv.reader(file, delimiter="\t"))
     assert rows[-1][9] == "완료"
+    # A stale capture from the single-arm cut must not replace the new reel.
+    charge = next(i for i, row in enumerate(rows) if row[9] == "양팔 충전")
+    impact = next(i for i, row in enumerate(rows) if row[9] == "양손 펀치 적중")
+    assert abs(impact - charge - 2 * FPS) <= 1
+    assert all(row[4] == ("20" if short else "10") for row in rows[charge:impact])
+    assert rows[impact][4] == "0"
     if not short:
         assert [int(k) for k, _ in itertools.groupby(row[4] for row in rows)] == [
             100,

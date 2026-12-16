@@ -9,6 +9,14 @@ namespace Anseong.Skirmish
     internal sealed class FoundryEffects : IDisposable
     {
         readonly Transform arena, root, shot, charge, tracer, muzzleFlash, shock, dust, shadow;
+        readonly Transform[] cuffs=new Transform[2], halos=new Transform[2], trails=new Transform[2];
+        readonly Transform[] knuckles=new Transform[2];
+        readonly Light[] fistLight=new Light[2];
+        readonly Vector3[] releaseFrom=new Vector3[2], contactAt=new Vector3[2];
+        readonly Transform air, strike;
+        readonly Material cuffTone, haloTone, wakeTone, airTone, strikeTone;
+        bool closing, touched;
+        Vector3 hitCentre, hitChest;
         readonly Transform[] jets=new Transform[2];
         readonly Material[] fire=new Material[2];
         readonly Material dustTone, shadowTone;
@@ -83,6 +91,24 @@ namespace Anseong.Skirmish
                 light.intensity=0;
                 wash[i]=light;
             }
+            cuffTone=Layer(9);
+            haloTone=Layer(10);
+            wakeTone=Layer(7);
+            for(int i=0;i<2;i++)
+            {
+                cuffs[i]=Part("Induction sleeve",cuffTone,PrimitiveType.Cylinder);
+                halos[i]=Part("Knuckle corona",haloTone,PrimitiveType.Quad);
+                trails[i]=Part("Punch wake",wakeTone,PrimitiveType.Quad);
+                var lamp=new GameObject("Sleeve light").AddComponent<Light>();
+                lamp.transform.SetParent(root,false);
+                lamp.type=LightType.Point;
+                lamp.color=new Color(.082f,.6f,1f);
+                lamp.range=7.5f;
+                lamp.intensity=0;
+                fistLight[i]=lamp;
+            }
+            air=Part("Pressure wave",airTone=Layer(11),PrimitiveType.Quad);
+            strike=Part("Shared strike",strikeTone=Layer(12),PrimitiveType.Quad);
             charge=Part("Induction",chargeTone=Layer(4),PrimitiveType.Quad);
             shot=Part("Ion pulse",coreTone=Layer(5),PrimitiveType.Quad);
             muzzleFlash=Part("Launch wave",flashTone=Layer(6),PrimitiveType.Quad);
@@ -360,7 +386,7 @@ namespace Anseong.Skirmish
                 var point=bindPoint+v*(u*(4+3*friction))-Vector3.up*3*u*u;
                 Stretch(s,point,v-Vector3.up*u,.053f*(1-u),(.43f+friction*.84f)*(1-u));
             }
-            if(crash || snap || d.Blocked || d.Countered || d.Struck || contact)
+            if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact)
             {
                 burst=time;
                 impact=d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:d.Countered?rig.Chest-cam*Vector3.forward*3:breaking?bindPoint:
@@ -389,6 +415,95 @@ namespace Anseong.Skirmish
                 glow.intensity=Mathf.Max(0,1-age*5)*9+friction*6;
             }
         }
+        // Follow both solved arms. Pin the impact in the world while the boss
+        // separates from the fists, independent of the active camera.
+        public void Finish(float clock,Transform left,Transform right,Vector3 chest)
+        {
+            if(clock<0 || clock>=3.6f || !left || !right)
+            {
+                if(!closing)return;
+                for(int i=0;i<2;i++)
+                {
+                    cuffs[i].gameObject.SetActive(false);
+                    halos[i].gameObject.SetActive(false);
+                    trails[i].gameObject.SetActive(false);
+                    fistLight[i].intensity=0;
+                }
+                air.gameObject.SetActive(false);
+                strike.gameObject.SetActive(false);
+                closing=touched=false;
+                return;
+            }
+
+            float Ramp(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,clock));
+            float heat=Ramp(0,1.56f)*(1-Ramp(2.04f,2.6f));
+            float age=clock-2;
+            bool contact=age>=0;
+            bool first=contact&&!touched;
+            cuffTone.SetFloat(Clock,clock);
+            cuffTone.SetFloat(Power,Ramp(0,.57f)*(.34f+.66f*heat)*(1-Ramp(2.02f,2.67f)));
+            for(int i=0;i<2;i++)
+            {
+                var wrist=i==0?left:right;
+                if(!closing)knuckles[i]=wrist.Find(i==0?"mixamorig:LeftHandMiddle1":"mixamorig:RightHandMiddle1");
+                var fore=wrist.position-wrist.parent.position;
+                float length=fore.magnitude;
+                Vector3 fist=knuckles[i]?knuckles[i].position:wrist.position+fore*.26f;
+                // The cylindrical coils follow the forearm. Keep the end of the fist clear.
+                float diameter=Mathf.Clamp(length*.59f,3.75f,5.45f);
+                cuffs[i].gameObject.SetActive(clock<2.67f);
+                cuffs[i].SetPositionAndRotation(wrist.position-fore*.21f,
+                    Quaternion.FromToRotation(Vector3.up,fore.normalized));
+                cuffs[i].localScale=new Vector3(diameter,length*.38f,diameter);
+                Pulse(halos[i],haloTone,fist,diameter*1.8f,clock,heat*.86f);
+                fistLight[i].transform.position=fist+fore*.13f;
+                fistLight[i].intensity=heat*(3.9f+.39f*Mathf.Sin(clock*21));
+                if(!closing || clock<=1.7f)releaseFrom[i]=fist;
+                if(first)contactAt[i]=fist;
+
+                // During separation the trail leaves each fist along the chest's actual path.
+                Vector3 a=age<.2f?fist:contactAt[i]+chest-hitChest;
+                Vector3 b=age<.2f?releaseFrom[i]:contactAt[i];
+                float amount=age<.2f?Ramp(1.7f,1.95f)*(1-Ramp(2,2.2f)) :
+                    Ramp(2.2f,2.48f)*(1-Ramp(2.61f,3.43f));
+                var tail=Vector3.ClampMagnitude(b-a,13);
+                bool on=tail.sqrMagnitude>.016f && amount>.001f;
+                trails[i].gameObject.SetActive(on);
+                if(on)
+                {
+                    wakeTone.SetFloat(Clock,clock);
+                    wakeTone.SetFloat(Power,amount*.56f);
+                    trails[i].SetPositionAndRotation(a+tail*.5f,Quaternion.FromToRotation(Vector3.up,tail.normalized));
+                    trails[i].localScale=new Vector3(3.1f,tail.magnitude,1);
+                }
+            }
+            closing=true;
+            if(!contact)return;
+            if(first)
+            {
+                touched=true;
+                hitChest=chest;
+                hitCentre=(contactAt[0]+contactAt[1])*.5f;
+            }
+
+            float shockTime=Mathf.Clamp01(age/.94f);
+            Pulse(air,airTone,hitCentre,36,shockTime,1-shockTime*shockTime);
+            Pulse(strike,strikeTone,hitCentre,15,age,1-Ramp(2.02f,2.34f));
+            glow.transform.position=hitCentre;
+            glow.color=new Color(1,.58f,.18f);
+            glow.intensity=12*(1-Ramp(2.02f,2.38f));
+            var side=(contactAt[1]-contactAt[0]).normalized;
+            var normal=Vector3.Cross(side,Vector3.up).normalized;
+            for(int i=0;i<sparks.Length;i++)
+            {
+                float u=age/(.31f+.33f*(i%9)/8);
+                if(u>=1)continue;
+                var axis=side*Mathf.Cos(i*2.4f)+Vector3.up*Mathf.Sin(i*2.4f)+normal*(.55f*Mathf.Cos(i*4.1f));
+                Stretch(sparks[i],hitCentre+axis*(age*(15+i%23))-Vector3.up*(12*age*age),
+                    axis-Vector3.up*age,.079f*(1-u),1.6f*(1-u));
+            }
+        }
+
         public void Dispose()
         {
             foreach(var m in materials)if(Application.isPlaying)Object.Destroy(m);else Object.DestroyImmediate(m);

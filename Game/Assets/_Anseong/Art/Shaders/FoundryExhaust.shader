@@ -34,7 +34,7 @@ Shader "Anseong/FoundryExhaust"
                     float3 normal=cross(along,_WorldSpaceCameraPos-centre);
                     p=centre+normal*rsqrt(max(.0001,dot(normal,normal)))*length(across)*v.vertex.x;
                 }
-                else if(_Mode>=4)
+                else if(_Mode>=4 && _Mode!=9)
                 {
                     // Face the active view, including the stage's exterior camera.
                     float3 centre=mul(unity_ObjectToWorld,float4(0,0,0,1)).xyz;
@@ -42,7 +42,7 @@ Shader "Anseong/FoundryExhaust"
                     p=centre+w*(UNITY_MATRIX_V[0].xyz*v.vertex.x+UNITY_MATRIX_V[1].xyz*v.vertex.y);
                 }
                 o.pos=UnityWorldToClipPos(p);
-                o.uv=v.vertex.xy+0.5;
+                o.uv=_Mode==9?float2(v.texcoord.x,.5+v.vertex.y*.5):v.vertex.xy+0.5;
                 return o;
             }
             float hash(float2 p)
@@ -123,9 +123,67 @@ Shader "Anseong/FoundryExhaust"
                 return half4((float3(.06,.36,1.3)*mist+float3(.37,1.25,1.85)*hot)*fade,
                              saturate(.26*mist+.36*hot)*fade);
             }
+            half4 sleeve(float2 uv)
+            {
+                float t=_Clock;
+                float y=uv.y;
+                float fade=smoothstep(0,.085,y)*(1-smoothstep(.82,1,y));
+                float wind=smoothstep(y-.2,y+.06,t*.79);
+                float a=uv.x*6.283185;
+                float sweep=frac(t*1.55-y);
+                float band=abs(frac(y*5.5)-.5);
+                float coil=exp2(-170*band*band);
+                float cut=smoothstep(-.87,-.63,cos(12*a));
+                float braid=pow(saturate(cos(3*a+15*y-13*t)),22);
+                float travel=exp2(-60*(sweep-.5)*(sweep-.5));
+                float3 c=float3(.026,.29,1.1)*(.19+.57*travel+.19*braid);
+                c+=float3(.21,.84,1.13)*cut*coil*(.7+.85*travel);
+                c+=float3(.26,.92,1.05)*braid*(.2+.75*travel);
+                float opacity=fade*wind*_Power;
+                return half4(c*opacity,opacity*(.06+.43*cut*coil));
+            }
+            half4 finish(float2 p)
+            {
+                float r=length(p);
+                float t=_Clock;
+                float border=(1-smoothstep(.81,.99,r))*_Power;
+                float a=atan2(p.y,p.x+.00001);
+                half4 result=0;
+                if(_Mode==10)
+                {
+                    // A thin open corona. The centre stays transparent over the knuckles.
+                    float radial=r-.47-.056*sin(4*a+12*t);
+                    float arcs=pow(saturate(.52+.48*cos(3*a-8*t+r*11)),4);
+                    float lineGlow=exp2(-970*radial*radial)*arcs;
+                    float glow=exp2(-24*radial*radial)*(.23+.19*arcs);
+                    float3 c=float3(.047,.38,1.12)*glow+float3(.34,.91,1.26)*lineGlow;
+                    result=half4(c*border,0);
+                }
+                else if(_Mode==11)
+                {
+                    float u=1-(1-t)*(1-t);
+                    float n=noise(p*11-t*3);
+                    float d=length(float2(p.x*1.46,p.y))-.14-.77*u-.056*(n-.5);
+                    float front=exp2(-3300*d*d);
+                    float pressure=exp2(-191*(d+.039)*(d+.039));
+                    float3 air=float3(.63,.84,.95)*front+float3(.27,.44,.51)*pressure;
+                    result=half4(air*(.29+.7*n)*border,.17*pressure*border);
+                }
+                else
+                {
+                    float core=exp2(-42*r*r);
+                    float lens=exp2(-1230*p.y*p.y-3*p.x*p.x);
+                    float sprays=pow(saturate(cos(11*a+2*sin(7*a))),16)*exp2(-6*r*r);
+                    float3 c=float3(2.7,1.9,.98)*core+float3(1.5,.57,.12)*(lens+.68*sprays);
+                    result=half4(c*border,.26*core*border);
+                }
+                return result;
+            }
             half4 frag(Output i):SV_Target
             {
                 float2 xy=i.uv*2-1;
+                [branch] if(_Mode==9)return sleeve(i.uv);
+                [branch] if(_Mode>=10)return finish(xy);
                 [branch] if(_Mode==7)return ionWake(i.uv);
                 [branch] if(_Mode>=4)return pulse(xy);
                 if(_Mode>1.5)

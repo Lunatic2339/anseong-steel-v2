@@ -235,6 +235,12 @@ namespace Anseong.Skirmish
             }
             float t=d.Time;
             var take=clips[id];
+            if(d.Finishing)
+            {
+                // Carry the opening into the forward slump while the pilot winds up.
+                float u=Mathf.SmoothStep(0,1,Mathf.Clamp01(d.FinishTime/FoundryDuel.FinishCharge));
+                t=Mathf.Lerp(t,134f/30f,u);
+            }
             Take lateral=null;
             float sideways=0;
             float lift=d.FlightHeight;
