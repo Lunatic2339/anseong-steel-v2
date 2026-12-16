@@ -64,7 +64,7 @@ namespace Anseong.Skirmish
         }
 
         internal void Calibration(CommandBuffer buffer, Matrix4x4 frame, int step, bool paused,
-            bool tracked, bool aligned, bool lt, bool rt)
+            bool tracked, bool aligned, bool lt, bool rt, bool follow=false)
         {
             string action = step == 0 ? "어깨 높이에서 두 팔을 앞으로 뻗으세요" : "팔꿈치를 굽혀 두 주먹을 턱 앞으로 당기세요";
             string note = paused ? "일시 정지" : !tracked ? "양손 컨트롤러를 헤드셋 앞에 보이게 해 주세요" :
@@ -74,6 +74,8 @@ namespace Anseong.Skirmish
                 !aligned ? (step == 0 ? "어깨너비로 벌리고 파란 손에 맞추세요" : "팔꿈치를 내리고 파란 손에 맞추세요") :
                 lt && rt ? "그대로 잠시 유지하세요" : lt ? "오른쪽 트리거도 당기세요" : rt ? "왼쪽 트리거도 당기세요" :
                 "양쪽 검지로 앞쪽 트리거를 함께 당기세요";
+            if (follow && tracked && !paused && !aligned)
+                note=step==0?"무부하 전용  ·  다음 자세에서 양팔 모터 회수":"트리거를 놓고 접으면 회수  ·  B로 모터 중지";
             Draw(buffer, frame, new Vector3(0,.33f,1.35f), .00162f,
                 step == 0 ? "팔 길이 보정    01 / 02" : "방어 자세 보정    02 / 02", action, note,
                 aligned ? (lt ? .5f : 0) + (rt ? .5f : 0) : 0, aligned && !paused,

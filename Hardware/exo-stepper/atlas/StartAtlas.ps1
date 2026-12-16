@@ -1,5 +1,5 @@
 ﻿#requires -Version 5.1
-# Only the separated 8.0G launcher can request an unloaded game session key.
+# Only the separated 8.1G launcher can request an unloaded game session key.
 param([switch]$CheckOnly,[switch]$WithMonitor,[switch]$UnloadedGame,[switch]$MeasureOnly)
 if($MeasureOnly){$UnloadedGame=$true}
 $ErrorActionPreference='Stop'
@@ -8,15 +8,15 @@ $reader=Join-Path $PSScriptRoot 'ReadSensor.ps1'
 if(!(Test-Path -LiteralPath $reader)){$reader=Join-Path $PSScriptRoot '../r7/station_ota/ReadSensor.ps1'}
 if(!$CheckOnly -and !(Test-Path -LiteralPath $exe)){throw 'Anseong.exe is missing'}
 $gameId=0
-$version=if($UnloadedGame){'8.0G'}else{'8.0L'}
+$version=if($UnloadedGame){'8.1G'}else{'8.0L'}
 $mode=if($UnloadedGame){'BENCH'}else{'LOCKED'}
 if($UnloadedGame -and !$CheckOnly){
     if(Get-Process -Name Anseong,R7-Guard -ErrorAction SilentlyContinue){throw '기존 게임 또는 점검 앱을 닫으세요.'}
     if($MeasureOnly){
         Write-Host '기록 전용 VR   ·   모터 구동 요청 없음   ·   양팔 거리와 엔코더 기록' -ForegroundColor Cyan
     } else {
-        Write-Host '보정 중 실제 모터가 동작합니다. 미착용 · 와이어와 하중 완전 분리 · 고정 시험대 · 덮개와 독립 차단 수단 필수' -ForegroundColor Yellow
-        Write-Host '보정 중 B 또는 게임 창에서 F8로 연동 중지. 전원 차단을 대신할 수 없습니다.'
+        Write-Host '팔 뻗기 후 트리거를 놓고 팔을 접으면 모터가 동작합니다. 미착용 · 와이어와 하중 완전 분리 · 고정 시험대 · 덮개와 독립 차단 수단 필수' -ForegroundColor Yellow
+        Write-Host '보정 중 B 또는 게임 창에서 F8로 연동 중지. 종료 후 축 이동만 감시하며 줄을 붙잡지 않습니다.'
         if((Read-Host '양쪽 모두 확인 후 Y를 입력하면 무부하 VR을 시작합니다') -ne 'Y'){return}
     }
 }

@@ -45,6 +45,15 @@ $rows=foreach($dir in (Get-ChildItem $reports -Directory |Sort-Object Name)){
             $first=$trial|Where-Object trial -eq 'Fold'|Select-Object -First 1
             $last=$trial|Where-Object trial -eq 'Settle'|Select-Object -Last 1
             $delta=if($first -and $last -and $first.$tickCol -ne '' -and $last.$tickCol -ne ''){[long]$last.$tickCol-[long]$first.$tickCol}
+            if($null -eq $delta){
+                $reachPacket=$ok | Where-Object { $_.event -eq 'Reach' -and $_.model -eq 'REACH' } | Select-Object -First 1
+                $guardPacket=$ok | Where-Object { $_.event -eq 'Guard' -and $_.model -eq 'READY' } | Select-Object -First 1
+                if($reachPacket -and $guardPacket -and $reachPacket.boot -eq $guardPacket.boot -and $reachPacket.encoderTicks -ne '' -and $guardPacket.encoderTicks -ne ''){
+                    $delta=[long]$guardPacket.encoderTicks-[long]$reachPacket.encoderTicks
+                }
+            }
+            $watch=if(@($ok | Where-Object model -eq 'MOVED').Count){'종료 후 축 이동 감지'}
+                elseif(@($ok | Where-Object model -eq 'WATCH').Count){'종료 후 감시 응답 확인'}else{'종료 후 감시 미확인'}
             $drives=@($ok|Where-Object model -eq 'RECOVER').Count
             $brakes=@($ok|Where-Object model -eq 'BRAKE').Count
             $trajectory=@($combat|Where-Object { $_.tracked -eq '1' -and [int]$_.$col -gt 0 } | ForEach-Object {[int]$_.$col})
@@ -55,8 +64,8 @@ $rows=foreach($dir in (Get-ChildItem $reports -Directory |Sort-Object Name)){
             $spanText=if($guard){"가드 $near mm   차이 $span mm"}else{'가드 미완료'}
             $lines+=@("$side   뻗기 $reach mm   $spanText   보정 변화 $signed",
                 "    정상 $($ok.Count) / $($net.Count)   미응답 $timeout   기한 초과 $expired   센서 이상 $fault   왕복 중앙값 $p50 ms   95백분위 $p95 ms",
-                "    회수 상태 $drives 표본  ·  제동 상태 $brakes 표본")
-            [pscustomobject]@{session=$dir.Name;run=$start.run;mode=$mode;state=$state;hand=$side;reachMm=$reach;guardMm=$near;spanMm=$span;trialDeltaTicks=$delta;combatMinMm=$min;combatMaxMm=$max;combatFrames=$trajectory.Count;recoverySamples=$drives;brakeSamples=$brakes;records=$net.Count;ok=$ok.Count;timeout=$timeout;expired=$expired;sensorFault=$fault;other=$net.Count-$ok.Count-$timeout-$expired-$fault;rttMedianMs=$p50;rttP95Ms=$p95;note=$note}
+                "    회수 상태 $drives 표본  ·  제동 상태 $brakes 표본  ·  $watch")
+            [pscustomobject]@{session=$dir.Name;run=$start.run;mode=$mode;state=$state;hand=$side;reachMm=$reach;guardMm=$near;spanMm=$span;trialDeltaTicks=$delta;combatMinMm=$min;combatMaxMm=$max;combatFrames=$trajectory.Count;recoverySamples=$drives;brakeSamples=$brakes;records=$net.Count;ok=$ok.Count;timeout=$timeout;expired=$expired;sensorFault=$fault;other=$net.Count-$ok.Count-$timeout-$expired-$fault;rttMedianMs=$p50;rttP95Ms=$p95;endWatch=$watch;note=$note}
         }
     }
     [IO.File]::WriteAllLines("$path/결과.txt",[string[]]$lines,[Text.UTF8Encoding]::new($true))

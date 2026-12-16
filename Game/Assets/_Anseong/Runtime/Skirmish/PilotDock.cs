@@ -14,6 +14,7 @@ namespace Anseong.Skirmish
         MaterialPropertyBlock example;
         internal readonly PilotTraining Training = new PilotTraining();
         internal Anseong.Haptics.AtlasFit Fit { get; set; }
+        internal bool Follow { get; set; }
         bool Checking => learning && !Training.Done && Fit?.Active==true;
         float alignedTime;
         bool leftHeld, rightHeld, guarding, learning;
@@ -51,7 +52,7 @@ namespace Anseong.Skirmish
 
         internal void Begin(bool teach)
         {
-            Fit=null;
+            Fit=null; Follow=false;
             left.Reset(); right.Reset();
             alignedTime = 0;
             leftHeld = rightHeld = guarding = false;
@@ -174,7 +175,7 @@ namespace Anseong.Skirmish
                 bool assist = learning && step < 2;
                 display.Build(step,left,right,paused,assist);
                 buffer.DrawMesh(display.mesh,frame,art.guide,0,0);
-                if (assist) prompt.Calibration(buffer,frame,step,paused,Tracked,Aligned,leftHeld,rightHeld);
+                if (assist) prompt.Calibration(buffer,frame,step,paused,Tracked,Aligned,leftHeld,rightHeld,Follow);
             }
             else prompt.Practice(buffer,frame,Training,paused,Tracked,leftHeld,rightHeld,guarding);
         }

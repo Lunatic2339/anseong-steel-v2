@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
 $private=Join-Path $OutDir 'Private'
 if($R8Game -and ($R8Locked -or $SensorStatus)){throw 'Choose a single bench image'}
-if($R8Game){$OutDir=Join-Path $OutDir 'R8-Game'}
+if($R8Game){$OutDir=Join-Path $OutDir 'R8-Game81'}
 elseif($R8Locked){$OutDir=Join-Path $OutDir 'R8-Locked'}
 elseif($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
 $app=Join-Path $OutDir ("bin\"+$side+"_ota.ino.bin")
@@ -45,7 +45,7 @@ if(!(Test-Path -LiteralPath $Python)){throw 'Select a Python 3 interpreter with 
 if(!$PSCmdlet.ShouldProcess("n17-$side $Address","Send $Hand station app and reboot via ArduinoOTA")){return}
 if($R8Game -and !$PSCmdlet.ShouldContinue(
     'Confirm unloaded, wire disconnected, both 12V supplies and external VIN isolated, USB power only, and covered test stand. This enables the authenticated unloaded Wi-Fi game. No game will be started.',
-    "Install 8.0G on ${Hand}?")){return}
+    "Install 8.1G on ${Hand}?")){return}
 $auth=ConvertTo-SecureString ([IO.File]::ReadAllText("$private\n17-$side.dpapi"))
 $runner=@'
 import importlib.util,sys,secrets

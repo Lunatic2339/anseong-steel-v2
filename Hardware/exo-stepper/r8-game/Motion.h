@@ -12,7 +12,9 @@ template<class Drive> class Motion {
     const char side;
     State state=Idle;
     int raw=-1, reach=0, guard=0, target=0, peak=0, steps=0, sign=0;
-    int64_t ticks=0, anchor=0, furthest=0;
+    int64_t ticks=0, anchor=0, furthest=0, parkedAt=0;
+    bool fitting=false, watching=false, movedAfterStop=false;
+    int learnedSign=0;
     uint32_t sampled=0, stableSince=0, arrival=0, serial=0, blockedUntil=0, brakeEnd=0;
     uint32_t moveAt=0, lastProgress=0, energised=0, budgetStart=0, used=0;
     bool valid=false, tracking=false, stable=false, inhibited=false;
@@ -33,7 +35,8 @@ template<class Drive> class Motion {
         rest(next,now);
         tracking=false;
         peak=target=0;
-        if (next!=Paused) valid=false;
+        if (next!=Paused) { valid=false; fitting=false; }
+        if (next==Fault) watching=false;
     }
     void account(uint32_t now) {
         if (!active() && now-budgetStart>=10000) { budgetStart=now; used=0; }
@@ -53,7 +56,11 @@ template<class Drive> class Motion {
     void updateFold(uint32_t now,uint32_t dt) {
         const int64_t change=ticks-anchor;
         const int64_t distance=change<0 ? -change : change;
-        if (!sign && distance>=32) sign=change>0 ? 1 : -1;
+        if (!sign && distance>=32) {
+            sign=change>0 ? 1 : -1;
+            if (learnedSign && learnedSign!=sign) { stop(Fault,now); return; }
+            learnedSign=sign;
+        }
         if ((sign && sign*change+30<furthest) || distance>steps*11+48 ||
             now-moveAt>=2600 || steps>=800) { stop(Fault,now); return; }
         if (distance>furthest) furthest=distance;
@@ -92,6 +99,7 @@ public:
     bool healthy(uint32_t now) const { return stable && raw>=0 && now-sampled<=15 && now-stableSince>=500 && motor.good(); }
     const char* mode() const {
         const char* names[]={"IDLE","REACH","READY","RECOVER","BRAKE","PAUSED","FAULT"};
+        if (watching) return movedAfterStop?"MOVED":"WATCH";
         return names[state];
     }
     const char* percent() const { return state==Recover ? "80" : state==Brake ? "100" : "-"; }
@@ -100,7 +108,7 @@ public:
         uint32_t dt=now-sampled;
         if (angle<0 || angle>4095 || !motor.good() || (dt>20 && tracking)) {
             stable=false; raw=-1;
-            if (tracking || valid || active() || state==Reach) stop(Fault,now);
+            if (tracking || valid || active() || fitting || watching || state==Reach) stop(Fault,now);
             return;
         }
         if (!stable || dt>20) { stable=true; stableSince=now; raw=angle; }
@@ -108,6 +116,9 @@ public:
         sampled=now; raw=angle;
         if (diff>180 || diff< -180) { stable=false; stop(Fault,now); return; }
         ticks+=diff;
+        // Keep watching the actual encoder after the session. No powered
+        // correction after loss of input, even if the shaft is moved.
+        if (watching && (ticks-parkedAt>=32 || parkedAt-ticks>=32)) movedAfterStop=true;
         if (!tracking) return;
         if (now-arrival>=65) { stop(Paused,now); return; }
         if (active() && used+now-energised>=3400) { stop(Paused,now); return; }
@@ -118,22 +129,38 @@ public:
     bool receive(int kind,int ms,int mm,uint32_t id,uint32_t now) {
         if (kind==3 || kind==9) {
             if (ms || mm) return false;
-            stop(kind==9 ? Idle : (valid ? Paused : Idle),now);
+            if (kind==9) {
+                stop(Idle,now);
+                if (!watching && healthy(now)) { parkedAt=ticks; movedAfterStop=false; watching=true; }
+            } else if (state!=Fault) stop((valid || fitting)?Paused:Idle,now);
             return true;
         }
         if (!healthy(now) || !id || mm<50 || mm>1500) return false;
         if (kind==1 && !ms) {
             stop(Reach,now); serial=id; reach=mm;
+            watching=false; fitting=true; learnedSign=0;
             return true;
         }
         if (id<=serial) return false;
-        if (kind==2 && !ms && state==Reach) {
+        if (kind==2 && !ms && fitting) {
+            stop(Idle,now);
             if (reach-mm<100 || reach-mm>650) { stop(Fault,now); return false; }
             serial=id; guard=mm;
             valid=true; tracking=false; state=Ready;
             return true;
         }
-        if (!valid || kind<4 || kind>8 ||
+        // Real shoulder-to-controller samples between Reach and Guard.
+        // Only the observed inward distance is eligible for take-up.
+        const bool setup=kind==10;
+        if (setup) {
+            if (!fitting || valid || ms || mm>reach+100 || reach-mm>650) {
+                if(fitting) stop(Fault,now);
+                return false;
+            }
+            guard=reach>650?reach-650:50;
+            kind=8;
+        }
+        if ((!setup && !valid) || kind<4 || kind>8 ||
             ((kind==4 || kind==6) && side!='L') || ((kind==5 || kind==7) && side!='R') ||
             (ms && (kind==8 || ms!=(kind==4?120:90)))) return false;
         serial=id;

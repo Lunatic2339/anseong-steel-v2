@@ -226,7 +226,8 @@ namespace AtlasR8
                 case "Sword": return "검 반격";
                 case "Shield": return "방어";
                 case "LeftPunch": case "RightPunch": return "펀치 적중";
-                case "EndHold": return "종료 유지 요청";
+                case "EndHold": return "종료 · 축 감시";
+                case "Fold": return "보정 회수";
                 case "Pause": return "일시 정지";
                 case "Guard": return "가드 보정";
                 case "Reach": return "뻗기 보정";
@@ -268,7 +269,7 @@ namespace AtlasR8
             bool fresh = r != null && now - r.Time <= 1600;
             bool ok = fresh && r.State == "OK";
             bool bench=r!=null && r.Bench;
-            string state = ok ? (bench ? "MAG_OK   /   8.0G" : "MAG_OK   /   LOCKED") : r == null ? "수신 대기" : fresh ? Describe(r.State) : "수신 끊김";
+            string state = ok ? (bench ? "MAG_OK   /   무부하" : "MAG_OK   /   LOCKED") : r == null ? "수신 대기" : fresh ? Describe(r.State) : "수신 끊김";
             var accent = index == 0 ? Color.FromArgb(72,216,224) : Color.FromArgb(255,166,96);
             using (var b = new SolidBrush(card)) g.FillRectangle(b,0,0,400,405);
             using (var b = new SolidBrush(accent)) g.FillRectangle(b,0,0,4,48);
@@ -299,7 +300,9 @@ namespace AtlasR8
             Label(g,"정상 수신  "+seen+"     /     오류  "+a.Faults+"회",18,326,13,soft);
             string request = braking ? "BRAKE  순간 제동" : ok ? r.Model + (r.Percent=="-" ? "" : "  "+r.Percent+"%") : "—";
             Label(g,bench ? "구동 상태" : "가상 요청",18,369,14,soft);
-            Label(g,request,92,367,16,ok && r.Model=="CHECK_HOLD" ? amber : white,true);
+            if (ok && r.Model=="WATCH") request="정지 후 감시";
+            if (ok && r.Model=="MOVED") request="정지 후 축 이동";
+            Label(g,request,92,367,16,ok && (r.Model=="MOVED" || r.Model=="CHECK_HOLD") ? amber : white,true);
             string marker = a.Marker != null && now-a.MarkerTime < 1800 ? Describe(a.Marker) :
                 ok && r.Mm > 0 ? r.Mm+" mm" : "";
             Label(g,marker,382,368,14,accent,true,true);

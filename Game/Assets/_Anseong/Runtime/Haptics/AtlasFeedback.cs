@@ -29,6 +29,16 @@ namespace Anseong.Haptics
             LeftReach=l; RightReach=r; since=now;
         }
 
+        public void Captured(long lt,long rt,bool moved)
+        {
+            if (Step!=Phase.Sync) return;
+            LeftTicks=lt; RightTicks=rt;
+            if (!moved || Math.Abs(lt)<SignTicks || Math.Abs(rt)<SignTicks)
+            { Abort("양쪽 회전이 확인되지 않았어요"); return; }
+            Step=Phase.Review;
+            released=false;
+        }
+
         public void Abort(string reason)
         {
             Reason=reason;
@@ -170,7 +180,34 @@ namespace Anseong.Haptics
         bool paused, ended;
         long nextPose;
         int leftMm, rightMm, reachL, reachR;
-        long guardId;
+        long guardId, reachId;
+        bool folding;
+        public bool AutoSetup => left.Follow && right.Follow && !left.MeasureOnly && !disabled;
+        public void Calibrating(float l, float r, bool live, bool lt, bool rt, bool stop)
+        {
+            if (!AutoSetup || ended || reachId==0 || guardId!=0) return;
+            if (stop || (folding && !live)) { Disable(); return; }
+            if (!live || left.ReachId!=reachId || right.ReachId!=reachId) return;
+            if (!folding && (lt || rt)) return;
+            if (lt || rt)
+            {
+                if (folding) { BothStopped(); folding=false; }
+                return;
+            }
+            long now=AtlasSensor.Now;
+            if (now<nextPose) return;
+            Pose(l,r);
+            if (leftMm==0 || rightMm==0) { Disable(); return; }
+            folding=true;
+            Both("Fold");
+            nextPose=now+15;
+        }
+
+        void BothStopped()
+        {
+            leftMm=rightMm=0;
+            Both("Pause");
+        }
         bool sentFit, disabled;
         readonly StreamWriter hands;
         int run;
@@ -213,6 +250,9 @@ namespace Anseong.Haptics
             var arm=f.Right?right:left;
             var now=AtlasSensor.Now;
             bool paired=guardId>0 && left.GuardId==guardId && right.GuardId==guardId;
+            if (left.Follow && f.Step==AtlasFit.Phase.Sync && paired)
+                f.Captured(left.FoldTicks,right.FoldTicks,left.RecoverId>reachId && right.RecoverId>reachId);
+            if (left.Follow && f.Step==AtlasFit.Phase.Review && !paired) f.Abort("보드 연결이 바뀌었어요");
             int mm=f.Tick(now,live,paired,Mm(f.Right?r:l),f.Right?rt:lt,f.Right?lt:rt,
                 confirm,stop,arm.Ticks,arm.ReadyAt,arm.IdleAt);
             if (f.Step==AtlasFit.Phase.Off && !disabled)
@@ -280,8 +320,10 @@ namespace Anseong.Haptics
             Pose(l,r);
             if (Unloaded && step==0) { reachL=leftMm; reachR=rightMm; Fit=null; guardId=0; sentFit=false; }
             Both(step == 0 ? "Reach" : "Guard");
+            if (AutoSetup && step==0) { reachId=id; folding=false; nextPose=0; }
             if (Unloaded && step==1)
             {
+                folding=false;
                 guardId=id;
                 Fit=new AtlasFit(reachL,reachR,AtlasSensor.Now);
             }

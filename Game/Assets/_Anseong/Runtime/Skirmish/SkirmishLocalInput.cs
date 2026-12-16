@@ -547,7 +547,7 @@ namespace Anseong.Skirmish
             if (FoundryVR && !active)
             {
                 if (Dock && Dock.Active) { Dock.Lost(); buttons.RequireRelease(); }
-                if (Feedback?.Fit?.Active==true) Feedback.Disable();
+                if (Feedback?.Fit?.Active==true || (Feedback?.AutoSetup==true && calibrationStep==1)) Feedback.Disable();
                 VrActive = false; Mech = default; return;
             }
             ReadInput(mechPosition, gunnerPost, active, Time.deltaTime);
@@ -622,7 +622,7 @@ namespace Anseong.Skirmish
                 rightHeld = rightTrigger.ReadValue<float>() >= triggerPress;
                 leftHeld = leftTrigger.ReadValue<float>() >= triggerPress;
                 cancel = leftPrimary.ReadValue<float>() > 0.5f || rightSecondary.ReadValue<float>() > 0.5f;
-                if (Feedback?.Fit!=null && leftPrimary.IsPressed()) Feedback.Disable();
+                if (Feedback!=null && (Feedback.Fit!=null || calibrationStep==1) && leftPrimary.IsPressed()) Feedback.Disable();
                 // P2: 왼손 옆 버튼(그립)을 쥐면 왼손이 가리키는 땅을 P1에게 짚어 준다.
                 mark = leftGrip.ReadValue<float>() > 0.5f;
                 // P1: 오른손 위쪽 버튼(B)으로 확 빠진다.
@@ -709,6 +709,13 @@ namespace Anseong.Skirmish
                     Dock.Track(calibrationStep, head.position, pilotFacing,
                         leftValid && Tracked(headTracking), new Pose(leftWorld, leftGripWorld),
                         rightValid, new Pose(rightWorld, rightGripWorld));
+                    Dock.Follow=FoundryVR && Feedback?.AutoSetup==true;
+                    if (Dock.Follow && calibrationStep==1 && mechArms!=null)
+                        Feedback.Calibrating(
+                            mechArms.ShoulderToHand(PilotSide.Left,head.position,pilotFacing,leftWorld),
+                            mechArms.ShoulderToHand(PilotSide.Right,head.position,pilotFacing,rightWorld),
+                            exoAllowed && HeadTracked && HandsTracked && Dock.Tracked && dt>0 && Time.unscaledDeltaTime<=.055f,
+                            leftHeld,rightHeld,dash);
                     if (FoundryVR && Feedback!=null && Feedback.Unloaded && calibrationStep>=2)
                     {
                         Dock.Fit=Feedback.Fit;
