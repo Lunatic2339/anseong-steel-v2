@@ -1,4 +1,7 @@
 @echo off
 setlocal
-pwsh.exe -NoLogo -NoProfile -File "%~dp0StartAtlas.ps1"
-if errorlevel 1 pause
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -STA -File "%~dp0StartAtlas.ps1"
+set "result=%errorlevel%"
+if not "%result%"=="0" pause
+exit /b %result%

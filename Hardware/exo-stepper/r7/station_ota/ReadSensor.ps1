@@ -1,8 +1,9 @@
-# PowerShell 7. Authenticated read-only query, no USB, motor or OTA commands.
+# Windows PowerShell 5.1 or PowerShell 7. Authenticated read-only query, no USB, motor or OTA commands.
 param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA",
       [string]$WifiInterface='Wi-Fi 2',[string]$Address,
-      [ValidateRange(1,180)][int]$Count=10,[switch]$AtlasSession)
+      [ValidateRange(1,180)][int]$Count=10,[switch]$AtlasSession,
+      [ValidateRange(80,5000)][int]$IntervalMs=900,[hashtable]$LiveControl)
 $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
 $private=Join-Path $OutDir 'Private'
@@ -11,9 +12,10 @@ if(!$Address){$Address=$binding.Address}
 if($Address -notmatch '^172\.30\.1\.[0-9]{1,3}$' -or ([ipaddress]$Address).GetAddressBytes()[3] -in 0,255) {
     throw 'Expected the local KT network'
 }
-$local=(Find-NetRoute -RemoteIPAddress $Address | Where-Object {$_.IPAddress -and $_.InterfaceAlias -eq $WifiInterface}).IPAddress
+$wifi=Get-NetIPInterface -InterfaceAlias $WifiInterface -AddressFamily IPv4
+$local=(Find-NetRoute -RemoteIPAddress $Address -InterfaceIndex $wifi.InterfaceIndex | Where-Object {$_.IPAddress -and $_.InterfaceAlias -eq $WifiInterface}).IPAddress
 if(!$local -or $local -eq $Address){throw 'No Wi-Fi route'}
-ping.exe -n 1 -w 1400 $Address | Out-Null
+& "$env:SystemRoot\System32\PING.EXE" -S $local -n 1 -w 1400 $Address | Out-Null
 $peer=Get-NetNeighbor -InterfaceAlias $WifiInterface -IPAddress $Address
 if(!$binding.Mac -or $peer.LinkLayerAddress -ne $binding.Mac -or
     $peer.State -notin 'Reachable','Stale','Delay','Probe'){throw 'Board identity not verified'}
@@ -22,16 +24,22 @@ $ascii=[Text.Encoding]::ASCII
 $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([ipaddress]$local,0))
 try {
     $secret=$ascii.GetBytes([Net.NetworkCredential]::new('',$auth).Password)
-    $digest=$ascii.GetBytes([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($secret)).ToLowerInvariant())
-    $key=[Security.Cryptography.HMACSHA256]::HashData($digest,$ascii.GetBytes('N17.sensor.read.v1'))
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $digest=$ascii.GetBytes([BitConverter]::ToString($sha.ComputeHash($secret)).Replace('-','').ToLowerInvariant())
+    $derive=[Security.Cryptography.HMACSHA256]::new($digest)
+    $key=$derive.ComputeHash($ascii.GetBytes('N17.sensor.read.v1'))
+    $mac=[Security.Cryptography.HMACSHA256]::new($key)
+    $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
+    $nonce=[byte[]]::new(16)
     $udp.Connect([ipaddress]$Address,3234)
     $udp.Client.ReceiveTimeout=1200
     $letter=$Hand.ToUpperInvariant()[0]
     $ok=0
     for($i=0;$i -lt $Count;++$i) {
-        $nonce=[Security.Cryptography.RandomNumberGenerator]::GetBytes(16)
+        if($LiveControl -and ($LiveControl.Stop -or $LiveControl.Game)){return}
+        $rng.GetBytes($nonce)
         [byte[]]$q=$ascii.GetBytes("NS1$letter")+$nonce
-        [byte[]]$packet=$q+[Security.Cryptography.HMACSHA256]::HashData($key,$q)
+        [byte[]]$packet=$q+$mac.ComputeHash($q)
         [void]$udp.Send($packet,$packet.Length)
         $from=[Net.IPEndPoint]::new([ipaddress]::Any,0)
         try {$resp=$udp.Receive([ref]$from)}
@@ -43,9 +51,12 @@ try {
         $signed=$resp.Length-32
         [byte[]]$data=$resp[0..($signed-1)]
         [byte[]]$tag=$resp[$signed..($resp.Length-1)]
-        $expected=[Security.Cryptography.HMACSHA256]::HashData($key,$data)
-        if(![Security.Cryptography.CryptographicOperations]::FixedTimeEquals($tag,$expected)){throw 'Invalid sensor signature'}
-        if($ascii.GetString($data,0,4) -ne "NR1$letter" -or [Convert]::ToHexString($data,4,16) -ne [Convert]::ToHexString($nonce)){
+        $expected=$mac.ComputeHash($data)
+        # Compare every byte, including on .NET Framework.
+        $diff=0
+        for($j=0;$j -lt 32;$j++){$diff=$diff -bor ($tag[$j] -bxor $expected[$j])}
+        if($diff -ne 0){throw 'Invalid sensor signature'}
+        if($ascii.GetString($data,0,4) -ne "NR1$letter" -or [BitConverter]::ToString($data,4,16) -ne [BitConverter]::ToString($nonce)){
             Write-Warning 'Skipped delayed sensor packet'
             continue
         }
@@ -67,11 +78,12 @@ try {
             GoodTotal=[long]$d[5];BadTotal=[long]$d[6];KHz=[int]$d[7];Ack=[int]$d[8]
             Status=[int]$d[9];Raw=[int]$d[10];Magnet=$d[11];RSSI=[int]$d[12];PWM=[int]$d[13]
         }
-        if($i+1 -lt $Count){Start-Sleep -Milliseconds 900}
+        if($i+1 -lt $Count){Start-Sleep -Milliseconds $IntervalMs}
     }
-    if(!$ok){throw 'No verified sensor data. Check power, Wi-Fi and v7.4 support.'}
+    if(!$ok){throw 'No verified sensor data. Check power, Wi-Fi and sensor firmware.'}
 } finally {
     foreach($buf in @($secret,$digest,$key)){if($buf){[Array]::Clear($buf,0,$buf.Length)}}
+    foreach($alg in @($sha,$derive,$mac,$rng)){if($alg){$alg.Dispose()}}
     $auth.Dispose()
     $udp.Dispose()
 }
