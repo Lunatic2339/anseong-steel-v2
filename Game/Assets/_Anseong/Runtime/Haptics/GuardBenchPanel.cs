@@ -140,7 +140,7 @@ namespace Anseong.Haptics
                 "방어할 때마다 한 번씩 최대 5회 움직입니다. 키를 놓으면 중단합니다.";
             Text(60,540,195,46,step,21,fg,true);
             Text(255,540,720,46,guide,17,fg);
-            Text(40,610,960,30,"R7  v5    /    창을 벗어나면 모터 정지 · USB 연결 유지    /    실행 폴더의 Logs에 기록",14,muted);
+            Text(40,610,960,30,"R7  v5.1    /    창을 벗어나면 모터 정지 · USB 연결 유지    /    실행 폴더의 Logs에 기록",14,muted);
             GUI.matrix=prev;
         }
     }

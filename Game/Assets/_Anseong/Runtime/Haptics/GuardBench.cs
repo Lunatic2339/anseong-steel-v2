@@ -20,6 +20,10 @@ namespace Anseong.Haptics
         bool sensorFault;
         bool awaitingIdle;
         string stoppedTicket;
+        bool lostResponse;
+        long lastBytes, lastInvalid;
+        double nextHealth;
+        int idleSamples;
         int direction = -1, blocks, sent, measured, lastDelta, loopPort, sign;
         bool benchConfirmed, running, preview, armed, waiting, known, fault, finishing, autoStarted;
         double now, lastStatus, beat, nextAttack, request, frame, simTime, deadline;
@@ -69,6 +73,7 @@ namespace Anseong.Haptics
             {
                 if (!int.TryParse(Arg("-guardRig"), out loopPort) || loopPort < 1024 || loopPort > 65535)
                 { Application.Quit(5); return; }
+                autoStarted=Arg("-guardTestStop")=="idle";
                 Connect();
             }
             else if (Arg("-guardPreview") == "1") Begin(true);
@@ -92,6 +97,7 @@ namespace Anseong.Haptics
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; benchConfirmed = false;
                 awaitingIdle = fixture = false; stoppedTicket = null; releasedDelta=null;
+                lostResponse=false; lastBytes=lastInvalid=idleSamples=0; nextHealth=now+10;
                 preview = sensorFault = false;
                 blocks = sent = measured = lastDelta = 0;
                 last = "연결 확인 중";
@@ -125,6 +131,30 @@ namespace Anseong.Haptics
             }
             known = armed = waiting = benchConfirmed = awaitingIdle = false;
             ticket = stoppedTicket = null;
+            lostResponse = false;
+        }
+
+        void ResponseTimeout()
+        {
+            long bytes=link.BytesRead-lastBytes, bad=link.InvalidBytes-lastInvalid;
+            string reason=bytes==0 ? "USB 데이터 수신 중단" : bad>0 ? "USB 데이터 깨짐" : "정상 형식의 보드 응답 없음";
+            Record("RX_TIMEOUT",$"bytes={bytes} invalid={bad} active={running}");
+            lostResponse=true;
+            string message=reason+"  ·  모터 전원을 끄고 USB 상태를 확인하세요.";
+            if (running)
+            {
+                // An active trial still requires an explicit stop and a different board token.
+                Fail(message,"active timeout");
+                return;
+            }
+            // An idle pause may resume on the same token. Never send a motion command on recovery.
+            benchConfirmed=false;
+            fault=true;
+            last="수신 중단";
+            info=message;
+            Record("STOP_ERROR",info);
+            WaitForIdle(false);
+            stoppedTicket=null;
         }
 
         // X disables the bridges, clears a latched board fault and rotates the session token.
@@ -215,6 +245,13 @@ namespace Anseong.Haptics
         void Parse(string line)
         {
             if (link==null || finishing) return;
+            if (line.StartsWith("rst:",StringComparison.Ordinal))
+            {
+                Record("BOARD_BOOT",line.Split(',')[0]);
+                benchConfirmed=false;
+                if (running) Fail("보드 재시작으로 구동을 중단했어요.","board boot");
+                return;
+            }
             bool incomingFixture=line.StartsWith("G8,L,",StringComparison.Ordinal);
             if (!incomingFixture && !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
             var p = line.Split(',');
@@ -232,6 +269,7 @@ namespace Anseong.Haptics
             known = true;
             if (p[3]=="ERR")
             {
+                lostResponse=false;
                 sensorFault = p[4]=="1";
                 if (!awaitingIdle) Fail(Reason(p[4]),line);
                 else if (sensorFault) { fault=true; info=Reason("1"); }
@@ -261,6 +299,13 @@ namespace Anseong.Haptics
                 {
                     awaitingIdle = sensorFault = benchConfirmed = false;
                     stoppedTicket = null;
+                    if (lostResponse)
+                    {
+                        lostResponse=fault=false;
+                        last="수신 복구";
+                        info="엔코더 응답이 돌아왔어요. 모터는 정지 상태입니다.";
+                        Record("RX_RECOVERED","AS5600 "+sensorRaw);
+                    }
                     Record("USB_READY","AS5600 "+sensorRaw);
                     // Test runner exits only after the same connection returns to idle.
                     if (loopPort!=0) FinishAuto(fault || measured!=Limit ? 3 : 0);
@@ -268,14 +313,27 @@ namespace Anseong.Haptics
                 else if (ticket != p[2])
                 {
                     if (probe && ticket != null) { Fail("검사 중 보드 재시작", "session changed"); return; }
+                    if (ticket!=null) Record("SESSION_CHANGED","new board session while idle");
                     Record("IDLE","AS5600 "+sensorRaw);
-                    last="연결됨";
-                    info=fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. PWM 80% 1회만 동작합니다." :
+                    last=ticket!=null ? "보드 재연결" : "연결됨";
+                    info=ticket!=null ? "대기 중 보드 세션 변경  ·  전원과 USB 상태를 확인하세요." :
+                        fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. PWM 80% 1회만 동작합니다." :
                         "엔코더 인식 완료  ·  팔과 와이어를 분리한 경우에만 시험하세요.";
                     benchConfirmed=false;
                 }
                 ticket=p[2];
                 lastStatus=now;
+                lastBytes=link.BytesRead; lastInvalid=link.InvalidBytes;
+                if (!probe && loopPort==0)
+                {
+                    idleSamples++;
+                    if (now>=nextHealth)
+                    {
+                        Record("RX_IDLE",$"samples={idleSamples} AS5600={sensorRaw} invalid_total={lastInvalid}");
+                        nextHealth=now+10;
+                        idleSamples=0;
+                    }
+                }
                 if (probe && ++samples == 20)
                 {
                     Record("PROBE_OK","COM"+com+" 20 IDLE / AS5600 "+sensorRaw);
@@ -286,8 +344,13 @@ namespace Anseong.Haptics
             }
             if (ticket!=p[2]) { Fail("보드가 재시작되거나 시험이 중단됐어요.",line); return; }
             if (p[3]=="IDLE" && !armed) return;
-            if (p[3]=="ARM") { armed=true; lastStatus=now; return; }
-            if (p[3]=="BUSY" && waiting) { lastStatus=now; return; }
+            if (p[3]=="ARM" || (p[3]=="BUSY" && waiting))
+            {
+                if (p[3]=="ARM") armed=true;
+                lastBytes=link.BytesRead; lastInvalid=link.InvalidBytes;
+                lastStatus=now;
+                return;
+            }
             if (fixture && p[3]=="TRACE")
             {
                 if (!waiting || releasedDelta.HasValue || p.Length!=7 || p[4]!="1" ||
@@ -303,6 +366,7 @@ namespace Anseong.Haptics
                 (fixture && releasedDelta!=delta) || (sign!=0 && sign*delta<0))
             { Fail("엔코더 응답이 일치하지 않아요.",line); return; }
             sign=Math.Sign(delta);
+            lastBytes=link.BytesRead; lastInvalid=link.InvalidBytes;
             lastStatus=now; measured++; waiting=false; lastDelta=delta;
             last="회전 확인";
             Record("ENCODER",delta.ToString());
@@ -365,7 +429,7 @@ namespace Anseong.Haptics
                     return;
                 }
                 if (link!=null && now-lastStatus>(known ? .42 : 5.0))
-                { Fail("보드 응답 없음  ·  검증용 펌웨어와 COM 번호를 확인하세요.","timeout"); return; }
+                { ResponseTimeout(); return; }
                 if (!running && loopPort==0 && kb!=null && kb.spaceKey.wasPressedThisFrame &&
                     (ticket==null || !benchConfirmed))
                 {

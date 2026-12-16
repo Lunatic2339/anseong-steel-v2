@@ -15,6 +15,9 @@ namespace Anseong.Haptics
     {
         readonly byte[] bytes = new byte[512];
         readonly StringBuilder line = new StringBuilder();
+        public long BytesRead { get; private set; }
+        public long InvalidBytes { get; private set; }
+        bool discard;
         SafeFileHandle serial;
         TcpClient local;
         [StructLayout(LayoutKind.Sequential)]
@@ -95,9 +98,19 @@ namespace Anseong.Haptics
             else Check(ReadFile(serial, bytes, bytes.Length, out n, IntPtr.Zero), nameof(ReadFile));
             for (int i = 0; i < n; i++)
             {
+                BytesRead++;
                 char c = (char)bytes[i];
-                if (c == '\n') { receive(line.ToString()); line.Clear(); }
-                else if (c != '\r' && line.Length < 96) line.Append(c);
+                if (c == '\n')
+                {
+                    if (!discard) receive(line.ToString());
+                    line.Clear();
+                    discard=false;
+                }
+                else if (c!='\r')
+                {
+                    if (c<' ' || c>'~' || line.Length>=96) { InvalidBytes++; discard=true; }
+                    else if (!discard) line.Append(c);
+                }
             }
         }
 

@@ -6,7 +6,7 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-EXE = ROOT/'Game/Builds/R7-Guard-USB-v5/R7-Guard.exe'
+EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p1/R7-Guard.exe'
 SIM = Path(__file__).resolve().parents[1]/'private/GuardRig.exe'
 LOG = ROOT/'Game/Logs'
 HIDDEN = subprocess.CREATE_NO_WINDOW
@@ -66,7 +66,47 @@ def run(mode, fixture=False):
             rig.wait()
 
 
+def check_idle_recovery(corrupt):
+    # Same handle and session throughout. Do not let idle recovery arm the rig.
+    name = 'corruption' if corrupt else 'silence'
+    out = LOG/f'Guard-{name}.log'
+    frame = b'G8,L,0123ABCD,IDLE,2082\r\n'
+    with socket.socket() as server:
+        server.bind(('127.0.0.1',0))
+        server.listen()
+        server.settimeout(15)
+        proc = subprocess.Popen([EXE, '-batchmode', '-nographics', '-logFile', out,
+                                 '-guardRig', str(server.getsockname()[1]), '-guardTestStop', 'idle'],
+                                 cwd=EXE.parent, creationflags=HIDDEN)
+        try:
+            conn,_ = server.accept()
+            with conn:
+                conn.settimeout(5)
+                for _ in range(6):
+                    conn.sendall(frame)
+                    time.sleep(.1)
+                if corrupt:
+                    conn.sendall(b'\x01\xfe\x88garbage\r\n')
+                time.sleep(.62)
+                conn.sendall(frame)
+                assert proc.wait(timeout=10)==3
+                # X at application shutdown is allowed. No other command is allowed.
+                assert conn.recv(4096) in (b'', b'X\n')
+            rows=[line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
+            entries=list(csv.reader(rows))
+            assert [row[1] for row in entries]==['CONNECT','IDLE','RX_TIMEOUT','STOP_ERROR','RX_RECOVERED','USB_READY'], rows
+            assert ('invalid=3' if corrupt else 'bytes=0 invalid=0') in entries[2][2], rows
+            assert all(row[-3:]==['0','0','0'] for row in entries)
+            print('PASS',name,'same-session idle recovery',flush=True)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 if __name__ == '__main__':
+    for corrupt in (False, True):
+        check_idle_recovery(corrupt)
     for case in ('normal','jam','focus','release','escape'):
         run(case, fixture=True)
     for case in ('jam','focus','release','escape','normal','preview'):
