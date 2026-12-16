@@ -4,7 +4,7 @@ Windows PowerShell에서 저장소 루트를 기준으로 실행한다. Unity 60
 
 ## 1. 18개 클립과 Unity 데이터
 
-`pattern01.py`에 첫 검 패턴, `arrival.py`에 전체판의 등장, `travel.py`에 단축판의 등장과 공통 대기·이동·돌진, `ranged.py`에 원거리 공격, `act_two.py`에 2막 공격, `reactions.py`에 피격·막 전환·엔딩 키가 있다. `support.py`에서 양손의 잡는 위치를 계산한다. `bake.py`의 `carry`가 손을 붙이고 떼는 구간을 정하며 `raise_grip`은 두 번째 내려찍기에서 두 손이 따라갈 지점과 방향을 정한다. 1부터 세는 30fps 설계 키를 `bake.py`가 기본 `BossMecha.fbx`의 145개 뼈에서 60fps로 다시 계산한다.
+`pattern01.py`에 첫 검 패턴 원형, `arrival.py`에 전체판의 등장, `travel.py`에 단축판의 등장과 공통 대기·이동·돌진 및 사선 베기 수정 키, `ranged.py`에 원거리 공격, `act_two.py`에 2막 공격, `reactions.py`에 피격·막 전환·엔딩 키가 있다. `support.py`에서 양손의 잡는 위치를 계산한다. `bake.py`의 `carry`가 손을 붙이고 떼는 구간을 정한다. `raise_grip`은 두 번째 내려찍기, `low_grip`은 낮은 돌진에서 두 손이 따라갈 지점과 방향을 정한다. 1부터 세는 30fps 설계 키를 `bake.py`가 기본 `BossMecha.fbx`의 145개 뼈에서 60fps로 다시 계산한다.
 
 **같은 이름의 결과를 덮어쓴다.** 직접 고친 Blender 파일은 별도 이름으로 저장한다. 아래 순서는 첫 검 패턴 `cross`까지 모두 새로 굽는다.
 
@@ -25,7 +25,7 @@ python Tools/boss_motion/pack.py
 if ($LASTEXITCODE -ne 0) { throw 'Foundry pack failed' }
 python Tools/boss_motion/pack.py --verify
 if ($LASTEXITCODE -ne 0) { throw 'Foundry verification failed' }
-foreach ($clip in 'walk','ready','cross') {
+foreach ($clip in 'walk','ready','cross','lunge') {
     Invoke-FoundryBlender check_grip $clip
 }
 ```
@@ -34,7 +34,7 @@ foreach ($clip in 'walk','ready','cross') {
 - `verify.json`에서 접지 높이와 수평 오차, 전체 최저점, 손잡이를 제외한 검날과 몸체·왼팔 장비의 교차를 확인한다. 시작과 끝 자세가 다른 `hurt`와 두 판의 등장·막 전환·엔딩은 반복 연결 검사에서 제외한다. 팔다리의 도달 한계 초과는 `reach.json`과 콘솔의 `MAX extension`에서 양수가 있는지 따로 본다. 외장 전체의 상호 관통과 Unity에서 섞이는 자세는 별도 확인이 필요하다.
 - `pack.py`는 `take.json`과 `timing.json`에서 뼈·장비의 위치와 회전·방향을 16비트로 양자화하고 피격·반격·연출 시점과 함께 `AS02` 형식의 `Foundry.bytes`로 저장한다. 검 동작 `cross`에는 양손 자세를 포함한 `Game/Logs/Foundry/cross/take.json`을 사용한다. 한 손으로 제작한 첫 시안은 `SourceAssets/BossMotion/01/Pattern01.blend`에 따로 보존한다.
 - `pack.py --verify`는 18개 클립의 검사 결과와 프레임 수를 점검하고 다시 계산한 데이터와 Unity 파일의 모든 바이트를 비교한다. 파일을 쓰지 않는다.
-- `check_grip.py`는 전진·대기·두 번째 내려찍기에서 양쪽 장갑과 검, 왼팔 장비의 접촉을 따로 측정한다. `Game/Logs/Foundry/<clip>/grip.json`을 확인한다. 이 검사는 Blender에서 구운 포즈 기준이며 Unity에서 동작을 섞는 구간은 영상으로 검토한다.
+- `check_grip.py`는 전진·대기·두 번째 내려찍기·낮은 돌진에서 양쪽 장갑과 검, 왼팔 장비의 접촉을 따로 측정한다. `Game/Logs/Foundry/<clip>/grip.json`을 확인한다. 이 검사는 Blender에서 구운 포즈 기준이며 Unity에서 동작을 섞는 구간은 영상으로 검토한다.
 - `pack.py`가 `reactions.tip`을 호출해 `fall`과 `collapse` 후반의 기울기와 무릎 접지를 보정한다. 후반 키나 모델이 바뀌면 `_SUPPORT`와 `_COLLAPSE_LIFT` 높이를 다시 측정한다. `FoundryRig`가 전장 이동, 도약 높이, 검을 놓는 동작 등을 적용한다. 연속 재생과 기존 B07 충돌, 플레이어, 카메라는 Unity에서 확인한다.
 
 `FoundryDuel.FlightHeight`에서 수직 궤적을 계산한다. `FoundryRig.Exhaust`는 등판 양끝을 가슴 기준점으로 변환한다. `FoundryEffects`는 이 지점에서 분사광을 그리며, `BossMotionFoundry.cs`가 시연용 씬 사본에 `Art/Shaders/FoundryExhaust.shader`를 직접 연결한다. 원본 맵에 효과용 오브젝트를 배치하지 않는다.
@@ -110,8 +110,11 @@ $env:FOUNDRY_STRIDE='yes'
 try {
     Invoke-FoundryUnity -force-d3d11 -quit -executeMethod Anseong.EditorTools.SkirmishSandboxMenu.FoundryReview -logFile Logs/Foundry/strideDetail.log
 } finally { $env:FOUNDRY_STRIDE='no' }
+python -B Tools/boss_motion/reel.py --guard
 ffmpeg -n -framerate 30 -start_number 123 -i 'Game/Logs/Foundry/long/stride/f%04d.jpg' -frames:v 512 -vf 'scale=in_range=full:out_range=tv,format=yuv420p,setsar=1' -c:v libx264 -crf 18 -movflags +faststart "$films/Foundry_Footwork_New.mp4"
 ```
+
+`--guard`는 전체판 조종석과 전신의 첫 연계 구간을 한 화면에 나란히 놓는다. 양쪽 촬영 기록이 일치해야 하고 두 폴더에 원본 JPEG가 있어야 한다. [Foundry_GuardReview.mp4](../../SourceAssets/BossMotion/Foundry/Foundry_GuardReview.mp4)에서 0.5배속으로 재생한다.
 
 ## 이전 단일 시안 재현
 

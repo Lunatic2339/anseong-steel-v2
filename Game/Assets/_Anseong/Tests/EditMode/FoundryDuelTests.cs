@@ -26,7 +26,7 @@ namespace Anseong.Tests
                 case "jump": return Attack(6.6f, 3.7f, 5.26f, 2.833f);
                 case "break": return new FoundryDuel.Timing { duration = 7.5f, wall = .94f, clash = 4.84f, snap = 5.97f };
                 case "hurt": return new FoundryDuel.Timing { duration = 2.13f };
-                case "fall": return new FoundryDuel.Timing { duration = 4f };
+                case "fall": return new FoundryDuel.Timing { duration = 160f / 30f };
                 default: throw new System.ArgumentException(clip);
             }
         }
@@ -84,6 +84,29 @@ namespace Anseong.Tests
             d.Tick(Dt, Vector2.zero, false, true);
             Assert.IsFalse(d.Countered);
             Assert.AreEqual(70f, d.Health);
+        }
+
+        [TestCase("cross")]
+        [TestCase("shoulder")]
+        public void 첫_타격만_막으면_제자리에서_끝타까지_이어지고_반격은_열리지_않는다(string clip)
+        {
+            var d = Until(clip);
+            Vector2 start = d.Boss;
+            float health = d.Health;
+            d.Tick(d.NextHit + .01f, Vector2.zero, true, true);
+            Assert.IsTrue(d.Blocked);
+            Assert.AreEqual(1, d.HitIndex);
+            Assert.IsFalse(d.GuardFailed || d.CounterWindow || d.Countered);
+            Assert.Greater(d.NextHit, 1f);
+            d.Tick(d.NextHit + .01f, Vector2.zero, false, true);
+            Assert.IsTrue(d.Struck && d.GuardFailed);
+            Assert.AreEqual(2, d.HitIndex);
+            d.Tick(Sample(clip).recover - d.Time + .1f, Vector2.zero, true, true);
+            Assert.AreEqual(clip, d.Clip);
+            Assert.AreEqual(start, d.Boss);
+            Assert.AreEqual(health, d.Health);
+            Assert.IsTrue(d.GuardFailed);
+            Assert.IsFalse(d.CounterWindow || d.Countered);
         }
 
         [Test]

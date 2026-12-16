@@ -1,4 +1,4 @@
-"""Run in Blender with -- --clip walk, ready or cross. Report at 30 Hz frame numbers."""
+"""Sample walk, ready, cross or lunge at 60 Hz. Report at 30 Hz frame numbers."""
 
 import argparse
 import json
@@ -71,6 +71,8 @@ def check(clip):
     distance = np.array([-v.co.x * sword.scale.x for v in sword.data.vertices])
     grip = distance[blade].min(axis=1) < 0.19
     first, last = (161, 363) if clip == "cross" else (1, total)
+    if clip == "lunge":
+        last = 197
     assert last <= total
     contacts = []
     failures = []
@@ -94,7 +96,9 @@ def check(clip):
             if contact.any():
                 if name == "left":
                     contacts.append(frame)
-            elif name == "right" or clip != "cross" or 105 <= frame <= 160:
+            elif (name == "right" or clip in ("walk", "ready")
+                  or (clip == "cross" and 105 <= frame <= 160)
+                  or (clip == "lunge" and frame <= 78)):
                 errors.append(name + "_missing_grip")
         if errors:
             failures.append({"frame": frame, "errors": errors})
@@ -114,5 +118,5 @@ def check(clip):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--clip", required=True, choices=("walk", "ready", "cross"))
+    parser.add_argument("--clip", required=True, choices=("walk", "ready", "cross", "lunge"))
     check(parser.parse_args(sys.argv[sys.argv.index("--") + 1 :]).clip)

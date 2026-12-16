@@ -249,19 +249,47 @@ if clip == "cross":
         "03 | Shared grip",
         ["side", "reach", "height", "pitch", "angle", "collar"],
         [(sample_index(i), *k) for i, *k in [
-            (81,-.29,.83,1.68,  6,  .43,  0),
-            (97,-.12,.78,1.78, 44,  .04,  1),
-            (109,-.04,.70,1.95,72, -.15,  5),
-            (118, .00,.61,2.13,89, -.18, 11),
-            (132,-.02,.46,2.46,116,-.16, 20),
-            (138,-.03,.44,2.49,121,-.14, 22),
-            (144,-.03,.55,2.40,102,-.09, 20),
-            (148,-.06,.76,2.12, 58,-.06, 14),
+            (81,-.29,.78,1.56, -7,  .57,  0),
+            (91,-.18,.72,1.51,  5,  .31, -3),
+            (99,-.09,.71,1.63, 26,  .08, -2),
+            (109,-.04,.74,1.85,55, -.16,  3),
+            (118, .00,.63,2.15,86, -.23, 12),
+            (130,-.02,.46,2.46,117,-.19, 20),
+            (135,-.03,.44,2.49,121,-.15, 22),
+            (140,-.03,.49,2.43,110,-.11, 21),
+            (144,-.04,.61,2.31, 87,-.08, 18),
+            (148,-.06,.79,2.01, 44,-.06, 12),
             (151,-.08,.91,1.76,  6,-.04,  6),
-            (154,-.08,.91,1.72,  1,-.03,  5),
-            (160,-.12,.84,1.99, 44,-.23, 12),
+            (154,-.08,.91,1.69,  0,-.03,  4),
+            (157,-.09,.89,1.78, 11,-.11,  6),
+            (162,-.13,.79,2.04, 47,-.24, 13),
             (168,-.24,.63,2.09, 58,-.44, 11),
             (182,-.36,.42,1.71, 21,-.80,  6),
+        ]],
+    )
+
+if clip == "lunge":
+    # A low, two-handed draw. First the mass sinks, then the chassis surges
+    # ahead of the blade. Keep the point low until the last third of travel.
+    low_grip = controller(
+        "03 | Low carry",
+        ["side","reach","height","aimX","aimF","aimZ","edgeX","edgeF","edgeZ","twist","shrug"],
+        [(sample_index(i), *k) for i, *k in [
+            (1,-.033,.714,.301,-.433,.458,.776,-.259,.762,-.594,-6.68,-3),
+            (12,-.070,.760,.314,-.509,.582,.635,-.125,.686,-.738,-5,-2),
+            (23,-.122,.815,.255,-.623,.736,.265, .136,.433,-.881,-9,-3),
+            (35,-.211,.733,.192,-.838,.528,-.129,.329,.267,-.91,-15,-6),
+            (43,-.258,.620,.131,-.921,.323,-.179,.238,.362,-.91,-18,-8),
+            (50,-.268,.591,.113,-.927,.313,-.182,.159,.404,-.898,-20,-9),
+            (57,-.252,.657,.143,-.876,.444,-.181,.08,.501,-.877,-18,-8),
+            (61,-.209,.771,.209,-.727,.676,-.105,.184,.435,-.855,-12,-4),
+            (66,-.11,.829,.364,-.252,.961,.119,.52,.239,-.8,-4,1),
+            (70,-.017,.836,.524,.356,.921,.204,.696,-.113,-.639,1,5),
+            (73,.033,.81,.56,.539,.814,.219,.713,-.261,-.556,4,7),
+            (76,.031,.79,.562,.498,.852,.149,.676,-.221,-.671,3,6),
+            (82,-.12,.809,.446,-.127,.99,-.054,.481,.024,-.866,-1,2),
+            (89,-.267,.71,.295,-.48,.838,-.241,.27,.116,-.947,-9,-4),
+            (99,-.361,.523,.174,-.66,.69,-.30,.05,.13,-.987,-13,-7),
         ]],
     )
 
@@ -273,8 +301,13 @@ def carry(v, f):
         weight = ramp(f, 122, 162)
     elif clip == "arrival":
         weight = ramp(f, 34, 58)
+    elif clip == "hurt":
+        weight = ramp(f, 40, 65)
+    elif clip in ("break", "clash"):
+        # Regrip before the cut back to the cockpit and the forward boost.
+        weight = ramp(f, 386, 463) if clip == "clash" else ramp(f, 192, 223)
     elif clip == "cross" and 81 <= f <= 182:
-        weight = ramp(f, 81, 105) * (1 - ramp(f, 160, 182))
+        weight = ramp(f, 81, 100) * (1 - ramp(f, 163, 182))
         x, y, z, pitch, angle, shrug = raise_grip()
         pitch = d(pitch)
         c, s = math.cos(pitch), math.sin(pitch)
@@ -283,8 +316,21 @@ def carry(v, f):
         for i, key_value in [(4, .25*v[4]), (21, 34), (22, shrug),
                              (23,-.52), (24, 35), (25, shrug)]:
             v[i] += (key_value-v[i])*weight
+    elif clip == "lunge" and f <= 99:
+        x, y, z, *k = low_grip()
+        prop = ((v[0]+x, v[1]+y, v[2]+z), k[:3], k[3:6])
+        weight = 1 - ramp(f, 78, 99)
+        v = list(v)
+        for i, value in [(4,k[6]),(21,33),(22,k[7]),(23,-.644),(24,34),(25,k[7]-2)]:
+            v[i] += (value - v[i])*weight
+        if f < 9:
+            # Meet the exact shared ready pose at the seam.
+            w = ramp(f, 1, 9)
+            normal = support.apply(keys(), 1)
+            loaded = support.apply(v, 1, *prop)
+            return (1., *([a+(b-a)*w for a,b in zip(p,q)] for p,q in zip(normal, loaded)))
     elif clip in ("cross", "lunge"):
-        weight = 1 - ramp(f, 9, 34)
+        weight = 1 - ramp(f, 15, 40)
         weight += ramp(f, (END+1)*.5-32, (END+1)*.5)
     elif clip in ("ranged", "jump", "shoulder"):
         weight = 1 - ramp(f, 1, 21) + ramp(f, (END+1)*.5-23, (END+1)*.5)
@@ -383,18 +429,31 @@ for frame in range(1, END + 1):
             localz = (P[hand] - P[lower]).normalized()
             down = dot_hand(axis, turn @ V((1, 0.08, -0.47)))
             ar2 = align(localz, dot_hand(localz, -Z), axis, down)
-            cannon = actual - axis * (1.5 / 13.8) + down * (2.1 / 13.8 + .06 * weight)
+            padding = .006 + .054 * weight if clip else 0.0
+            cannon = actual - axis * (1.5 / 13.8) + down * (2.1 / 13.8 + padding)
             if clip == "cross":
                 # Tuck the forearm plate clear of the right glove as both wrists roll.
                 cannon -= axis * (.045 * ramp(f, 138, 148) * (1 - ramp(f, 161, 171)))
             cannonF = axis.copy()
             cannonU = -down
+            if clip == "lunge":
+                # Rotate the housing around its mount as the two wrists cross.
+                mount_roll = 45 * ramp(f, 58, 66) * (1 - ramp(f, 76, 85))
+                outer = q(axis, mount_roll) @ down
+                cannon += (outer - down) * (2.1 / 13.8 + padding)
+                cannonU = -outer
             # Keep roll tied to the forearm when it passes through vertical.
             tangent = axis.cross(down).normalized()
             if frame == 1:
                 home = dot_hand(axis, Z + X * 0.08)
                 roll = math.atan2(axis.dot(tangent.cross(home)), tangent.dot(home))
-            blade = Quaternion(axis, roll) @ tangent
+            angle = roll
+            # The initial forearm of every attack defines the same palm roll.
+            # Use that reference at the open-pose seam, then let the glove
+            # turn back to the local reaction track as the elbow swings out.
+            if clip in ("hurt", "break", "clash", "fall", "collapse"):
+                angle = d(36.945) + (roll - d(36.945)) * ramp(f, 3, 24)
+            blade = Quaternion(axis, angle) @ tangent
             wr = align(a, b, blade, axis)
             if weight > 0.0:
                 hold = align(a, b, fromvec(support_axis), fromvec(support_edge))
@@ -501,7 +560,7 @@ prop.parent = None
 prop.matrix_world = Matrix.Identity(4)
 prop.data.transform(Matrix.Translation(V((-0.704, 0, -0.006))))
 prop.scale = (1.151,) * 3
-prop.name = "Prop · preview only"
+prop.name = "Prop 쨌 preview only"
 
 
 def mat(tex, title):

@@ -67,15 +67,16 @@ def cue(row):
     elif text == "전체 방어 성공":
         text = "전부 막기    /    보스가 균형을 잃는다"
     elif text == "첫 방어와 연결":
-        text = "첫 타 방어    /    이어지는 " + (
-            "내려찍기" if clip == "cross" else "올려베기"
-        )
+        if clip == "cross":
+            text = "첫 타 방어    /    왼손으로 다시 잡기" if t < 3.5 else "양손 내려찍기"
+        else:
+            text = "첫 타 방어    /    이어지는 올려베기"
     elif clip == "boost":
         text = "추진 이동    /    간격 좁히기" if text == "추진 접근" else "추진 이동    /    거리 벌리기"
     elif clip == "jump":
         text = "도약 준비" if t < 1.5 else "도약 내려찍기"
     elif clip == "lunge":
-        text = "자세 낮추기" if t < 1.35 else "돌진 베기"
+        text = "두 손으로 검 낮추기" if t < 1.35 else "돌진 베기"
     elif clip == "arrival":
         text = "보스 기동"
     elif clip == "walk" and text == "거리 조절":
@@ -152,7 +153,65 @@ def chapters(rows):
     return "\n".join(output) + "\n"
 
 
+def guard_review():
+    """Sync the two cameras by their recorded state before slowing both to half speed."""
+    work = WORK / "long"
+
+    def take(camera):
+        with (work / f"{camera}.tsv").open(encoding="utf-8-sig") as file:
+            return list(csv.reader(file, delimiter="\t"))
+
+    rows = take("eye")
+    attack = next(i for i, row in enumerate(rows) if row[1] == "cross")
+    hit = next(i for i, row in enumerate(rows) if row[1] == "hurt")
+    start, end = attack - 18, hit + 70
+    if take("stride")[start:end] != rows[start:end]:
+        raise ValueError("Re-record the two cameras with the same Foundry performance")
+    cues = [
+        (start, "몸을 낮추고 뒤로 크게 빼기"),
+        (attack + 46, "사선 베기    /    첫 방어"),
+        (attack + 77, "검을 흘리며 왼손 다시 붙이기"),
+        (attack + 114, "두 손으로 들어 올려 내려찍기"),
+        (attack + 150, "마지막 방어    /    반동과 휘청임"),
+        (attack + 208, "반격 기회"),
+        (hit, "피격 후 한 발 물러서기"),
+        (hit + 40, "자세 회복과 다음 이동"),
+    ]
+    cmd = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-xerror"]
+    layers = []
+    for i, name in enumerate(("eye", "stride")):
+        cmd += [
+            "-threads", "2", "-framerate", str(FPS // 2), "-start_number", str(start),
+            "-t", str((end - start) / (FPS / 2)), "-i", str(work / name / "f%04d.jpg"),
+        ]
+        layers.append(
+            f"[{i}:v]scale=960:600:in_range=full:out_range=tv,setsar=1,format=yuv420p[{name}]"
+        )
+    overlay = [
+        "[eye][stride]hstack=inputs=2:shortest=1",
+        "pad=1920:784:0:72:color=0x10171B",
+        "drawbox=x=959:y=72:w=2:h=600:color=0x10171B:t=fill",
+        draw("조종석", 45, 22, 30, WHITE),
+        draw("전신", 1005, 22, 30, WHITE),
+        draw("0.5 ×", "1875-text_w", 22, 30, GREEN),
+    ]
+    for n, ((i, text), (j, _)) in enumerate(itertools.pairwise(cues + [(end, "")]), 1):
+        enable = f":enable='between(n,{i-start},{j-start-1})'"
+        overlay += [draw(f"{n:02}", 48, 705, 34, GREEN) + enable,
+                    draw(text, 139, 705, 34, WHITE) + enable]
+    graph = work / "guard-split.txt"
+    graph.write_text(";".join(layers + [",".join(overlay) + "[v]"]), encoding="utf-8")
+    OUT.mkdir(parents=True, exist_ok=True)
+    subprocess.run(cmd + [
+        "-filter_complex_threads", "4", "-filter_complex_script", str(graph), "-map", "[v]",
+        "-frames:v", str(end-start), "-an", "-threads", "6", "-c:v", "libx264", "-crf", "17",
+        "-preset", "veryfast", "-movflags", "+faststart", str(OUT / "Foundry_GuardReview.mp4"),
+    ], check=True)
+
+
 def main():
+    if "--guard" in sys.argv:
+        return guard_review()
     short = "--short" in sys.argv
     work = WORK if short else WORK / "long"
     with (work / "eye.tsv").open(encoding="utf-8-sig") as file:

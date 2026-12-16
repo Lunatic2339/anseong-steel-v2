@@ -168,6 +168,56 @@ namespace Anseong.Skirmish
             Move(i+7,hip,hip,a);
         }
 
+        // A missed guard keeps the last strike's compression, then feeds into
+        // the moving reset after the opening. Both sample clocks run forward.
+        readonly struct FollowThrough
+        {
+            public readonly float pressure, reset, transfer, foot;
+
+            public FollowThrough(string id, FoundryDuel.Timing timing, float hit, float time)
+            {
+                float age=time-hit;
+                // Last authored contact keys before recoil, in the 30 Hz source.
+                pressure=Mathf.Min(time,hit+(id=="cross"?2f:3f)/30f);
+                float start=timing.recover+.16f;
+                reset=Mathf.Lerp(start,timing.duration,Mathf.InverseLerp(hit,timing.duration,time));
+                transfer=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.06f,1.24f,age));
+                // Each step, including the landing, is complete by the opening.
+                foot=Mathf.Lerp(hit,timing.open,Mathf.InverseLerp(.15f,1.16f,age));
+            }
+        }
+
+        Joint Release(Take take, FollowThrough path, int n)
+        {
+            if(path.transfer>=1) return take.Sample(path.reset,n);
+            var a=take.Sample(path.pressure,n);
+            if(path.transfer<=0) return a;
+            var b=take.Sample(path.reset,n);
+            var joint=Joint.Mix(a,b,path.transfer);
+            // Packed transforms are absolute. Rebuild each moving arm in parent
+            // space so the elbow arc doesn't shorten the forearm or fold the glove.
+            // Each segment is followed by two twist joints, then the next segment.
+            const int leftArm=13, rightArm=36;
+            if((n>leftArm && n<rightArm-1) || (n>rightArm && n<thighs[0]))
+            {
+                int arm=n<rightArm?leftArm:rightArm;
+                int parent=arm+(n<=arm+3?0:n<=arm+6?3:6);
+                var p=take.Sample(path.pressure,parent);
+                var q=take.Sample(path.reset,parent);
+                Vector3 local=Vector3.Lerp(Quaternion.Inverse(p.q)*(a.p-p.p),
+                    Quaternion.Inverse(q.q)*(b.p-q.p),path.transfer);
+                joint.p=shown[parent].p+shown[parent].q*local;
+            }
+            if(n>=bones.Length)
+            {
+                int wrist=(n==bones.Length?rightArm:leftArm)+6;
+                Vector3 first=Quaternion.Inverse(a.q)*(a.p-take.Sample(path.pressure,wrist).p);
+                Vector3 last=Quaternion.Inverse(b.q)*(b.p-take.Sample(path.reset,wrist).p);
+                joint.p=shown[wrist].p+joint.q*Vector3.Lerp(first,last,path.transfer);
+            }
+            return joint;
+        }
+
         public void Apply(FoundryDuel d, Transform arena)
         {
             string id=d.Take;
@@ -210,25 +260,20 @@ namespace Anseong.Skirmish
             root.SetPositionAndRotation(position,rotation);
             // A failed sequence keeps its follow-through and skips the deflected arc and the opening.
             var hits=take.timing.hits;
-            bool through=d.GuardFailed && hits.Length>0 && t>=hits[hits.Length-1] && t<take.timing.recover;
+            bool through=d.GuardFailed && hits.Length>0 && t>=hits[hits.Length-1];
+            var path=through?new FollowThrough(id,take.timing,hits[hits.Length-1],t):default;
             float blend=hasPose?Mathf.SmoothStep(0,1,d.Time/blendLength):1;
             for(int n=0;n<shown.Length;n++)
             {
-                Joint sample=take.Sample(t,n);
+                Joint sample=through?Release(take,path,n):take.Sample(t,n);
                 if(lateral!=null) sample=Joint.Mix(sample,lateral.Sample(t,n),sideways);
                 if(landing>0 && n>=thighs[0] && n<bones.Length)
                     sample=Joint.Mix(sample,clips["walk"].frames[0][n],landing);
-                if(through)
-                {
-                    float at=hits[hits.Length-1];
-                    float v=Mathf.InverseLerp(at,take.timing.recover,t);
-                    // Carry momentum through the contact rather than reversing the clip.
-                    float coast=Mathf.Clamp01(1-(1-v)*(1-v));
-                    sample=Joint.Mix(take.Sample(at,n),take.Sample(take.timing.recover,n),coast);
-                }
                 if(blend<1) sample=Joint.Mix(previous[n],sample,blend);
                 shown[n]=sample;
             }
+            if(through && path.transfer>0 && path.transfer<1 && id!="lunge")
+                Land(0,take.Sample(path.foot,thighs[0]+2).p);
             if(hasPose && id=="walk" && d.WalkLength>=6f && d.WalkLength<=15f)
             {
                 Vector2 end=d.Boss+d.WalkDirection*(d.WalkLength-d.WalkDistance);
