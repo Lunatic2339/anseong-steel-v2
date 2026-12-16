@@ -50,7 +50,7 @@ namespace Anseong.Haptics
             bool stale=!live && sensorRaw>=0;
             Color color=sensorFault ? red : live ? green : stale ? accent : ink;
             string state=sensorFault ? "센서 오류" : live ? (loopPort!=0 ? "가상 수신" : "인식됨") :
-                link!=null ? "확인 중" : stale ? "연결 해제" : "연결 대기";
+                link!=null ? "수신 대기" : stale ? "연결 해제" : "연결 대기";
             Box(530,20,470,96,panel);
             Box(530,20,4,96,color);
             Text(550,27,310,30,"엔코더  AS5600    /    "+state,18,color,true);
@@ -74,7 +74,7 @@ namespace Anseong.Haptics
             GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-1040*s)/2,(Screen.height-660*s)/2,0),Quaternion.identity,Vector3.one*s);
             bool online=ticket!=null && link!=null;
             string mode=loopPort!=0 ? "가상 보드" : preview ? "판정만 시험  /  모터 명령 없음" :
-                online ? "왼손 연결  /  COM"+com : link!=null ? "연결 확인 중" : "USB 미연결";
+                online ? "왼손 USB 연결  /  COM"+com : link!=null ? "COM"+com+" 열림  /  보드 응답 대기" : "USB 미연결";
             Text(40,20,480,24,"안성제철    /    R7    +    LEFT",14,accent,true);
             Text(38,43,480,48,"왼팔 방어 신호 시험",32,ink,true);
             Text(40,90,480,27,mode,17,online ? green : accent,true);
@@ -94,22 +94,27 @@ namespace Anseong.Haptics
                     Box(60+186*i,354,176*Mathf.Min(.98f,round.Ticks/329f),8,muted);
                 Text(60+186*i,367,176,30,"0"+(i+1)+"    "+(i<measured?"회전 확인":i<blocks?"방어 성공":running && i==blocks?"진행 중":"대기"),14,bar==dim?muted:bar);
             }
-            Text(40,420,930,37,"실물 시험은 팔과 와이어를 분리한 빈 스풀로만 진행하세요.",17,accent,true);
+            Text(40,420,930,37,"실물 시험 전 팔과 와이어를 모두 분리하세요. 줄감개만 모터에 남겨 두세요.",17,accent,true);
             Text(40,462,56,42,"COM",16,muted,true);
             if (link==null && !running) com=GUI.TextField(new Rect(96,462,82,42),com,3,input);
             else Text(96,462,82,42,com,18,ink,true,TextAnchor.MiddleCenter);
             if (Button(190,462,153,42,link==null ? "1  USB 연결" : "연결 해제",link==null ? accent : dim,!running && loopPort==0))
             {
                 if (link==null) Connect();
-                else Stop("USB 연결을 해제했어요.");
+                else Stop("USB 연결을 해제했어요.",disconnect:true);
             }
             bool edit=!running && loopPort==0;
             if (Button(357,462,145,42,direction<0 ? "기본 방향  −" : "반대 방향  +",dim,edit))
             { direction=-direction; freeSpool=false; }
-            if (Button(518,462,246,42,freeSpool ? "[ V ]   빈 스풀 확인함" : "2  빈 스풀 확인",freeSpool?green:accent,edit && online))
+            if (awaitingIdle)
+            {
+                if (Button(518,462,246,42,"센서 다시 확인",dim,edit && known && now-lastStatus>1))
+                    WaitForIdle(true);
+            }
+            else if (Button(518,462,246,42,freeSpool ? "[ V ]  와이어 분리함" : "2  와이어 분리 확인",freeSpool?green:accent,edit && online))
             {
                 freeSpool=!freeSpool;
-                info=freeSpool ? "키를 누른 뒤 첫 방어까지 약 2초 걸려요." : "빈 스풀 확인을 취소했어요.";
+                info=freeSpool ? "키를 누른 뒤 첫 방어까지 약 2초 걸려요." : "와이어 분리 확인을 취소했어요.";
                 Record("SPOOL",freeSpool ? "CONFIRMED" : "CANCELLED");
             }
             if (Button(779,462,221,42,running ? "정지   ESC" : "판정만 · 모터 명령 0회",running ? red : dim,running || link==null))
@@ -120,15 +125,17 @@ namespace Anseong.Haptics
             bool ready=online && freeSpool;
             Box(40,528,960,70,ready ? green : panel);
             var fg=ready ? bg : ink;
-            string step=preview ? "판정 전용" : !online ? "1  USB 연결" : loopPort!=0 ? "가상 시험" :
-                !freeSpool ? "2  빈 스풀 확인" : "3  SPACE 길게";
+            string step=preview ? "판정 전용" : awaitingIdle ? "모터 정지" : !online ? "1  USB 연결" : loopPort!=0 ? "가상 시험" :
+                !freeSpool ? "2  와이어 분리" : "3  SPACE 길게";
             string guide=preview ? "모터 명령은 0회입니다. 실물 시험은 USB 연결부터 시작하세요." :
+                awaitingIdle ? "USB 포트를 열어 둔 채 새 센서 응답을 기다립니다." :
                 !online ? "왼쪽 보드를 연결하면 오른쪽 위에 엔코더 값이 표시됩니다." :
-                !freeSpool && loopPort==0 ? "와이어와 하중을 분리한 뒤 위의 빈 스풀 확인을 누르세요." :
+                fault && !freeSpool ? "USB 수신 유지 중  ·  모터 전원을 끄고 중단 원인을 확인하세요." :
+                !freeSpool && loopPort==0 ? "와이어와 하중이 분리된 경우에만 위의 확인 버튼을 누르세요." :
                 "방어할 때마다 한 번씩 최대 5회 움직입니다. 키를 놓으면 중단합니다.";
             Text(60,540,195,46,step,21,fg,true);
             Text(255,540,720,46,guide,17,fg);
-            Text(40,610,960,30,"왼손 검증 전용 펌웨어 필요    /    창을 벗어나면 실물 시험 중단    /    실행 폴더의 Logs에 기록",14,muted);
+            Text(40,610,960,30,"R7  v4    /    창을 벗어나면 모터 정지 · USB 연결 유지    /    실행 폴더의 Logs에 기록",14,muted);
             GUI.matrix=prev;
         }
     }

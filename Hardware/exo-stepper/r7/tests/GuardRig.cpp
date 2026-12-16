@@ -70,14 +70,23 @@ int main(int argc,char **argv) {
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
     Rig rig;
-    rig.stuck=argc>2;
+    const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
+    rig.stuck=argc>2 && std::string(argv[2])=="jam";
+    int arms=0;
+    std::string request;
     auto start=GetTickCount64();
     while (GetTickCount64()-start<40000) {
         rig.run((int)(GetTickCount64()-start)-rig.now,false);
         char buf[128];
         int size=recv(client,buf,sizeof buf,0);
         if (!size || (size<0 && WSAGetLastError()!=WSAEWOULDBLOCK)) break;
-        for(int i=0;i<size;i++) rig.guard.receive(buf[i],rig.now);
+        for(int i=0;i<size;i++) {
+            if (buf[i]=='\n') {
+                if (request.compare(0,4,"ARM,")==0) ++arms;
+                request.clear();
+            } else request+=buf[i];
+            rig.guard.receive(buf[i],rig.now);
+        }
         if (!rig.output.empty()) {
             int len=(int)rig.output.size();
             if(send(client,rig.output.c_str(),len,0)!=len) break;
@@ -86,6 +95,8 @@ int main(int argc,char **argv) {
         Sleep(1);
     }
     closesocket(client); closesocket(listener); WSACleanup();
-    std::cout<<"pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<"\n";
+    std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<"\n";
+    if (arms!=1) return 5;
+    if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
     return rig.enable || rig.steps!=(rig.stuck ? 8 : 40) ? 4 : 0;
 }

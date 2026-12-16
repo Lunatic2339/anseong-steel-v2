@@ -16,6 +16,8 @@ namespace Anseong.Haptics
         int sensorRaw = -1;
         string sensorPort;
         bool sensorFault;
+        bool awaitingIdle;
+        string stoppedTicket;
         int direction = -1, blocks, sent, measured, lastDelta, loopPort, sign;
         bool freeSpool, running, preview, armed, waiting, known, fault, finishing, autoStarted;
         double now, lastStatus, beat, nextAttack, request, frame, simTime, deadline;
@@ -38,6 +40,7 @@ namespace Anseong.Haptics
         void Start()
         {
             Application.targetFrameRate = 60;
+            Application.runInBackground = true; // Continue listening while unfocused. Drive still requires focus.
             QualitySettings.vSyncCount = 0;
             if (!Application.isBatchMode) Screen.SetResolution(1040, 660, false);
             now = frame = Time.realtimeSinceStartupAsDouble;
@@ -86,6 +89,7 @@ namespace Anseong.Haptics
                 { info = "COM 뒤의 숫자를 확인하세요."; return; }
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; freeSpool = false;
+                awaitingIdle = false; stoppedTicket = null;
                 preview = sensorFault = false;
                 blocks = sent = measured = lastDelta = 0;
                 last = "연결 확인 중";
@@ -105,7 +109,7 @@ namespace Anseong.Haptics
                 31 or 1167 => "모터 전원을 끄고 USB를 다시 연결하세요.",
                 _ => "USB 연결과 드라이버를 확인하세요."
             };
-            Fail($"COM{com} · {e.Message} · 오류 {e.NativeErrorCode} · {hint}", e.ToString());
+            Fail($"COM{com} · {e.Message} · 오류 {e.NativeErrorCode} · {hint}", e.ToString(), true);
         }
 
         void CloseLink()
@@ -117,25 +121,47 @@ namespace Anseong.Haptics
                 try { if (known && !probe) old.Send("X"); } catch (Exception) { }
                 old.Dispose();
             }
-            known = armed = waiting = freeSpool = false;
-            ticket = null;
+            known = armed = waiting = freeSpool = awaitingIdle = false;
+            ticket = stoppedTicket = null;
         }
 
-        void Stop(string message, bool failure = false)
+        // X disables the bridges, clears a latched board fault and rotates the session token.
+        // Keep the same USB handle. Require a fresh IDLE and a new user confirmation before ARM.
+        void WaitForIdle(bool requestStop)
         {
-            bool test = preview;
-            running = false; round = null; waiting = false;
+            if (!awaitingIdle) stoppedTicket = ticket;
+            awaitingIdle = true;
+            ticket = null;
+            lastStatus = now;
+            if (!requestStop || !known || probe) return;
+            try { link.Send("X"); }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[GUARD] " + e);
+                CloseLink();
+                fault = true;
+                last = "통신 오류";
+                info = "정지 신호 전송 실패  ·  모터 전원을 끄세요.";
+                Record("USB_ERROR",info);
+            }
+        }
+
+        void Stop(string message, bool failure = false, bool disconnect = false)
+        {
+            running = armed = waiting = freeSpool = false;
+            round = null;
             fault = failure;
             last = failure ? "중단" : "정지";
             info = message;
-            if (!test || link != null) CloseLink();
             Record(failure ? "STOP_ERROR" : "STOP", message);
-            if (probe || loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(3);
+            if (disconnect || probe) CloseLink();
+            else if (link!=null && !awaitingIdle) WaitForIdle(true);
+            if (probe || (loopPort!=0 && link==null) || Arg("-guardPreview")=="1") FinishAuto(3);
         }
-        void Fail(string message,string detail)
+        void Fail(string message,string detail,bool disconnect=false)
         {
             Debug.LogWarning("[GUARD] " + detail);
-            Stop(message,true);
+            Stop(message,true,disconnect);
         }
         void FinishAuto(int code)
         {
@@ -162,13 +188,14 @@ namespace Anseong.Haptics
         }
         void Complete()
         {
-            running = false; round = null;
+            running = armed = waiting = freeSpool = false; round = null;
             last = "완료";
             info = preview ? "방어 5회 확인  ·  USB 명령 없음" :
                 loopPort != 0 ? "가상 보드 응답 5회 확인  ·  실물 미연결" : "방어와 엔코더 응답을 5회 확인했어요. 스페이스를 놓으세요.";
             Record("COMPLETE", info);
-            CloseLink();
-            if (loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(0);
+            // The board itself releases both bridges and changes the token after the fifth OK.
+            if (link!=null) WaitForIdle(false);
+            if (Arg("-guardPreview")=="1") FinishAuto(0);
         }
 
         static string Reason(string code) => code switch
@@ -183,32 +210,55 @@ namespace Anseong.Haptics
         };
         void Parse(string line)
         {
-            if (link == null || !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
+            if (link == null || finishing || !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
             var p = line.Split(',');
             if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
-                throw new IOException("bad board packet");
+            {
+                if (!awaitingIdle) Fail("보드 응답 형식 오류", "bad board packet");
+                return;
+            }
             known = true;
-            if (p[3]=="ERR") { sensorFault = p[4]=="1"; Fail(Reason(p[4]),line); return; }
+            if (p[3]=="ERR")
+            {
+                sensorFault = p[4]=="1";
+                if (!awaitingIdle) Fail(Reason(p[4]),line);
+                else if (sensorFault) { fault=true; info=Reason("1"); }
+                return;
+            }
+            if (awaitingIdle && (p[3]!="IDLE" || p[2]==stoppedTicket)) return;
             // Only status packets contain an absolute angle. OK carries a sequence and a delta.
             if (p[3]=="IDLE" || p[3]=="ARM" || p[3]=="BUSY")
             {
                 if (p.Length!=5 || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095)
-                { sensorFault=true; Fail("AS5600 각도 값이 유효하지 않아요.",line); return; }
+                {
+                    sensorFault=true;
+                    if (!awaitingIdle) Fail("AS5600 각도 값이 유효하지 않아요.",line);
+                    return;
+                }
                 if ((ticket == p[2] && running) || (!running && p[3]=="IDLE"))
                 {
                     sensorRaw = raw;
                     sensorPort = loopPort != 0 ? "가상" : "COM"+com;
+                    if (p[3]=="BUSY") Record("BUSY_RAW",raw.ToString());
                 }
             }
             if (!running)
             {
                 if (p[3]!="IDLE") return;
-                if (ticket != p[2])
+                if (awaitingIdle)
+                {
+                    awaitingIdle = sensorFault = freeSpool = false;
+                    stoppedTicket = null;
+                    Record("USB_READY","AS5600 "+sensorRaw);
+                    // Test runner exits only after the same connection returns to idle.
+                    if (loopPort!=0) FinishAuto(fault || measured!=Limit ? 3 : 0);
+                }
+                else if (ticket != p[2])
                 {
                     if (probe && ticket != null) { Fail("검사 중 보드 재시작", "session changed"); return; }
                     Record("IDLE","AS5600 "+sensorRaw);
                     last="연결됨";
-                    info="엔코더 인식 완료  ·  빈 스풀 확인 후 스페이스를 길게 누르세요.";
+                    info="엔코더 인식 완료  ·  팔과 와이어를 분리한 경우에만 시험하세요.";
                     freeSpool=false;
                 }
                 ticket=p[2];
@@ -257,28 +307,47 @@ namespace Anseong.Haptics
                 }
                 var kb=Keyboard.current;
                 bool held=kb!=null && kb.spaceKey.isPressed;
-                if (kb!=null && kb.escapeKey.wasPressedThisFrame)
+                bool escape=kb!=null && kb.escapeKey.wasPressedThisFrame;
+                bool release=loopPort==0 && !held;
+#if R7_GUARD_CAPTURE
+                if (loopPort!=0 && running && armed && waiting)
+                {
+                    // Simulate input loss only on the TCP test rig, never on a COM port.
+                    switch (Arg("-guardTestStop"))
+                    {
+                        case "focus": OnApplicationFocus(false); return;
+                        case "release": release=true; break;
+                        case "escape": escape=true; break;
+                    }
+                }
+#endif
+                if (escape)
                 {
                     if (running || link!=null) Stop("사용자 정지");
                     else Application.Quit();
                     return;
                 }
                 if (running && !preview && dt>.18) { Stop("프레임 지연으로 중단했어요."); return; }
-                if (running && !preview && loopPort==0 && (!held || !Application.isFocused))
+                if (running && !preview && (release || (loopPort==0 && !Application.isFocused)))
                 {
-                    Stop(!Application.isFocused ? "창을 벗어나 연결을 해제했어요." :
+                    Stop(loopPort==0 && !Application.isFocused ? "창을 벗어나 모터를 정지했어요." :
                         sent==0 ? "첫 방어 전에 키를 놓았어요. 모터 명령은 0회입니다." : "키를 놓아 시험을 멈췄어요.");
                     return;
                 }
                 link?.Poll(Parse);
                 if (finishing) return;
+                if (awaitingIdle)
+                {
+                    if (loopPort!=0 && now-lastStatus>2) FinishAuto(4);
+                    return;
+                }
                 if (link!=null && now-lastStatus>(known ? .42 : 5.0))
                 { Fail("보드 응답 없음  ·  검증용 펌웨어와 COM 번호를 확인하세요.","timeout"); return; }
                 if (!running && loopPort==0 && kb!=null && kb.spaceKey.wasPressedThisFrame &&
                     (ticket==null || !freeSpool))
                 {
                     info=ticket==null ? "먼저 USB를 연결하고 엔코더 인식을 확인하세요." :
-                        "먼저 빈 스풀 확인을 누른 뒤 스페이스를 다시 누르세요.";
+                        "팔과 와이어를 분리해야 실물 시험을 할 수 있어요.";
                     Record("BLOCKED",ticket==null ? "NO_USB" : "SPOOL_NOT_CONFIRMED");
                     return;
                 }
@@ -317,7 +386,7 @@ namespace Anseong.Haptics
                             waiting=true; request=now;
                             link.Send("B,"+ticket+","+(sent+1));
                             sent++;
-                            Record("COMMAND","8 half steps");
+                            Record("COMMAND","8 half steps / last raw "+sensorRaw);
                         }
                         if (blocks==Limit && preview) Complete();
                         break;
@@ -326,7 +395,8 @@ namespace Anseong.Haptics
                 }
             }
             catch (Win32Exception e) when (loopPort == 0) { PortFailed(e); }
-            catch (Exception e) { Fail("연결이 끊겼어요. USB와 보드 전원을 확인하세요.",e.ToString()); }
+            catch (IOException e) { Fail("USB 통신 오류  ·  보드와 케이블을 확인하세요.",e.ToString(),true); }
+            catch (Exception e) { Fail("처리 오류로 구동을 중단했어요.",e.ToString()); }
         }
 
 #if R7_GUARD_CAPTURE
@@ -341,7 +411,14 @@ namespace Anseong.Haptics
 #endif
         void OnApplicationFocus(bool focus)
         {
-            if (!focus && !probe && loopPort==0 && link!=null) Stop("창을 벗어나 연결을 해제했어요.");
+            if (focus || probe || link==null) return;
+            if (running) Stop("창을 벗어나 모터를 정지했어요.");
+            else if (freeSpool)
+            {
+                freeSpool=false;
+                info="창을 벗어나 구동 준비를 취소했어요. USB 연결은 유지됩니다.";
+                Record("SPOOL","FOCUS_LOST");
+            }
         }
         void OnDisable() { CloseLink(); log?.Dispose(); log=null; }
     }
