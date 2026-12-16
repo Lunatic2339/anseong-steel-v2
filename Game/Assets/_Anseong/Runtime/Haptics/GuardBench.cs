@@ -11,7 +11,9 @@ namespace Anseong.Haptics
 {
     public sealed partial class GuardBench : MonoBehaviour
     {
-        bool fixture;
+        bool fixture, quarter;
+        int parts, turnNet;
+        double continueAt;
         int Limit => fixture && !preview ? 3 : 5;
         bool canExtend, needRelease;
         int lastSteps;
@@ -101,7 +103,8 @@ namespace Anseong.Haptics
                 { info = "COM 뒤의 숫자를 확인하세요."; return; }
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; benchConfirmed = false;
-                awaitingIdle = fixture = false; stoppedTicket = null; releasedDelta=null;
+                awaitingIdle = fixture = quarter = false; stoppedTicket = null; releasedDelta=null;
+                parts=turnNet=0; continueAt=0;
                 canExtend = needRelease = false; lastSteps=0;
                 lostResponse=false; lastBytes=lastInvalid=idleSamples=0; nextHealth=now+10;
                 preview = sensorFault = false;
@@ -119,7 +122,8 @@ namespace Anseong.Haptics
             string hint = e.NativeErrorCode switch
             {
                 2 or 3 => "연결된 보드의 COM 번호를 확인하세요.",
-                5 or 32 => "시리얼 모니터 등 포트를 쓰는 앱을 닫으세요.",
+                5 or 32 when e.Message=="CreateFile" => "시리얼 모니터 등 포트를 쓰는 앱을 닫으세요.",
+                5 or 32 => "USB 통신이 중단됐어요. 모터 전원을 끄고 COM 포트 상태를 확인하세요.",
                 31 or 1167 => "모터 전원을 끄고 USB를 다시 연결하세요.",
                 _ => "USB 연결과 드라이버를 확인하세요."
             };
@@ -213,7 +217,9 @@ namespace Anseong.Haptics
             benchConfirmed=true;
             needRelease=false;
             blocks=sent=measured=sign=lastDelta=lastSteps=0;
-            info=fixture ? "스페이스를 회전 확인까지 누르세요. 한 번 누를 때마다 1회씩, 최대 3회입니다." :
+            parts=turnNet=0;
+            info=quarter ? "스페이스를 누르는 동안 90°까지 구간별로 회전합니다. 키를 놓으면 중단합니다." :
+                fixture ? "스페이스를 회전 확인까지 누르세요. 한 번 누를 때마다 1회씩, 최대 3회입니다." :
                 "키를 누른 뒤 첫 방어까지 약 2초 걸려요.";
         }
         void Begin(bool dry)
@@ -223,16 +229,18 @@ namespace Anseong.Haptics
                 (loopPort==0 && !Application.isFocused))) return;
             if (dry || !NextStroke) blocks = sent = measured = sign = lastDelta = lastSteps = 0;
             preview = dry; fault = false; running = true;
-            if (dry) fixture=false;
+            if (dry) fixture=quarter=false;
+            parts=turnNet=0; continueAt=0;
+            if (quarter) lastSteps=0;
             releasedDelta=null;
             waiting = armed = false; round = null;
             nextAttack = now + .6; deadline = now + 26;
             last = "준비";
             info = dry ? "모터 명령 없이 실제 게임 판정만 반복합니다." : "스페이스를 놓거나 창을 벗어나면 중단합니다.";
-            Record("BEGIN", dry ? "NO_DEVICE" : (fixture ? "FIXTURE80 DIR " : "DIR ")+direction);
+            Record("BEGIN", dry ? "NO_DEVICE" : (quarter ? "UNLOADED90 DIR " : fixture ? "FIXTURE80 DIR " : "DIR ")+direction);
             if (!dry)
             {
-                link.Send((fixture ? "ARM80," : "ARM,") + ticket + "," + direction);
+                link.Send((quarter ? "ARM90," : fixture ? "ARM80," : "ARM,") + ticket + "," + direction);
                 request = now; beat = 0;
             }
         }
@@ -269,12 +277,13 @@ namespace Anseong.Haptics
             "4" => "명령 순서 또는 간격 오류",
             "5" => "예상 범위를 벗어난 축 움직임",
             "6" => "회전 미확인  ·  전원, 축과 센서를 점검하세요.",
+            "7" => "90° 도달 미확인  ·  추가로 감지 않고 멈췄어요.",
             _ => "보드 오류 " + code
         };
         void Parse(string line)
         {
             if (link==null || finishing) return;
-            if (fixture && !running && ticket!=null && line=="CAP80,L,"+ticket+",10")
+            if (fixture && !quarter && !running && ticket!=null && line=="CAP80,L,"+ticket+",10")
             {
                 if (probe && !canExtend) Record("CAP80","10 half steps supported");
                 canExtend=true;
@@ -287,7 +296,8 @@ namespace Anseong.Haptics
                 if (running) Fail("보드 재시작으로 구동을 중단했어요.","board boot");
                 return;
             }
-            bool incomingFixture=line.StartsWith("G8,L,",StringComparison.Ordinal);
+            bool incomingQuarter=line.StartsWith("G9,L,",StringComparison.Ordinal);
+            bool incomingFixture=incomingQuarter || line.StartsWith("G8,L,",StringComparison.Ordinal);
             if (!incomingFixture && !line.StartsWith("G7,L,",StringComparison.Ordinal)) return;
             var p = line.Split(',');
             if (p.Length<5 || p[2].Length!=8 || !uint.TryParse(p[2],NumberStyles.HexNumber,CultureInfo.InvariantCulture,out _))
@@ -296,13 +306,14 @@ namespace Anseong.Haptics
                 if (!awaitingIdle) Fail("보드 응답 형식 오류", "bad board packet");
                 return;
             }
-            if (known && incomingFixture!=fixture)
+            if (known && (incomingFixture!=fixture || incomingQuarter!=quarter))
             {
                 benchConfirmed=false;
                 if (!awaitingIdle) Fail("펌웨어가 변경됐어요. USB 연결을 다시 확인하세요.", "profile changed");
                 return;
             }
             fixture=incomingFixture;
+            quarter=incomingQuarter;
             known = true;
             if (p[3]=="ERR")
             {
@@ -364,6 +375,7 @@ namespace Anseong.Haptics
                     Record("IDLE","AS5600 "+sensorRaw);
                     last=ticket!=null ? "보드 재연결" : "연결됨";
                     info=ticket!=null ? "대기 중 보드 세션 변경  ·  전원과 USB 상태를 확인하세요." :
+                        quarter ? "90° 전용  ·  와이어와 하중을 분리하고 고정 시험대 덮개를 확인하세요." :
                         fixture ? "고정 시험대 전용  ·  사람에게 연결하지 마세요. 스페이스 한 번에 1회 동작합니다." :
                         "엔코더 인식 완료  ·  팔과 와이어를 분리한 경우에만 시험하세요.";
                     benchConfirmed=canExtend=false;
@@ -398,7 +410,25 @@ namespace Anseong.Haptics
                 lastStatus=now;
                 return;
             }
-            if (fixture && p[3]=="TRACE")
+            if (quarter && p[3]=="PART")
+            {
+                if (!waiting || continueAt!=0 || releasedDelta.HasValue || p.Length!=7 ||
+                    !int.TryParse(p[4],out int part) || part!=parts+1 || part>13 ||
+                    !int.TryParse(p[5],out int steps) || steps<=lastSteps || steps>lastSteps+8 || steps>100 ||
+                    !int.TryParse(p[6],out int net) || net< -1058 || net>1058 ||
+                    Math.Abs(net)-Math.Abs(turnNet)<34 || Math.Abs(net-turnNet)>148 ||
+                    turnNet*net<0 || sign*net<0)
+                { Fail("90° 구간 측정 불일치",line); return; }
+                parts=part; lastSteps=steps; turnNet=net;
+                last=$"{part}구간 측정";
+                info=$"실측 {Math.Abs(net)*360f/4096f:F1}°  /  목표 90°   ·   스페이스를 놓으면 중단합니다.";
+                Record("PART",$"part={part} steps={steps} net={net}");
+                request=lastStatus=now;
+                if (Math.Abs(net)>=990) releasedDelta=net;
+                else if (part<13 && steps<100) continueAt=now+.30;
+                return;
+            }
+            if (fixture && !quarter && p[3]=="TRACE")
             {
                 int steps=8;
                 if (!waiting || releasedDelta.HasValue || p.Length!=(canExtend ? 8 : 7) || p[4]!="1" ||
@@ -412,7 +442,8 @@ namespace Anseong.Haptics
                 return;
             }
             if (p[3]!="OK" || p.Length!=6 || !waiting || !int.TryParse(p[4],out int seq) || seq!=(fixture ? 1 : sent) ||
-                !int.TryParse(p[5],out int delta) || delta < -136 || delta > 136 || Math.Abs(delta)<34 ||
+                !int.TryParse(p[5],out int delta) || delta < -1058 || delta > 1058 ||
+                (quarter ? Math.Abs(delta)<990 : Math.Abs(delta)>136 || Math.Abs(delta)<34) ||
                 (fixture && releasedDelta!=delta) || (sign!=0 && sign*delta<0))
             { Fail("엔코더 응답이 일치하지 않아요.",line); return; }
             sign=Math.Sign(delta);
@@ -454,6 +485,7 @@ namespace Anseong.Haptics
                     {
                         case "focus": OnApplicationFocus(false); return;
                         case "release": release=true; break;
+                        case "between": release=quarter && parts>0 && continueAt>0; break;
                         case "escape": escape=true; break;
                     }
                 }
@@ -510,6 +542,7 @@ namespace Anseong.Haptics
                     (ticket==null || !benchConfirmed))
                 {
                     info=ticket==null ? "먼저 USB를 연결하고 엔코더 인식을 확인하세요." :
+                        quarter ? "와이어와 하중 분리 및 덮개를 확인하세요." :
                         fixture ? "시험대 고정과 방호 덮개를 먼저 확인하세요." : "팔과 와이어를 분리해야 실물 시험을 할 수 있어요.";
                     Record("BLOCKED",ticket==null ? "NO_USB" : "SPOOL_NOT_CONFIRMED");
                     return;
@@ -520,6 +553,14 @@ namespace Anseong.Haptics
                 if (!preview)
                 {
                     if (now-beat>=.055) { link.Send("H,"+ticket); beat=now; }
+                    if (quarter && waiting && continueAt>0 && now>=continueAt)
+                    {
+                        if (now-lastStatus>.18 || now-request>.50)
+                        { Fail("후속 구간 응답 지연","stale quarter continuation"); return; }
+                        link.Send("NEXT90,"+ticket+","+(parts+1));
+                        continueAt=0; request=now;
+                        Record("CONTINUE","part="+(parts+1));
+                    }
                     if (!armed || waiting)
                     {
                         if (now-request>.68) Fail("보드 확인 응답이 늦어 중단했어요.","ack timeout");
@@ -542,9 +583,10 @@ namespace Anseong.Haptics
                         if (!preview)
                         {
                             waiting=true; request=now;
-                            link.Send(fixture ? "B80,"+ticket+(canExtend ? ",1,10" : ",1") : "B,"+ticket+","+(sent+1));
+                            link.Send(quarter ? "B90,"+ticket+",1" :
+                                fixture ? "B80,"+ticket+(canExtend ? ",1,10" : ",1") : "B,"+ticket+","+(sent+1));
                             sent++;
-                            Record("COMMAND",(canExtend ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
+                            Record("COMMAND",(quarter ? "90 deg / max 100" : canExtend ? "max 10" : "8")+" half steps / last raw "+sensorRaw);
                         }
                         if (blocks==Limit && preview) Complete();
                         break;

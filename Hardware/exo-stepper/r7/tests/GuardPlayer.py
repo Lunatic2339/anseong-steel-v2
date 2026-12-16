@@ -6,17 +6,17 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p2/R7-Guard.exe'
+EXE = ROOT/'Game/Builds/R7-Guard-USB-v5p3/R7-Guard.exe'
 SIM = Path(__file__).resolve().parents[1]/'private/GuardRig.exe'
 LOG = ROOT/'Game/Logs'
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
 
-def run(mode, fixture=False):
+def run(mode, fixture=False, quarter=False):
     rig = None
-    name = ('fixture-' if fixture else '')+mode
+    name = ('quarter-' if quarter else 'fixture-' if fixture else '')+mode
     series = mode in ('series', 'legacy-series')
-    interrupted = mode in ('focus','release','escape')
+    interrupted = mode in ('focus','release','escape','between')
     out = LOG/f'Guard-{name}.log'
     args = [EXE, '-batchmode', '-screen-width', '1040', '-screen-height', '660',
             '-logFile', out]
@@ -28,7 +28,7 @@ def run(mode, fixture=False):
             port = str(server.getsockname()[1])
         if interrupted or series:
             args.extend(['-guardTestStop', 'series' if series else mode])
-        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, 'fixture' if fixture else 'spool'],
+        rig = subprocess.Popen([SIM, port, 'interrupt' if interrupted else mode, 'quarter' if quarter else 'fixture' if fixture else 'spool'],
                                creationflags=HIDDEN, stdout=subprocess.PIPE)
         args.extend(['-guardRig', port])
         time.sleep(0.2)
@@ -39,7 +39,7 @@ def run(mode, fixture=False):
             assert rig.returncode == 0
         rows = [line.partition('[GUARD] ')[2] for line in out.read_text(encoding='utf-8-sig').splitlines() if '[GUARD] ' in line]
         assert rows and result.returncode == (3 if mode == 'jam' or interrupted else 0), (result.returncode,rows)
-        checks = {'normal': ('STROKE',1,1,1) if fixture else ('COMPLETE',5,5,5),
+        checks = {'normal': ('STROKE',1,1,1) if fixture or quarter else ('COMPLETE',5,5,5),
                   'legacy': ('STROKE',1,1,1), 'series': ('COMPLETE',3,3,3),
                   'jam': ('STOP_ERROR',1,1,0), 'preview': ('COMPLETE',5,0,0)}
         state, guards, commands, acks = ('STOP',1,1,0) if interrupted else checks['series' if series else mode]
@@ -52,6 +52,13 @@ def run(mode, fixture=False):
         assert sum(r[1:3]==['GUARD','GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
+        if quarter:
+            parts=[r[2] for r in entries if r[1]=='PART']
+            per_turn=[f'part={i} steps={min(8*i,100)} net={-round(4096*min(8*i,100)/400)}' for i in range(1,14)]
+            assert parts==(per_turn[:1] if mode=='between' else per_turn*acks), entries
+            assert [r[2] for r in entries if r[1]=='CONTINUE']==[f'part={i}' for i in range(2,14)]*acks
+            assert [r[2] for r in entries if r[1]=='ENCODER']==['-1024']*acks
+            assert all(r[2].startswith('90 deg') for r in entries if r[1]=='COMMAND')
         if mode=='jam':
             assert any('ERR,6' in s for s in out.read_text(encoding='utf-8-sig').splitlines())
         if fixture and not interrupted:
@@ -113,6 +120,8 @@ def check_idle_recovery(corrupt):
 
 
 if __name__ == '__main__':
+    for case in ('normal','between','jam','focus','release','escape','series'):
+        run(case, quarter=True)
     for corrupt in (False, True):
         check_idle_recovery(corrupt)
     for case in ('series','legacy-series','normal','legacy','jam','focus','release','escape'):

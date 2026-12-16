@@ -9,11 +9,12 @@
 // Same state machine as the USB sketch. One half step moves the fake encoder by ~0.88 degrees.
 struct Rig : guardbench::IO {
     guardbench::Guard guard;
-    bool enable=false, stuck=false, legacy=false;
+    bool enable=false, stuck=false, legacy=false, exactPitch=false;
     int angle=4060, steps=0, pulses=0, peak=0;
     uint32_t now=0;
     std::string output;
     explicit Rig(bool fixture=false) : guard(*this,0x1234ABCD,fixture) { guard.sample(angle,0); }
+    explicit Rig(guardbench::Guard::Profile profile) : guard(*this,0x1234ABCD,profile) { guard.sample(angle,0); }
     void drive(uint8_t duty) override {
         if (duty) ++pulses;
         if (duty>peak) peak=duty;
@@ -21,7 +22,10 @@ struct Rig : guardbench::IO {
     }
     void step(int dir) override {
         assert(enable);
-        if (!stuck) angle=(angle+4096+dir*10)&4095;
+        if (!stuck) {
+            int pitch=exactPitch ? ((steps+1)*4096+200)/400-(steps*4096+200)/400 : 10;
+            angle=(angle+4096+dir*pitch)&4095;
+        }
         ++steps;
     }
     void send(const char *line) override {
@@ -37,6 +41,9 @@ struct Rig : guardbench::IO {
         }
     }
     void ready() { command("ARM,1234ABCD,1"); run(800); }
+    void quarterPulse(int dir=1) {
+        command("ARM90,1234ABCD,"+std::to_string(dir)); run(800); command("B90,1234ABCD,1");
+    }
     void fixturePulse() { command("ARM80,1234ABCD,1"); run(800); command("B80,1234ABCD,1"); }
     void extendedPulse(std::string steps="10",int dir=1) {
         command("ARM80,1234ABCD,"+std::to_string(dir)); run(800); command("B80,1234ABCD,1,"+steps);
@@ -45,6 +52,44 @@ struct Rig : guardbench::IO {
 };
 
 void tests() {
+    constexpr auto quarter=guardbench::Guard::Quarter;
+    for (int dir : {-1,1}) {
+        Rig ideal(quarter); ideal.exactPitch=true;
+        ideal.quarterPulse(dir);
+        for (int part=1;part<=13;++part) {
+            if (part>1) ideal.command("NEXT90,1234ABCD,"+std::to_string(part));
+            ideal.run(530);
+        }
+        ideal.check(",OK,1,"+std::to_string(1024*dir));
+        assert(ideal.steps==100 && ideal.pulses==13);
+        Rig turn(quarter); turn.quarterPulse(dir);
+        for (int part=1;part<=13;++part) {
+            if (part>1) turn.command("NEXT90,1234ABCD,"+std::to_string(part));
+            turn.run(530);
+            turn.check(",PART,"+std::to_string(part)+",");
+            assert(turn.pulses==part && turn.steps<=100);
+        }
+        turn.check(",OK,1,"+std::to_string(1000*dir));
+        turn.command("NEXT90,1234ABCD,14"); turn.run(600);
+        assert(turn.steps==100 && !turn.enable && turn.peak==89);
+    }
+    Rig idle(quarter); idle.quarterPulse(); idle.run(1000); idle.check("ERR,2"); assert(idle.pulses==1);
+    Rig replay(quarter); replay.quarterPulse(); replay.run(530); replay.command("B90,1234ABCD,1");
+    replay.check("ERR,4"); assert(replay.pulses==1);
+    Rig early(quarter); early.quarterPulse(); early.run(300); early.command("NEXT90,1234ABCD,2");
+    early.check("ERR,4"); assert(early.pulses==1);
+    Rig halt(quarter); halt.quarterPulse(); halt.run(530); halt.command("NEXT90,1234ABCD,2");
+    halt.run(40); halt.command("X"); halt.run(500); assert(halt.steps==9 && !halt.enable);
+    Rig drift(quarter); drift.quarterPulse(); drift.run(300); drift.angle+=13; drift.run(1); drift.check("ERR,5");
+    Rig trace(quarter); trace.angle=2168; trace.run(100); trace.stuck=true; trace.quarterPulse(-1);
+    trace.run(67); trace.angle=2110; trace.run(60); trace.angle=2201; trace.run(80);
+    trace.check("ERR,5"); assert(trace.pulses==1 && trace.output.find(",OK,")==std::string::npos);
+    Rig returned(quarter); returned.quarterPulse(); returned.run(164);
+    returned.angle=4069; returned.run(200); returned.check("ERR,6"); assert(returned.pulses==1);
+    Rig missing(quarter); missing.quarterPulse(); missing.run(48); missing.guard.sample(-1,missing.now); missing.check("ERR,1");
+    Rig wrong(quarter); wrong.fixturePulse(); wrong.run(200); assert(!wrong.pulses);
+    Rig unsafe(true); unsafe.quarterPulse(); unsafe.run(200); assert(!unsafe.pulses);
+    std::cout<<"PASS: G9 signed quarter turn, wrap, 100-step cap, no queued pulse, recoil, sensor, USB, replay, profile isolation\n";
     Rig good;
     good.command("B,1234ABCD,1"); good.command("R,255,120"); assert(!good.enable);
     good.ready();
@@ -118,7 +163,9 @@ int main(int argc,char **argv) {
     u_long async=1; ioctlsocket(client,FIONBIO,&async);
     BOOL yes=TRUE; setsockopt(client,IPPROTO_TCP,TCP_NODELAY,(char*)&yes,sizeof yes);
     const bool fixture=argc>3 && std::string(argv[3])=="fixture";
-    Rig rig(fixture);
+    const bool quarter=argc>3 && std::string(argv[3])=="quarter";
+    Rig rig(quarter ? guardbench::Guard::Quarter : fixture ? guardbench::Guard::Fixture : guardbench::Guard::Spool);
+    rig.exactPitch=quarter;
     const bool interrupted=argc>2 && std::string(argv[2])=="interrupt";
     const std::string mode=argc>2 ? argv[2] : "";
     const bool series=mode=="series" || mode=="legacy-series";
@@ -127,14 +174,14 @@ int main(int argc,char **argv) {
     int arms=0;
     std::string request;
     auto start=GetTickCount64();
-    while (GetTickCount64()-start<40000) {
+    while (GetTickCount64()-start<50000) {
         rig.run((int)(GetTickCount64()-start)-rig.now,false);
         char buf[128];
         int size=recv(client,buf,sizeof buf,0);
         if (!size || (size<0 && WSAGetLastError()!=WSAEWOULDBLOCK)) break;
         for(int i=0;i<size;i++) {
             if (buf[i]=='\n') {
-                if (request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0) ++arms;
+                if (request.compare(0,4,"ARM,")==0 || request.compare(0,6,"ARM80,")==0 || request.compare(0,6,"ARM90,")==0) ++arms;
                 request.clear();
             } else request+=buf[i];
             rig.guard.receive(buf[i],rig.now);
@@ -150,6 +197,7 @@ int main(int argc,char **argv) {
     std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
     if (arms!=(series ? 3 : 1) || rig.peak!=(fixture?204:89)) return 5;
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
+    if (quarter) return rig.enable || rig.steps!=(rig.stuck ? 8 : arms*100) || rig.pulses!=(rig.stuck ? 1 : arms*13) ? 4 : 0;
     int expected=rig.stuck ? 8 : fixture ? arms*(rig.legacy ? 8 : 10) : 40;
     return rig.enable || rig.steps!=expected || rig.pulses!=(fixture ? arms : rig.stuck ? 1 : 5) ? 4 : 0;
 }

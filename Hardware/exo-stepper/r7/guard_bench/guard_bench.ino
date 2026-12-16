@@ -55,7 +55,11 @@ void setup() {
     Serial.begin(115200);
     if (!Wire.begin(21,22,400000)) motor.ready=false;
     Wire.setTimeOut(5);
-#if defined(R7_GUARDED_FIXTURE_80)
+#if defined(R7_UNLOADED_QUARTER) && defined(R7_GUARDED_FIXTURE_80)
+#error "Select a single bench profile"
+#elif defined(R7_UNLOADED_QUARTER)
+    static guardbench::Guard unit(motor,esp_random(),guardbench::Guard::Quarter);
+#elif defined(R7_GUARDED_FIXTURE_80)
     static guardbench::Guard unit(motor,esp_random(),true);
 #else
     static guardbench::Guard unit(motor,esp_random());
