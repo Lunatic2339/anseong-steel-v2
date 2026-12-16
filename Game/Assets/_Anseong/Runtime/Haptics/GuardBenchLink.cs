@@ -40,7 +40,12 @@ namespace Anseong.Haptics
         static extern bool ReadFile(SafeFileHandle h, [Out] byte[] buffer, int size, out int read, IntPtr overlap);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool WriteFile(SafeFileHandle h, byte[] buffer, int size, out int written, IntPtr overlap);
-        static void Check(bool ok) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+        static void Check(bool ok, string stage)
+        {
+            if (ok) return;
+            int code = Marshal.GetLastWin32Error();
+            throw new Win32Exception(code, stage);
+        }
 
         public GuardBenchLink(int port, bool loopback)
         {
@@ -54,16 +59,16 @@ namespace Anseong.Haptics
                 }
                 if (port < 1 || port > 999) throw new ArgumentOutOfRangeException(nameof(port));
                 serial = CreateFile(@"\\.\COM" + port, 0xc0000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                Check(!serial.IsInvalid);
+                Check(!serial.IsInvalid, nameof(CreateFile));
                 var d = new Dcb { length = (uint)Marshal.SizeOf<Dcb>() };
-                Check(GetCommState(serial, ref d));
+                Check(GetCommState(serial, ref d), nameof(GetCommState));
                 d.baud = 115200;
                 d.bits = 8;
                 d.flags = 1; // binary, no flow control, DTR and RTS disabled
                 d.parity = d.stop = 0;
-                Check(SetCommState(serial, ref d));
+                Check(SetCommState(serial, ref d), nameof(SetCommState));
                 var t = new Timeouts { interval = uint.MaxValue, writeConstant = 40 };
-                Check(SetCommTimeouts(serial, ref t));
+                Check(SetCommTimeouts(serial, ref t), nameof(SetCommTimeouts));
             }
             catch { Dispose(); throw; }
         }
@@ -72,7 +77,11 @@ namespace Anseong.Haptics
         {
             var data = Encoding.ASCII.GetBytes(command + "\n");
             if (local != null) local.GetStream().Write(data, 0, data.Length);
-            else Check(WriteFile(serial, data, data.Length, out int n, IntPtr.Zero) && n == data.Length);
+            else
+            {
+                Check(WriteFile(serial, data, data.Length, out int n, IntPtr.Zero), nameof(WriteFile));
+                if (n != data.Length) throw new IOException("Incomplete serial write");
+            }
         }
         public void Poll(Action<string> receive)
         {
@@ -83,7 +92,7 @@ namespace Anseong.Haptics
                 n = local.GetStream().Read(bytes, 0, bytes.Length);
                 if (n == 0) throw new EndOfStreamException();
             }
-            else Check(ReadFile(serial, bytes, bytes.Length, out n, IntPtr.Zero));
+            else Check(ReadFile(serial, bytes, bytes.Length, out n, IntPtr.Zero), nameof(ReadFile));
             for (int i = 0; i < n; i++)
             {
                 char c = (char)bytes[i];

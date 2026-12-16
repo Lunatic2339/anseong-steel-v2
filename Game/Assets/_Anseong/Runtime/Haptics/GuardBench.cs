@@ -1,5 +1,6 @@
 #if UNITY_EDITOR || R7_GUARD_BENCH
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Globalization;
 using System.Text;
@@ -17,6 +18,8 @@ namespace Anseong.Haptics
         double now, lastStatus, beat, nextAttack, request, frame, simTime, deadline;
         double quitAt;
         int exitCode;
+        bool probe;
+        int samples;
         string capture;
         GuardBenchLink link;
         GuardBenchRound round;
@@ -45,7 +48,16 @@ namespace Anseong.Haptics
             }
             catch (Exception e) { Debug.LogWarning(e.Message); }
             capture = Arg("-guardCapture");
-            if (Arg("-guardRig") != null)
+            probe = Array.IndexOf(Environment.GetCommandLineArgs(), "-guardProbe") >= 0;
+            if (probe)
+            {
+                com = Arg("-guardProbe");
+                if (!Application.isBatchMode || Arg("-guardRig") != null || Arg("-guardPreview") != null ||
+                    !int.TryParse(com, out int port) || port < 1 || port > 999)
+                { FinishAuto(5); return; }
+                Connect();
+            }
+            else if (Arg("-guardRig") != null)
             {
                 if (!int.TryParse(Arg("-guardRig"), out loopPort) || loopPort < 1024 || loopPort > 65535)
                 { Application.Quit(5); return; }
@@ -64,17 +76,31 @@ namespace Anseong.Haptics
 
         void Connect()
         {
-            if (link != null || running || (Application.isBatchMode && loopPort==0)) return;
+            if (link != null || running || finishing || (Application.isBatchMode && loopPort==0 && !probe)) return;
             try
             {
                 if (loopPort==0 && (!int.TryParse(com, out int port) || port < 1 || port > 999))
                 { info = "COM 뒤의 숫자를 확인하세요."; return; }
                 link = new GuardBenchLink(loopPort != 0 ? loopPort : int.Parse(com), loopPort != 0);
                 ticket = null; known = false; lastStatus = now; fault = false; freeSpool = false;
+                last = "연결 확인 중";
                 info = "왼손 전용 펌웨어의 응답을 기다리는 중";
                 Record("CONNECT", loopPort != 0 ? "SIMULATOR" : "COM" + com);
             }
-            catch (Exception e) { Fail("포트를 열지 못했어요. COM 번호와 다른 프로그램을 확인하세요.", e.Message); }
+            catch (Win32Exception e) when (loopPort == 0) { PortFailed(e); }
+            catch (Exception e) { Fail("연결을 시작하지 못했어요. 로그를 확인하세요.", e.ToString()); }
+        }
+
+        void PortFailed(Win32Exception e)
+        {
+            string hint = e.NativeErrorCode switch
+            {
+                2 or 3 => "연결된 보드의 COM 번호를 확인하세요.",
+                5 or 32 => "시리얼 모니터 등 포트를 쓰는 앱을 닫으세요.",
+                31 or 1167 => "모터 전원을 끄고 USB를 다시 연결하세요.",
+                _ => "USB 연결과 드라이버를 확인하세요."
+            };
+            Fail($"COM{com} · {e.Message} · 오류 {e.NativeErrorCode} · {hint}", e.ToString());
         }
 
         void CloseLink()
@@ -83,7 +109,7 @@ namespace Anseong.Haptics
             link = null;
             if (old != null)
             {
-                try { if (known) old.Send("X"); } catch (Exception) { }
+                try { if (known && !probe) old.Send("X"); } catch (Exception) { }
                 old.Dispose();
             }
             known = armed = waiting = freeSpool = false;
@@ -99,7 +125,7 @@ namespace Anseong.Haptics
             info = message;
             if (!test || link != null) CloseLink();
             Record(failure ? "STOP_ERROR" : "STOP", message);
-            if (loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(3);
+            if (probe || loopPort!=0 || Arg("-guardPreview")=="1") FinishAuto(3);
         }
         void Fail(string message,string detail)
         {
@@ -114,7 +140,7 @@ namespace Anseong.Haptics
         }
         void Begin(bool dry)
         {
-            if (running || finishing || (dry && link != null)) return;
+            if (probe || running || finishing || (dry && link != null)) return;
             if (!dry && (!known || ticket==null || (loopPort==0 && (!freeSpool || !Application.isFocused)))) return;
             preview = dry; fault = false; running = true;
             blocks = sent = measured = sign = lastDelta = 0;
@@ -161,10 +187,21 @@ namespace Anseong.Haptics
             if (!running)
             {
                 if (p[3]!="IDLE" || !int.TryParse(p[4],out int raw) || raw<0 || raw>4095) return;
-                if (ticket != p[2]) Record("IDLE","Sensor OK");
+                if (ticket != p[2])
+                {
+                    if (probe && ticket != null) { Fail("검사 중 보드 재시작", "session changed"); return; }
+                    Record("IDLE","AS5600 "+raw);
+                    last="연결됨";
+                }
                 ticket=p[2];
                 lastStatus=now;
-                info="왼손 보드 연결됨  ·  스풀 표시와 와이어 분리를 확인하세요.";
+                info="왼손 보드 연결됨  ·  AS5600 "+raw+"  ·  스풀 표시와 와이어 분리를 확인하세요.";
+                if (probe && ++samples == 20)
+                {
+                    Record("PROBE_OK","COM"+com+" 20 IDLE / AS5600 "+raw);
+                    CloseLink();
+                    FinishAuto(0);
+                }
                 return;
             }
             if (ticket!=p[2]) { Fail("보드가 재시작되거나 시험이 중단됐어요.",line); return; }
@@ -193,6 +230,14 @@ namespace Anseong.Haptics
             }
             try
             {
+                if (probe)
+                {
+                    // Read only. Never run the input, arming or command paths in this mode.
+                    link?.Poll(Parse);
+                    if (!finishing && now-lastStatus > (ticket != null ? .42 : 5.0))
+                        Fail("왼손 보드 대기 응답이 없어요.", "probe timeout");
+                    return;
+                }
                 var kb=Keyboard.current;
                 bool held=kb!=null && kb.spaceKey.isPressed;
                 if (kb!=null && kb.escapeKey.wasPressedThisFrame)
@@ -249,6 +294,7 @@ namespace Anseong.Haptics
                     if (round.Finished) { Fail("방어 실패  ·  구동 명령 없이 종료했어요.","no guard event"); break; }
                 }
             }
+            catch (Win32Exception e) when (loopPort == 0) { PortFailed(e); }
             catch (Exception e) { Fail("연결이 끊겼어요. USB와 보드 전원을 확인하세요.",e.ToString()); }
         }
 
@@ -264,7 +310,7 @@ namespace Anseong.Haptics
 #endif
         void OnApplicationFocus(bool focus)
         {
-            if (!focus && loopPort==0 && link!=null) Stop("창을 벗어나 연결을 해제했어요.");
+            if (!focus && !probe && loopPort==0 && link!=null) Stop("창을 벗어나 연결을 해제했어요.");
         }
         void OnDisable() { CloseLink(); log?.Dispose(); log=null; }
     }
