@@ -15,10 +15,10 @@ namespace Anseong.Skirmish
         static readonly Color Pale = new Color(.78f,.86f,.91f);
         static readonly string[] Topics = { "01 / 05    이동", "02 / 05    회피", "03 / 05    방패", "04 / 05    검 반격", "05 / 05    주먹" };
         static readonly string[] Actions = { "왼손 엄지로 스틱을 밀어 보세요", "오른손 엄지로 B를 누르세요",
-            "왼손 중지로 옆면 그립을 꾹 쥐세요", "오른손 트리거를 당기고 크게 휘두르세요", "트리거를 당긴 손을 앞으로 뻗으세요" };
-        static readonly string[] Tips = { "보는 방향을 기준으로 움직입니다", "스틱 방향으로 회피합니다. 가만히 누르면 뒤로 갑니다",
-            "마지막 타격까지 막으면 반격할 수 있어요", "지금 반격하세요. 오른손을 20cm 이상 움직이세요",
-            "검이 부서지면 양손을 번갈아 최대 3번 때릴 수 있어요" };
+            "왼손을 턱 앞으로 올리고 그립을 쥐세요", "오른손을 어깨 앞에 두고 트리거를 당기세요", "주먹을 가슴 앞에 두고 트리거를 당기세요" };
+        static readonly string[] Tips = { "몸은 제자리에 두고 엄지만 움직이세요", "스틱을 놓고 B만 누르면 뒤로 피합니다",
+            "왼손 중지로 옆 버튼을 쥐고 마지막 공격까지 유지하세요", "파란 손처럼 왼쪽 아래로 한 번에 20cm 이상 휘두르세요",
+            "파란 손처럼 앞으로 뻗고 거두세요. 최대 3번 연속으로 칠 수 있어요" };
         readonly Mesh mesh = new Mesh { name = "Pilot | live instructions" };
         readonly List<Vector3> points = new List<Vector3>(512);
         readonly List<Vector2> uv = new List<Vector2>(512);
@@ -60,12 +60,12 @@ namespace Anseong.Skirmish
         internal void Calibration(CommandBuffer buffer, Matrix4x4 frame, int step, bool paused,
             bool tracked, bool aligned, bool lt, bool rt)
         {
-            string action = step == 0 ? "양팔을 어깨 높이로 뻗으세요" : "두 손을 얼굴 앞으로 당기세요";
+            string action = step == 0 ? "어깨 높이에서 두 팔을 앞으로 뻗으세요" : "팔꿈치를 굽혀 두 주먹을 턱 앞으로 당기세요";
             string note = paused ? "일시 정지" : !tracked ? "양손 컨트롤러를 헤드셋 앞에 보이게 해 주세요" :
                 SkirmishLocalInput.CalibrationDeviceWait ? "장치 조정 중입니다. 자세를 유지하세요" :
                 SkirmishLocalInput.CalibrationRelease ? "양쪽 검지 트리거를 모두 놓으세요" :
                 SkirmishLocalInput.CalibrationRetry && !aligned ? "각 손 옆의 화살표를 따라 위치를 다시 맞추세요" :
-                !aligned ? "화살표를 따라 양손을 링에 맞추세요" :
+                !aligned ? (step == 0 ? "어깨너비로 벌리고 파란 손에 맞추세요" : "팔꿈치를 내리고 파란 손에 맞추세요") :
                 lt && rt ? "그대로 잠시 유지하세요" : lt ? "오른쪽 트리거도 당기세요" : rt ? "왼쪽 트리거도 당기세요" :
                 "양쪽 검지로 앞쪽 트리거를 함께 당기세요";
             Draw(buffer, frame, new Vector3(0,.26f,1.35f), .00162f,
@@ -82,8 +82,8 @@ namespace Anseong.Skirmish
                 lesson.Success ? (i == 4 ? "연습 완료" : "성공") :
                 lesson.Release ? (i == 0 ? "양쪽 검지와 스틱을 놓으세요" : "버튼과 그립을 먼저 놓으세요") :
                 i == 4 && guard ? "왼손 그립을 놓으세요" :
-                i == 3 && rt ? "그대로 오른손을 크게 휘두르세요" :
-                i == 4 && (lt || rt) ? "손을 당겼다가 앞으로 빠르게 뻗으세요" : Actions[i];
+                i == 3 && rt ? "트리거를 쥔 채 왼쪽 아래로 휘두르세요" :
+                i == 4 && (lt || rt) ? "트리거를 당긴 손을 앞으로 빠르게 뻗으세요" : Actions[i];
             Draw(buffer,frame,new Vector3(0,.15f,1.35f),.00166f,Topics[i],action,Tips[i],
                 lesson.Progress,lesson.Success,lesson.SkipProgress,i+1,(lt ? 1 : 0) + (rt ? 2 : 0));
         }

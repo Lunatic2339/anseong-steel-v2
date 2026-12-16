@@ -28,7 +28,7 @@ namespace Anseong.Skirmish
         public const float PunchSpeed = 1.30f;
         public const float ComboSeconds = 1.65f;
         public const float SwordStop = .065f;
-        const float AttackRate = 1.30f;
+        const float AttackRate = 1.58f;
         float impactHold;
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
@@ -113,6 +113,7 @@ namespace Anseong.Skirmish
         public bool CounterWindow => !Finishing && AllBlocked && Time >= motion.open && Time < motion.recover;
         public bool ApproachNeeded => !Finishing && AllBlocked && Time < motion.recover && Distance > CounterReach;
         public bool CounterOpen => CounterWindow && !ApproachNeeded;
+        public float CounterRemaining => CounterOpen ? Mathf.InverseLerp(motion.recover,motion.open,Time) : 0f;
         public bool FinalOpening => CounterOpen && Health <= CounterDamage;
 
         float Distance => (player - Boss).magnitude;
@@ -183,9 +184,7 @@ namespace Anseong.Skirmish
             length = motion.duration;
             // Leave room for the recoil and skid in the condensed cut too.
             if (clip == "break" && !Extended) length = Mathf.Max(length, motion.snap + 2.68f);
-            // The VR blink replaces the long side-view skid. Resume pursuit
-            // shortly after the new yard is visible.
-            if (clip == "break" && vr) length = motion.snap + 2.2f;
+            if (clip == "break" && vr) length = motion.snap + FoundryFracture.HiltLife + .15f;
             if (clip != "walk" && length <= 0f) throw new ArgumentException($"Missing duration for {clip}.");
             if (clip == "lunge") launch = 1.35f;
             if (clip == "jump") launch = 1.5f;
@@ -229,6 +228,9 @@ namespace Anseong.Skirmish
         static readonly Leg[] FirstLeap = { Boost(-16f, LaunchDistance), Brace };
         static readonly Leg[] Reversal = { Step(-13f, 41.5f, 8.2f), Fire, Step(-6f, FistRange, MaxWalkSpeed) };
         static readonly Leg[] LastLeap = { Boost(-18f, 46.5f), Brace };
+        // 1인 VR에서는 후퇴 뒤 제자리 대기를 없애고 다음 공격 거리로 바로 이동한다.
+        static readonly Leg[] VrCloseIn = { Boost(8f, FistRange) };
+        static readonly Leg[] VrFlank = { Step(-7f, SwordRange, MaxWalkSpeed) };
 
         void WalkTo(Vector2 target, float speed)
         {
@@ -253,6 +255,7 @@ namespace Anseong.Skirmish
             while (leg < route.Length)
             {
                 var next = route[leg++];
+                if (vr && next.clip == "ready") continue;
                 if (next.range == 0f)
                 {
                     Enter(next.clip);
@@ -318,7 +321,7 @@ namespace Anseong.Skirmish
                     Finished = true;
                     return;
                 case "hurt" when Extended:
-                    Stage(Act == 1 ? (Round == 2 ? FirstSalvo : Round == 3 ? Flank : WallRun)
+                    Stage(Act == 1 ? (Round == 2 ? FirstSalvo : Round == 3 ? (vr ? VrFlank : Flank) : WallRun)
                         : (Round == 2 ? FirstLeap : Round == 3 ? Reversal : LastLeap));
                     return;
                 case "hurt":
@@ -330,7 +333,7 @@ namespace Anseong.Skirmish
                     return;
                 case "break":
                     Act = 2;
-                    Stage(CloseIn);
+                    Stage(vr ? VrCloseIn : CloseIn);
                     return;
                 case "shoulder":
                     if (AllBlocked) practiceStep = true;
@@ -520,16 +523,23 @@ namespace Anseong.Skirmish
         float PlaybackRate()
         {
             if(CounterWindow)return Mathf.Min(1f,(motion.recover-motion.open)/2.1f);
-            if(!vr || Forced)return 1;
+            if(!vr)return 1;
+            if(Clip=="break")
+            {
+                if(Time>=motion.snap)return 1;
+                if(Time<motion.wall)return 1.2f;
+                return Time<motion.clash-1f?1.75f:1.22f;
+            }
+            if(Forced)return 1;
             switch(Clip)
             {
-                case "arrival":return Extended?1.85f:1.25f;
+                case "arrival":return Extended?2.4f:1.4f;
                 case "ready":return 1.9f;
-                case "walk":return 1.42f;
-                case "boost":return 1.28f;
-                case "ranged":return HitIndex==0?1f:1.65f;
-                case "hurt":return Act==1?1.54f:Time<ComboSeconds?1f:1.6f;
-                default:return HitIndex<HitCount?AttackRate:1.85f;
+                case "walk":return 1.65f;
+                case "boost":return 1.53f;
+                case "ranged":return HitIndex==0?1f:2.1f;
+                case "hurt":return Act==1?1.85f:Time<ComboSeconds?1f:2f;
+                default:return HitIndex<HitCount?AttackRate:2.3f;
             }
         }
 
@@ -594,6 +604,7 @@ namespace Anseong.Skirmish
                 }
                 float rate=PlaybackRate();
                 float stop = length;
+                if (vr && Clip=="break" && Time<motion.snap) stop=motion.snap;
                 if (HitIndex < HitCount) stop = ImpactTime;
                 else if (AllBlocked && Time < motion.recover) stop = Time < motion.open ? motion.open : motion.recover;
                 float slice = Mathf.Min(dt, .02f);

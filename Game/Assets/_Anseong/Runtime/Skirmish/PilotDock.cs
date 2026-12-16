@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
         PilotDockArt art;
         PilotDisplay display;
         PilotPrompt prompt;
+        MaterialPropertyBlock example;
         internal readonly PilotTraining Training = new PilotTraining();
         float alignedTime;
         bool leftHeld, rightHeld, guarding, learning;
@@ -41,6 +42,7 @@ namespace Anseong.Skirmish
             dock.right = new PilotHandGuide(1);
             dock.display = new PilotDisplay();
             dock.prompt = new PilotPrompt();
+            dock.example = new MaterialPropertyBlock();
             dock.buffer = new CommandBuffer { name = "Anseong pilot calibration" };
             return dock;
         }
@@ -79,6 +81,21 @@ namespace Anseong.Skirmish
             leftHeld = lt; rightHeld = rt; guarding = guard;
             alignedTime = live && Aligned && dt <= .1f ? alignedTime + dt : 0;
             if (step >= 2) Training.Tick(dt, live && Tracked, stick, dash, guard, lt, rt, skip, left.grip, right.grip);
+        }
+
+        void ExampleHand(Matrix4x4 frame, bool isLeft, Vector3 grip)
+        {
+            PilotGlovePose.Solve(isLeft ? -1 : 1, grip, Quaternion.identity, out var hand, out var arm);
+            var fist = isLeft ? art.leftHand : art.rightHand;
+            var sleeve = isLeft ? art.leftArm : art.rightArm;
+            // 실제 손을 먼저 그린 뒤 보이는 시범 손의 겉면만 반투명하게 그린다.
+            for (int pass=0;pass<2;pass++)
+            {
+                example.SetFloat("_Example",1);
+                buffer.DrawMesh(fist,frame*hand,art.glove,0,pass,example);
+                example.SetFloat("_Example",.44f);
+                buffer.DrawMesh(sleeve,frame*arm,art.glove,0,pass,example);
+            }
         }
 
         internal void Present(Camera camera, SkirmishState st, Vector3 seat, float yaw, bool paused)
@@ -128,6 +145,20 @@ namespace Anseong.Skirmish
                 {
                     buffer.DrawMesh(art.rightHand,frame*rh,art.glove,0,pass,right.properties);
                     buffer.DrawMesh(art.rightArm,frame*ra,art.glove,0,pass,right.properties);
+                }
+            }
+            if (learning && !paused && !SkirmishLocalInput.CalibrationDeviceWait)
+            {
+                if (step < 2)
+                {
+                    if (!left.Ready) ExampleHand(frame,true,left.goal);
+                    if (!right.Ready) ExampleHand(frame,false,right.goal);
+                }
+                else if (!Training.Done && !Training.Success && Training.Step >= PilotTraining.Lesson.Guard)
+                {
+                    bool useLeft = Training.Step == PilotTraining.Lesson.Guard ||
+                        (Training.Step == PilotTraining.Lesson.Punch && leftHeld && !rightHeld);
+                    ExampleHand(frame,useLeft,PilotTraining.Example(Training.Step,Training.PreviewTime,useLeft));
                 }
             }
             if (step < 2 || Training.Done)

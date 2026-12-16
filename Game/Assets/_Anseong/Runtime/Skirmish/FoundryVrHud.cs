@@ -15,9 +15,13 @@ namespace Anseong.Skirmish
         readonly Text headline, instruction;
         readonly Image track, fill;
         readonly Font font;
+        readonly SteelGlassHud instruments;
+        readonly Transform cockpit;
 
-        public FoundryVrHud(Transform parent)
+        public FoundryVrHud(Transform parent, Transform cockpit = null, SkirmishMechArms arms = null)
         {
+            this.cockpit = cockpit;
+            if (cockpit) instruments = SteelGlassHud.Create(cockpit, arms);
             var canvas = new GameObject("Foundry | cockpit guidance", typeof(Canvas)).GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             panel = (RectTransform)canvas.transform;
@@ -28,11 +32,12 @@ namespace Anseong.Skirmish
 
             // 기존 조종석 계기와 같은 OS 글꼴 순서. 5m에서 제목 약 1.7도, 설명 약 1도.
             font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Arial" }, 58);
-            Element<Image>("Glass", panel, 0f, 0f, Width, 168f, new Color(.015f, .065f, .085f, .86f));
-            Element<Image>("Left", panel, -Width / 2 + 3, 0f, 6f, 94f, Cyan);
-            Element<Image>("Right", panel, Width / 2 - 3, 0f, 6f, 94f, Cyan);
-            headline = Label("Action", 58, Cyan);
-            instruction = Label("Controls", 34, Color.white);
+            Color accent = instruments == null ? Cyan : new Color(1f,.81f,.54f);
+            Element<Image>("Glass", panel, 0f, 0f, Width, 168f, new Color(.014f, .024f, .032f, .78f));
+            Element<Image>("Left", panel, -Width / 2 + 3, 0f, 6f, 94f, accent);
+            Element<Image>("Right", panel, Width / 2 - 3, 0f, 6f, 94f, accent);
+            headline = Label("Action", 66, accent);
+            instruction = Label("Controls", 49, Color.white);
             track = Element<Image>("Charge", panel, 0f, -75f, TextWidth, 9f, new Color(.16f, .32f, .37f));
             fill = Element<Image>("Fill", track.rectTransform, 0f, 0f, TextWidth, 9f, Cyan);
             fill.rectTransform.pivot = new Vector2(0f, .5f);
@@ -76,6 +81,11 @@ namespace Anseong.Skirmish
             label.rectTransform.anchoredPosition = new Vector2(0f, y);
         }
 
+        public void UpdateGlass(FoundryDuel duel, Vector3 chest, FinishPose hands, float boost, float dt)
+        {
+            instruments?.ShowDuel(duel, chest, hands, boost, dt);
+        }
+
         public void Show(Vector3 origin, Quaternion body, string title, string detail, float progress)
         {
             bool hasTitle = !string.IsNullOrEmpty(title), hasDetail = !string.IsNullOrEmpty(detail);
@@ -83,10 +93,19 @@ namespace Anseong.Skirmish
             if (panel.gameObject.activeSelf != visible) panel.gameObject.SetActive(visible);
             if (!visible) return;
 
-            var rotation = body * Tilt;
-            panel.SetPositionAndRotation(origin + rotation * Vector3.forward * Depth, rotation);
-            SetLine(headline, title, hasDetail ? 27f : 0f);
-            SetLine(instruction, detail, hasTitle ? -36f : 0f);
+            if (instruments != null && cockpit)
+            {
+                // 두 계기 사이, 반격 표식 아래에 같은 깊이로 놓아 양안 시차를 줄인다.
+                panel.localScale = Vector3.one * .00054f;
+                panel.SetPositionAndRotation(cockpit.TransformPoint(0, .96f, 1.045f), cockpit.rotation);
+            }
+            else
+            {
+                var rotation = body * Tilt;
+                panel.SetPositionAndRotation(origin + rotation * Vector3.forward * Depth, rotation);
+            }
+            SetLine(headline, title, hasDetail ? 31f : 0f);
+            SetLine(instruction, detail, hasTitle ? -37f : 0f);
             bool charging = progress >= 0f;
             if (track.gameObject.activeSelf != charging) track.gameObject.SetActive(charging);
             if (charging)
@@ -98,6 +117,7 @@ namespace Anseong.Skirmish
 
         public void Dispose()
         {
+            instruments?.Dispose();
             if (panel) Release(panel.gameObject);
             if (font) Release(font);
         }

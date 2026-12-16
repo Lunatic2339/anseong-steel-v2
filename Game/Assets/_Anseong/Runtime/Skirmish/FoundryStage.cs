@@ -167,10 +167,12 @@ namespace Anseong.Skirmish
         // passes between the existing pipe bridge and the furnace's west edge.
         Vector3 Travel(bool clash)
         {
+            // VR은 검이 부러진 자리에서 그대로 주먹 전투를 이어 간다.
+            // 다른 마당으로 미끄러지는 이동과 추격용 보정은 외부 카메라에서만 쓴다.
+            if (InVR) return Vector3.zero;
             if(clash && duel.ReleaseAge>=0)
             {
-                float p=InVR ? YardProgress(duel.ReleaseAge) :
-                    Mathf.InverseLerp(.12f,extended?3.45f:2.55f,duel.ReleaseAge);
+                float p=Mathf.InverseLerp(.12f,extended?3.45f:2.55f,duel.ReleaseAge);
                 float u=p+p*(1-p)*(.67f*p+.16f);
                 var yard=new Vector3(-34,-.2f,730);
                 // Two quadratic arcs share the same tangent at the turn.
@@ -269,12 +271,7 @@ namespace Anseong.Skirmish
                 }
             }
             else if(broken){pieces.Clear();broken=false;}
-            if(InVR)
-            {
-                // The tracked pose driver owns both eyes through the clash, skid and ending.
-                FadeTravel(clash ? duel.ReleaseAge : -1f);
-            }
-            else if(cut || (extended && ending))
+            if(!InVR && (cut || (extended && ending)))
             {
                 Cinematic(at,ending);
             }
@@ -294,7 +291,7 @@ namespace Anseong.Skirmish
                 eye.fieldOfView=ending?48f:53f;
                 eye.transform.SetPositionAndRotation(from,Quaternion.LookRotation(mid+Vector3.up*(18-10*down)-from));
             }
-            else
+            else if(!InVR)
             {
                 float aim=21.8f;
                 float target=Mathf.Atan2(origin.y-at.y-aim,Mathf.Max(10,to.magnitude-eyeOffset.z))*Mathf.Rad2Deg;

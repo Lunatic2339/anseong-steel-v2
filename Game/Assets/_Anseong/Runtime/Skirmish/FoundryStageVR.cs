@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.UI;
 using UnityEngine.XR;
 
 namespace Anseong.Skirmish
@@ -16,7 +15,7 @@ namespace Anseong.Skirmish
         Flight flight;
         FoundryVrHud guide;
         FoundrySoundFrame combatSound;
-        Image curtain;
+        const float DashRecovery = 3f;
         InputAction accept, home;
         bool InVR => guide != null;
         bool hadTracking, acceptReleased, wasDashing;
@@ -84,8 +83,9 @@ namespace Anseong.Skirmish
             hadTracking=true;
             acceptReleased=wasDashing=false;
             flight=Flight.Combat;
-            guide=new FoundryVrHud(transform);
+            guide=new FoundryVrHud(transform,seat.CockpitRoot,arms);
             Begin();
+            UpdateGlass(0);
             combatSound=new FoundrySoundFrame();
             UpdateCombatSound(0f,false);
             Debug.Log("[Foundry VR] Original opening complete. Full="+extended+" | boss delta="+
@@ -97,6 +97,9 @@ namespace Anseong.Skirmish
             combatSound.Read(duel,rig.Timing(duel.Take),robot.position,boss.position,dashed);
             opening.PlayFoundry(combatSound,dt);
         }
+
+        void UpdateGlass(float dt) => guide.UpdateGlass(duel,rig.Chest,seat.Mech.finishPose,
+            Mathf.Clamp01(1f-dashCooldown/DashRecovery),dt);
 
         void Update()
         {
@@ -121,7 +124,6 @@ namespace Anseong.Skirmish
                     {
                         flight=Flight.Paused;
                         AudioListener.pause=true;
-                        FadeTravel(-1);
                     }
                     velocity=Vector2.zero;
                     holdHome=dashTime=0;
@@ -182,13 +184,14 @@ namespace Anseong.Skirmish
                     if(dashed)
                     {
                         dashTime=.42f;
-                        dashCooldown=3;
+                        dashCooldown=DashRecovery;
                         dashVector=steer.sqrMagnitude>.04f ? steer.normalized : (pilot-duel.Boss).normalized;
                     }
                     wasDashing=input.dash;
                     if(duel.Forced)dashTime=0;
                     duel.SetVRPose(input.finishPose);
                     Step(dt,steer,input.guard,struck,false);
+                    UpdateGlass(dt);
                     UpdateCombatSound(dt,dashed);
                     if(duel.SwordCounter)Pulse(.98f,.145f);
                     else if(duel.Blocked)Pulse(.46f,.08f);
@@ -247,7 +250,7 @@ namespace Anseong.Skirmish
             else if(duel.Forced) Hint("");
             else if(duel.ApproachNeeded) Hint("한 걸음 더","보스를 보고 왼쪽 스틱을 앞으로 미세요");
             else if(duel.CounterOpen) Hint(duel.Act==1?"지금  ·  검 반격":"지금  ·  주먹 반격",
-                duel.Act==1?"오른쪽 검지 트리거를 당긴 채 크게 한 번 베세요":"검지 트리거를 당기고 최대 세 번 연속으로 뻗으세요");
+                duel.Act==1?"오른손 트리거를 당긴 채 크게 베세요":"트리거를 당긴 손으로 최대 3번 뻗으세요");
             else if(duel.ComboOpen) Hint(duel.PunchCount==1?"1타 적중":"2연타 적중",
                 duel.PunchCount==1?"주먹을 이어서 뻗으세요":"한 번 더!",1f-duel.Time/FoundryDuel.ComboSeconds);
             else if(duel.PunchCount==3 && duel.PunchAge<.65f) Hint("3연타 성공");
@@ -260,47 +263,14 @@ namespace Anseong.Skirmish
                 "왼쪽 스틱  이동     ·     B  회피     ·     왼쪽 그립  방어");
         }
 
-        // Show the entire fracture before the blink. The yard changes only
-        // while fully covered, with one 50 ms combat tick of margin per side.
-        const float MoveStart=FoundryFracture.HiltLife+.27f, MoveEnd=MoveStart+.10f;
-        public static float YardProgress(float age) => Mathf.InverseLerp(MoveStart,MoveEnd,age);
-        public static float YardOpacity(float age) => Mathf.Min(
-            Mathf.InverseLerp(FoundryFracture.HiltLife,MoveStart-.05f,age),
-            Mathf.InverseLerp(MoveEnd+.35f,MoveEnd+.05f,age));
-
-        void FadeTravel(float age)
-        {
-            float opacity=YardOpacity(age);
-            if(opacity<=0)
-            {
-                if(curtain)curtain.gameObject.SetActive(false);
-                return;
-            }
-            if(!curtain)
-            {
-                var screen=new GameObject("VR transition",typeof(Canvas)).GetComponent<Canvas>();
-                screen.renderMode=RenderMode.WorldSpace;
-                screen.sortingOrder=300;
-                screen.transform.SetParent(eye.transform,false);
-                screen.transform.localPosition=Vector3.forward*Mathf.Max(.25f,eye.nearClipPlane+.06f);
-                curtain=screen.gameObject.AddComponent<Image>();
-                curtain.rectTransform.sizeDelta=new Vector2(4,4);
-                curtain.raycastTarget=false;
-            }
-            curtain.gameObject.SetActive(true);
-            curtain.color=new Color(0,0,0,opacity);
-        }
-
         void ReleaseVR()
         {
             if(combatSound!=null)AudioListener.pause=false;
             combatSound=null;
             guide?.Dispose();
-            if(curtain)Destroy(curtain.gameObject);
             accept?.Dispose();
             home?.Dispose();
             guide=null;
-            curtain=null;
             accept=home=null;
         }
     }

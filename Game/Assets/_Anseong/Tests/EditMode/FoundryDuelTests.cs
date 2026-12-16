@@ -67,7 +67,7 @@ namespace Anseong.Tests
             Assert.Greater(d.Time,0);
         }
 
-        static FoundryDuel.Timing Sample(string clip)
+        internal static FoundryDuel.Timing Sample(string clip)
         {
             switch (clip)
             {
@@ -529,28 +529,30 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void VR_파손된_손잡이가_보이는_동안은_이동과_암전이_없고_야드_이동만_가린다()
+        public void VR_검이_깨지고_같은_자리에서_주먹_공방으로_이어진다()
         {
-            int black = 0;
-            for (int i = -100; i <= 2200; i++)
+            var d = new FoundryDuel(Sample,true);
+            d.StartFromIntro(Vector2.up*32);
+            Vector2 player = Vector2.zero;
+            float after = 0;
+            bool broken = false;
+            for (int i=0;i<9000;i++)
             {
-                float age = i / 1000f;
-                float alpha = FoundryStage.YardOpacity(age);
-                float travel = FoundryStage.YardProgress(age);
-                if (age <= FoundryFracture.HiltLife)
-                {
-                    Assert.AreEqual(0f, alpha);
-                    Assert.AreEqual(0f, travel);
-                }
-                if (travel > 0f && travel < 1f) Assert.AreEqual(1f, alpha);
-                if (alpha == 1f) black++;
-                if (age >= 1.91f)
-                {
-                    Assert.AreEqual(1f, travel);
-                    Assert.AreEqual(0f, alpha);
-                }
+                if (d.ApproachNeeded) player -= d.Facing * (.01f * 4);
+                player = FoundryDuel.ClampPlayer(player,d.Boss);
+                Vector2 before = d.Boss;
+                d.SetVRPose(FinishPose.Tracking);
+                d.Tick(.01f,player,true,d.CounterOpen);
+                if (d.Act != 2) continue;
+                broken = true;
+                after += .01f;
+                Assert.Less(Vector2.Distance(before,d.Boss),.85f);
+                if (after < FoundryFracture.HiltLife) Assert.AreEqual("break",d.Clip);
+                if (d.Clip == "shoulder") break;
             }
-            Assert.That(black, Is.InRange(190, 210));
+            Assert.True(broken);
+            Assert.AreEqual("shoulder",d.Clip);
+            Assert.Less(after,3.2f);
         }
 
         [TestCase(30, 2, true)]

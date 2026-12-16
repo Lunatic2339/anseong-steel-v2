@@ -1,6 +1,7 @@
 Shader "Anseong/CinemaConsole"
 {
-    Properties { _MainTex("Source",2D)="white"{} _Color("Colour", Color)=(1,1,1,1) _Mode("Portal",Float)=0 _Signal("Gain", Float)=0 }
+    Properties { _MainTex("Source",2D)="white"{} _Color("Colour", Color)=(1,1,1,1) _Mode("Portal",Float)=0 _Signal("Gain", Float)=0
+        _Feed("Live channel",2D)="black"{} _Channel("Channel",Float)=0 }
     SubShader
     {
         Tags { "Queue"="Transparent+2" "RenderType"="Transparent" }
@@ -14,9 +15,9 @@ Shader "Anseong/CinemaConsole"
             #include "UnityCG.cginc"
             struct app {float4 v:POSITION;float2 uv:TEXCOORD0;float4 c:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct pack {float4 p:SV_POSITION;float2 uv:TEXCOORD0;float4 c:COLOR; UNITY_VERTEX_OUTPUT_STEREO };
-            sampler2D _MainTex;
+            sampler2D _MainTex, _Feed;
             float4 _Color;
-            float _Mode,_Signal;
+            float _Mode,_Signal,_Channel;
             pack vert(app i){
                 pack o;
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -27,8 +28,24 @@ Shader "Anseong/CinemaConsole"
             float4 frag(pack i):SV_Target
             {
                 float4 c=tex2D(_MainTex,i.uv)*_Color;
-                if(_Mode>.5 && i.uv.y>.245 && i.uv.y<.93 && i.uv.x>.012 && i.uv.x<.985)
-                    return float4(.01,.096,.19,_Signal*(.13+.04*sin(i.uv.y*880)));
+                if(_Mode>.5)
+                {
+                    float2 uv=(i.uv-float2(.012,.245))/float2(.973,.685);
+                    if(all(uv>=0) && all(uv<=1))
+                    {
+                        if(_Channel<.5)return float4(.01,.096,.19,.045);
+                        float3 video=tex2D(_Feed,uv).rgb;
+                        float2 d=min(uv,1-uv)*float2(2.526,1);
+                        float marks=step(min(d.x,d.y),.026)*step(.019,min(d.x,d.y))*step(max(d.x,d.y),.094);
+                        float lamp=1-smoothstep(.009,.014,length((uv-float2(.032,.927))*float2(2.526,1)));
+                        video=video*float3(.87,.98,1.08)+float3(.004,.012,.017);
+                        video=lerp(video,float3(.65,.94,1),marks);
+                        video=lerp(video,float3(1,.04,.01),lamp);
+                        return float4(video,lerp(.045,1,_Signal));
+                    }
+                    if(_Channel>.5 && i.uv.y>.224 && i.uv.y<.232 && abs(i.uv.x-(_Channel-.5)/3)<.15)
+                        c.rgb=float3(1,.49,.10);
+                }
                 return c;
             }
             ENDCG

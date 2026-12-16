@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
         public bool Success => successTime > 0;
         public bool Release { get; private set; }
         public float Progress { get; private set; }
+        public float PreviewTime { get; private set; }
         public float SkipProgress => skipTime / .8f;
 
         readonly FoundrySlash slash = new FoundrySlash();
@@ -32,6 +33,7 @@ namespace Anseong.Skirmish
         {
             sampled = skipReady = false;
             Progress = skipTime = 0;
+            PreviewTime = 0;
             Release = true;
             slash.Reset();
             left.Reset();
@@ -46,6 +48,7 @@ namespace Anseong.Skirmish
             if (!skip) skipReady = true;
             skipTime = skipReady && skip ? skipTime + dt : 0f;
             if (skipTime >= .8f) { Skip(); return; }
+            PreviewTime += dt;
 
             Vector3 da = sampled ? a - lastLeft : Vector3.zero, db = sampled ? b - lastRight : Vector3.zero;
             lastLeft = a; lastRight = b; sampled = true;
@@ -55,6 +58,7 @@ namespace Anseong.Skirmish
                 if (!Success)
                 {
                     Step++;
+                    PreviewTime = 0;
                     Release = true;
                     Progress = 0;
                 }
@@ -91,6 +95,21 @@ namespace Anseong.Skirmish
                     break;
             }
             if (Progress >= 1f) { Progress = 1; successTime = .38f; }
+        }
+
+        // 정면 기준 미터 단위의 시범 동작. 실제 입력 판정에는 사용하지 않는다.
+        public static Vector3 Example(Lesson step, float seconds, bool left)
+        {
+            float side = left ? -1 : 1;
+            float t = Mathf.Repeat(seconds, 1.85f);
+            float end = step == Lesson.Punch ? .74f : .86f;
+            float p = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.46f,end,t)) *
+                      (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.25f,1.82f,t)));
+            if (step == Lesson.Guard)
+                return Vector3.Lerp(new Vector3(-.24f,-.34f,.38f),new Vector3(-.15f,-.12f,.31f),p);
+            if (step == Lesson.Slash)
+                return Vector3.Lerp(new Vector3(.31f,-.06f,.40f),new Vector3(.035f,-.28f,.53f),p);
+            return Vector3.Lerp(new Vector3(side*.2f,-.21f,.27f),new Vector3(side*.16f,-.15f,.58f),p);
         }
     }
 }

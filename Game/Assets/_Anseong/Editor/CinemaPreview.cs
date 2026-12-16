@@ -240,6 +240,7 @@ namespace Anseong.EditorTools
                     item.copy.shadowCastingMode=skin.shadowCastingMode;
                     skin.enabled=false;
                 }
+                c.RenderFeed();
                 eye.Render();
                 foreach(var item in skins)if(item.copy.enabled)item.skin.enabled=true;
                 RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,w,h),0,0,false);

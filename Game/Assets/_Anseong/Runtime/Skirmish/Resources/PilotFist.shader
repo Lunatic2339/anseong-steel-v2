@@ -6,6 +6,7 @@ Shader "Anseong/PilotFist"
    _Link ("Link", Range(0,1)) = 1
    _Solid ("Armor", Range(0,1)) = 0
    _ScanTime ("Time", Float) = 0
+   _Example ("Example hand", Float) = 0
  }
  SubShader
  {
@@ -14,7 +15,7 @@ Shader "Anseong/PilotFist"
   CGINCLUDE
   #include "UnityCG.cginc"
   sampler2D _MainTex;
-  float _Link, _Solid, _ScanTime;
+  float _Link, _Solid, _ScanTime, _Example;
   struct Input {
     float4 vertex:POSITION;
     float3 normal:NORMAL;
@@ -71,6 +72,11 @@ Shader "Anseong/PilotFist"
      steel=steel/(.92+steel*.80);
      float3 px=b/max(float3(.0001,.0001,.0001),fwidth(b));
      float etch=1.-smoothstep(0.,.66,min(min(px.x,px.y),px.z));
+     if(_Example>0)
+     {
+         float ink=.18+.72*fres+.24*etch;
+         return float4(.035,.91,1.0,saturate(ink)*_Example);
+     }
      float joint=1.-smoothstep(.65,1.7,min(min(px.x+px.y,px.y+px.z),px.x+px.z));
      float pulse=.19+.81*link;
      float s=p.z-(.37-.59*frac(tick*.42));

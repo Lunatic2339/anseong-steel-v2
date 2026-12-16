@@ -56,7 +56,7 @@ namespace Anseong.Skirmish
         {
             travel=0;
             anchor=eyeAnchor;
-            // Finish fading the calibration view before moving to the aerial view.
+            // Finish fading the calibration view before taking the dispatch seat.
             if(seconds<Enter){End();return;}
             if(seconds>=Inside)
             {
@@ -71,7 +71,7 @@ namespace Anseong.Skirmish
             else if(stage.loader.Loaded)Draw(seconds);
         }
 
-        public Vector3 TrackingPosition=>time<4?Viewpoint-Vector3.up*62:Viewpoint;
+        public Vector3 TrackingPosition=>Viewpoint;
         Quaternion Heading=>Quaternion.Euler(0,Look.eulerAngles.y-stage.seat.MechYaw,0);
 
         // The fade sphere is recorded before LateUpdate. It needs the same
@@ -83,6 +83,7 @@ namespace Anseong.Skirmish
         void LateUpdate()
         {
             if((!showing && travel==0) || !Application.isPlaying)return;
+            RenderFeed();
             offset=stage.eye.transform.parent;
             oldPos=offset.localPosition;
             oldRot=offset.localRotation;
@@ -114,33 +115,20 @@ namespace Anseong.Skirmish
             bool duel=t>=49.15f;
             giant.gameObject.SetActive(breach||duel);
             pilot.gameObject.SetActive(!breach);
-            Vector3 focus=giant.position;
-            if(breach||duel)focus=BossPose(t);
+            if(breach||duel)BossPose(t);
             if(!breach)PlayerPose(t);
-            Shot(t,focus);
+            Shot(t);
             if(!poseOnly)SetTime(t);
         }
 
-        void Shot(float t,Vector3 focus)
+        void Shot(float t)
         {
             void Frame(Vector3 position,Vector3 target,float degrees)
             {
                 Viewpoint=position;Look=Quaternion.LookRotation(target-position);Fov=degrees;
             }
-            if(t<4)
-                Frame(V(-138+2*t,204,443),V(136,3,619),54);
-            else if(t<8)
-                Frame(Vector3.Lerp(V(190,56,602),V(188,52,615),S(4,8,t)),V(279,17,659),45);
-            else if(t<14.1f)
-                Frame(V(218-6*S(10,14,t),9,660),V(276,21,660),51);
-            else if(t<15.6f)
-                Frame(V(188,5,620),V(230,18,653),55);
-            else if(t<20.6f)
-                Frame(V(163,74,768-4*S(15.6f,20.6f,t)),V(215,10,653),53);
-            else if(t<22.35f)
-                Frame(V(140,26,632),Vector3.Lerp(V(157,30,639),focus,.12f),37);
-            else if(t<40.6f)
-                Frame(boothPoint,boothPoint+boothRotation*Vector3.forward,55);
+            if(t<40.6f)
+                Frame(boothPoint,boothPoint+boothRotation*Vector3.forward,64);
             else if(t<44.15f)
                 Frame(V(3,17.8f,61),V(0,21,0),56);
             else if(t<49.15f)
@@ -160,6 +148,7 @@ namespace Anseong.Skirmish
             RestoreRig();
             if(!showing)return;
             showing=false;
+            StopFeed();
             foreach(var r in hidden)if(r)r.forceRenderingOff=false;
             hidden.Clear();
             Hall(false);

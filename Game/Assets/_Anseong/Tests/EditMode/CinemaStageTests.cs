@@ -7,12 +7,39 @@ namespace Anseong.Tests
     public class CinemaStageTests
     {
         [Test]
-        public void 보정이_끝나면_암전_중에만_상공으로_옮긴다()
+        public void 보정이_끝나면_암전_중에만_관제석으로_옮긴다()
         {
             Assert.Zero(CinemaStage.Blackout(-SkirmishSettings.IntroLead));
             Assert.AreEqual(1f,CinemaStage.Blackout(CinemaStage.Enter));
             Assert.AreEqual(1f,CinemaStage.Blackout(0f));
             Assert.Zero(CinemaStage.Blackout(.5f));
+        }
+
+        [Test]
+        public void 카메라_세_채널과_창밖_포효_동안_관제석은_고정된다()
+        {
+            var root=new GameObject("Dispatch shot test");
+            try
+            {
+                var stage=root.AddComponent<CinemaStage>();
+                var shot=typeof(CinemaStage).GetMethod("Shot",System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic);
+                shot.Invoke(stage,new object[]{0f});
+                Vector3 at=stage.TrackingPosition;
+                var look=stage.Look;
+                int channel=1, changes=0;
+                for (int i=0;i<406;i++)
+                {
+                    float t=i*.1f;
+                    shot.Invoke(stage,new object[]{t});
+                    Assert.AreEqual(at,stage.TrackingPosition);
+                    Assert.AreEqual(look,stage.Look);
+                    if(channel!=CinemaStage.Channel(t)){changes++;channel=CinemaStage.Channel(t);}
+                    if(t>=20)Assert.Zero(channel);
+                }
+                Assert.AreEqual(3,changes);
+            }
+            finally { Object.DestroyImmediate(root); }
         }
 
         [Test]

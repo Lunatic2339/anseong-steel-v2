@@ -81,7 +81,8 @@ namespace Anseong.Skirmish
         public ShieldMode ShieldMode { get => shieldMode; set => shieldMode = value; }
 
         /// <summary>차폐판으로 막을 수 있는 상태(다 펴짐). 차폐판이 없는 로봇이면 늘 참.</summary>
-        public bool ShieldReady => shield == null || shieldProgress == null || (float)shieldProgress.GetValue(shield) >= 0.99f;
+        public bool ShieldReady => ShieldDeployment >= .99f;
+        internal float ShieldDeployment => shield == null || shieldProgress == null ? 1f : (float)shieldProgress.GetValue(shield);
 
         // 유리창 양옆의 도식에는 물리 판정점 대신 실제로 보이는 두 뼈의 방향을 쓴다.
         internal bool ReadArmPose(bool isRight, out Vector3 upper, out Vector3 fore)

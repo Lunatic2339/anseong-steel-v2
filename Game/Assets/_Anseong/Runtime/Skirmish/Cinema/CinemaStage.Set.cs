@@ -249,20 +249,16 @@ namespace Anseong.Skirmish
                     lastSimulation=age;
                 }
             }
-            bool dispatch=t>=28.12f && t<40.6f;
+            bool dispatch=t<40.6f;
             booth.gameObject.SetActive(dispatch);
             if(dispatch)
             {
-                // Start the console below the headset's peripheral field. The
-                // yard, actor, camera and stereo baseline stay fixed throughout.
-                float show=S(28.12f,30.72f,t);
-                float span=1.07f+5.93f*(1-show)*(1-show);
-                booth.localScale=V(span,span,1);
-                console.localPosition=V(0,0,.34f*(1-show));
+                // 카메라만 전환한다. 관제석과 창틀은 헤드셋을 따라 움직이지 않는다.
+                booth.localScale=V(1.07f,1.07f,1);
                 float scroll=S(32.1f,32.94f,t)+S(34,34.64f,t)+S(35.58f,36.33f,t);
                 for(int i=0;i<4;i++)displays[i].localPosition=V(5*(i-scroll),0,3.42f);
                 fleet.mainTexture=panels[t>=37.71f?4:3];
-                security.SetFloat("_Signal",show);
+                PrepareFeed(t);
             }
             float roll=S(41.28f,43.28f,t);
             shutter.localScale=V(1,1-roll,1);

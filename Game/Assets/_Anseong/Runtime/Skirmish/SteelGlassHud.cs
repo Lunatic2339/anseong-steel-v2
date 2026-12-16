@@ -53,19 +53,20 @@ namespace Anseong.Skirmish
         Camera monitor;
         float normalFov;
 
-        public static SteelGlassHud Create(Transform cockpit)
+        public static SteelGlassHud Create(Transform cockpit, SkirmishMechArms pilot = null)
         {
+            if (!cockpit) return null;
             var shader = Resources.Load<Shader>("SteelGlass");
             var atlas = Resources.Load<Texture2D>("SteelGlassAtlas");
-            if (shader && shader.isSupported && atlas) return new SteelGlassHud(cockpit, shader, atlas);
+            if (shader && shader.isSupported && atlas) return new SteelGlassHud(cockpit, shader, atlas, pilot);
             Debug.LogWarning("SteelGlass: 계기 재질을 불러오지 못해 기존 조종석 표시를 사용합니다.");
             return null;
         }
 
-        SteelGlassHud(Transform root, Shader shader, Texture2D atlas)
+        SteelGlassHud(Transform root, Shader shader, Texture2D atlas, SkirmishMechArms pilot)
         {
             cockpit = root;
-            arms = Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
+            arms = pilot ? pilot : Object.FindAnyObjectByType<SkirmishMechArms>(FindObjectsInactive.Include);
             surface = new GameObject("Steel glass | instruments");
             surface.transform.SetParent(root, false);
             mesh = new Mesh { name = "Cockpit glass | moving parts" };
@@ -188,10 +189,11 @@ namespace Anseong.Skirmish
             return new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * radius;
         }
 
-        void Dial(int side, float value, bool flash)
+        void Dial(int side, float value, bool flash, bool deployment = false)
         {
             float p = Mathf.Clamp01(value);
-            Color color = flash || p < .2f ? Red : p < .38f ? Gold : Silver;
+            Color color = deployment ? (p >= .99f ? Mint : Silver) :
+                flash || p < .2f ? Red : p < .38f ? Gold : Silver;
             float pulse = Ping(side > 0 ? 1.65f : 0f);
             float spin = clock * (side > 0 ? 36 : 29) + 8 * Mathf.Sin(clock * 1.6f);
             Draw(Rotor, 0, 0, color, .95f, spin, dial: side);
@@ -267,30 +269,44 @@ namespace Anseong.Skirmish
             }
         }
 
-        void Enemy(SkirmishState st, SkirmishSettings s, float hp, float opening)
+        void Bars(float hp, float opening, float posture)
         {
             // 두 곡선은 다른 반경을 쓴다. 아틀라스의 투명 여백을 빼고 왼쪽 끝부터 자른다.
             float fraction = Mathf.Clamp01(hp);
             if (fraction > 0) Draw(Health, 800, 238, Silver, fill: .033f + .934f * fraction);
-            float balance = opening > 0 ? opening : Mathf.Clamp01(st.gruntPosture);
-            if (balance > 0 && st.finale == FinaleStep.None)
+            float balance = opening > 0 ? opening : Mathf.Clamp01(posture);
+            if (balance > 0)
                 Draw(Stance, 800, 254, opening > 0 ? Mint : Silver, fill: .069f + .862f * balance);
+        }
+
+        void PhaseMark(float remaining)
+        {
+            float angle = Mathf.Lerp(-11f, 11f, remaining);
+            var p = Radial(angle, 1200);
+            Draw(Dot, 800 + p.x, -951 - p.y, Silver, .94f, -angle, .093f, .34f);
+        }
+
+        void Enemy(SkirmishState st, SkirmishSettings s, float hp, float opening)
+        {
+            Bars(hp, opening, st.finale == FinaleStep.None ? st.gruntPosture : 0f);
             if (s.grunts != null && st.gruntIndex < s.grunts.Length)
             {
                 var wave = s.grunts[st.gruntIndex];
                 if (wave?.acts != null && wave.spec != null && wave.spec.hp > 0f)
                     foreach (var act in wave.acts)
-                    {
-                        float angle = Mathf.Lerp(-11f, 11f, act.belowHp / wave.spec.hp);
-                        var p = Radial(angle, 1200);
-                        Draw(Dot, 800 + p.x, -951 - p.y, Silver, .94f, -angle, .093f, .34f);
-                    }
+                        PhaseMark(act.belowHp / wave.spec.hp);
             }
             var target = cockpit.InverseTransformPoint(SkirmishSession.GruntCenter(st, s));
+            target.y += s.gruntHeight * .34f;
+            LockOn(target, opening);
+        }
+
+        void LockOn(Vector3 target, float opening)
+        {
             if (target.z > 0)
             {
                 float x = 500 * target.x / target.z;
-                float y = 500 * (target.y - 1.6f + s.gruntHeight * .34f) / target.z;
+                float y = 500 * (target.y - 1.6f) / target.z;
                 if (Mathf.Abs(x) < 460 && Mathf.Abs(y) < 450)
                     Draw(Tracker, 800 + Mathf.Clamp(x, -240, 240), 500 - Mathf.Clamp(y, -170, 72),
                         opening > 0 ? Mint : Gold, .82f + .14f * Mathf.Sin(clock * 4));
@@ -299,13 +315,12 @@ namespace Anseong.Skirmish
                 Draw(Opportunity, 800, 705, new Color(.50f, .79f, .90f), .98f + .02f * Mathf.Sin(clock * 9));
         }
 
-        public void Show(SkirmishState st, SkirmishSettings s, Transform head, bool vr, float dt,
-                         float hp, float opening, bool left, bool right, bool bodyHit, bool leftHit, bool rightHit)
+        bool BeginFrame(int round, Transform head, bool vr, float dt)
         {
-            bool reset = !active || epoch != st.epoch;
+            bool reset = !active || epoch != round;
             if (reset)
             {
-                epoch = st.epoch;
+                epoch = round;
                 active = true;
                 surface.SetActive(true);
                 clock = 0;
@@ -321,37 +336,50 @@ namespace Anseong.Skirmish
             }
             clock += dt;
             vertices.Clear(); colors.Clear(); uv.Clear(); indices.Clear();
-            bool finishing = s.Exhibition && st.finale != FinaleStep.None;
-            bool charge = st.finale == FinaleStep.Charge || st.finale == FinaleStep.Armed;
+            return reset;
+        }
+
+        void Frame(float dt, bool reset, bool finishing, bool charged, float opening,
+                   bool left, bool right, bool leftHit, bool rightHit)
+        {
             Draw(Glass, 800, 540, Silver, finishing ? .38f : .98f);
             if (!finishing) Draw(Cue, 800, 282, opening > 0 ? Mint : Gold);
             if (!left) Draw(Ladder, 425, 424, Silver, .9f, sx: -1);
             if (!right) Draw(Ladder, 1175, 424, Silver, .9f);
             LinkPulse();
-            bool charged = s.Exhibition && st.FistsCharged;
             Arm(-1, dt, leftHit, reset, charged);
             Arm(1, dt, rightHit, reset, charged);
-            if (charge)
+        }
+
+        void Charge(FinishPose hands, float p, bool armed)
+        {
+            // 두 손이 모이면 양쪽 눈금이 호를 따라 동시에 차오른다.
+            for (int side = -1; side <= 1; side += 2)
             {
-                // 좌우를 따로 표시한다. 두 주먹이 모이면 양쪽 눈금이 호를 따라 동시에 차오른다.
-                for (int side = -1; side <= 1; side += 2)
+                bool ready = (hands & (side < 0 ? FinishPose.LeftBack : FinishPose.RightBack)) != 0;
+                Color color = armed ? Silver : Gold;
+                float x = 800 + side * 266;
+                for (int k = 0; k < 18; k++)
                 {
-                    bool ready = (st.finishPose & (side < 0 ? FinishPose.LeftBack : FinishPose.RightBack)) != 0;
-                    float p = st.finaleProgress;
-                    Color color = st.finale == FinaleStep.Armed ? Silver : Gold;
-                    float x = 800 + side * 266;
-                    for (int k = 0; k < 18; k++)
-                    {
-                        float a = (k - 8.5f) * 5f;
-                        var pt = Radial(a, 177f);
-                        float fill = Mathf.Clamp01(p * 18 - k);
-                        Draw(Segment, x + side * (pt.y + 177), 559 - pt.x, color,
-                            (ready ? .31f : .11f) + .69f * fill, 90 + side * a, .68f, .72f);
-                    }
-                    Draw(Rotor, x, 559, color, ready || p > 0 ? .98f : .25f, side * clock * (45 + p * 90), .52f, .52f);
-                    Draw(Flare, x, 559, color, p * (.72f + .19f * Mathf.Sin(clock * 14)), 0f, .54f, .5f);
+                    float a = (k - 8.5f) * 5f;
+                    var pt = Radial(a, 177f);
+                    float fill = Mathf.Clamp01(p * 18 - k);
+                    Draw(Segment, x + side * (pt.y + 177), 559 - pt.x, color,
+                        (ready ? .31f : .11f) + .69f * fill, 90 + side * a, .68f, .72f);
                 }
+                Draw(Rotor, x, 559, color, ready || p > 0 ? .98f : .25f, side * clock * (45 + p * 90), .52f, .52f);
+                Draw(Flare, x, 559, color, p * (.72f + .19f * Mathf.Sin(clock * 14)), 0f, .54f, .5f);
             }
+        }
+
+        public void Show(SkirmishState st, SkirmishSettings s, Transform head, bool vr, float dt,
+                         float hp, float opening, bool left, bool right, bool bodyHit, bool leftHit, bool rightHit)
+        {
+            bool reset = BeginFrame(st.epoch, head, vr, dt);
+            bool finishing = s.Exhibition && st.finale != FinaleStep.None;
+            Frame(dt, reset, finishing, s.Exhibition && st.FistsCharged, opening, left, right, leftHit, rightHit);
+            if (st.finale == FinaleStep.Charge || st.finale == FinaleStep.Armed)
+                Charge(st.finishPose, st.finaleProgress, st.finale == FinaleStep.Armed);
             if (!finishing)
             {
                 Dial(-1, st.hull / Mathf.Max(1, s.mechHull), bodyHit || leftHit || rightHit);
@@ -360,16 +388,63 @@ namespace Anseong.Skirmish
                 if (left) Threat(-1, st.gruntRed, !right);
                 if (right) Threat(1, st.gruntRed, !left);
                 float ready = s.dashCooldown > 0 ? Mathf.Clamp01(1 - st.dashCool / s.dashCooldown) : 1;
-                for (int i = -1; i <= 1; ++i)
-                    Draw(Boost, 800 + i * 53, 878 - Mathf.Abs(i) * 2, Silver,
-                        s.dashDistance > 0 ? .12f + .88f * Mathf.Clamp01(ready * 3 - i - 1) : .06f, -4 * i);
-                for (int i = -1; i <= 1; i += 2)
-                {
-                    float u = Mathf.Repeat(.22f * clock + i * .25f, 1f);
-                    Draw(Flare, 800 + i * (442 + 34 * Mathf.Sin(Mathf.PI * u)), 236 + 384 * u,
-                         Silver, Mathf.Sin(u * Mathf.PI) * ((i < 0 ? left : right) ? .11f : .66f), 90, .74f, .46f);
-                }
+                BoostLamps(ready, s.dashDistance > 0, left, right);
             }
+            Upload();
+        }
+
+        void BoostLamps(float ready, bool enabled, bool left, bool right)
+        {
+            for (int i = -1; i <= 1; ++i)
+                Draw(Boost, 800 + i * 53, 878 - Mathf.Abs(i) * 2, Silver,
+                    enabled ? .12f + .88f * Mathf.Clamp01(ready * 3 - i - 1) : .06f, -4 * i);
+            for (int i = -1; i <= 1; i += 2)
+            {
+                float u = Mathf.Repeat(.22f * clock + i * .25f, 1f);
+                Draw(Flare, 800 + i * (442 + 34 * Mathf.Sin(Mathf.PI * u)), 236 + 384 * u,
+                     Silver, Mathf.Sin(u * Mathf.PI) * ((i < 0 ? left : right) ? .11f : .66f), 90, .74f, .46f);
+            }
+        }
+
+        // 새 VR 보스전은 서버의 전시판 상태가 멈춘 뒤에도 진행된다.
+        // 판정에 쓰는 같은 시간, 보스 본, 양손 추적값으로 유리 계기를 갱신한다.
+        float damageFlash;
+        public void ShowDuel(FoundryDuel duel, Vector3 chest, FinishPose hands, float boost, float dt)
+        {
+            if (duel.Finished || duel.Clip == "break" || duel.Clip == "fall")
+            {
+                Hide();
+                return;
+            }
+            bool reset = BeginFrame(0, null, true, dt);
+            damageFlash = duel.Struck ? .25f : reset ? 0 : Mathf.Max(0, damageFlash - dt);
+            bool warning = duel.NextHit < 1.3f || (duel.HitIndex > 0 && !float.IsInfinity(duel.NextHit));
+            float opening = duel.CounterRemaining;
+            Frame(dt, reset, duel.Finishing, duel.Finishing && duel.FinishTime > 0,
+                opening, warning, warning, false, false);
+            if (duel.Finishing)
+                Charge(hands, Mathf.Clamp01(duel.FinishTime / FoundryDuel.FinishCharge), duel.VRArmed);
+            else
+            {
+                // 이 모드에는 기체 HP 소모가 없고, 방패는 실제 전개량으로 판정한다.
+                Dial(-1, 1f, damageFlash > 0);
+                Dial(1, arms ? arms.ShieldDeployment : 0f, false, deployment: true);
+                Bars(duel.Health / 100f, opening, 0);
+                PhaseMark(.4f);
+                LockOn(cockpit.InverseTransformPoint(chest), opening);
+                // 방어 방향은 구분하지 않으므로 좌우 지시 문구는 넣지 않는다.
+                if (warning)
+                {
+                    Threat(-1, true, false);
+                    Threat(1, true, false);
+                }
+                BoostLamps(boost, true, warning, warning);
+            }
+            Upload();
+        }
+
+        void Upload()
+        {
             mesh.Clear(false);
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);

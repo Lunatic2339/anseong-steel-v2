@@ -7,6 +7,30 @@ namespace Anseong.Tests
     public sealed class PilotTrainingTests
     {
         [Test]
+        public void 시범_동작을_그대로_따라하면_검과_양손_펀치가_인식된다()
+        {
+            foreach(int rate in new[]{30,72,90,120})
+            foreach(bool left in new[]{false,true})
+            {
+                var slash = new FoundrySlash();
+                var punch = new LeftPunchGate();
+                float dt=1f/rate;
+                bool hit=false, extended=false;
+                for(int i=1;i<=rate;i++)
+                {
+                    Vector3 Delta(PilotTraining.Lesson step) =>
+                        PilotTraining.Example(step,i*dt,left)-PilotTraining.Example(step,(i-1)*dt,left);
+                    hit |= slash.Tick(true,Delta(PilotTraining.Lesson.Slash),Vector3.forward,dt,true);
+                    Vector3 move=Delta(PilotTraining.Lesson.Punch);
+                    extended |= punch.Tick(true,move,Vector3.forward,dt,FoundryDuel.PunchSpeed,true)
+                        && move.z>=FoundryDuel.PunchSpeed*dt;
+                }
+                Assert.True(hit);
+                Assert.True(extended);
+            }
+        }
+
+        [Test]
         public void 정렬_중_먼저_쥐어도_준비되면_한번만_저장한다()
         {
             var input = new ExhibitionButtons();
