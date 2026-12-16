@@ -322,6 +322,14 @@ namespace Anseong.Skirmish
             }
             if (!byContact)
             {
+                // 왼손은 8cm를 확인하므로 양손을 번갈아 뻗으면 판정 시각이 조금 어긋난다.
+                // 간격이 거의 끝났을 때 새 동작을 소모하지 않는다. 다음 프레임에도
+                // 속도가 충분해야 하며, 이미 적중한 오른손은 계속 감속을 확인한다.
+                if (FoundryFists && (left || !swing.Swinging))
+                {
+                    float remaining = nextPunchAt - Time.unscaledTime;
+                    if (remaining > 0f && remaining <= .04f) return false;
+                }
                 // The Foundry uses the duel's range test. A sustained reach
                 // can score only once, until this hand slows or retracts.
                 if (FoundryFists && !left)

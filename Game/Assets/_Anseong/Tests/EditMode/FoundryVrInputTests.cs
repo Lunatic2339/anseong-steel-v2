@@ -238,6 +238,34 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void 연타_간격_직전에_뻗은_손은_계속_움직이는_경우에만_잡는다()
+        {
+            seat.TwoFists = true;
+            var next = Local.GetField("nextPunchAt", Instance);
+            Triggers(1);
+            void Move(float z)
+            {
+                Set(right, "devicePosition", neutral + new Vector3(.16f, -.1f, z));
+                Read();
+            }
+            next.SetValue(seat, Time.unscaledTime + .03f);
+            Move(.21f);
+            Assert.Zero(seat.Mech.punchSeq);
+            next.SetValue(seat, 0f);
+            Move(.21f);
+            Assert.Zero(seat.Mech.punchSeq);
+            next.SetValue(seat, Time.unscaledTime + .03f);
+            Move(.24f);
+            Assert.Zero(seat.Mech.punchSeq);
+            next.SetValue(seat, 0f);
+            Move(.27f);
+            Assert.AreEqual(1, seat.Mech.punchSeq);
+            next.SetValue(seat, 0f);
+            Move(.30f);
+            Assert.AreEqual(1, seat.Mech.punchSeq);
+        }
+
+        [Test]
         public void 개인_보정_후_두_트리거와_양손을_함께_뻗어야_마무리한다()
         {
             seat.BeginCalibration();
