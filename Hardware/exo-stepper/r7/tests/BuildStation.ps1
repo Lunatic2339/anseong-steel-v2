@@ -2,9 +2,9 @@
 param([string]$BuildRoot='D:/AnseongBuilds',[ValidateSet('Right','Left')][string]$Hand='Right')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$dest=Join-Path $BuildRoot "R7-Check-v7p1/ESP32/$Hand"
+$dest=Join-Path $BuildRoot "R7-Check-v7p2/ESP32/$Hand"
 $sketch=Join-Path $dest 'guard_bench'
-$work=Join-Path $BuildRoot "_R7-Work-v7p1/Arduino/$Hand"
+$work=Join-Path $BuildRoot "_R7-Work-v7p2/Arduino/$Hand"
 $bin=Join-Path $work 'bin'
 New-Item -ItemType Directory -Force -Path $sketch,$bin,"$dest/bin" | Out-Null
 $src=Get-Content -LiteralPath "$root/guard_bench/guard_bench.ino" -Encoding UTF8 -Raw

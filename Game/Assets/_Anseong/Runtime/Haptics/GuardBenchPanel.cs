@@ -56,7 +56,7 @@ namespace Anseong.Haptics
         void SetNumber(int x,bool power,bool editable)
         {
             int n=power ? chosenPower : chosenSteps;
-            int min=power ? 1 : 4;
+            int min=power || MotorOnly ? 1 : 4;
             string value=power ? pwmText : angleText;
             Text(x,435,98,41,power ? "PWM (%)" : "회전각 (°)",16,ink,true);
             bool down=Button(x+97,435,39,41,"−",dim,editable && n>min);
@@ -70,7 +70,7 @@ namespace Anseong.Haptics
                 next=power ? n.ToString() : (n*.9).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture);
             }
             if (next==value) return;
-            if (MotorOnly && power) SetOpenPower(next);
+            if (MotorOnly) SetOpenSettings(power ? angleText : next,power ? next : pwmText);
             else SetCustom(power ? angleText : next,power ? next : pwmText);
         }
 
@@ -96,7 +96,7 @@ namespace Anseong.Haptics
             int angle=old ? sensorRaw : rawField;
             string profile=loopPort!=0 ? "가상 보드" : link==null ? "미연결" : station ? "통합 보드" :
                 monitorOnly ? "진단 전용" : known ? (quarter ? "G9" : fixture ? "G8" : "G7")+" 기존 보드" : "응답 대기";
-            Text(32,13,186,22,"안성제철  /  R7  /  v7.1",14,accent,true);
+            Text(32,13,186,22,"안성제철  /  R7  /  v7.2",14,accent,true);
             Text(30,34,186,43,HandName+" 장치 점검",22,ink,true);
             bool switchable=link==null && edit;
             if (Button(222,24,70,41,"왼손",!right ? accent : dim,switchable)) ChooseHand(false);
@@ -156,7 +156,7 @@ namespace Anseong.Haptics
             bool suggestOpen=OpenAvailable && live && !Good && driveReady;
             Text(231,327,815,33,MotorOnly ? "무부하 전용     /     펀치 판정·각도 측정·위치 유지 없음" :
                 right && link!=null && station && Fresh && driveReady && !running && !awaitingIdle && seen>=10 && !OpenAvailable ?
-                "‘모터만 시험’에는 오른손 v7.1 펌웨어가 필요합니다." :
+                "‘모터만 시험’에는 오른손 v7.2 펌웨어가 필요합니다." :
                 suggestOpen ? "엔코더 없이 무부하 구동을 확인하려면 오른쪽 끝 ‘모터만 시험’을 선택하세요." :
                 directionNote+"     /     "+HandName+" "+Cue+" 판정    /    손 변경은 연결 해제 후",15,
                 MotorOnly || suggestOpen ? accent : muted,false,TextAnchor.MiddleRight);
@@ -175,16 +175,16 @@ namespace Anseong.Haptics
                 if (chosen) Box(32+pitch*i,414,pitch-7,4,accent);
             }
             Box(32,425,1014,62,panel);
-            if (MotorOnly) Text(47,435,290,41,"8반스텝 고정    /    각도 미측정",16,ink,true);
-            else SetNumber(47,false,editable && Adjustable);
+            SetNumber(47,false,editable && (MotorOnly ? OpenAvailable : Adjustable));
             SetNumber(352,true,editable && (MotorOnly ? OpenAvailable : Adjustable));
-            Text(651,429,380,27,MotorOnly ? chosenPower==0 ? "PWM 1~100% 입력" : "1회 출력 후 자동 해제" :
+            Text(651,429,380,27,MotorOnly ? !CustomValid ? "각도와 PWM 범위를 확인하세요" :
+                $"명령각 {TargetAngle}   ·   {chosenSteps}반스텝   ·   1회 출력" :
                 !Adjustable ? "직접 설정은 통합 보드 연결 후 사용 가능" :
                 !CustomValid ? "입력 범위를 확인하세요" :
                 SingleTurn ? $"30°까지 {chosenPower}%   ·   도달 후 80% 고정" :
                 Custom ? $"명령각 {TargetAngle}   ·   PWM {chosenPower}%   ·   횟수 무제한" :
                 "숫자를 바꾸면 직접 설정으로 전환합니다",16,!CustomValid ? red : ink,true);
-            Text(651,456,380,24,MotorOnly ? "PWM 1~100%   /   매회 무부하 확인 필요" :
+            Text(651,456,380,24,MotorOnly ? "0.9~90°   /   0.9° 단위 반올림   /   PWM 1~100%" :
                 SingleTurn ? "스페이스를 놓으면 해제   /   준비부터 최대 30초" :
                 TurnAvailable ? "3.6~90°   /   30° 입력 시 80% 유지   /   PWM 1~100%" :
                 "3.6~90°   /   PWM 1~100%   /   L298N",14,SingleTurn ? accent : muted);
@@ -194,7 +194,8 @@ namespace Anseong.Haptics
             string target=quarter || SingleTurn ? "목표 "+TargetAngle : station && mode=="F" || canExtend ? "최대 9°" : "목표 7.2°";
             if (MotorOnly) {
                 Result(0,"모터 명령",sent,"스페이스로 1회만 요청",accent);
-                Result(1,"출력 완료 응답",openDone ? 1 : 0,openDone ? "8반스텝 출력 종료" : "8반스텝 완료 미확인",ink);
+                Result(1,"보드가 보고한 반스텝",lastSteps,openDone ? $"{TargetAngle} 명령 출력 종료" :
+                    running ? $"전체 {chosenSteps}반스텝 중" : sent>0 ? "출력 완료 미확인" : "출력 대기",ink);
                 Box(716,442,330,92,panel);
                 Text(730,452,290,27,"실제 회전",16,muted,true);
                 Text(730,484,290,34,"미측정   ·   직접 확인 필요",18,accent,true);
@@ -207,7 +208,8 @@ namespace Anseong.Haptics
                     quarter && parts>0 ? $"실측 {turnNet*360f/4096f:+0.0;-0.0}°  ·  {parts}구간" :
                     measured>0 ? $"직전 {lastDelta*360f/4096f:+0.0;-0.0}°" : sent>0 ? "회전 미확인" : "구동 후 엔코더로 확인",green);
             }
-            float progress=running && round!=null ? Mathf.Min(.98f,round.Ticks/329f) :
+            float progress=MotorOnly ? lastSteps/(float)Mathf.Max(1,chosenSteps) :
+                running && round!=null ? Mathf.Min(.98f,round.Ticks/329f) :
                 quarter && running && waiting ? Mathf.Min(1,Mathf.Abs(turnNet)/(float)Mathf.Max(1,TargetCounts)) : measured>0 || blocks>0 ? 1 : 0;
             Box(32,542,1014,5,dim);
             if(progress>0) Box(32,542,1014*progress,5,running ? accent : measured>0 ? green : muted);
@@ -258,7 +260,7 @@ namespace Anseong.Haptics
             string action=holding ? $"80% 유지   ·   자동 해제까지 {Mathf.Max(0,(float)(deadline-now)):F1}초" :
                 releasing ? "해제 후 각도 확인 중" : running ? (preview ? "게임 판정 중" : "키를 놓으면 중단") :
                 !benchConfirmed ? "모터 정지" : needRelease ? "스페이스 놓기" : Cooling ? $"재입력 대기 {retryAt-now:F1}초" :
-                MotorOnly ? "스페이스 약 1초   ·   1회 출력" :
+                MotorOnly ? $"스페이스 길게   ·   {TargetAngle} 1회 출력" :
                 station ? $"스페이스 길게   ·   {measured+1}회차   /   무제한" : $"스페이스 길게   ·   {measured+1} / {Limit}회";
             Box(696,641,350,48,benchConfirmed ? green : panel);
             Text(696,641,350,48,action,17,benchConfirmed ? bg : muted,true,TextAnchor.MiddleCenter);

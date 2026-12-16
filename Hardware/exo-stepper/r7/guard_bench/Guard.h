@@ -57,7 +57,8 @@ class Guard {
     void report(uint32_t now) {
         char msg[80];
         if (motorOnly) {
-            snprintf(msg,sizeof msg,"GT,R,%08X,%s,%d",(unsigned)ticket,state==Armed ? "OARM":"OPULSE",percent);
+            snprintf(msg,sizeof msg,"GT,R,%08X,%s,%d,%d,%d,%d",(unsigned)ticket,
+                     state==Armed ? "OARM":"OPULSE",direction,stepLimit,percent,steps);
             io.send(msg);
             lastReport=now;
             return;
@@ -76,7 +77,7 @@ class Guard {
             snprintf(msg,sizeof msg,"TCAP,%c,%08X,4,100,100",hand,(unsigned)ticket);
             io.send(msg);
             if (hand=='R' && io.driveReady()) {
-                snprintf(msg,sizeof msg,"OCAP,R,%08X,8,100",(unsigned)ticket);
+                snprintf(msg,sizeof msg,"OCAP,R,%08X,1,100,100",(unsigned)ticket);
                 io.send(msg);
             }
             if (hand=='R')
@@ -115,8 +116,9 @@ class Guard {
         if (!live()) return;
         if (motorOnly) {
             if (!io.driveReady() || now-sampled>25) stop(now,1);
-            else if (now-lastHeart>=150 || now-armedAt>=2500) stop(now,2);
-            else if (state==Pulse && now-start>=200) stop(now,3);
+            else if (now-lastHeart>=150 || now-armedAt>=3100) stop(now,2);
+            // 28 ms to energize, 16 ms per half step. Bound the run even if the loop stalls.
+            else if (state==Pulse && now-start>=40u+20u*stepLimit) stop(now,3);
             return;
         }
         if (now-sampled>25 || raw<0 || (state==Holding && now-sampled>10)) stop(now,1);
@@ -138,11 +140,12 @@ class Guard {
             for (int d=-1;d<=1;d+=2) {
                 snprintf(expected,sizeof expected,"OA,%08X,%d,",(unsigned)ticket,d);
                 size_t n=strlen(expected);
-                unsigned power=0;
-                if (strncmp(line,expected,n) || sscanf(line+n,"%3u",&power)!=1 || !power || power>100) continue;
-                snprintf(expected+n,sizeof expected-n,"%u",power);
+                unsigned count=0, power=0;
+                if (strncmp(line,expected,n) || sscanf(line+n,"%3u,%3u",&count,&power)!=2 ||
+                    !count || count>100 || !power || power>100) continue;
+                snprintf(expected+n,sizeof expected-n,"%u,%u",count,power);
                 if (strcmp(line,expected)) continue;
-                motorOnly=true; percent=(int)power; direction=d;
+                motorOnly=true; stepLimit=(int)count; percent=(int)power; direction=d;
                 lastHeart=armedAt=now; seq=steps=0; state=Armed;
                 report(now);
                 return;
@@ -204,7 +207,7 @@ class Guard {
         snprintf(expected,sizeof expected,"H,%08X",(unsigned)ticket);
         if (!strcmp(line,expected)) { lastHeart=now; return; }
         if (motorOnly) {
-            snprintf(expected,sizeof expected,"OB,%08X,%d,%d",(unsigned)ticket,direction,percent);
+            snprintf(expected,sizeof expected,"OB,%08X,%d,%d,%d",(unsigned)ticket,direction,stepLimit,percent);
             if (strcmp(line,expected) || state!=Armed || now-armedAt<600 || now-lastHeart>100) {
                 stop(now,4); return;
             }
@@ -393,12 +396,13 @@ public:
         guard(now);
         if (state==Pulse && (int32_t)(now-due)>=0) {
             if (motorOnly) {
-                if (steps<8) {
+                if (steps<stepLimit) {
                     io.step(direction); ++steps; due=now+16;
                 } else {
                     io.drive(0);
                     char msg[56];
-                    snprintf(msg,sizeof msg,"GT,R,%08X,ODONE,8,%d",(unsigned)ticket,percent);
+                    snprintf(msg,sizeof msg,"GT,R,%08X,ODONE,%d,%d,%d,%d",(unsigned)ticket,
+                             direction,stepLimit,percent,steps);
                     io.send(msg);
                     stop(now,0);
                 }

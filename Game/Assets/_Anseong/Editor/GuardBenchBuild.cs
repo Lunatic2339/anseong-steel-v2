@@ -21,7 +21,7 @@ namespace Anseong.EditorTools
                 // The disposable project has no XR assets. Its package requires a config before the build callbacks.
                 Type.GetType("UnityEditor.XR.OpenXR.OpenXRPackageSettings, Unity.XR.OpenXR.Editor", true)
                     .GetMethod("GetOrCreateInstance").Invoke(null, null);
-                PlayerSettings.productName = "R7 L298N Check v7.1";
+                PlayerSettings.productName = "R7 L298N Check v7.2";
             }
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
             string temp=AssetDatabase.GenerateUniqueAssetPath("Assets/GuardBenchTemp.unity");

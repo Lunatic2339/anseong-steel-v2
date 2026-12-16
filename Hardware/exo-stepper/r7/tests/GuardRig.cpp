@@ -84,47 +84,68 @@ void tests() {
     {
         Rig blind(right,-1); blind.stuck=true; blind.run(110,false);
         blind.check("GT,R,1234ABCD,WAIT,-1");
-        blind.check("OCAP,R,1234ABCD,8,100");
+        blind.check("OCAP,R,1234ABCD,1,100,100");
         for (auto cmd : {"R,TA,1234ABCD,S,-1","R,TA,1234ABCD,T,-1,341,80,80","R,OA,1234ABCD,-1,0",
-                         "R,OA,1234ABCD,-1,101","R,OA,1234ABCD,0,35","R,OA,1234ABCD,-1,035",
-                         "OA,1234ABCD,-1,35","R,OB,1234ABCD,-1,35"}) {
+                         "R,OA,1234ABCD,-1,35","R,OA,1234ABCD,0,10,35","R,OA,1234ABCD,-1,10,035",
+                         "R,OA,1234ABCD,-1,0,35","R,OA,1234ABCD,-1,101,35","R,OA,1234ABCD,1,1,0",
+                         "R,OA,1234ABCD,1,90,101","R,OA,1234ABCD,1,01,1","R,OA,1234ABCD,-1,8,35,1",
+                         "OA,1234ABCD,-1,8,35","R,OB,1234ABCD,-1,8,35"}) {
             blind.command(cmd); assert(!blind.guard.active() && !blind.enable);
         }
-        blind.command("R,OA,1234ABCD,-1,35"); blind.rightRun(750,"1234ABCD");
-        blind.check("OARM,35");
-        blind.command("R,OB,1234ABCD,-1,35"); blind.rightRun(300,"1234ABCD");
-        blind.check("GT,R,1234ABCD,ODONE,8,35");
+        blind.command("R,OA,1234ABCD,-1,8,35"); blind.rightRun(750,"1234ABCD");
+        blind.check("OARM,-1,8,35,0");
+        blind.command("R,OB,1234ABCD,-1,8,35"); blind.rightRun(300,"1234ABCD");
+        blind.check("GT,R,1234ABCD,ODONE,-1,8,35,8");
         blind.check("GT,R,B06C2586,WAIT,-1");
         assert(blind.steps==8 && blind.pulses==1 && blind.peak==89 && !blind.holdChanges);
         assert(blind.output.find(",OK,")==std::string::npos);
-        blind.command("R,OA,B06C2586,1,100"); assert(!blind.guard.active());
-        blind.run(1600,false); blind.command("R,OA,1234ABCD,-1,35"); assert(!blind.guard.active());
-        blind.command("R,OA,B06C2586,1,100"); blind.rightRun(750,"B06C2586");
-        blind.command("R,OB,B06C2586,1,100"); blind.rightRun(50,"B06C2586");
+        blind.command("R,OA,B06C2586,1,100,100"); assert(!blind.guard.active());
+        blind.run(1600,false); blind.command("R,OA,1234ABCD,-1,8,35"); assert(!blind.guard.active());
+        blind.command("R,OA,B06C2586,1,100,100"); blind.rightRun(750,"B06C2586");
+        blind.command("R,OB,B06C2586,1,100,100"); blind.rightRun(50,"B06C2586");
         assert(blind.enable && blind.current==255); blind.command("X"); blind.run(300,false);
         assert(!blind.enable && blind.steps==10 && blind.pulses==2);
         Rig noDrive(right,-1); noDrive.readyForOutput=false; noDrive.run(110,false);
-        noDrive.command("R,OA,1234ABCD,-1,35");
+        noDrive.command("R,OA,1234ABCD,-1,8,35");
         assert(!noDrive.guard.active() && noDrive.output.find("OCAP")==std::string::npos);
-        Rig leftOnly(station,-1); leftOnly.run(110,false); leftOnly.command("OA,1234ABCD,-1,35");
+        Rig leftOnly(station,-1); leftOnly.run(110,false); leftOnly.command("OA,1234ABCD,-1,8,35");
         assert(!leftOnly.guard.active() && leftOnly.output.find("OCAP")==std::string::npos);
         for(int i=0;i<6;++i) {
-            Rig r(right,-1); r.stuck=true; r.command("R,OA,1234ABCD,1,1");
-            if (i==0) r.command("R,OB,1234ABCD,1,1");
-            else if (i==1) r.rightRun(2550,"1234ABCD");
+            Rig r(right,-1); r.stuck=true; r.command("R,OA,1234ABCD,1,100,1");
+            if (i==0) r.command("R,OB,1234ABCD,1,100,1");
+            else if (i==1) r.rightRun(3150,"1234ABCD");
             else {
                 r.rightRun(750,"1234ABCD");
-                if (i==2) r.command("R,OB,1234ABCD,1,100");
+                if (i==2) r.command("R,OB,1234ABCD,1,100,100");
                 else {
-                    r.command("R,OB,1234ABCD,1,1"); assert(r.enable && r.current==3);
+                    r.command("R,OB,1234ABCD,1,100,1"); assert(r.enable && r.current==3);
                     if (i==3) r.run(155,false);
                     if (i==4) { r.now+=30; r.guard.tick(r.now); }
-                    if (i==5) r.command("R,OB,1234ABCD,1,1");
+                    if (i==5) r.command("R,OB,1234ABCD,1,100,1");
                 }
             }
             assert(!r.enable && r.pulses==(i>=3 ? 1 : 0) && r.output.find("ODONE")==std::string::npos);
         }
-        std::cout<<"PASS: unloaded right, absent sensor, isolation, PWM, release, watchdogs, duplicate, cooldown\n";
+        for(int n=1;n<=100;n++) for(int d : {-1,1}) {
+            Rig r(right,-1); r.stuck=true;
+            const int power=101-n;
+            std::string args=std::to_string(d)+","+std::to_string(n)+","+std::to_string(power);
+            r.command("R,OA,1234ABCD,"+args); r.rightRun(750,"1234ABCD");
+            assert(!r.enable && !r.steps);
+            r.command("R,OB,1234ABCD,"+args); r.rightRun(65+16*n,"1234ABCD");
+            r.check("GT,R,1234ABCD,ODONE,"+args+","+std::to_string(n)+"\n");
+            assert(!r.guard.active() && r.steps==n && r.pulses==1 && r.peak==(power*255+50)/100);
+        }
+        for (auto altered : {"1,99,35","-1,100,35","1,100,36"}) {
+            Rig r(right,-1); r.command("R,OA,1234ABCD,1,100,35"); r.rightRun(750,"1234ABCD");
+            r.command(std::string("R,OB,1234ABCD,")+altered);
+            r.check("ERR,4"); assert(!r.pulses);
+        }
+        Rig lostBeat(right,-1); lostBeat.stuck=true; lostBeat.command("R,OA,1234ABCD,1,100,100");
+        lostBeat.rightRun(750,"1234ABCD"); lostBeat.command("R,OB,1234ABCD,1,100,100");
+        lostBeat.rightRun(800,"1234ABCD"); lostBeat.run(155,false);
+        lostBeat.check("ERR,2"); assert(lostBeat.steps>40 && lostBeat.steps<65);
+        std::cout<<"PASS: 200 unloaded right strokes, no sensor, angle/PWM bounds, release, watchdogs, duplicate, cooldown\n";
     }
     Rig opposite(right); opposite.run(105,false);
     opposite.check("T30,R,1234ABCD,341,36,80,0");
@@ -392,9 +413,13 @@ int main(int argc,char **argv) {
     }
     closesocket(client); closesocket(listener); WSACleanup();
     std::cout<<"arms="<<arms<<" pulses="<<rig.pulses<<" steps="<<rig.steps<<" enabled="<<rig.enable<<" peak="<<rig.peak<<"\n";
-    int peak=(custom || turn) ? (atoi(argv[5])*255+50)/100 : fixture?204:89;
+    int peak=(custom || turn || (unloaded && argc>5)) ? (atoi(argv[5])*255+50)/100 : fixture?204:89;
     if(turn && !interrupted && !rig.stuck && peak<204) peak=204;
     if (arms!=(mode=="repeat" ? 5 : series ? 3 : 1) || rig.peak!=peak) return 5;
+    if (unloaded) {
+        int expected=argc>5 ? atoi(argv[4]) : 8;
+        return rig.enable || rig.pulses!=1 || (interrupted ? rig.steps>=expected : rig.steps!=expected) ? 6 : 0;
+    }
     if (interrupted) return rig.enable || rig.pulses!=1 || rig.steps>8 ? 6 : 0;
     if (turn) return rig.enable || rig.pulses!=arms || rig.steps!=(rig.stuck ? 8 : arms*33) ||
         rig.holdChanges!=(rig.stuck ? 0 : arms) ? 4 : 0;

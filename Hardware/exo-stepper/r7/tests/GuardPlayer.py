@@ -6,9 +6,9 @@ import subprocess
 import time
 
 ROOT = Path('D:/AnseongBuilds')
-EXE = ROOT/'R7-Check-v7p1/R7-Guard.exe'
-SIM = ROOT/'_R7-Work-v7p1/Tests/GuardRig.exe'
-LOG = ROOT/'_R7-Work-v7p1/Tests/Logs'
+EXE = ROOT/'R7-Check-v7p2/R7-Guard.exe'
+SIM = ROOT/'_R7-Work-v7p2/Tests/GuardRig.exe'
+LOG = ROOT/'_R7-Work-v7p2/Tests/Logs'
 LOG.mkdir(parents=True,exist_ok=True)
 HIDDEN = subprocess.CREATE_NO_WINDOW
 
@@ -18,7 +18,8 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
     extra=[]
     if custom:
         angle,count,power=custom
-        station='T' if angle==30 else 'C'
+        if station!='O':
+            station='T' if angle==30 else 'C'
         extra=[str(count),str(power)]
     if station:
         assert station in ('S','F','Q','C','T') or (right and station=='O')
@@ -43,7 +44,7 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
         if interrupted or series or mode=='repeat':
             args.extend(['-guardTestStop', 'series' if series else mode])
         if station:
-            args.extend(['-guardMode', 'C' if custom else station])
+            args.extend(['-guardMode', 'C' if custom and station!='O' else station])
         if custom:
             args.extend(['-testAngle', str(angle), '-testPwm', str(power)])
         profile=station or ('quarter' if quarter else 'fixture' if fixture else 'spool')
@@ -78,13 +79,20 @@ def run(mode, fixture=False, quarter=False, station=None, custom=None, right=Fal
                 assert any(r[1]=='SENSOR' and r[2].startswith(expected) for r in entries), entries
                 assert all(r[1] not in ('HOLD','TURN','STROKE','GUARD','ENCODER','TRACE') for r in entries)
                 assert sum(r[1]=='OUTPUT_ONLY' for r in entries)==int(not interrupted)
+                expected_steps,expected_power=(count,power) if custom else (8,35)
+                assert all(f'PWM={expected_power}% / {expected_steps} half steps' in r[2] for r in entries if r[1]=='COMMAND')
+                expected_angle=f'{expected_steps*.9:g}°'
+                assert all(r[2]==f'steps={expected_steps} PWM={expected_power} command={expected_angle} unmeasured'
+                           for r in entries if r[1]=='OUTPUT_ONLY')
             else:
                 assert trial[-1][1]=='USB_READY' and trial[-1][2].startswith('AS5600 '), entries
         assert trial[-2 if rig and station!='O' else -1][1] == state and list(map(int,entries[-1][-3:])) == [guards,commands,acks], entries
         assert sum(r[1:3]==['GUARD','PunchHit' if right else 'GruntBlocked'] for r in entries) == guards
         assert sum(r[1]=='COMMAND' for r in entries) == commands
         assert sum(r[1]=='ENCODER' for r in entries) == acks
-        if station=='T':
+        if station=='O':
+            assert not any(r[1] in ('PART','CONTINUE','RELEASE') for r in entries)
+        elif station=='T':
             assert all(f'30° PWM={power}% HOLD=80% / max 36' in r[2] for r in entries if r[1]=='COMMAND')
             assert all(r[1] not in ('PART','CONTINUE','TRACE') for r in entries)
             for key in ('HOLD','RELEASE','TURN'):
@@ -236,6 +244,9 @@ def check_hand_mismatch(hand):
 
 
 def check_right():
+    for case,params in [('normal',(0.9,1,1)),('normal',(30,33,80)),('absent',(90,100,100)),
+                        ('normal',(45,50,50)),('release',(90,100,100))]:
+        run(case,station='O',right=True,custom=params)
     for case in ('normal','absent','release','focus','escape'):
         run(case,station='O',right=True)
     for hand in ('L','R'):
