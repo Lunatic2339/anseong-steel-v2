@@ -133,6 +133,31 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void UnloadedGameNeedsSeparateChallengeAndMatchedOutput()
+        {
+            var request = new byte[72];
+            Encoding.ASCII.GetBytes("NG1L").CopyTo(request,0);
+            using var key = new HMACSHA256(new byte[32]);
+            string Check(string state, string duty, int pwm, string receipt="OK", string token="534")
+            {
+                var fields = Encoding.ASCII.GetBytes($"8.0G,01234567,120,3,1,2,0,400,0,32,2021,MAG_OK,-47,{pwm},{state},{duty},BENCH,-120,{token},{receipt}");
+                var response = new byte[fields.Length+72];
+                Buffer.BlockCopy(request,0,response,0,40);
+                response[1]=(byte)'V';
+                fields.CopyTo(response,40);
+                key.ComputeHash(response,0,response.Length-32).CopyTo(response,response.Length-32);
+                return AtlasSensor.Validate(response,request,key,out _);
+            }
+            Assert.AreEqual("OK",Check("RECOVER","80",204));
+            Assert.AreEqual("OK",Check("BRAKE","100",255));
+            Assert.AreEqual("OutputActive",Check("IDLE","-",204));
+            Assert.AreEqual("Expired",Check("PAUSED","-",0,"DROP"));
+            Assert.AreEqual("Invalid",Check("READY","-",0,"OK","0"));
+            request[1]=(byte)'A';
+            Assert.AreEqual("Invalid",Check("BRAKE","100",255));
+        }
+
+        [Test]
         public void OptionalPairedReadOnlyRun()
         {
             string folder=Environment.GetEnvironmentVariable("ATLAS_VERIFY_REPORT");

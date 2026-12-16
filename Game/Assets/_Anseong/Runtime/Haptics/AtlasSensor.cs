@@ -10,13 +10,13 @@ using System.Threading;
 
 namespace Anseong.Haptics
 {
-    // v7.4 supports signed reads, R8L echoes annotated model measurements. The game gets only the derived
-    // read key. No USB, OTA, R7 drive link or motor command exists here.
+    // 7.4/8.0L continue to use a read key. 8.0G requires a separate opt-in,
+    // a different key, and a fresh per-hand board challenge for each game sample.
     public sealed class AtlasSensor : IDisposable
     {
         public static long Now => Stopwatch.GetTimestamp() * 1000L / Stopwatch.Frequency;
         readonly char side;
-        readonly bool receipts;
+        readonly bool receipts, unloaded;
         readonly IPEndPoint local, board;
         readonly byte[] key;
         readonly string path;
@@ -36,10 +36,18 @@ namespace Anseong.Haptics
             this.side = side;
             string name = "ATLAS_SENSOR_" + side;
             string[] args = (Environment.GetEnvironmentVariable(name) ?? "").Split('|');
-            if (args.Length != 4 || (args[2] != "7.4" && args[2] != "8.0L")) throw new InvalidOperationException(name);
+            if (args.Length != 4) throw new InvalidOperationException(name);
+            unloaded = args[2] == "8.0G";
+            if (unloaded)
+            {
+                if (UnityEngine.Application.isEditor || UnityEngine.Application.isBatchMode ||
+                    Array.IndexOf(Environment.GetCommandLineArgs(), "-atlasUnloaded") < 0)
+                    throw new InvalidOperationException("Unloaded mode required");
+            }
+            else if (args[2] != "7.4" && args[2] != "8.0L") throw new InvalidOperationException(name);
             local = new IPEndPoint(IPAddress.Parse(args[0]), 0);
             board = new IPEndPoint(IPAddress.Parse(args[1]), 3234);
-            receipts = args[2] == "8.0L";
+            receipts = unloaded || args[2] == "8.0L";
             key = Convert.FromBase64String(args[3]);
             if (key.Length != 32) throw new InvalidDataException();
             path = Path.Combine(folder, side + ".csv");
@@ -80,27 +88,43 @@ namespace Anseong.Haptics
         public static string Validate(byte[] reply, byte[] query, HMACSHA256 auth, out string[] data)
         {
             data = null;
-            if (reply == null || reply.Length < 53 || reply.Length > 224 || query == null || (query.Length != 52 && query.Length != 64) || reply.Length <= query.Length)
+            if (reply == null || reply.Length < 53 || reply.Length > 224 || query == null || (query.Length != 52 && query.Length != 64 && query.Length != 72) || reply.Length <= query.Length)
                 return "Invalid";
             int header = query.Length - 32;
             int n = reply.Length - 32;
             var tag = auth.ComputeHash(reply, 0, n);
             int bad = 0;
             for (int i=0; i<32; i++) bad |= tag[i] ^ reply[n+i];
-            if (bad != 0 || reply[0] != 'N' || reply[1] != (header == 20 ? 'R' : 'T') || reply[2] != '1') return "Invalid";
+            if (bad != 0 || reply[0] != 'N' || reply[1] != (header == 20 ? 'R' : header == 40 ? 'V' : 'T') || reply[2] != '1') return "Invalid";
             for (int i=3; i<header; i++) if (reply[i] != query[i]) return "Unmatched";
             var d = Encoding.ASCII.GetString(reply,header,n-header).Split(',');
             bool locked = d.Length == 18 && d[0] == "8.0L" && d[16] == "LOCKED" &&
                 long.TryParse(d[17],out _) && ((d[14]=="RECOVER" && d[15]=="80") ||
                 (d[14]=="IMPACT" && d[15]=="100") || ((d[14]=="HOLD" || d[14]=="CHECK_HOLD") && d[15]=="-"));
-            if ((!locked && (d.Length != 14 || header != 20 || d[0] != "7.4")) || d[1].Length != 8 ||
+            bool game = header == 40 && query[1] == 'G' && d.Length == 20 && d[0] == "8.0G" &&
+                d[16]=="BENCH" && long.TryParse(d[17],out _) && ulong.TryParse(d[18],out ulong token) &&
+                token!=0 && (d[19]=="OK" || d[19]=="DROP");
+            if ((header == 40 ? !game : !locked && (d.Length != 14 || header != 20 || d[0] != "7.4")) || d[1].Length != 8 ||
                 !uint.TryParse(d[1],System.Globalization.NumberStyles.HexNumber,null,out _) ||
                 !uint.TryParse(d[3],out uint seq) || seq == 0 || !uint.TryParse(d[4],out uint age) ||
                 !uint.TryParse(d[6],out _) || !int.TryParse(d[8],out int ack) ||
                 !int.TryParse(d[9],out int status) || !int.TryParse(d[10],out int raw) ||
                 !int.TryParse(d[12],out _) || !int.TryParse(d[13],out int pwm)) return "Invalid";
             data = d;
-            if (pwm != 0) return "OutputActive";
+            if (game)
+            {
+                bool valid = d[14] switch
+                {
+                    "RECOVER" => d[15]=="80" && pwm==204,
+                    "BRAKE" => d[15]=="100" && pwm==255,
+                    "IDLE" or "REACH" or "READY" or "PAUSED" or "FAULT" => d[15]=="-" && pwm==0,
+                    _ => false
+                };
+                if (!valid) return "OutputActive";
+                if (d[14]=="FAULT") return "SensorFault";
+                if (d[19]=="DROP") return "Expired";
+            }
+            else if (pwm != 0) return "OutputActive";
             if (age > 180) return "Stale";
             if (ack != 0 || raw < 0 || raw > 4095 || status < 0 || (status & 0x38) != 0x20 ||
                 d[11] != "MAG_OK") return "SensorFault";
@@ -120,6 +144,9 @@ namespace Anseong.Haptics
                 var nonce = new byte[16];
                 var sample = new byte[52];
                 var annotated = new byte[64];
+                var game = new byte[72];
+                ulong token = 0;
+                Encoding.ASCII.GetBytes("NG1" + side).CopyTo(game,0);
                 Encoding.ASCII.GetBytes("NS1" + side).CopyTo(sample,0);
                 Encoding.ASCII.GetBytes("NA1" + side).CopyTo(annotated,0);
                 IPEndPoint from = null;
@@ -138,7 +165,12 @@ namespace Anseong.Haptics
                         continue;
                     }
                     bool annotate = receipts && mark.id > 0;
-                    var query = annotate ? annotated : sample;
+                    var query = unloaded ? game : annotate ? annotated : sample;
+                    if (unloaded)
+                    {
+                        Array.Clear(game,20,12);
+                        BitConverter.GetBytes(token).CopyTo(game,32);
+                    }
                     if (annotate) Annotate(query,mark);
                     rng.GetBytes(nonce);
                     nonce.CopyTo(query,4);
@@ -162,6 +194,7 @@ namespace Anseong.Haptics
                         {
                             if (boot != null && boot != data[1]) result = "Restart";
                             boot = data[1];
+                            if (unloaded) token = ulong.Parse(data[18],System.Globalization.CultureInfo.InvariantCulture);
                         }
                     }
                     catch (SocketException) { }
@@ -169,7 +202,7 @@ namespace Anseong.Haptics
                     if (result == "OK" && rtt > 180) result = "Late";
                     string fields = data == null ? ",,,,,," :
                         $"{data[1]},{data[3]},{data[4]},{data[10]},{data[6]},{data[12]},{data[13]}";
-                    string model = data?.Length == 18 ? string.Join(",",data,14,4) : ",,,";
+                    string model = data?.Length >= 18 ? string.Join(",",data,14,4) : ",,,";
                     csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},{mark.duration},{last-mark.time},{rtt},{result},{fields},{(data==null ? "Missing" : annotate ? "Marker" : "Sensor")},{model}");
                 }
             }

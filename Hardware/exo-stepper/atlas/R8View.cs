@@ -28,7 +28,9 @@ namespace AtlasR8
         sealed class Reading
         {
             public int Index, Raw, Rssi, Pwm, Age, Rtt = -1, Mm;
-            public long Time, Ticks;
+            public long Time, Ticks, Clock;
+            public bool Bench;
+            public double Rpm;
             public string State, Model, Percent, Event, Boot;
         }
         sealed class Arm
@@ -57,6 +59,13 @@ namespace AtlasR8
                 {
                     Marker = r.Event;
                     MarkerTime = r.Time;
+                }
+                for (int i=History.Count-1; i>=0; --i)
+                {
+                    long dt=r.Clock-History[i].Clock;
+                    if (dt<80) continue;
+                    if (dt<=650) r.Rpm=Math.Abs((double)r.Ticks-History[i].Ticks)*60000/(4096*dt);
+                    break;
                 }
                 History.Add(r);
                 History.RemoveAll(p => r.Time - p.Time > 8000);
@@ -91,8 +100,10 @@ namespace AtlasR8
                         {
                             string[] f = lines[i].TrimEnd('\r').Split(',');
                             if (f.Length != 21 || f[2] != (index == 0 ? "L" : "R")) continue;
-                            var r = new Reading { Time = now, Event = f[3], State = f[8], Boot = f[9], Model = f[17], Percent = f[18] };
-                            if (r.State == "OK" && (f[19] != "LOCKED" || !Int32.TryParse(f[15], out r.Pwm) || r.Pwm != 0 ||
+                            var r = new Reading { Time = now, Event = f[3], State = f[8], Boot = f[9], Model = f[17], Percent = f[18], Bench = f[19]=="BENCH" };
+                            if (r.State == "OK" && ((!r.Bench && f[19] != "LOCKED") || !Int32.TryParse(f[15], out r.Pwm) ||
+                                !Int64.TryParse(f[1], out r.Clock) ||
+                                r.Pwm != (!r.Bench ? 0 : r.Model=="RECOVER" ? 204 : r.Model=="BRAKE" ? 255 : 0) ||
                                 !Int32.TryParse(f[12], out r.Raw) || r.Raw < 0 || r.Raw > 4095 ||
                                 !Int64.TryParse(f[20], out r.Ticks) || !Int32.TryParse(f[14], out r.Rssi) ||
                                 !Int32.TryParse(f[11], out r.Age) || !Int32.TryParse(f[7], out r.Rtt) ||
@@ -108,11 +119,11 @@ namespace AtlasR8
 
         // Called only from the two read-only sensor workers, never from Unity.
         public void Submit(int side, string state, int raw, long ticks, int rssi, int pwm,
-            int age, string model, string percent, string boot)
+            int age, string model, string percent, string boot, bool bench=false)
         {
             if (!(bool)Mode["Game"])
                 mailbox.Enqueue(new Reading { Index = side, Time = watch.ElapsedMilliseconds, State = state,
-                    Raw = raw, Ticks = ticks, Rssi = rssi, Pwm = pwm, Age = age, Model = model, Percent = percent, Boot = boot });
+                    Raw = raw, Ticks = ticks, Rssi = rssi, Pwm = pwm, Age = age, Model = model, Percent = percent, Boot = boot, Bench=bench, Clock=watch.ElapsedMilliseconds });
         }
 
         public MonitorWindow(string folder, int launched, bool failed)
@@ -256,7 +267,8 @@ namespace AtlasR8
             var r = a.Last;
             bool fresh = r != null && now - r.Time <= 1600;
             bool ok = fresh && r.State == "OK";
-            string state = ok ? "MAG_OK   /   LOCKED" : r == null ? "수신 대기" : fresh ? Describe(r.State) : "수신 끊김";
+            bool bench=r!=null && r.Bench;
+            string state = ok ? (bench ? "MAG_OK   /   8.0G" : "MAG_OK   /   LOCKED") : r == null ? "수신 대기" : fresh ? Describe(r.State) : "수신 끊김";
             var accent = index == 0 ? Color.FromArgb(72,216,224) : Color.FromArgb(255,166,96);
             using (var b = new SolidBrush(card)) g.FillRectangle(b,0,0,400,405);
             using (var b = new SolidBrush(accent)) g.FillRectangle(b,0,0,4,48);
@@ -271,21 +283,22 @@ namespace AtlasR8
             using (var track = new SolidBrush(edge)) g.FillRectangle(track,21,146,358,4);
             if (ok) using (var b = new SolidBrush(accent)) g.FillRectangle(b,21,146,358*r.Raw/4095f,4);
             Label(g,"누적 틱   " + (ok ? r.Ticks.ToString("+#,0;-#,0;0") : "—"),18,163,16,white,true);
-            Label(g,"최근 8초",382,165,13,soft,false,true);
+            Label(g,ok ? r.Rpm.ToString("F1")+" RPM    /    8초" : "최근 8초",382,165,13,soft,false,true);
             if (ok) Plot(g,a,now,accent);
             else Label(g,r == null ? "센서 데이터 대기 중" : "유효한 센서 값 없음",18,207,16,soft);
             Label(g,"Wi-Fi",18,277,13,soft);
             Label(g,"센서 경과",119,277,13,soft);
             Label(g,session != null ? "왕복 시간" : "재시작",218,277,13,soft);
-            Label(g,"실제 PWM",381,277,13,soft,false,true);
+            bool braking = ok && bench && r.Model=="BRAKE";
+            Label(g,braking ? "브리지" : "설정 PWM",381,277,13,soft,false,true);
             Label(g,ok ? r.Rssi+" dBm" : "—",18,298,15,white,true);
             Label(g,ok ? r.Age+" ms" : "—",119,298,15,white,true);
             Label(g,session == null ? a.Restarts+"회" : ok ? r.Rtt+" ms" : "—",218,298,15,white,true);
-            Label(g,ok ? r.Pwm.ToString() : fresh && r.State == "OutputActive" ? "확인 필요" : "—",381,297,16,ok ? green : red,true,true);
+            Label(g,braking ? "제동" : ok ? r.Pwm.ToString() : fresh && r.State == "OutputActive" ? "확인 필요" : "—",381,297,16,ok ? green : red,true,true);
             string seen = a.LastGood >= 0 ? ((now-a.LastGood)/1000.0).ToString("F1")+"초 전" : "없음";
             Label(g,"정상 수신  "+seen+"     /     오류  "+a.Faults+"회",18,326,13,soft);
-            string request = ok ? r.Model + (r.Percent=="-" ? "" : "  "+r.Percent+"%") : "—";
-            Label(g,"가상 요청",18,369,14,soft);
+            string request = braking ? "BRAKE  순간 제동" : ok ? r.Model + (r.Percent=="-" ? "" : "  "+r.Percent+"%") : "—";
+            Label(g,bench ? "구동 상태" : "가상 요청",18,369,14,soft);
             Label(g,request,92,367,16,ok && r.Model=="CHECK_HOLD" ? amber : white,true);
             string marker = a.Marker != null && now-a.MarkerTime < 1800 ? Describe(a.Marker) :
                 ok && r.Mm > 0 ? r.Mm+" mm" : "";
@@ -312,8 +325,11 @@ namespace AtlasR8
                 DrawArm(g,i,now);
                 g.Restore(saved);
             }
-            Label(g,"무부하 USB 전용    /    12V · 외부 VIN 분리    /    착용 금지",16,478,15,amber,true);
-            Label(g,"HOLD는 실제 고정력이 없습니다.     CHECK_HOLD는 고정 상태 확인이 필요합니다.",16,502,14,soft);
+            bool bench=(arms[0].Last!=null && arms[0].Last.Bench) || (arms[1].Last!=null && arms[1].Last.Bench);
+            Label(g,bench ? "무부하 게임 시험    /    착용 금지  ·  와이어 및 하중 분리  ·  방호 덮개 필수" :
+                "무부하 전용    /    착용 금지  ·  배선 변경 및 업데이트 전 12V와 외부 VIN 분리",16,478,15,amber,true);
+            Label(g,bench ? "RECOVER 회수    ·    BRAKE 순간 제동    ·    RPM은 엔코더 변화량 기준    ·    장력 측정 불가" :
+                "HOLD는 실제 고정력이 없습니다.     CHECK_HOLD는 고정 상태 확인이 필요합니다.",16,502,14,soft);
             Label(g,DateTime.Now.ToString("HH:mm:ss"),835,482,21,white,true,true);
         }
     }

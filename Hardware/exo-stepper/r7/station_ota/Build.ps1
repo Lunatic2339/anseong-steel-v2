@@ -1,9 +1,12 @@
 # Build only. No flash operations, board access or credentials.
-param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,[switch]$R8Locked,
+param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,[switch]$SensorStatus,[switch]$R8Locked,[switch]$R8Game,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA")
 $sketch=$Hand.ToLowerInvariant()+'_ota'
 $ErrorActionPreference='Stop'
-if($R8Locked){
+if($R8Game -and ($R8Locked -or $SensorStatus)){throw 'Select one image'}
+if($R8Game){
+    $OutDir=Join-Path $OutDir 'R8-Game'
+} elseif($R8Locked){
     $OutDir=Join-Path $OutDir 'R8-Locked'
     $SensorStatus=$true
 } elseif($SensorStatus){$OutDir=Join-Path $OutDir 'Status-v74'}
@@ -20,7 +23,14 @@ if($SensorStatus){
     $prefix+="#define R7_SENSOR_STATUS 1"+[Environment]::NewLine
     Copy-Item -LiteralPath "$PSScriptRoot\SensorStatus.h" -Destination $dest -Force
 }
-[IO.File]::WriteAllText("$dest\$sketch.ino",$prefix + [IO.File]::ReadAllText("$src\guard_bench.ino"))
+if($R8Game){
+    $prefix+="#define R8_GAME 1"+[Environment]::NewLine+"#define R7_SENSOR_STATUS 1"+[Environment]::NewLine
+    $game=Join-Path $PSScriptRoot '../../r8-game'
+    Copy-Item -LiteralPath "$game/Motion.h","$game/Drive.h","$game/GameStatus.h" -Destination $dest -Force
+    [IO.File]::WriteAllText("$dest\$sketch.ino",$prefix+[IO.File]::ReadAllText("$game/Game.ino"))
+} else {
+    [IO.File]::WriteAllText("$dest\$sketch.ino",$prefix+[IO.File]::ReadAllText("$src\guard_bench.ino"))
+}
 Copy-Item -LiteralPath "$src\Guard.h","$PSScriptRoot\StationOta.h" -Destination $dest -Force
 arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=default --build-path "$OutDir\build" --output-dir "$OutDir\bin" $dest
 if($LASTEXITCODE) {throw "$Hand OTA compile failed"}

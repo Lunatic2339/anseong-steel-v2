@@ -20,13 +20,15 @@ $poll={
         try {
             & $reader -Hand $side -Count 180 -IntervalMs 120 -LiveControl $mode -WarningAction Stop |
                 ForEach-Object {
-                    $state=if($_.PWM -ne 0){'OutputActive'}
-                        elseif($_.Version -ne '8.0L' -or $_.Lock -ne 'LOCKED'){'R8 잠금 확인 필요'}
+                    $bench=$_.Version -eq '8.0G' -and $_.Lock -eq 'BENCH'
+                    $state=if($_.PWM -ne 0 -and !$bench){'OutputActive'}
+                        elseif($bench -and $_.Model -eq 'FAULT'){'SensorFault'}
+                        elseif(!$bench -and ($_.Version -ne '8.0L' -or $_.Lock -ne 'LOCKED')){'R8 잠금 확인 필요'}
                         elseif($_.ReportAgeMs -gt 180){'Stale'}
                         elseif($_.Ack -ne 0 -or $_.Magnet -ne 'MAG_OK' -or ($_.Status -band 56) -ne 32 -or
                                $_.Raw -lt 0 -or $_.Raw -gt 4095){'SensorFault'}
                         else{'OK'}
-                    $window.Submit($index,$state,$_.Raw,$_.Ticks,$_.RSSI,$_.PWM,$_.ReportAgeMs,$_.Model,$_.PreviewPct,$_.Boot)
+                    $window.Submit($index,$state,$_.Raw,$_.Ticks,$_.RSSI,$_.PWM,$_.ReportAgeMs,$_.Model,$_.PreviewPct,$_.Boot,$bench)
                 }
         } catch {
             $reason=switch -Regex ($_.Exception.Message) {

@@ -6,11 +6,17 @@
 #include <ArduinoOTA.h>
 #include <esp_ota_ops.h>
 #if defined(R7_SENSOR_STATUS)
+#if defined(R8_GAME)
+#include "GameStatus.h"
+#else
 #include "SensorStatus.h"
+#endif
 #endif
 
 namespace stationota {
-#if defined(R8_LOCKED)
+#if defined(R8_GAME)
+constexpr char version[]="8.0G";
+#elif defined(R8_LOCKED)
 constexpr char version[]="8.0L";
 #elif defined(R7_SENSOR_STATUS)
 constexpr char version[]="7.4";
@@ -104,7 +110,7 @@ static void begin() {
     if(!ok || !valid(c) || !esp_ota_get_next_update_partition(nullptr)) return;
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
-#if defined(R8_LOCKED)
+#if defined(R8_LOCKED) || defined(R8_GAME)
     WiFi.setSleep(false);
 #endif
     WiFi.setHostname(host);

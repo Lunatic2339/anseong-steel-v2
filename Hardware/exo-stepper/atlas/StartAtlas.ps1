@@ -1,41 +1,50 @@
 ﻿#requires -Version 5.1
-# The game process receives scoped sensor-read credentials only.
-param([switch]$CheckOnly,[switch]$WithMonitor)
+# Only the separated 8.0G launcher can request an unloaded game session key.
+param([switch]$CheckOnly,[switch]$WithMonitor,[switch]$UnloadedGame)
 $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'Anseong.exe'
 $reader=Join-Path $PSScriptRoot 'ReadSensor.ps1'
 if(!(Test-Path -LiteralPath $reader)){$reader=Join-Path $PSScriptRoot '../r7/station_ota/ReadSensor.ps1'}
 if(!$CheckOnly -and !(Test-Path -LiteralPath $exe)){throw 'Anseong.exe is missing'}
 $gameId=0
+$version=if($UnloadedGame){'8.0G'}else{'8.0L'}
+$mode=if($UnloadedGame){'BENCH'}else{'LOCKED'}
+if($UnloadedGame -and !$CheckOnly){
+    if(Get-Process -Name Anseong,R7-Guard -ErrorAction SilentlyContinue){throw '기존 게임 또는 점검 앱을 닫으세요.'}
+    Write-Host '실제 모터가 동작합니다. 미착용 · 와이어와 하중 완전 분리 · 고정 시험대 · 덮개와 독립 차단 수단 필수' -ForegroundColor Yellow
+    if((Read-Host '양쪽 모두 확인 후 Y를 입력하면 무부하 VR을 시작합니다') -ne 'Y'){return}
+}
 $failed=@()
 try {
-    Write-Host 'ATLAS R8  |  양팔 센서와 출력 잠금 확인 중'
+    Write-Host "ATLAS $version  |  양팔 센서와 출력 상태 확인 중"
     foreach($side in 'Left','Right'){
         $s=$null
         for($attempt=1;$attempt -le 3;$attempt++){
             try {
-                $s=& $reader -Hand $side -Count 1 -AtlasSession
+                $s=& $reader -Hand $side -Count 1 -AtlasSession:(!$CheckOnly) -UnloadedGame:$UnloadedGame
                 break
             } catch {
                 Write-Host "$side   $attempt/3   $($_.Exception.Message)" -ForegroundColor Yellow
                 if($attempt -lt 3){Start-Sleep -Milliseconds 350}
             }
         }
-        if(!$s -or $s.Version -ne '8.0L' -or $s.Lock -ne 'LOCKED' -or $s.PWM -ne 0){
+        if(!$s -or $s.Version -ne $version -or $s.Lock -ne $mode -or $s.PWM -ne 0 -or $s.Magnet -ne 'MAG_OK' -or $s.Model -eq 'FAULT' -or $s.Ack -ne 0 -or $s.ReportAgeMs -gt 180){
             $failed+=$side
             continue
         }
         Write-Host "$side   $($s.Version)  $($s.Lock)   $($s.Magnet)   Raw $($s.Raw)    PWM $($s.PWM)  요청 $($s.Model)"
     }
-    Write-Host '출력 잠금 시험판입니다. HOLD는 고정 요청입니다. 실제 줄을 잡아 주지 않습니다.'
+    if(!$UnloadedGame){Write-Host '출력 잠금 시험판입니다. HOLD는 고정 요청입니다. 실제 줄을 잡아 주지 않습니다.'}
     if($failed.Count){
         Write-Host "확인 실패  $($failed -join ', ')    보드 USB 전원과 Wi-Fi 연결, 센서 상태를 점검하세요." -ForegroundColor Yellow
-        Write-Host '연동 실행을 보류했습니다. 연결 후 FFB.bat으로 다시 실행하세요. 게임만 실행할 때는 solo.bat을 사용하세요.'
+        Write-Host '연동 실행을 보류했습니다. 연결과 펌웨어를 확인하세요. 게임만 실행할 때는 solo.bat을 사용하세요.'
     } elseif(!$CheckOnly){
         $env:ATLAS_REPORT=Join-Path $PSScriptRoot ('Reports/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
         [IO.Directory]::CreateDirectory($env:ATLAS_REPORT)|Out-Null
         Write-Host "기록  $env:ATLAS_REPORT"
-        $p=Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -ArgumentList @('-mode','solo','-atlasMonitor') -WindowStyle Normal -PassThru
+        $options=@('-mode','solo','-atlasMonitor')
+        if($UnloadedGame){$options+='-atlasUnloaded'}
+        $p=Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -ArgumentList $options -WindowStyle Normal -PassThru
         $gameId=$p.Id
         # Attach another monitor to this run without copying game credentials.
         try {[IO.File]::WriteAllText((Join-Path $env:ATLAS_REPORT 'game.pid'),[string]$gameId)}

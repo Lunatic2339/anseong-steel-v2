@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,
       [string]$OutDir="D:\AnseongBuilds\R7-$Hand-OTA",
       [string]$WifiInterface='Wi-Fi 2',[string]$Address,
-      [ValidateRange(1,180)][int]$Count=10,[switch]$AtlasSession,
+      [ValidateRange(1,180)][int]$Count=10,[switch]$AtlasSession,[switch]$UnloadedGame,
       [ValidateRange(80,5000)][int]$IntervalMs=900,[hashtable]$LiveControl)
 $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
@@ -62,14 +62,19 @@ try {
         }
         $d=$ascii.GetString($data,20,$signed-20).Split(',')
         $isR8=$d.Length -eq 18 -and $d[0] -eq '8.0L' -and $d[16] -eq 'LOCKED'
-        if(!$isR8 -and ($d.Length -ne 14 -or $d[0] -ne '7.4')){throw 'Incompatible status format'}
+        $game=$d.Length -eq 18 -and $d[0] -eq '8.0G' -and $d[16] -eq 'BENCH'
+        if(!$game -and !$isR8 -and ($d.Length -ne 14 -or $d[0] -ne '7.4')){throw 'Incompatible status format'}
         if($AtlasSession){
+            if($game -ne $UnloadedGame.IsPresent){throw 'Wrong firmware for this launcher'}
+            if($game -and $d[14] -notin 'IDLE','READY','PAUSED','REACH'){throw 'Game board not idle'}
+            if([int]$d[10] -lt 0 -or [int]$d[10] -gt 4095 -or ([int]$d[9] -band 56) -ne 32){throw 'Invalid angle'}
             if($d[8] -ne '0' -or $d[11] -ne 'MAG_OK' -or $d[13] -ne '0' -or [int]$d[4] -gt 180){
                 throw "Sensor $letter is not ready for monitoring"
             }
-            # Pass only the scoped sensor-read key to this process's monitor child.
+            # Game access is separate from all sensor lookups and requires explicit opt-in.
+            $sessionKey=if($game){$gameKey=$derive.ComputeHash($ascii.GetBytes('ATLAS.game.unloaded.v1'));$gameKey}else{$key}
             # Never write credentials to the report or the command line.
-            [Environment]::SetEnvironmentVariable("ATLAS_SENSOR_$letter", "$local|$Address|$($d[0])|"+[Convert]::ToBase64String($key),'Process')
+            [Environment]::SetEnvironmentVariable("ATLAS_SENSOR_$letter", "$local|$Address|$($d[0])|"+[Convert]::ToBase64String([byte[]]$sessionKey),'Process')
         }
         $ok++
         [pscustomobject]@{
@@ -82,7 +87,7 @@ try {
     }
     if(!$ok){throw 'No verified sensor data. Check power, Wi-Fi and sensor firmware.'}
 } finally {
-    foreach($buf in @($secret,$digest,$key)){if($buf){[Array]::Clear($buf,0,$buf.Length)}}
+    foreach($buf in @($secret,$digest,$key,$gameKey,$sessionKey)){if($buf){[Array]::Clear($buf,0,$buf.Length)}}
     foreach($alg in @($sha,$derive,$mac,$rng)){if($alg){$alg.Dispose()}}
     $auth.Dispose()
     $udp.Dispose()
