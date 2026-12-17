@@ -23,6 +23,10 @@ namespace Anseong.Haptics
         readonly Thread thread;
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly ConcurrentQueue<Marker> queue = new ConcurrentQueue<Marker>();
+        // 맞은 사건(방패·검·주먹)은 손 거리보다 먼저 보낸다. 줄이 밀려도 버리지 않는다.
+        readonly ConcurrentQueue<Marker> urgent = new ConcurrentQueue<Marker>();
+        static bool Hit(string kind, int duration) =>
+            duration > 0 && (kind == "Shield" || kind == "Sword" || kind == "LeftPunch" || kind == "RightPunch");
         volatile bool closed, exiting;
         internal bool Unloaded => unloaded;
         internal bool Follow { get; }
@@ -115,6 +119,13 @@ namespace Anseong.Haptics
             if (kind == "EndHold" || kind == "Park" || kind == "Pause" || (Follow && kind=="Guard"))
             {
                 while (queue.TryDequeue(out _)) { }
+                while (urgent.TryDequeue(out _)) { }
+            }
+            if (Play && Hit(kind, duration))
+            {
+                if (urgent.Count < 4) urgent.Enqueue(new Marker { id = id, kind = kind, time = Now, mm = mm, duration = duration });
+                wake.Set();
+                return;
             }
             if (queue.Count >= 32) return;
             queue.Enqueue(new Marker { id = id, kind = kind, time = Now, mm = mm, duration = duration });
@@ -213,11 +224,13 @@ namespace Anseong.Haptics
                 string boot = null;
                 while (!closed)
                 {
-                    if (exiting && queue.IsEmpty) break;
-                    int delay = (int)(last + (queue.IsEmpty ? 500 : receipts ? 3 : 65) - Now);
+                    bool idle = queue.IsEmpty && urgent.IsEmpty;
+                    if (exiting && idle) break;
+                    int delay = (int)(last + (idle ? 500 : receipts ? 3 : 65) - Now);
                     if (delay > 0) { wake.WaitOne(delay); continue; }
-                    if (!queue.TryDequeue(out var mark)) mark = new Marker { kind = "Sample", time = Now };
-                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || (mark.duration > 0 && mark.kind != "Reach")) && Now - mark.time > 40)
+                    bool hit = urgent.TryDequeue(out var mark);
+                    if (!hit && !queue.TryDequeue(out mark)) mark = new Marker { kind = "Sample", time = Now };
+                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || (mark.duration > 0 && mark.kind != "Reach")) && Now - mark.time > (hit ? 250 : 40))
                     {
                         csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},0,{Now-mark.time},0,Expired,,,,,,,,Missing,,,,");
                         continue;
@@ -243,7 +256,8 @@ namespace Anseong.Haptics
                         udp.Send(query,query.Length);
                         // v7.4 may wake a few hundred ms after a request. Discard another
                         // request's delayed answer without spending this one's entire slot.
-                        while (!closed && Now-last < (receipts ? 140 : 850))
+                        // 착용판: 응답을 오래 기다리지 않는다. 기다리는 동안 손 거리가 밀려 보드가 손을 놓친다.
+                        while (!closed && Now-last < (Play ? 90 : receipts ? 140 : 850))
                         {
                             if (!udp.Client.Poll(15000, SelectMode.SelectRead)) continue;
                             var reply = udp.Receive(ref from);
