@@ -175,8 +175,8 @@ namespace Anseong.Skirmish
                 lesson.Release && (guard || lt || rt) ? "버튼을 놓으세요" :
                 lesson.Step switch
                 {
-                    PilotTraining.Lesson.Guard when !lesson.GuardRaised => "왼손을 가슴 앞으로 올리세요",
-                    PilotTraining.Lesson.Guard => guard ? "방패로 포탄을 막으세요" : "왼손 옆 그립을 쥐세요",
+                    PilotTraining.Lesson.Guard when !lesson.GuardRaised => "왼손을 턱 앞으로 올리세요",
+                    PilotTraining.Lesson.Guard => guard ? "방패로 검을 막으세요" : "왼손 옆 그립을 쥐세요",
                     PilotTraining.Lesson.Slash => rt ? "표적을 가로질러 베세요" : "오른손 트리거를 당기세요",
                     _ when guard => "왼손 그립을 놓으세요",
                     _ => lt || rt ? "표적을 향해 주먹을 뻗으세요" : "한 손의 트리거를 당기세요"
@@ -244,7 +244,7 @@ namespace Anseong.Skirmish
                         bool left=control==3;
                         Handset(control,left,Gold);
                         for(int i=start;i<points.Count;i++)
-                            points[i]+=new Vector3((left?-486:486)+233,-64,0);
+                            points[i]+=new Vector3((left?-534:534)+233,-75,0);
                     }
                 }
                 else

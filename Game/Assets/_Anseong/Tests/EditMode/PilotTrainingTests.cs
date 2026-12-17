@@ -66,36 +66,66 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 방패_검_펀치를_각각_두번_성공해야_끝난다()
+        public void 검이_지나간_뒤에_막거나_추적이_끊기면_성공으로_세지_않는다()
         {
             var p = new PilotTraining();
             p.Begin();
-            Vector3 b = default;
-            void Run(int n=50,bool guard=false,bool rt=false,Vector3 delta=default,bool low=false)
+            void Frame(bool guard, bool tracked=true) =>
+                p.Tick(.02f,tracked,guard,false,false,false,new Vector3(-.14f,-.15f,.3f),default);
+            for(int i=0;i<97;i++)Frame(false);
+            for(int i=0;i<30;i++)Frame(true);
+            Assert.Zero(p.Completed);
+            Frame(true,false);
+            for(int i=0;i<110;i++)Frame(true);
+            Assert.Zero(p.Completed);
+            Assert.True(p.Release);
+            Frame(false);
+            for(int i=0;i<98;i++)Frame(true);
+            Assert.AreEqual(1,p.Completed);
+        }
+
+        [TestCase(30)]
+        [TestCase(72)]
+        [TestCase(90)]
+        [TestCase(120)]
+        public void 가로베기를_두번_막고_표적에_검과_주먹을_각각_두번_맞힌다(int fps)
+        {
+            var p = new PilotTraining();
+            p.Begin();
+            void Act(float seconds,bool press=false,float miss=0,bool useLeft=false)
             {
-                for(int i=0;i<n;i++)
-                    p.Tick(.02f,true,guard,false,rt,false,new Vector3(-.2f,low ? -.55f : -.14f,.3f),b+=delta);
+                for (int n=0;n<Mathf.RoundToInt(fps*seconds);n++)
+                {
+                    bool block=p.Step==PilotTraining.Lesson.Guard;
+                    Vector3 Hand(bool left) => PilotTraining.Example(p.Step,(float)n/fps,left)+Vector3.down*miss;
+                    p.Tick(1f/fps,true,press && block,press && !block && useLeft,
+                        press && !block && !useLeft,false,Hand(true),Hand(false));
+                }
             }
-            Run();
-            Run(guard:true,low:true);
+            Act(.12f);
+            Act(.8f,true);
             Assert.Zero(p.Completed);
-            Run(100,guard:true);
+            Act(1.05f,true,.45f);
+            Assert.Zero(p.Completed);
+            Act(.73f,true);
+            Assert.Zero(p.Completed);
+            Act(1.89f,true);
             Assert.AreEqual(1,p.Completed);
-            Run(guard:true);
+            Act(2.1f,true); // 그립을 놓지 않으면 다음 가로베기가 시작되지 않는다.
             Assert.AreEqual(PilotTraining.Lesson.Guard,p.Step);
-            Run(); Run(36,guard:true); Run();
+            Act(.12f); Act(1.83f,true); Act(1f);
             Assert.AreEqual(PilotTraining.Lesson.Slash,p.Step);
-            Run(rt:true); Run();
+            Act(1f,true,.45f);
             Assert.Zero(p.Completed);
-            Run(9,rt:true,delta:Vector3.left*.03f); Run();
+            Act(.2f); Act(1f,true); Act(1f);
             Assert.AreEqual(1,p.Completed);
-            Run(9,rt:true,delta:Vector3.left*.03f); Run();
+            Act(1f,true); Act(1f);
             Assert.AreEqual(PilotTraining.Lesson.Punch,p.Step);
-            Run(rt:true); Run();
+            Act(1f,true,.45f);
             Assert.Zero(p.Completed);
-            Run(6,rt:true,delta:Vector3.forward*.03f); Run();
+            Act(.2f); Act(1f,true); Act(1f);
             Assert.False(p.Done);
-            Run(6,rt:true,delta:Vector3.forward*.03f); Run();
+            Act(1f,true,0,true); Act(1f);
             Assert.True(p.Done);
         }
 
@@ -103,15 +133,15 @@ namespace Anseong.Tests
         public void 일반_타격은_실제_접촉이_필요하고_하던_동작이_반격으로_넘어가지_않는다()
         {
             var slash = new FoundrySlash();
-            bool Swing(bool contact, bool assist=false) =>
-                slash.Tick(true,Vector3.left*.04f,Vector3.forward,.02f,contact,assist);
+            bool Swing(bool contact) =>
+                slash.Tick(true,Vector3.left*.04f,Vector3.forward,.02f,contact);
             for (int i=0;i<8;i++) Assert.False(Swing(false));
             Assert.True(Swing(true));
             Assert.False(Swing(true));
             slash.Reset();
             for (int i=0;i<4;i++) Assert.False(Swing(true));
             slash.ChangeWindow();
-            Assert.False(Swing(true,true));
+            Assert.False(Swing(true));
             slash.Reset();
             for (int i=0;i<4;i++) Assert.False(Swing(i==3));
             bool passed = Swing(false) || Swing(false);

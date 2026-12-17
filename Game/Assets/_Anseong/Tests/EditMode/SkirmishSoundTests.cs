@@ -9,6 +9,41 @@ namespace Anseong.Tests
     public class SkirmishSoundTests
     {
         [Test]
+        public void 관제실_네_대기점에서는_환풍기만_영상_음량과_독립적이다()
+        {
+            var go = new GameObject("Dispatch room");
+            var fan = AudioClip.Create("fan", 44100, 1, 44100, false);
+            try
+            {
+                var cinema = go.AddComponent<CinemaStage>();
+                typeof(CinemaStage).GetMethod("Awake", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(cinema, null);
+                var sound = go.AddComponent<SkirmishSound>();
+                sound.ambience.clips = new[] { fan };
+                var s = SkirmishSettings.BossAct1OnMap();
+                s.singlePlayer = s.intro = true;
+                var st = new SkirmishSession(s).State;
+                st.phase = SkirmishPhase.Fighting;
+                st.stage = SceneStage.Entrance;
+                foreach (float at in new[] { 24f, 31.51f, 33.62f, 36.25f, DispatchSequence.HoldAt, 42f })
+                {
+                    st.stageTimer = SkirmishSettings.IntroLead + at;
+                    sound.Show(st, s, null, SkirmishSeat.Mech, .02f);
+                    var loop = go.transform.Find("Sound Ambience").GetComponent<AudioSource>();
+                    Assert.AreSame(fan, loop.clip);
+                    Assert.IsTrue(loop.loop && loop.volume > 0 && !loop.ignoreListenerPause);
+                    foreach (var src in go.GetComponentsInChildren<AudioSource>())
+                        Assert.AreEqual(src == loop && at > 24 && at < 42, src.ignoreListenerVolume);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Object.DestroyImmediate(fan);
+            }
+        }
+
+        [Test]
         public void EveryEventKindPlaysWithoutError()
         {
             var go = new GameObject("Sound test");

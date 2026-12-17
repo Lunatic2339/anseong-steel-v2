@@ -77,6 +77,7 @@ namespace Anseong.EditorTools
                 foreach(var animator in actor.GetComponentsInChildren<Animator>(true))animator.enabled=false;
                 actor.gameObject.SetActive(false);
             }
+            BakeTrainingSweep(c);
             Debug.Log("[Cinema] staged "+c.moves.Length+" motions, "+c.score.length+"s");
             return c;
         }

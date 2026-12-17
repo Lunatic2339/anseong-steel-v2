@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
         PilotDockArt art;
         PilotDisplay display;
         PilotPrompt prompt;
+        PilotHologram hologram;
         MaterialPropertyBlock example;
         internal readonly PilotTraining Training = new PilotTraining();
         internal Anseong.Haptics.AtlasFit Fit { get; set; }
@@ -135,6 +136,11 @@ namespace Anseong.Skirmish
             buffer.Clear();
             buffer.ClearRenderTarget(true,true,Color.black);
             buffer.DrawMesh(art.interior,Matrix4x4.TRS(seat,facing,Vector3.one),art.mill,0,0);
+            if(step>=2 && !Checking && !Training.Done)
+            {
+                hologram ??= new PilotHologram();
+                hologram.Draw(buffer,frame,Training,left.grip,right.grip,leftHeld,rightHeld,Tracked,paused);
+            }
             left.Pose(out var lh,out var la,armor);
             right.Pose(out var rh,out var ra,armor);
             // 먼저 두 팔의 가장 가까운 면을 구해, 투명한 손가락 뒤로 자기 메시가 겹치지 않게 한다.
@@ -163,7 +169,8 @@ namespace Anseong.Skirmish
                     if (!left.Ready) ExampleHand(frame,true,left.goal);
                     if (!right.Ready) ExampleHand(frame,false,right.goal);
                 }
-                else if (!Training.Done && !Training.Success)
+                else if (!Training.Done && !Training.Success && !Training.Release && Tracked &&
+                    !guarding && !leftHeld && !rightHeld)
                 {
                     bool useLeft = Training.Step == PilotTraining.Lesson.Guard ||
                         (Training.Step == PilotTraining.Lesson.Punch && leftHeld && !rightHeld);
@@ -197,6 +204,7 @@ namespace Anseong.Skirmish
         void OnDestroy()
         {
             buffer?.Release();
+            hologram?.Dispose();
             prompt?.Dispose();
             if (display != null) Destroy(display.mesh);
         }

@@ -141,11 +141,16 @@ namespace Anseong.Skirmish
         /// <summary>P1 화면이면 조종석의 걸음을 넘긴다. 발소리가 조종석이 내려앉는 순간과 정확히 같은 때에 난다.</summary>
         public void SetPilotFeel(MechCameraFeel feel) => pilotFeel = feel;
 
-        Cue counterImpact;
+        Cue counterImpact, thirdPunch, bladeCut;
+        float resonance;
         void Build()
         {
             if (started) return;
             started = true;
+            var cut=Resources.Load<AudioClip>("FoundryBladeCut");
+            bladeCut=cut ? new Cue { clips=new[]{cut}, volume=.94f } : swordHit;
+            var bass=Resources.Load<AudioClip>("FoundryThirdPunch");
+            thirdPunch=bass ? new Cue { clips=new[]{bass}, volume=.8f } : null;
             var impact=Resources.Load<AudioClip>("AnseongCounterImpact");
             counterImpact=impact ? new Cue { clips=new[]{impact}, volume=.95f } : thud;
             for (int i = 0; i < Voices; i++) voices.Add(Source("Voice " + i, false));
@@ -303,6 +308,22 @@ namespace Anseong.Skirmish
             if (limiter == null) limiter = ear.gameObject.AddComponent<SkirmishLimiter>();
         }
 
+        bool swingHeard, contactHeard;
+        internal void Practice(PilotTraining lesson)
+        {
+            bool swing=lesson!=null && !lesson.Done && lesson.Swinging;
+            bool contact=lesson!=null && !lesson.Done && lesson.Success;
+            if(swing && !swingHeard) Play(bossSwing,Vector3.zero,true,.45f,1.18f);
+            if(contact && !contactHeard)
+            {
+                Cue cue=lesson.Step==PilotTraining.Lesson.Guard ? block :
+                    lesson.Step==PilotTraining.Lesson.Slash ? bladeCut : fistHit;
+                Play(cue,Vector3.zero,true,.88f,1,Key);
+            }
+            swingHeard=swing;
+            contactHeard=contact;
+        }
+
         internal void StopCombat()
         {
             if (!started) return;
@@ -314,6 +335,8 @@ namespace Anseong.Skirmish
             foreach (var a in layerSources) StopLoop(a);
             StopLoop(rotorSource);
             StopLoop(ambienceSource);
+            ambienceSource.ignoreListenerVolume = false;
+            resonance = 0f;
             StopLoop(cannonSource);
             StopLoop(droneSource);
             StopLoop(alarmSource);
@@ -343,7 +366,17 @@ namespace Anseong.Skirmish
             bool hush = s.Exhibition && fighting && st.finale == FinaleStep.Armed;
             if (charge || hush) duck = Mathf.Max(duck, hush ? 1f : .62f);
             bool title = s.Exhibition && st.phase == SkirmishPhase.Waiting;
-            Loop(ambienceSource, ambience, !title, st.mech, true, ambienceVolume * (hush ? .12f : foundry ? .4f : 1f), dt, 0.5f);
+            // 대사·영상이 입력을 기다려도 관제실 환풍기는 같은 루프로 계속 돈다.
+            // 영상이 다른 게임 소리를 줄이는 구간에서만 이 소스의 음량을 따로 조절한다.
+            float seconds = st.stageTimer - SkirmishSettings.IntroLead;
+            float edge = Mathf.Min(seconds - DispatchSequence.Start, DispatchSequence.End - seconds);
+            bool dispatch = CinemaStage.Live && s.Exhibition && fighting && st.stage == SceneStage.Entrance && edge > -.8f;
+            if (dispatch && !ambienceSource.ignoreListenerVolume) ambienceSource.volume = 0f;
+            ambienceSource.ignoreListenerVolume = dispatch;
+            float room = dispatch ? Mathf.SmoothStep(0, 1, 1 + edge / .8f) : hush ? .12f : foundry ? .4f : 1f;
+            Loop(ambienceSource, ambience, !title, st.mech, true, ambienceVolume * room, dt, 0.5f);
+            resonance = Mathf.Max(0, resonance - dt);
+            if (resonance > 0) duck = Mathf.Max(duck, .82f);
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
             bool fightStage = st.stage == SceneStage.None || st.stage == SceneStage.Fight;
             // 새 2막 전투는 첫 막부터 드럼 A를, 두 번째 막에서는 B까지 쓴다.
@@ -501,6 +534,11 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.PunchHit:
                         if (st.swordBroken)
                         {
+                            if(foundry && st.heavyHit && thirdPunch != null)
+                            {
+                                Play(thirdPunch,e.To,true,1f,1f,Key);
+                                resonance=1.44f;
+                            }
                             float weight = st.heavyHit ? 1f : Mathf.Clamp01((st.fistChain - 1) * 0.22f);
                             Play(fistHit, e.To, false, 1f, 1f - weight * 0.15f, Key);
                             Play(thud, e.To, false, 0.8f + weight * 0.4f, 1f - weight * 0.18f, Key);
@@ -508,7 +546,8 @@ namespace Anseong.Skirmish
                         }
                         else if(foundry)
                         {
-                            Play(counterImpact,e.To,true,1f,1f,Key);
+                            Play(bladeCut,e.To,true,1f,1f,Key);
+                            Play(counterImpact,e.To,true,.46f,1.13f,Key);
                             duck=1f;
                         }
                         else Clash(swordHit, e.To, false, 0.8f);
