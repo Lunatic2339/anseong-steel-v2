@@ -800,8 +800,11 @@ namespace Anseong.Skirmish
                     if (Feedback != null && FoundryVR && calibrationStep >= 2)
                     {
                         if (exoAllowed && leftValid && rightValid && HeadTracked && dt > 0)
+                        {
                             Feedback.Pose(mechArms.ShoulderToHand(PilotSide.Left, head.position, pilotFacing, leftWorld),
                                 mechArms.ShoulderToHand(PilotSide.Right, head.position, pilotFacing, rightWorld));
+                            Feedback.Track(Time.frameCount);
+                        }
                         else Feedback.Pause();
                     }
                     if (exo != null && exoAllowed && ExoPlay && calibrationStep >= 2 && exo.InUse)

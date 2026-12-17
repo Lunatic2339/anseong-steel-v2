@@ -183,7 +183,7 @@ namespace Anseong.Haptics
         long guardId, reachId;
         bool folding, parkRequested;
         bool Spool => left.Spool && right.Spool;
-        bool Play => left.Play && right.Play;
+        public bool Play => left.Play && right.Play;
         bool DeviceLost => left.Failed || right.Failed;
         public bool AutoSetup => left.Follow && right.Follow && !left.MeasureOnly && !disabled && !Play;
         public void Calibrating(float l, float r, bool live, bool lt, bool rt, bool stop)
@@ -369,6 +369,13 @@ namespace Anseong.Haptics
             leftMm = rightMm = 0;
             if (!paused && !ended && !left.MeasureOnly) Both("Pause");
             paused = true;
+        }
+
+        // 착용판: 보정을 마친 뒤에는 전투 밖(도입부, 막 전환 연출)에서도 손 거리를 계속 보낸다.
+        // 손이 가드 쪽으로 오면 보드가 그만큼 감는다.
+        public void Track(long frame)
+        {
+            if (Play && guardId != 0) Contact(AtlasContact.None, frame);
         }
 
         public void Contact(AtlasContact contact, long frame)

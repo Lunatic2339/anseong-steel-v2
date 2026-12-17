@@ -217,6 +217,8 @@ namespace Anseong.Skirmish
                 Time.timeScale > 0 && Time.unscaledDeltaTime <= .1f && seat.HandsTracked && seat.HeadTracked;
             var contact = AtlasFeedback.Read(duel, live, struck, left);
             if (duel.Finished || duel.Clip == "fall") link.End(normal:live);
+            // 착용판: 손 거리는 조종석 입력이 늘 보낸다(연출 중에도 감긴다). 여기서는 맞은 사건만 보탠다.
+            else if (link.Play) { if (live && contact != AtlasContact.None) link.Contact(contact, Time.frameCount); }
             else if (!live || (duel.Forced && contact == AtlasContact.None)) link.Pause();
             else link.Contact(contact, Time.frameCount);
             if (contact == AtlasContact.None) return false;
