@@ -44,6 +44,17 @@ struct Sensor {
 //  s 연결 유지 시간 초과, t 연결 거부, k 공유기가 끊음(연결 안 된 기기로 취급), d 공유기가 내보냄, l 보드가 스스로 끊음, x 그 밖
 RTC_NOINIT_ATTR uint32_t linkLog;       // 위 16비트 표시 + 붙어 있다가 끊긴 까닭 + 가장 최근에 못 붙은 까닭
 static volatile bool linked=false;
+// 전원을 뺐다 꽂아도 남는 기록(플래시): 켜진 횟수와, 와이파이에 못 붙어 스스로 다시 켠 마지막 일.
+// 전원이 새로 들어왔을 때 바로 앞의 켜짐이 그렇게 끝났으면 상태 줄의 켜진 까닭이 소문자 p가 되고,
+// 뒤의 글자들이 그때의 끊긴 까닭과 다시 켠 횟수다. 대문자 P에 --0이면 그동안 펌웨어가 돌지 않았다는 뜻이다
+// (전원이 꺼져 있었거나 보드가 멈춰 있었다).
+struct Kept { uint32_t boots=0,failedAt=0,log=0; uint16_t fails=0; };
+static Kept kept;
+static bool recalled=false;
+static void keep() {
+    Preferences p;
+    if (p.begin("log1",false)) { p.putBytes("k",&kept,sizeof kept); p.end(); }
+}
 static char linkWhy(uint8_t r) {
     switch (r) {
         case 0: return '-';
@@ -64,10 +75,13 @@ static void onLink(arduino_event_id_t event,arduino_event_info_t info) {
     if (event==ARDUINO_EVENT_WIFI_STA_GOT_IP) linked=true;
     else if (event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
         const uint32_t r=info.wifi_sta_disconnected.reason&255u;
-        uint32_t v=(linkLog>>16)==0x574Cu ? linkLog : 0x574C0000u;
-        if (linked) v=(v&0xFFFF00FFu)|(r<<8);
-        linkLog=(v&0xFFFFFF00u)|r;
+        const bool was=linked;
         linked=false;
+        // 붙지 못한 채 보드가 스스로 그만둔 것(다시 켜기 직전)은 적지 않는다: 못 붙은 진짜 까닭을 덮어쓴다.
+        if (r==8 && !was) return;
+        uint32_t v=(linkLog>>16)==0x574Cu ? linkLog : 0x574C0000u;
+        if (was) v=(v&0xFFFF00FFu)|(r<<8);
+        linkLog=(v&0xFFFFFF00u)|r;
     }
 }
 
@@ -91,6 +105,23 @@ void setup() {
     diagnostics.bus=Wire.begin(21,22,400000);
     Wire.setTimeOut(5);
     if ((linkLog>>16)!=0x574Cu) linkLog=0x574C0000u;
+    {
+        Preferences p;
+        if (p.begin("log1",true)) {
+            if (p.getBytesLength("k")==sizeof kept) p.getBytes("k",&kept,sizeof kept);
+            p.end();
+        }
+        ++kept.boots;
+        if (esp_reset_reason()==ESP_RST_POWERON && kept.failedAt && kept.failedAt+1==kept.boots &&
+            (kept.log>>16)==0x574Cu) {
+            recalled=true;
+            motion.boot='p';
+            motion.drop=linkWhy((kept.log>>8)&255u);
+            motion.stuck=linkWhy(kept.log&255u);
+            motion.fails=kept.fails>9 ? 9 : int(kept.fails);
+        }
+        keep();
+    }
     WiFi.onEvent(onLink);
     stationota::begin();
     // 송신 세기를 조금 낮춘다: 신호는 충분히 세고(-30~-50dBm), 세게 쏠 때의 전류 튐이 보드 전원을 흔들 수 있다.
@@ -105,6 +136,8 @@ void loop() {
         motor.off();
         const uint32_t n=wifiFails()+1;
         wifiRestart=0x57490000u|(n>0xFFFFu ? 0xFFFFu : n);
+        kept.failedAt=kept.boots; kept.log=linkLog; kept.fails=uint16_t(n>0xFFFFu ? 0xFFFFu : n);
+        keep();
         delay(50);
         if (n>=2) {
             // 다시 켜도 못 붙는다(전원을 뺐다 꽂아야 돌아온 일이 있었다): 무선 보정값을 지우고,
@@ -123,8 +156,10 @@ void loop() {
         ++diagnostics.sequence;
         if (diagnostics.raw<0) ++diagnostics.bad; else ++diagnostics.good;
         motion.sample(diagnostics.raw,diagnostics.sent);
-        motion.drop=linkWhy((linkLog>>8)&255u);
-        motion.stuck=linkWhy(linkLog&255u);
+        if (!recalled) {
+            motion.drop=linkWhy((linkLog>>8)&255u);
+            motion.stuck=linkWhy(linkLog&255u);
+        }
     }
     if (motion.live()) {
         if (WiFi.status()!=WL_CONNECTED || !uint32_t(WiFi.localIP())) motion.disconnect(millis());
