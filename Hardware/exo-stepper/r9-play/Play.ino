@@ -26,7 +26,8 @@ struct Sensor {
         int s=Wire.read(),a=Wire.read(),b=Wire.read();
         if (s<0 || a<0 || b<0) return;
         status=s;
-        if ((status&0x38)==0x20) raw=((a&15)<<8)|b;
+        // 자석이 잡히기만 하면 각도를 쓴다. 세다·약하다 표시는 축이 도는 동안 깜빡일 수 있다.
+        if (status&0x20) raw=((a&15)<<8)|b;
     }
 } diagnostics;
 #include "StationOta.h"
@@ -35,9 +36,8 @@ void setup() {
     motor.begin();
     Serial.begin(115200);
     {
-        // 감는 방향이 반대였던 보드는 한 번 알아낸 뒤 기억한다.
-        Preferences p;
-        if (p.begin("play",true)) { motor.setReversed(p.getBool("rev",false)); p.end(); }
+        // 감는 방향: 오른쪽은 왼쪽과 거울로 달려 있어 반대로 돌려야 감긴다(12-17 실물에서 확인).
+        motor.setReversed(benchHand=='R');
     }
     diagnostics.bus=Wire.begin(21,22,400000);
     Wire.setTimeOut(5);
@@ -64,10 +64,6 @@ void loop() {
         if (WiFi.status()!=WL_CONNECTED || !uint32_t(WiFi.localIP())) motion.disconnect(millis());
         else sensorstatus::poll();
     } else {
-        if (motion.takeSave()) {
-            Preferences p;
-            if (p.begin("play",false)) { p.putBool("rev",motor.reversed()); p.end(); }
-        }
         stationota::idle();
     }
     motion.pulse(micros(),millis());

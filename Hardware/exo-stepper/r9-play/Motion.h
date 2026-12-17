@@ -40,6 +40,10 @@ template<class Drive> class Motion {
     float best=0, mark=0;           // best: 이 동작에서 가장 멀리 감긴 곳(틱), mark: 이번 시도 전의 best
     float proven=0;                 // 이 동작에서 줄을 실제로 감아 낸 가장 최근(가장 느린) 속도
     float fast=240;                 // 이 모터가 따라오는 감는 속도(mm/s). 놓치면 스스로 낮춘다
+    float boost=1.5f;               // 전투에서는 보정에서 확인한 속도보다 이만큼 빠르게 감아 본다
+    int trips=0;
+    bool fresh=false;
+    char cause='-';                 // 보정이 팽팽해지지 못하고 끝난 까닭: L 한도, T 시간, W 감시 타이머, S 센서
     const char* last="BOOT";
     static constexpr float pitch=250.f/400.f, tickPerStep=4096.f/400.f, slow=60.f;
     static bool due(uint32_t t,uint32_t at) { return int32_t(t-at)>=0; }
@@ -53,7 +57,7 @@ template<class Drive> class Motion {
     bool begin(Act a,float topSpeed,float limit,uint32_t now) {
         if (!motor.start()) { act=None; last="DRV"; return false; }
         act=a; started=began=now; steps=0; tries=0; anchored=false; speed=0;
-        top=fmaxf(slow,topSpeed); limitMm=limit; best=mark=0; proven=0;
+        top=fmaxf(slow,topSpeed); limitMm=limit; best=mark=0; proven=0; trips=0; fresh=true;
         return true;
     }
     // 코일을 켠 채로 더 느리게 이어서 당긴다. 풀었다 다시 당기면 팔이 딸려 온 만큼을 감긴 것으로 잘못 본다.
@@ -69,7 +73,7 @@ template<class Drive> class Motion {
     // 보정용 당기기가 끝났다. taut: 줄이 팽팽해져서 멈췄는가
     void settle(Act was,bool taut,uint32_t now) {
         if (taut) {
-            if (trial) { trial=false; save=true; }
+            trial=false;        // 뒤집어서 감겼다: 전원을 끌 때까지 그 방향을 쓴다
         } else if (!trial && !flipUsed) {
             // 끝까지 감아도 팽팽해지지 않았다: 감는 방향이 반대라고 보고 뒤집어 다시 당긴다.
             trial=flipUsed=true;
@@ -97,14 +101,18 @@ template<class Drive> class Motion {
         const bool seek=seeking();
         const bool progressed=best-mark>=300.f;     // 이번 시도가 줄을 실제로 더 감았다(18mm 넘게)
         if (progressed) proven=top;
-        // 보정: 느린 속도까지 내려가며 확인한다. 전투: 감을 것이 남았을 때만 두 번까지.
-        if (top>slow+1.f && tries<(seek?6:2) && (seek || best/perMm+25.f<float(peak-low))) {
-            if (!seek && !tries) held=mm;
-            again(fmaxf(slow,top*(progressed?.6f:.45f)),now);
+        // 보정: 느린 속도까지 내려가며 확인한다. 전투: 감을 것이 남았을 때 한 번만 더(드드득거리지 않게).
+        if (top>slow+1.f && tries<(seek?6:1) && (seek || best/perMm+40.f<float(peak-low))) {
+            if (!seek) held=mm;
+            // 전투에서 빠르게 감다 멈췄으면 보정에서 확인한 속도로 내려와 이어 감는다.
+            again((!seek && top>fast+1.f) ? fast : fmaxf(slow,top*(progressed?.6f:.45f)),now);
             return;
         }
-        // 더 느린 시도에서야 감겼다면 그 속도가 이 모터의 속도다(전투에서는 손이 그대로였을 때만 믿는다).
-        if (proven>0 && (seek || mm>=held-10)) fast=fmaxf(90.f,proven);
+        // 더 느린 시도에서야 감겼다면 빠른 쪽은 헛돈 것이다(전투에서는 손이 그대로였을 때만 믿는다).
+        if (proven>0 && (seek || mm>=held-10)) {
+            if (!seek && tries && proven<=fast) boost=fmaxf(1.f,boost-.15f);
+            if (seek || proven<fast) fast=fmaxf(90.f,proven);
+        }
         const Act was=act;
         end("TAUT",now);
         if (seek) settle(was,true,now); else peak=low=mm;
@@ -112,12 +120,19 @@ template<class Drive> class Motion {
     void reached(uint32_t now) {
         const Act was=act;
         end("LIMIT",now);
+        cause='L';
         if (was==SeekReach || was==SeekGuard) settle(was,false,now);
         else peak=low=mm;
     }
     void update(uint32_t now,uint32_t dt) {
+        if (motor.tripped() && trips<8 && motor.start()) {
+            // 센서를 잠깐 못 읽는 사이 감시 타이머가 코일을 껐다: 다시 켜고 이어서 한다.
+            ++trips; began=now; steps=0; anchored=false; speed=0; mark=best;
+            return;
+        }
         if (motor.tripped() || now-started>(seeking()?15000u:3000u)) {
             const Act was=act;
+            cause=motor.tripped()?'W':'T';
             end(motor.tripped()?"WDT":"TIME",now);
             if (was==SeekReach || was==SeekGuard) { flipUsed=true; settle(was,false,now); }
             else peak=low=mm;
@@ -128,7 +143,7 @@ template<class Drive> class Motion {
         if (!anchored) {
             if (now-began<40) return;       // 코일에 힘이 들어가 축이 자리를 잡을 때까지
             anchor=ticks; anchored=true; pulseAt=0;
-            if (!tries) origin=ticks;
+            if (fresh) { origin=ticks; fresh=false; }
         }
         if (act==Impact) {
             if (due(now,endAt)) { end("HIT_END",now); peak=low=mm; }
@@ -155,10 +170,11 @@ public:
     const char* mode() const {
         return act==Impact ? "BRAKE" : act!=None ? "RECOVER" : !calibrated ? "IDLE" : tracking ? "READY" : "PAUSED";
     }
-    // 쉼표 없는 짧은 한 칸(응답 전체가 224바이트를 넘으면 안 된다): 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽
+    // 쉼표 없는 짧은 한 칸(응답 전체가 224바이트를 넘으면 안 된다):
+    // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭
     void note(char* out,size_t size) const {
-        snprintf(out,size,"%.7s/%d/%d%c%c",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
-                 windSign>0?'+':windSign<0?'-':'0');
+        snprintf(out,size,"%.7s/%d/%d%c%c%c",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
+                 windSign>0?'+':windSign<0?'-':'0',cause);
     }
     void disconnect(uint32_t now) {
         if (act!=None) end("WIFI",now); else motor.off();
@@ -174,11 +190,12 @@ public:
     }
     void sample(int angle,uint32_t now) {
         if (angle<0 || angle>4095) {
-            // 한두 번 못 읽은 것은 넘긴다. 오래 못 읽으면 움직이던 것만 멈춘다.
-            if (seen && now-sampled>60) {
+            // 잠깐 못 읽은 것은 넘긴다. 오래 못 읽으면 움직이던 것만 멈춘다.
+            if (seen && now-sampled>400) {
                 seen=false;
                 if (act!=None) {
                     const Act was=act;
+                    cause='S';
                     end("SENS",now);
                     if (was==SeekReach || was==SeekGuard) { flipUsed=true; settle(was,false,now); }
                 }
@@ -212,6 +229,7 @@ public:
             serial=id; reach=distance;
             hasReach=calibrated=tracking=false; flipUsed=false;
             if (trial) { trial=false; motor.reverse(); windSign=-windSign; }
+            cause='-';
             begin(SeekReach,240,seekLimit(SeekReach),now);
             return true;
         }
@@ -255,7 +273,7 @@ public:
         // 손이 가드 쪽으로 돌아온다: 돌아온 만큼 바로 감는다.
         if (due(now,restUntil) && peak-mm>=15 && mm<=was+2) {
             low=held=mm;
-            begin(Wind,fast,float(peak-mm)+60.f,now);
+            begin(Wind,fminf(320.f,fast*boost),float(peak-mm)+60.f,now);
         }
         return true;
     }
