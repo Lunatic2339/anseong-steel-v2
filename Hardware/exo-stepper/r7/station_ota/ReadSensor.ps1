@@ -62,7 +62,7 @@ try {
         }
         $d=$ascii.GetString($data,20,$signed-20).Split(',')
         $isR8=$d.Length -eq 18 -and $d[0] -eq '8.0L' -and $d[16] -eq 'LOCKED'
-        $game=$d.Length -eq 18 -and $d[0] -in '8.0G','8.1G','8.2G' -and $d[16] -eq 'BENCH'
+        $game=$d.Length -eq 18 -and $d[0] -in '8.0G','8.1G','8.2G','9.0P' -and $d[16] -eq 'BENCH'
         if(!$game -and !$isR8 -and ($d.Length -ne 14 -or $d[0] -ne '7.4')){throw 'Incompatible status format'}
         if($AtlasSession){
             if($game -ne $UnloadedGame.IsPresent){throw 'Wrong firmware for this launcher'}
@@ -72,7 +72,7 @@ try {
                 throw "Sensor $letter is not ready for monitoring"
             }
             # Game access is separate from all sensor lookups and requires explicit opt-in.
-            $context=if($d[0] -eq '8.2G'){'ATLAS.game.unloaded.v3'}elseif($d[0] -eq '8.1G'){'ATLAS.game.unloaded.v2'}else{'ATLAS.game.unloaded.v1'}
+            $context=if($d[0] -in '8.2G','9.0P'){'ATLAS.game.unloaded.v3'}elseif($d[0] -eq '8.1G'){'ATLAS.game.unloaded.v2'}else{'ATLAS.game.unloaded.v1'}
             $sessionKey=if($game){$gameKey=$derive.ComputeHash($ascii.GetBytes($context));$gameKey}else{$key}
             # Never write credentials to the report or the command line.
             [Environment]::SetEnvironmentVariable("ATLAS_SENSOR_$letter", "$local|$Address|$($d[0])|"+[Convert]::ToBase64String([byte[]]$sessionKey),'Process')

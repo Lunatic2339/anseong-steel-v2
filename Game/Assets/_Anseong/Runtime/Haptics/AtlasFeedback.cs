@@ -183,8 +183,9 @@ namespace Anseong.Haptics
         long guardId, reachId;
         bool folding, parkRequested;
         bool Spool => left.Spool && right.Spool;
+        bool Play => left.Play && right.Play;
         bool DeviceLost => left.Failed || right.Failed;
-        public bool AutoSetup => left.Follow && right.Follow && !left.MeasureOnly && !disabled;
+        public bool AutoSetup => left.Follow && right.Follow && !left.MeasureOnly && !disabled && !Play;
         public void Calibrating(float l, float r, bool live, bool lt, bool rt, bool stop)
         {
             if (!AutoSetup || ended || reachId==0 || guardId!=0) return;
@@ -304,7 +305,7 @@ namespace Anseong.Haptics
                 try
                 {
                     if (left.Spool!=right.Spool) throw new InvalidDataException("Mismatched boards");
-                    File.WriteAllText(Path.Combine(folder,"mode.txt"),left.MeasureOnly?"MEASURE":Spool?"SPOOL82":"UNLOADED");
+                    File.WriteAllText(Path.Combine(folder,"mode.txt"),left.MeasureOnly?"MEASURE":Play?"PLAY90":Spool?"SPOOL82":"UNLOADED");
                     if (Spool) File.WriteAllText(Path.Combine(folder,"initial-mm.csv"),
                         $"leftMm,rightMm\n{left.InitialMm},{right.InitialMm}\n");
                     hands=new StreamWriter(Path.Combine(folder,"hands.csv"),false,System.Text.Encoding.UTF8);
@@ -327,6 +328,8 @@ namespace Anseong.Haptics
         {
             if (step==0) { run++; Fit=null; }
             Record(l,r,true,true,true,step==0?"Reach":"Guard");
+            // 착용판은 새로 보정하면 다시 켠다. 방향 확인 단계도 없다.
+            if (Play && step==0) disabled=false;
             if (disabled || left.MeasureOnly) return;
             paused = ended = parkRequested = false;
             Pose(l,r);
@@ -337,7 +340,7 @@ namespace Anseong.Haptics
             {
                 folding=false;
                 guardId=id;
-                Fit=new AtlasFit(reachL,reachR,AtlasSensor.Now);
+                Fit=Play?null:new AtlasFit(reachL,reachR,AtlasSensor.Now);
             }
         }
 
@@ -372,7 +375,7 @@ namespace Anseong.Haptics
         {
             if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
                 contact==AtlasContact.None?"Combat":contact.ToString());
-            if (left.MeasureOnly || ended || disabled || (Unloaded && (Fit==null || !Fit.Enabled))) return;
+            if (left.MeasureOnly || ended || disabled || (Unloaded && !Play && (Fit==null || !Fit.Enabled))) return;
             paused = false;
             long now = AtlasSensor.Now;
             bool pose = now >= nextPose;

@@ -27,6 +27,8 @@ namespace Anseong.Haptics
         internal bool Unloaded => unloaded;
         internal bool Follow { get; }
         internal bool Spool { get; }
+        // 9.0P: 착용하고 게임하는 펌웨어. 멈춤을 고장으로 보지 않는다.
+        internal bool Play { get; }
         internal int InitialMm { get; }
         volatile bool failed;
         internal bool Failed => failed;
@@ -43,7 +45,7 @@ namespace Anseong.Haptics
         void Observe(Marker mark, string result, string[] data)
         {
             if (!unloaded) return;
-            if (Spool && (result=="Restart" || result=="SensorFault" || result=="OutputActive"))
+            if (Spool && !Play && (result=="Restart" || result=="SensorFault" || result=="OutputActive"))
                 failed=true;
             if (result=="Restart" || result=="SensorFault" || result=="OutputActive" ||
                 (result=="OK" && (data[14]=="IDLE" || data[14]=="WATCH" || data[14]=="MOVED" || data[14]=="PARK" || data[14]=="DRIFT")))
@@ -78,7 +80,8 @@ namespace Anseong.Haptics
             string name = "ATLAS_SENSOR_" + side;
             string[] args = (Environment.GetEnvironmentVariable(name) ?? "").Split('|');
             if (args.Length != 4) throw new InvalidOperationException(name);
-            Spool = args[2] == "8.2G";
+            Play = args[2] == "9.0P";
+            Spool = Play || args[2] == "8.2G";
             Follow = Spool || args[2] == "8.1G";
             unloaded = Follow || args[2] == "8.0G";
             MeasureOnly = unloaded && Array.IndexOf(Environment.GetCommandLineArgs(),"-atlasMeasure")>=0;
@@ -152,7 +155,7 @@ namespace Anseong.Haptics
             bool locked = d.Length == 18 && d[0] == "8.0L" && d[16] == "LOCKED" &&
                 long.TryParse(d[17],out _) && ((d[14]=="RECOVER" && d[15]=="80") ||
                 (d[14]=="IMPACT" && d[15]=="100") || ((d[14]=="HOLD" || d[14]=="CHECK_HOLD") && d[15]=="-"));
-            bool game = header == 40 && query[1] == 'G' && d.Length == 20 && (d[0]=="8.0G" || d[0]=="8.1G" || d[0]=="8.2G") &&
+            bool game = header == 40 && query[1] == 'G' && d.Length == 20 && (d[0]=="8.0G" || d[0]=="8.1G" || d[0]=="8.2G" || d[0]=="9.0P") &&
                 d[16]=="BENCH" && long.TryParse(d[17],out _) && ulong.TryParse(d[18],out ulong token) &&
                 token!=0 && (d[19]=="OK" || d[19]=="DROP");
             if ((header == 40 ? !game : !locked && (d.Length != 14 || header != 20 || d[0] != "7.4")) || d[1].Length != 8 ||
@@ -162,7 +165,11 @@ namespace Anseong.Haptics
                 !int.TryParse(d[9],out int status) || !int.TryParse(d[10],out int raw) ||
                 !int.TryParse(d[12],out _) || !int.TryParse(d[13],out int pwm)) return "Invalid";
             data = d;
-            if (game)
+            if (game && d[0]=="9.0P")
+            {
+                if (d[19]=="DROP") return "Expired";
+            }
+            else if (game)
             {
                 bool valid = d[14] switch
                 {
