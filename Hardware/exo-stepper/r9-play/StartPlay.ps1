@@ -11,11 +11,12 @@ $failed=@()
 try {
     foreach($side in 'Left','Right'){
         $s=$null
-        for($attempt=1;$attempt -le 3;$attempt++){
+        # 보드가 와이파이에 다시 붙는 데 몇 초 걸릴 수 있다: 30초쯤 기다려 준다.
+        for($attempt=1;$attempt -le 10;$attempt++){
             try { $s=& $reader -Hand $side -Count 1 -AtlasSession:(!$CheckOnly) -UnloadedGame; break }
             catch {
-                Write-Host "$side   $attempt/3   $($_.Exception.Message)" -ForegroundColor Yellow
-                if($attempt -lt 3){Start-Sleep -Milliseconds 350}
+                Write-Host "$side   $attempt/10   응답 없음, 기다리는 중" -ForegroundColor Yellow
+                if($attempt -lt 10){Start-Sleep -Milliseconds 1500}
             }
         }
         if(!$s -or $s.Version -ne '9.0P' -or $s.Magnet -ne 'MAG_OK'){
