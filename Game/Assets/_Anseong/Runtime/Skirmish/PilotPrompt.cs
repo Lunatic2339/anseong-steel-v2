@@ -67,7 +67,7 @@ namespace Anseong.Skirmish
             leftCursor = left;
             rightCursor = right;
             bool hover = (left.HasValue && OnStart(left.Value)) || (right.HasValue && OnStart(right.Value));
-            Draw(buffer, room, center, TitleScale, null, "게임 시작", "시작 버튼을 조준하고 검지 트리거를 당기세요", success: hover);
+            Draw(buffer, room, center, TitleScale, null, "게임 시작", hover ? "검지 트리거를 당기세요" : "버튼을 조준하세요", success: hover);
         }
 
         void Cursor(Vector2? point, Color color)
@@ -165,13 +165,23 @@ namespace Anseong.Skirmish
                 Color accent = success ? Mint : Gold;
                 if (header == null)
                 {
-                    Box(0,0,StartWidth,StartHeight,accent);
-                    if (!success) Box(0,0,StartWidth-8,StartHeight-8,Ink);
-                    Label(action,0,0,48,420,success ? Ink : Color.white);
-                    Box(0,-87,690,48,Ink);
-                    Label(note,0,-87,26,660,Pale);
-                    Cursor(leftCursor, Mint);
-                    Cursor(rightCursor, Gold);
+                    // 격납고 로고의 주황색 선과 따뜻한 흰색을 이어 쓴다.
+                    var amber = new Color(1f,.59f,.225f);
+                    var ivory = new Color(1f,.95f,.85f);
+                    var charcoal = new Color(.007f,.011f,.016f,.88f);
+                    Box(0,0,StartWidth,StartHeight,success ? amber : charcoal);
+                    if (!success)
+                    {
+                        Box(0,StartHeight/2-2,StartWidth,4,amber);
+                        Box(0,2-StartHeight/2,StartWidth,4,amber);
+                        Box(2-StartWidth/2,0,4,StartHeight,amber);
+                        Box(StartWidth/2-2,0,4,StartHeight,amber);
+                    }
+                    Label(action,0,0,49,400,success ? Color.black : ivory);
+                    Label(note,1,-92,31,460,Color.black);
+                    Label(note,0,-89,31,460,ivory);
+                    Cursor(leftCursor, ivory);
+                    Cursor(rightCursor, amber);
                 }
                 else
                 {
