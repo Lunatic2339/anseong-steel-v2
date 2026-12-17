@@ -45,6 +45,14 @@ void setup() {
 }
 void loop() {
     if (stationota::locked) { motor.off(); delay(10); return; }
+    // 와이파이가 20초 넘게 안 붙으면 보드를 다시 켠다: 끊긴 채 전원을 다시 넣을 때까지 못 돌아온 일이 있었다.
+    static uint32_t online=0;
+    if (WiFi.status()==WL_CONNECTED && uint32_t(WiFi.localIP())) online=millis();
+    else if (stationota::configured && !motion.active() && millis()-online>20000) {
+        motor.off();
+        delay(50);
+        ESP.restart();
+    }
     if (!diagnostics.sequence || millis()-diagnostics.sent>=3) {
         diagnostics.read();
         diagnostics.sent=millis();
