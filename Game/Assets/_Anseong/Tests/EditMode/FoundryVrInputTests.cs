@@ -171,40 +171,50 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 양손_각각_시작_버튼을_조준하고_트리거를_당겨야_한다()
+        public void 조준한_손의_모든_버튼은_새로_누를_때만_시작된다()
         {
             var title = root.AddComponent<TitleHangar>();
             typeof(TitleHangar).GetProperty("Presented").SetValue(title,true);
             Assert.False(seat.StartPressed(title,true));
-            Set(left,"thumbstick",Vector2.right);
-            Read();
-            Assert.False(seat.StartPressed(title,true));
-            foreach (object hand in new[] { left, right })
-            foreach (string key in new[] { "primaryButton", "secondaryButton", "thumbstickClicked", "menu", "trigger", "grip" })
-            {
-                if (hand == right && key == "menu") continue;
-                Set(hand,key,1f);
-                Read();
-                Assert.False(seat.StartPressed(title,true),key);
-                Assert.False(seat.StartPressed(title,true),key);
-                Set(hand,key,0f);
-                Read();
-                Assert.False(seat.StartPressed(title,true),key);
-            }
             foreach (object hand in new[] { left, right })
             {
-                Set(hand,"trigger",1f);
+                var other = hand == left ? right : left;
+                var aim = Quaternion.LookRotation(new Vector3(hand==left ? -1.26f : -1.58f,-.33f,3.32f));
+                foreach (string key in new[] { "primaryButton", "secondaryButton", "thumbstickClicked", "menu", "trigger", "grip" })
+                {
+                    Set(hand,"deviceRotation",Quaternion.identity);
+                    Set(hand,key,1f);
+                    Read();
+                    Assert.False(seat.StartPressed(title,true),key);
+                    Set(hand,"deviceRotation",aim);
+                    Read();
+                    Assert.False(seat.StartPressed(title,true),"누른 채 조준: " + key);
+                    Set(hand,key,0f);
+                    Set(other,key,1f);
+                    Read();
+                    Assert.False(seat.StartPressed(title,true),"반대 손: " + key);
+                    Set(other,key,0f);
+                    Set(hand,key,1f);
+                    Read();
+                    Assert.True(seat.StartPressed(title,true),key);
+                    Assert.False(seat.StartPressed(title,true),key);
+                    Set(hand,key,0f);
+                    Read();
+                    Assert.False(seat.StartPressed(title,true),key);
+                }
+                Set(hand,"thumbstick",Vector2.right);
                 Read();
                 Assert.False(seat.StartPressed(title,true));
-                Set(hand,"deviceRotation",Quaternion.LookRotation(new Vector3(hand==left ? -1.26f : -1.58f,-.33f,3.32f)));
-                Read();
-                Assert.False(seat.StartPressed(title,true));
-                Set(hand,"trigger",0f);
-                Read();
-                Assert.False(seat.StartPressed(title,true));
-                Set(hand,"trigger",1f);
+                Set(hand,"grip",1f);
                 Read();
                 Assert.True(seat.StartPressed(title,true));
+                Set(hand,"primaryButton",1f);
+                Read();
+                Assert.True(seat.StartPressed(title,true),"그립을 쥔 상태에서 다른 버튼");
+                Set(hand,"primaryButton",0f);
+                Set(hand,"grip",0f);
+                Set(hand,"deviceRotation",Quaternion.identity);
+                Read();
                 Assert.False(seat.StartPressed(title,true));
             }
         }

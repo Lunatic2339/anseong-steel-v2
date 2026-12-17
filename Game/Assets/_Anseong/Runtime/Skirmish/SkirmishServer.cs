@@ -334,7 +334,7 @@ namespace Anseong.Skirmish
             // 결과에서 넘어오는 프레임이나 헤드셋을 벗는 중에 쥔 버튼으로 다음 판을 시작하지 않는다.
             if (settings.Exhibition && local.StartPressed(title, st.phase == SkirmishPhase.Waiting && afterGameFor < 0f))
             {
-                Debug.Log("[Title] 게임 시작 버튼을 조준하고 트리거로 시작했습니다.");
+                Debug.Log("[Title] 게임 시작 버튼을 조준하고 컨트롤러 버튼으로 시작했습니다.");
                 if (hud != null) hud.Replace();
                 forcedStart = true;
             }
@@ -534,7 +534,7 @@ namespace Anseong.Skirmish
             const string always = "R 처음으로  ·  C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Waiting)
                 return (afterGameFor >= 0f ? "대기 화면 (앞사람이 헤드셋을 벗는 중)" :
-                    local.VrActive && settings.Exhibition ? "대기 화면  ·  게임 시작 버튼 조준 후 트리거" : "대기 화면  ·  PC")
+                    local.VrActive && settings.Exhibition ? "대기 화면  ·  게임 시작 버튼 조준 후 아무 버튼" : "대기 화면  ·  PC")
                     + (settings.Exhibition && !local.MonitorStartAllowed ? "\n" : "\nEnter 시작  ·  ")
                     + "C 정면 맞추기  ·  F1 안내 숨기기";
             if (st.phase == SkirmishPhase.Cleared || st.phase == SkirmishPhase.Failed)

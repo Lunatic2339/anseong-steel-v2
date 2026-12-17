@@ -107,7 +107,7 @@ namespace Anseong.Skirmish
         }
 
         InputAction rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary;
-        InputAction rightPrimary, leftSecondary, rightGrip, leftClick, rightClick, leftMenu;
+        InputAction rightPrimary, leftSecondary, rightGrip, leftClick, rightClick, leftMenu, rightMenu;
         InputAction leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip;
         InputAction headTracking, rightTracking, leftTracking;
         readonly ExhibitionButtons buttons = new ExhibitionButtons();
@@ -166,20 +166,29 @@ namespace Anseong.Skirmish
             var space = trackingSpace ? trackingSpace : rig;
             var frame = Quaternion.Euler(0, -SeatYaw, 0);
             int held = 0, available = 0, aimed = 0;
-            void Hand(int bit, InputAction tracking, InputAction position, InputAction rotation,
-                InputAction pointer, InputAction trigger)
+            // 손마다 여섯 비트를 따로 기록해서 그립을 쥐고 있어도 다른 버튼을 누를 수 있다.
+            void Hand(bool left, InputAction tracking, InputAction position, InputAction rotation,
+                InputAction pointer, InputAction primary, InputAction secondary, InputAction trigger,
+                InputAction grip, InputAction click, InputAction menu)
             {
                 if (!LivePose(tracking, position, rotation)) return;
                 var pos = position.ReadValue<Vector3>();
                 if (pos.sqrMagnitude < .0001f) return;
-                available |= bit;
-                if (trigger.ReadValue<float>() >= triggerPress) held |= bit;
+                int shift = left ? 0 : 6;
+                int handMask = 0b111111 << shift;
+                available |= handMask;
+                held |= ((primary.IsPressed() ? 1 : 0) | (secondary.IsPressed() ? 2 : 0) |
+                         (trigger.ReadValue<float>() >= triggerPress ? 4 : 0) |
+                         (grip.ReadValue<float>() >= triggerPress ? 8 : 0) |
+                         (click.IsPressed() ? 16 : 0) | (menu.IsPressed() ? 32 : 0)) << shift;
                 var origin = frame * space.TransformVector(pos - centeredHead);
                 var direction = frame * space.rotation * Rotation(pointer, rotation) * Vector3.forward;
-                if (title.Point(bit == 1, origin, direction)) aimed |= bit;
+                if (title.Point(left, origin, direction)) aimed |= handMask;
             }
-            Hand(1, leftTracking, leftPosition, leftRotation, leftPointer, leftTrigger);
-            Hand(2, rightTracking, rightPosition, rightRotation, rightPointer, rightTrigger);
+            Hand(true, leftTracking, leftPosition, leftRotation, leftPointer,
+                leftPrimary, leftSecondary, leftTrigger, leftGrip, leftClick, leftMenu);
+            Hand(false, rightTracking, rightPosition, rightRotation, rightPointer,
+                rightPrimary, rightSecondary, rightTrigger, rightGrip, rightClick, rightMenu);
             return buttons.StartPressed(held, available, aimed);
         }
         float yaw, pitch;
@@ -501,7 +510,7 @@ namespace Anseong.Skirmish
             rightRotation = Action(R + "deviceRotation"); rightPointer = Action(R + "pointerRotation");
             rightPosition = Action(R + "devicePosition"); rightTrigger = Action(R + "trigger"); rightSecondary = Action(R + "secondaryButton");
             rightPrimary = Action(R + "primaryButton"); leftSecondary = Action(L + "secondaryButton");
-            rightGrip = Action(R + "grip"); leftMenu = Action(L + "menu");
+            rightGrip = Action(R + "grip"); leftMenu = Action(L + "menu"); rightMenu = Action(R + "menu");
             leftClick = Action(L + "thumbstickClicked"); rightClick = Action(R + "thumbstickClicked");
             headTracking = Action("<XRHMD>/trackingState");
             rightTracking = Action(R + "trackingState"); leftTracking = Action(L + "trackingState");
@@ -534,7 +543,7 @@ namespace Anseong.Skirmish
             if (startedXR != null && startedXR.activeLoader != null) startedXR.DeinitializeLoader();
             startedXR = null;
             foreach (var action in new[] { rightRotation, rightPointer, rightPosition, rightTrigger, rightSecondary,
-                         rightPrimary, leftSecondary, rightGrip, leftMenu, leftClick, rightClick,
+                         rightPrimary, leftSecondary, rightGrip, leftMenu, rightMenu, leftClick, rightClick,
                          headTracking, rightTracking, leftTracking,
                          leftRotation, leftPointer, leftPosition, leftTrigger, leftPrimary, leftStick, headPosition, headRotation, leftGrip })
                 action?.Dispose();

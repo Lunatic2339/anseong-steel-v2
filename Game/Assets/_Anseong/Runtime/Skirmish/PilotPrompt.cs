@@ -67,7 +67,7 @@ namespace Anseong.Skirmish
             leftCursor = left;
             rightCursor = right;
             bool hover = (left.HasValue && OnStart(left.Value)) || (right.HasValue && OnStart(right.Value));
-            Draw(buffer, room, center, TitleScale, null, "게임 시작", hover ? "검지 트리거를 당기세요" : "버튼을 조준하세요", success: hover);
+            Draw(buffer, room, center, TitleScale, null, "게임 시작", hover ? "아무 버튼이나 누르세요" : "버튼을 조준하세요", success: hover);
         }
 
         void Cursor(Vector2? point, Color color)
