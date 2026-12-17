@@ -1,8 +1,12 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <WiFi.h>
 #include <Preferences.h>
 #include <esp_random.h>
 #include <esp_system.h>
+#include <esp_sleep.h>
+#include <esp_phy_init.h>
+#include <driver/gpio.h>
 #include "Motion.h"
 #include "Drive.h"
 // 착용판 9.0P. 빌드는 Build.ps1이 손(왼쪽·오른쪽)을 정해 앞에 붙인다.
@@ -12,7 +16,8 @@ constexpr char benchHand='R';
 constexpr char benchHand='L';
 #endif
 play::Motion<Drive> motion(motor,benchHand);
-RTC_NOINIT_ATTR uint32_t wifiRestart;   // 와이파이가 끊겨 스스로 다시 켰다는 표시(다시 켜져도 남는다)
+RTC_NOINIT_ATTR uint32_t wifiRestart;   // 위 16비트 표시 + 와이파이에 못 붙어 연달아 스스로 다시 켠 횟수(다시 켜져도 남는다)
+static uint32_t wifiFails() { return (wifiRestart>>16)==0x5749u ? (wifiRestart&0xFFFFu) : 0; }
 auto* controller=&motion;
 struct Sensor {
     bool bus=false;
@@ -67,14 +72,17 @@ static void onLink(arduino_event_id_t event,arduino_event_info_t info) {
 }
 
 void setup() {
+    // 깊이 재웠다 깨운 뒤라면 모터 켜는 핀을 잡아 둔 것을 푼다.
+    gpio_hold_dis(GPIO_NUM_32); gpio_hold_dis(GPIO_NUM_33); gpio_deep_sleep_hold_dis();
     motor.begin();
     Serial.begin(115200);
     {
         const esp_reset_reason_t why=esp_reset_reason();
         motion.boot=why==ESP_RST_POWERON ? 'P' : why==ESP_RST_BROWNOUT ? 'B' : why==ESP_RST_PANIC ? 'C' :
             (why==ESP_RST_INT_WDT || why==ESP_RST_TASK_WDT || why==ESP_RST_WDT) ? 'W' :
-            why==ESP_RST_SW ? (wifiRestart==0x57494649u ? 'N' : 'S') : '?';
-        wifiRestart=0;
+            why==ESP_RST_DEEPSLEEP ? 'D' : why==ESP_RST_SW ? (wifiFails() ? 'N' : 'S') : '?';
+        if (why!=ESP_RST_SW && why!=ESP_RST_DEEPSLEEP) wifiRestart=0;
+        motion.fails=wifiFails()>9 ? 9 : int(wifiFails());
     }
     {
         // 감는 방향: 오른쪽은 왼쪽과 거울로 달려 있어 반대로 돌려야 감긴다(12-17 실물에서 확인).
@@ -92,11 +100,21 @@ void loop() {
     if (stationota::locked) { motor.off(); delay(10); return; }
     // 와이파이가 12초 넘게 안 붙으면 보드를 다시 켠다: 끊긴 채 전원을 다시 넣을 때까지 못 돌아온 일이 있었다.
     static uint32_t online=0;
-    if (WiFi.status()==WL_CONNECTED && uint32_t(WiFi.localIP())) online=millis();
+    if (WiFi.status()==WL_CONNECTED && uint32_t(WiFi.localIP())) { online=millis(); wifiRestart=0; }
     else if (stationota::configured && !motion.active() && millis()-online>12000) {
         motor.off();
-        wifiRestart=0x57494649u;
+        const uint32_t n=wifiFails()+1;
+        wifiRestart=0x57490000u|(n>0xFFFFu ? 0xFFFFu : n);
         delay(50);
+        if (n>=2) {
+            // 다시 켜도 못 붙는다(전원을 뺐다 꽂아야 돌아온 일이 있었다): 무선 보정값을 지우고,
+            // 모터 켜는 핀을 꺼 둔 채 깊이 재웠다 깨운다. 전원을 뺐다 꽂은 것에 가장 가깝다.
+            esp_phy_erase_cal_data_in_nvs();
+            gpio_set_level(GPIO_NUM_32,0); gpio_set_level(GPIO_NUM_33,0);
+            gpio_hold_en(GPIO_NUM_32); gpio_hold_en(GPIO_NUM_33); gpio_deep_sleep_hold_en();
+            esp_sleep_enable_timer_wakeup(1500000ULL);
+            esp_deep_sleep_start();
+        }
         ESP.restart();
     }
     if (!diagnostics.sequence || millis()-diagnostics.sent>=3) {

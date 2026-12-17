@@ -71,12 +71,17 @@ static void poll() {
     memcpy(reply,packet,header);
     reply[1]=game?'V':'R';
     int room=int(sizeof reply)-int(header)-32;
-    int bytes=snprintf((char*)reply+header,room,
-        "9.0P,%08lx,%lu,%lu,%lu,%lu,%lu,400,%d,%d,%d,%s,%d,%d,%s,%s,BENCH,%lld",
-        (unsigned long)boot,(unsigned long)now,(unsigned long)diagnostics.sequence,
-        (unsigned long)(now-diagnostics.sent),(unsigned long)diagnostics.good,(unsigned long)diagnostics.bad,
-        diagnostics.ack,diagnostics.status,diagnostics.raw,diagnostics.raw>=0?"MAG_OK":"FAULT",
-        WiFi.RSSI(),motor.duty,motion.mode(),note,(long long)motion.count());
+    // 숫자들이 길어져 자리가 모자라면 상태 한 칸을 줄여서라도 답한다(답이 없으면 게임이 보드를 놓친다).
+    int bytes=0;
+    for (int pass=0;pass<2;++pass) {
+        bytes=snprintf((char*)reply+header,room,
+            "9.0P,%08lx,%lu,%lu,%lu,%lu,%lu,400,%d,%d,%d,%s,%d,%d,%s,%s,BENCH,%lld",
+            (unsigned long)boot,(unsigned long)now,(unsigned long)diagnostics.sequence,
+            (unsigned long)(now-diagnostics.sent),(unsigned long)diagnostics.good,(unsigned long)diagnostics.bad,
+            diagnostics.ack,diagnostics.status,diagnostics.raw,diagnostics.raw>=0?"MAG_OK":"FAULT",
+            WiFi.RSSI(),motor.duty,motion.mode(),pass?"-":note,(long long)motion.count());
+        if (bytes>0 && bytes<room-28) break;
+    }
     if (bytes<0 || bytes>=room) return;
     if (game) {
         int extra=snprintf((char*)reply+header+bytes,room-bytes,",%llu,%s",

@@ -195,6 +195,7 @@ public:
     char boot='?';
     // 와이파이가 붙어 있다가 끊긴 까닭(drop)과 가장 최근에 못 붙은 까닭(stuck). 글자 뜻은 Play.ino
     char drop='-', stuck='-';
+    int fails=0;                    // 이번에 켜지기 전에 와이파이에 못 붙어 연달아 다시 켠 횟수(9까지)
     Motion(Drive& port,char hand): motor(port),side(hand) {}
     bool active() const { return act!=None; }
     bool live() const { return act!=None || tracking; }
@@ -204,10 +205,10 @@ public:
         return act==Impact ? "BRAKE" : act!=None ? "RECOVER" : !calibrated ? "IDLE" : tracking ? "READY" : "PAUSED";
     }
     // 쉼표 없는 짧은 한 칸(응답 전체가 224바이트를 넘으면 안 된다):
-    // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭, 와이파이가 끊긴 까닭 둘
+    // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭, 와이파이가 끊긴 까닭 둘, 연달아 다시 켠 횟수
     void note(char* out,size_t size) const {
-        snprintf(out,size,"%.7s/%d/%d%c%c%c%c%c%c",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
-                 windSign>0?'+':windSign<0?'-':'0',cause,boot,drop,stuck);
+        snprintf(out,size,"%.7s/%d/%d%c%c%c%c%c%c%d",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
+                 windSign>0?'+':windSign<0?'-':'0',cause,boot,drop,stuck,fails);
     }
     void disconnect(uint32_t now) {
         if (act!=None) end("WIFI",now); else motor.off();
