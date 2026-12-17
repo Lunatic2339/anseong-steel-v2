@@ -28,14 +28,21 @@ try {
                 if($attempt -lt 10){Start-Sleep -Milliseconds 1500}
             }
         }
-        if(!$s -or $s.Version -ne '9.0P' -or $s.Magnet -ne 'MAG_OK'){
-            if($s){Write-Host "$side   설치된 판 $($s.Version)   자석 $($s.Magnet)" -ForegroundColor Yellow}
+        if(!$s -or $s.Version -ne '9.0P'){
+            if($s){Write-Host "$side   설치된 판 $($s.Version)" -ForegroundColor Yellow}
             $failed+=$side
+            continue
+        }
+        if($s.Raw -lt 0 -or $s.Magnet -ne 'MAG_OK'){
+            # 보드는 붙어 있는데 엔코더를 못 읽는다(선이 빠졌거나 센서가 죽었다): 게임은 열고, 그 팔만 포스피드백 없이 한다.
+            $why=if($s.Ack -ne 0 -or $s.Status -lt 0){'센서 칩이 답하지 않음(센서 선)'}else{'자석을 못 잡음'}
+            Write-Host "$side   $($s.Version)   $($s.Model)   엔코더를 못 읽음, $why. 게임은 엽니다. 이 팔은 포스피드백 없이 합니다." -ForegroundColor Magenta
             continue
         }
         Write-Host "$side   $($s.Version)   $($s.Model)   $($s.PreviewPct)   엔코더 $($s.Raw)   신호 $($s.RSSI)dBm" -ForegroundColor Green
         # 자석이 센서에서 멀거나(16) 너무 가까우면(8) 센서가 표시를 낸다. 각도는 읽히니 게임은 한다.
-        if($s.Status -band 16){Write-Host "$side   센서와 자석 사이가 벌어져 약하게 읽힙니다. 게임은 됩니다. 더 벌어지면 그 팔 모터가 멈춥니다." -ForegroundColor Yellow}
+        if($s.Status -band 128){Write-Host "$side   엔코더를 못 읽어 스텝 수로 대신 감습니다(줄이 팽팽한지는 재지 못합니다). 게임은 됩니다." -ForegroundColor Yellow}
+        elseif($s.Status -band 16){Write-Host "$side   센서와 자석 사이가 벌어져 약하게 읽힙니다. 게임은 됩니다. 더 벌어지면 그 팔 모터가 멈춥니다." -ForegroundColor Yellow}
         elseif($s.Status -band 8){Write-Host "$side   자석이 센서에 너무 가깝게 읽힙니다. 게임은 됩니다." -ForegroundColor Yellow}
     }
     if($failed.Count){

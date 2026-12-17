@@ -69,8 +69,11 @@ try {
             if($game -and $d[14] -notin 'IDLE','READY','PAUSED','REACH','WATCH','MOVED','PARK','DRIFT'){throw 'Game board not idle'}
             # 9.0P reads the angle whenever the magnet is detected (0x20). The "too weak" (0x10) and
             # "too strong" (0x08) flags alone must not keep the game from starting: StartPlay warns instead.
-            if([int]$d[10] -lt 0 -or [int]$d[10] -gt 4095 -or ([int]$d[9] -band 32) -eq 0){throw 'Invalid angle'}
-            if($d[8] -ne '0' -or $d[11] -ne 'MAG_OK' -or $d[13] -ne '0' -or [int]$d[4] -gt 180){
+            # 9.0P also plays on with an encoder it cannot read at all: the board ignores game packets for
+            # that arm (no force feedback there) and the other arm works as usual. StartPlay shows the warning.
+            $play=$d[0] -eq '9.0P'
+            if(!$play -and ([int]$d[10] -lt 0 -or [int]$d[10] -gt 4095 -or ([int]$d[9] -band 32) -eq 0)){throw 'Invalid angle'}
+            if($d[13] -ne '0' -or [int]$d[4] -gt 180 -or (!$play -and ($d[8] -ne '0' -or $d[11] -ne 'MAG_OK'))){
                 throw "Sensor $letter is not ready for monitoring"
             }
             # Game access is separate from all sensor lookups and requires explicit opt-in.
