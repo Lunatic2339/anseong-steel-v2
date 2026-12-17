@@ -49,7 +49,7 @@ namespace Anseong.Tests
             p.Begin();
             void Run(bool held, bool tracked = true, int frames = 50)
             {
-                for (int i=0;i<frames;i++) p.Tick(.02f,tracked,default,false,false,false,false,held,default,default);
+                for (int i=0;i<frames;i++) p.Tick(.02f,tracked,false,false,false,held,default,default);
             }
             Run(true);
             Assert.False(p.Done);
@@ -62,35 +62,38 @@ namespace Anseong.Tests
             Run(true);
             Assert.True(p.Done);
             p.Begin();
-            Assert.AreEqual(PilotTraining.Lesson.Move,p.Step);
+            Assert.AreEqual(PilotTraining.Lesson.Guard,p.Step);
         }
 
         [Test]
-        public void 조작_다섯_단계는_실제_입력으로만_진행된다()
+        public void 방패_검_펀치를_각각_두번_성공해야_끝난다()
         {
             var p = new PilotTraining();
             p.Begin();
             Vector3 b = default;
-            void Run(int n=24,bool move=false,bool dash=false,bool guard=false,bool rt=false,Vector3 delta=default)
+            void Run(int n=50,bool guard=false,bool rt=false,Vector3 delta=default,bool low=false)
             {
                 for(int i=0;i<n;i++)
-                    p.Tick(.02f,true,move?Vector2.right:default,dash,guard,false,rt,false,default,b+=delta);
+                    p.Tick(.02f,true,guard,false,rt,false,new Vector3(-.2f,low ? -.55f : -.14f,.3f),b+=delta);
             }
-            Run(move:true);
-            Assert.AreEqual(PilotTraining.Lesson.Move,p.Step);
-            Run(); Run(8,move:true); Run();
-            Assert.AreEqual(PilotTraining.Lesson.Dash,p.Step);
-            Run(1,dash:true); Run();
+            Run();
+            Run(guard:true,low:true);
+            Assert.Zero(p.Completed);
+            Run(100,guard:true);
+            Assert.AreEqual(1,p.Completed);
+            Run(guard:true);
             Assert.AreEqual(PilotTraining.Lesson.Guard,p.Step);
-            Run(10,guard:true); Run();
-            Assert.AreEqual(PilotTraining.Lesson.Guard,p.Step);
-            Run(21,guard:true); Run();
+            Run(); Run(36,guard:true); Run();
             Assert.AreEqual(PilotTraining.Lesson.Slash,p.Step);
             Run(rt:true); Run();
-            Assert.AreEqual(PilotTraining.Lesson.Slash,p.Step);
+            Assert.Zero(p.Completed);
+            Run(9,rt:true,delta:Vector3.left*.03f); Run();
+            Assert.AreEqual(1,p.Completed);
             Run(9,rt:true,delta:Vector3.left*.03f); Run();
             Assert.AreEqual(PilotTraining.Lesson.Punch,p.Step);
             Run(rt:true); Run();
+            Assert.Zero(p.Completed);
+            Run(6,rt:true,delta:Vector3.forward*.03f); Run();
             Assert.False(p.Done);
             Run(6,rt:true,delta:Vector3.forward*.03f); Run();
             Assert.True(p.Done);

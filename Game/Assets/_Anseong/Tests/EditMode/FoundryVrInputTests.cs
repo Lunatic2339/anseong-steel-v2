@@ -171,7 +171,7 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 실제_XR_입력_경로에서_양손_버튼과_스틱_클릭이_시작되고_방향만으로는_안_된다()
+        public void 양손_각각_시작_버튼을_조준하고_트리거를_당겨야_한다()
         {
             var title = root.AddComponent<TitleHangar>();
             typeof(TitleHangar).GetProperty("Presented").SetValue(title,true);
@@ -185,11 +185,27 @@ namespace Anseong.Tests
                 if (hand == right && key == "menu") continue;
                 Set(hand,key,1f);
                 Read();
-                Assert.True(seat.StartPressed(title,true),key);
+                Assert.False(seat.StartPressed(title,true),key);
                 Assert.False(seat.StartPressed(title,true),key);
                 Set(hand,key,0f);
                 Read();
                 Assert.False(seat.StartPressed(title,true),key);
+            }
+            foreach (object hand in new[] { left, right })
+            {
+                Set(hand,"trigger",1f);
+                Read();
+                Assert.False(seat.StartPressed(title,true));
+                Set(hand,"deviceRotation",Quaternion.LookRotation(new Vector3(hand==left ? -1.26f : -1.58f,-.33f,3.32f)));
+                Read();
+                Assert.False(seat.StartPressed(title,true));
+                Set(hand,"trigger",0f);
+                Read();
+                Assert.False(seat.StartPressed(title,true));
+                Set(hand,"trigger",1f);
+                Read();
+                Assert.True(seat.StartPressed(title,true));
+                Assert.False(seat.StartPressed(title,true));
             }
         }
 
@@ -228,11 +244,11 @@ namespace Anseong.Tests
             Triggers(0);
             Set(left,"thumbstick",Vector2.up);
             Frames(35);
-            Assert.AreEqual(PilotTraining.Lesson.Dash,p.Step);
+            Assert.AreEqual(PilotTraining.Lesson.Guard,p.Step);
             Assert.Zero(seat.Mech.move.sqrMagnitude);
             Set(right,"secondaryButton",1f);
             Read();
-            Assert.True(p.Success);
+            Assert.False(p.Success);
             Assert.False(seat.Mech.dash);
             Set(right,"primaryButton",1f);
             Frames(51);

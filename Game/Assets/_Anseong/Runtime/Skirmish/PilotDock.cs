@@ -80,11 +80,11 @@ namespace Anseong.Skirmish
             right.Read(0,false,default,default);
         }
 
-        internal void Input(int step, float dt, bool live, Vector2 stick, bool dash, bool guard, bool lt, bool rt, bool skip)
+        internal void Input(int step, float dt, bool live, bool guard, bool lt, bool rt, bool skip)
         {
             leftHeld = lt; rightHeld = rt; guarding = guard;
             alignedTime = live && Aligned && dt <= .1f ? alignedTime + dt : 0;
-            if (step >= 2 && !Checking) Training.Tick(dt, live && Tracked, stick, dash, guard, lt, rt, skip, left.grip, right.grip);
+            if (step >= 2 && !Checking) Training.Tick(dt, live && Tracked, guard, lt, rt, skip, left.grip, right.grip);
         }
 
         void ExampleHand(Matrix4x4 frame, bool isLeft, Vector3 grip)
@@ -163,7 +163,7 @@ namespace Anseong.Skirmish
                     if (!left.Ready) ExampleHand(frame,true,left.goal);
                     if (!right.Ready) ExampleHand(frame,false,right.goal);
                 }
-                else if (!Training.Done && !Training.Success && Training.Step >= PilotTraining.Lesson.Guard)
+                else if (!Training.Done && !Training.Success)
                 {
                     bool useLeft = Training.Step == PilotTraining.Lesson.Guard ||
                         (Training.Step == PilotTraining.Lesson.Punch && leftHeld && !rightHeld);

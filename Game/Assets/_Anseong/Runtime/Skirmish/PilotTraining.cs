@@ -5,8 +5,12 @@ namespace Anseong.Skirmish
     // 보정 직후에만 실행한다. 전투의 손동작 판정을 빌리되 실제 타격 번호나 대시를 보내지 않는다.
     public sealed class PilotTraining
     {
-        public enum Lesson { Move, Dash, Guard, Slash, Punch, Done }
+        public enum Lesson { Guard = 2, Slash, Punch, Done }
         public Lesson Step { get; private set; } = Lesson.Done;
+        public const int Required = 2;
+        public int Completed { get; private set; }
+        public int Stage => (int)Step - (int)Lesson.Guard + 1;
+        public bool GuardRaised => lastLeft.y >= -.31f && lastLeft.z > .06f && Mathf.Abs(lastLeft.x) < .48f;
         public bool Done => Step == Lesson.Done;
         public bool Success => successTime > 0;
         public bool Release { get; private set; }
@@ -22,7 +26,8 @@ namespace Anseong.Skirmish
 
         public void Begin()
         {
-            Step = Lesson.Move;
+            Step = Lesson.Guard;
+            Completed = 0;
             successTime = 0;
             Lost();
         }
@@ -40,7 +45,7 @@ namespace Anseong.Skirmish
             right.Reset();
         }
 
-        public void Tick(float dt, bool tracked, Vector2 stick, bool dash, bool guard, bool lt, bool rt,
+        public void Tick(float dt, bool tracked, bool guard, bool lt, bool rt,
             bool skip, Vector3 a, Vector3 b)
         {
             if (Done) return;
@@ -57,7 +62,14 @@ namespace Anseong.Skirmish
                 successTime -= dt;
                 if (!Success)
                 {
-                    Step++;
+                    if (Completed == Required)
+                    {
+                        Step++;
+                        Completed = 0;
+                    }
+                    slash.Reset();
+                    left.Reset();
+                    right.Reset();
                     PreviewTime = 0;
                     Release = true;
                     Progress = 0;
@@ -67,22 +79,14 @@ namespace Anseong.Skirmish
             // 새 과제의 입력이 이미 눌려 있으면 놓을 때까지 기다린다.
             if (Release)
             {
-                bool held = Step == Lesson.Move ? lt || rt || stick.sqrMagnitude > .09f :
-                    Step == Lesson.Dash ? dash : Step == Lesson.Guard ? guard :
-                    Step == Lesson.Slash ? rt : lt || rt || guard;
+                bool held = guard || lt || rt;
                 if (held) return;
                 Release = false;
             }
             switch (Step)
             {
-                case Lesson.Move:
-                    Progress = stick.magnitude >= .45f ? Progress + dt / .14f : 0f;
-                    break;
-                case Lesson.Dash:
-                    if (dash) Progress = 1;
-                    break;
                 case Lesson.Guard:
-                    Progress = guard ? Progress + dt / .4f : 0f;
+                    Progress = guard && GuardRaised ? Progress + dt / .7f : 0f;
                     break;
                 case Lesson.Slash:
                     if (slash.Tick(rt, db, Vector3.forward, dt, true)) Progress = 1;
@@ -94,7 +98,7 @@ namespace Anseong.Skirmish
                     if (Punch(left, lt, da) || Punch(right, rt, db)) Progress = 1;
                     break;
             }
-            if (Progress >= 1f) { Progress = 1; successTime = .38f; }
+            if (Progress >= 1f) { Progress = 1; Completed++; successTime = .85f; }
         }
 
         // 정면 기준 미터 단위의 시범 동작. 실제 입력 판정에는 사용하지 않는다.

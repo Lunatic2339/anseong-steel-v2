@@ -15,9 +15,9 @@ namespace Anseong.Skirmish
         bool released;
 
         // 추적이 없는 쪽은 모든 비트를 막는다. 다른 손이나 이미 쥔 그립과 독립적으로 새 입력을 받는다.
-        public bool StartPressed(int held, int available)
+        public bool StartPressed(int held, int available, int aimed)
         {
-            bool pressed = (held & available & ~previous) != 0;
+            bool pressed = (held & available & aimed & ~previous) != 0;
             previous = held | ~available;
             return pressed;
         }
@@ -158,20 +158,29 @@ namespace Anseong.Skirmish
 
         public bool StartPressed(TitleHangar title, bool waiting)
         {
-            bool active = waiting && title && title.Presented && VrActive && !MenuOpen && !useBot &&
-                          Seat == SkirmishSeat.Mech && Tracked(headTracking);
-            if (!active) return buttons.StartPressed(0, 0);
-            int Mask(InputAction primary, InputAction secondary, InputAction trigger, InputAction grip, InputAction click)
+            if (title) title.ClearPointers();
+            if (!waiting || !title || !title.Presented || !VrActive || MenuOpen || useBot ||
+                Seat != SkirmishSeat.Mech || !HeadTracked || !recentered)
+                return buttons.StartPressed(0, 0, 0);
+
+            var space = trackingSpace ? trackingSpace : rig;
+            var frame = Quaternion.Euler(0, -SeatYaw, 0);
+            int held = 0, available = 0, aimed = 0;
+            void Hand(int bit, InputAction tracking, InputAction position, InputAction rotation,
+                InputAction pointer, InputAction trigger)
             {
-                return (primary.IsPressed() ? 1 : 0) | (secondary.IsPressed() ? 2 : 0) |
-                    (trigger.ReadValue<float>() >= triggerPress ? 4 : 0) |
-                    (grip.ReadValue<float>() >= triggerPress ? 8 : 0) | (click.IsPressed() ? 16 : 0);
+                if (!LivePose(tracking, position, rotation)) return;
+                var pos = position.ReadValue<Vector3>();
+                if (pos.sqrMagnitude < .0001f) return;
+                available |= bit;
+                if (trigger.ReadValue<float>() >= triggerPress) held |= bit;
+                var origin = frame * space.TransformVector(pos - centeredHead);
+                var direction = frame * space.rotation * Rotation(pointer, rotation) * Vector3.forward;
+                if (title.Point(bit == 1, origin, direction)) aimed |= bit;
             }
-            int held = Mask(leftPrimary, leftSecondary, leftTrigger, leftGrip, leftClick)
-                | (leftMenu.IsPressed() ? 32 : 0)
-                | (Mask(rightPrimary, rightSecondary, rightTrigger, rightGrip, rightClick) << 6);
-            return buttons.StartPressed(held, (LivePose(leftTracking, leftPosition, leftRotation) ? 63 : 0)
-                | (LivePose(rightTracking, rightPosition, rightRotation) ? 31 << 6 : 0));
+            Hand(1, leftTracking, leftPosition, leftRotation, leftPointer, leftTrigger);
+            Hand(2, rightTracking, rightPosition, rightRotation, rightPointer, rightTrigger);
+            return buttons.StartPressed(held, available, aimed);
         }
         float yaw, pitch;
         public float MonitorPitch => pitch;
@@ -735,7 +744,7 @@ namespace Anseong.Skirmish
                             exoAllowed && Dock.Tracked && HeadTracked,leftHeld,rightHeld,
                             calibrationStep==0?"SetupReach":calibrationStep==1?"SetupGuard":
                                 Dock.Fit?.Active==true?"Direction":"Practice");
-                    Dock.Input(calibrationStep, dt, exoAllowed, stick, dash, guardHeld, leftHeld, rightHeld, rightPrimary.IsPressed());
+                    Dock.Input(calibrationStep, dt, exoAllowed, guardHeld, leftHeld, rightHeld, rightPrimary.IsPressed());
                     if (FoundryVR)
                     {
                         move = Vector3.zero;

@@ -14,12 +14,10 @@ namespace Anseong.Skirmish
         static readonly Color Mint = new Color(.22f,1f,.74f);
         static readonly Color Ink = new Color(.009f,.014f,.021f,.93f);
         static readonly Color Pale = new Color(.78f,.86f,.91f);
-        static readonly string[] Topics = { "01 / 05    이동", "02 / 05    회피", "03 / 05    방패", "04 / 05    검 반격", "05 / 05    주먹" };
-        static readonly string[] Actions = { "왼손 엄지로 스틱을 밀어 보세요", "오른손 엄지로 B를 누르세요",
-            "왼손을 턱 앞에 올리고 중지로 옆 버튼을 쥐세요", "오른손을 어깨 앞에 두고 검지로 트리거를 당기세요", "주먹을 가슴 앞에 두고 검지로 트리거를 당기세요" };
-        static readonly string[] Tips = { "몸은 제자리에 두고 엄지만 움직이세요", "스틱을 놓고 B만 누르면 뒤로 피합니다",
-            "옆 버튼이 그립입니다. 마지막 공격까지 쥐고 계세요", "파란 손처럼 왼쪽 아래로 한 번에 20cm 이상 휘두르세요",
-            "파란 손처럼 앞으로 뻗고 거두세요. 최대 3번 연속으로 칠 수 있어요" };
+        static readonly string[] Topics = { "01 / 03    방패", "02 / 03    검 반격", "03 / 03    펀치" };
+        static readonly string[] Actions = { "왼손을 턱 앞에 올리고 옆 그립을 쥐세요", "오른손을 어깨 앞에 두고 트리거를 당기세요", "주먹을 가슴 앞에 두고 트리거를 당기세요" };
+        static readonly string[] Tips = { "왼손 중지로 그립을 쥐고 막대가 찰 때까지 유지하세요",
+            "파란 손을 따라 왼쪽 아래로 20cm 이상 빠르게 휘두르세요", "검지로 트리거를 당긴 채 앞으로 빠르게 뻗고 거두세요" };
         readonly Mesh mesh = new Mesh { name = "Pilot | live instructions" };
         readonly List<Vector3> points = new List<Vector3>(512);
         readonly List<Vector2> uv = new List<Vector2>(512);
@@ -58,9 +56,27 @@ namespace Anseong.Skirmish
             Release(font);
         }
 
-        internal void Title(CommandBuffer buffer, Matrix4x4 room, Vector3 center)
+        internal const float TitleScale = .00246f;
+        const float StartWidth = 480, StartHeight = 108;
+        internal static bool OnStart(Vector2 p) =>
+            Mathf.Abs(p.x) <= StartWidth / 2 && Mathf.Abs(p.y) <= StartHeight / 2;
+
+        Vector2? leftCursor, rightCursor;
+        internal void Title(CommandBuffer buffer, Matrix4x4 room, Vector3 center, Vector2? left, Vector2? right)
         {
-            Draw(buffer, room, center + Vector3.down * .53f, .00246f, null, "아무 버튼이나 눌러 시작하세요", null);
+            leftCursor = left;
+            rightCursor = right;
+            bool hover = (left.HasValue && OnStart(left.Value)) || (right.HasValue && OnStart(right.Value));
+            Draw(buffer, room, center, TitleScale, null, "게임 시작", "시작 버튼을 조준하고 검지 트리거를 당기세요", success: hover);
+        }
+
+        void Cursor(Vector2? point, Color color)
+        {
+            if (!point.HasValue) return;
+            var p = point.Value;
+            Ring(p.x,p.y,7,7,Ink);
+            Ring(p.x,p.y,9,3,color);
+            Oval(p.x,p.y,3,3,Color.white,Color.white);
         }
 
         internal void Calibration(CommandBuffer buffer, Matrix4x4 frame, int step, bool paused,
@@ -116,16 +132,19 @@ namespace Anseong.Skirmish
         internal void Practice(CommandBuffer buffer, Matrix4x4 frame, PilotTraining lesson, bool paused,
             bool tracked, bool lt, bool rt, bool guard)
         {
-            int i = (int)lesson.Step;
+            int i = lesson.Stage - 1;
+            bool passed = lesson.Completed == PilotTraining.Required;
             string action = paused ? "일시 정지" : !tracked ? "두 손을 헤드셋 앞에 보여 주세요" :
-                lesson.Success ? (i == 4 ? "연습 완료" : "성공") :
-                lesson.Release ? (i == 0 ? "양쪽 검지와 스틱을 놓으세요" : "버튼과 그립을 먼저 놓으세요") :
-                i == 4 && guard ? "왼손 그립을 놓으세요" :
-                i == 3 && rt ? "트리거를 쥔 채 왼쪽 아래로 휘두르세요" :
-                i == 4 && (lt || rt) ? "트리거를 당긴 손을 앞으로 빠르게 뻗으세요" : Actions[i];
-            Draw(buffer,frame,new Vector3(0,.15f,1.35f),.00166f,Topics[i],action,Tips[i],
-                lesson.Progress,lesson.Success,lesson.SkipProgress,i+1,(lt ? 1 : 0) + (rt ? 2 : 0) + (guard ? 4 : 0),
-                i < 2 ? 0 : Mathf.FloorToInt(Mathf.Repeat(lesson.PreviewTime,1.85f)*30));
+                lesson.Success ? (passed ? (i == 2 ? "연습 완료" : "성공!") : "성공!  한 번 더 해 보세요") :
+                lesson.Release ? "그립과 트리거를 먼저 놓으세요" :
+                i == 0 && guard ? (lesson.GuardRaised ? "그대로 방패를 유지하세요" : "왼손을 턱 앞까지 올리세요") :
+                i == 2 && guard ? "왼손 그립을 놓으세요" :
+                i == 1 && rt ? "트리거를 쥔 채 왼쪽 아래로 휘두르세요" :
+                i == 2 && (lt || rt) ? "트리거를 당긴 손을 앞으로 빠르게 뻗으세요" : Actions[i];
+            string note = lesson.Success ? "그립과 트리거를 놓고 준비 자세로 돌아오세요" : Tips[i];
+            Draw(buffer,frame,new Vector3(0,.15f,1.35f),.00166f,Topics[i] + $"   {lesson.Completed}/{PilotTraining.Required}회",action,note,
+                lesson.Progress,lesson.Success,lesson.SkipProgress,(int)lesson.Step+1,(lt ? 1 : 0) + (rt ? 2 : 0) + (guard ? 4 : 0),
+                Mathf.FloorToInt(Mathf.Repeat(lesson.PreviewTime,1.85f)*30));
         }
 
         void Draw(CommandBuffer buffer, Matrix4x4 frame, Vector3 at, float scale, string header,
@@ -134,7 +153,7 @@ namespace Anseong.Skirmish
         {
             if (!Available) return;
             int fill = Mathf.RoundToInt(816 * progress), hold = Mathf.RoundToInt(240 * skip);
-            if (header != lastHeader || action != lastAction || note != lastNote || lastFill != fill ||
+            if (header == null || header != lastHeader || action != lastAction || note != lastNote || lastFill != fill ||
                 lastSkip != hold || success != lastSuccess || control != lastControl || pressed != lastPressed || pose != lastPose)
             {
                 if (header != lastHeader || action != lastAction || note != lastNote || lastFill < 0 || control != lastControl)
@@ -146,10 +165,13 @@ namespace Anseong.Skirmish
                 Color accent = success ? Mint : Gold;
                 if (header == null)
                 {
-                    Box(0,0,770,116,Ink);
-                    Box(0,58,770,4,Gold);
-                    Box(0,-58,770,4,Gold);
-                    Label(action,0,0,46,718,Color.white);
+                    Box(0,0,StartWidth,StartHeight,accent);
+                    if (!success) Box(0,0,StartWidth-8,StartHeight-8,Ink);
+                    Label(action,0,0,48,420,success ? Ink : Color.white);
+                    Box(0,-87,690,48,Ink);
+                    Label(note,0,-87,26,660,Pale);
+                    Cursor(leftCursor, Mint);
+                    Cursor(rightCursor, Gold);
                 }
                 else
                 {
@@ -163,7 +185,7 @@ namespace Anseong.Skirmish
                         Label("A 길게 눌러 건너뛰기",253,59,23,272,Pale);
                         if (hold > 0) Box(133+hold*.5f,36,hold,4,Gold);
                     }
-                    Label(header,0,59,26,340,accent);
+                    Label(header,skip >= 0 ? -48 : 0,59,26,skip >= 0 ? 288 : 340,accent);
                     Label(action,0,3,41,776,success ? Mint : Color.white);
                     Label(note,0,-54,27,772,Pale);
                     if (control!=0) Diagram(control,pressed,success || fill > 0,pose / 30f);

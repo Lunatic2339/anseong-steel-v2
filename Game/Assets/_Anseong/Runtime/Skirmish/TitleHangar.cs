@@ -84,6 +84,20 @@ namespace Anseong.Skirmish
             Debug.Log($"[Title] 시작 화면 표시 · {pass} · stereo={camera.stereoEnabled}");
         }
 
+        static readonly Vector3 StartCenter = PanelCenter + Vector3.down * .53f;
+        Vector2? leftCursor, rightCursor;
+
+        internal void ClearPointers() => leftCursor = rightCursor = null;
+
+        internal bool Point(bool left, Vector3 origin, Vector3 direction)
+        {
+            if (direction.z <= .001f || origin.z >= StartCenter.z) return false;
+            var hit = origin + direction * ((StartCenter.z - origin.z) / direction.z);
+            Vector2 cursor = (hit - StartCenter) / PilotPrompt.TitleScale;
+            if (left) leftCursor = cursor; else rightCursor = cursor;
+            return PilotPrompt.OnStart(cursor);
+        }
+
         public void Show(Camera camera, Vector3 seat, float yaw, bool returning, bool controller = false)
         {
             if (!camera) { Hide(); return; }
@@ -108,7 +122,7 @@ namespace Anseong.Skirmish
             commands.Clear();
             commands.ClearRenderTarget(true, true, Color.black);
             commands.DrawMesh(room, matrix, material, 0, 0);
-            if (controller && !returning) prompt.Title(commands, matrix, PanelCenter);
+            if (controller && !returning) prompt.Title(commands, matrix, StartCenter, leftCursor, rightCursor);
             material.SetFloat(Returning, returning ? 1f : 0f);
             material.SetFloat(ControllerStart, controller && !returning && prompt.Available ? 1f : 0f);
             material.SetFloat(Clock, Time.unscaledTime);

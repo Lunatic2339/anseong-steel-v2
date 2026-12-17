@@ -35,28 +35,24 @@ namespace Anseong.Tests
         }
 
         [Test]
-        public void 시작은_조준_없이_어느_손이든_새_버튼으로_한다()
+        public void 조준한_손으로_새로_당겨야_시작된다()
         {
-            for (int i = 0; i < 11; i++)
-            {
-                int bit = 1 << i;
-                var buttons = new ExhibitionButtons();
-                Assert.IsFalse(buttons.StartPressed(bit, 2047));
-                Assert.IsFalse(buttons.StartPressed(0, 2047));
-                Assert.IsTrue(buttons.StartPressed(bit, 2047));
-                Assert.IsFalse(buttons.StartPressed(bit, 2047));
-                Assert.IsFalse(buttons.StartPressed(0, 0));
-                Assert.IsFalse(buttons.StartPressed(bit, 2047), "추적 복귀");
-                Assert.IsTrue(buttons.StartPressed(bit | (bit == 1 ? 2 : 1), 2047), "다른 버튼은 그대로 쥐어도 된다");
-            }
+            var buttons = new ExhibitionButtons();
+            Assert.False(buttons.StartPressed(1,3,1));
+            Assert.False(buttons.StartPressed(0,3,1));
+            Assert.False(buttons.StartPressed(2,3,1));
+            Assert.False(buttons.StartPressed(2,3,2));
+            Assert.True(buttons.StartPressed(3,3,1));
+            Assert.False(buttons.StartPressed(0,0,0));
+            Assert.False(buttons.StartPressed(1,3,1));
         }
 
         [Test]
         public void 시작과_보정_각_단계_사이에_트리거를_모두_놓는다()
         {
             var buttons = new ExhibitionButtons();
-            Assert.IsFalse(buttons.StartPressed(0, 2047));
-            Assert.IsTrue(buttons.StartPressed(256, 2047));
+            Assert.IsFalse(buttons.StartPressed(0, 3, 3));
+            Assert.IsTrue(buttons.StartPressed(2, 3, 2));
             buttons.RequireRelease();
             Assert.IsFalse(buttons.ConfirmPose(true, false, true));
             Assert.IsFalse(buttons.ConfirmPose(true, true, true));
