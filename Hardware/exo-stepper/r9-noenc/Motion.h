@@ -5,6 +5,8 @@
 
 // 착용판 9.0P의 따로 둔 판(r9-noenc): 엔코더를 못 읽는 팔을 스텝 수와 손 거리로 돌리고,
 // 보정에서는 게임이 전해 주는 다른 팔의 값(같은 자세에서 감은 양, 손 1mm에 틱)을 빌려 쓴다.
+// 게임이 켜 줄 때만 그렇게 돈다(permit). 켜 주지 않는 게임에서는 원래 판처럼 엔코더를 못 읽는 팔은 가만히 있는다:
+// 보드에 이 판 하나만 올려 두고, 어느 게임으로 켜느냐로 고른다.
 // 원래 판은 r9-play에 그대로 있다. 묶음 형식과 판 이름(9.0P)은 같다.
 //  보정: 뻗은 자세에서 줄을 당겨 팽팽한 곳의 엔코더 값을 재고, 가드 자세에서 한 번 더 잰다.
 //  전투: 손이 가드 쪽으로 돌아오면 바로 감아 팽팽하게 만들고,
@@ -25,10 +27,12 @@ template<class Drive> class Motion {
     int64_t ticks=0;
     uint32_t sampled=0;
     bool seen=false;
-    // 엔코더 없이 돌기: 2초 넘게 못 읽으면 켜지고, 다시 읽히면 꺼진다.
+    // 엔코더 없이 돌기: 2초 넘게 못 읽고(dim) 게임이 켜 주었으면(allow) 켜지고, 다시 읽히거나 게임이 끄면 꺼진다.
     //  축이 명령대로 돈다고 치고 스텝 수를 틱으로 쌓는다. 팔을 뻗으면 줄이 손에 끌려 팽팽해지니,
     //  손이 돌아온 만큼(peak-mm)에 조금만 얹어 감으면 팽팽해진다. 덜 감긴 것은 다음에 뻗을 때 없어진다.
     bool blind=false;
+    bool dim=false, allow=false;    // 2초 넘게 못 읽는 중인가, 게임이 엔코더 없이 돌아도 된다고 했는가
+    bool wantTurn=false, turned=false;  // 게임이 감는 방향을 반대로 하라고 했는가, 지금 반대로 해 두었는가
     uint32_t dark=0;                // 못 읽기 시작한 때(읽히면 0)
     float ghost=0;                  // 스텝에서 쌓였고 아직 ticks에 넣지 않은 틱
     // 보정
@@ -57,7 +61,7 @@ template<class Drive> class Motion {
     int trips=0;
     bool fresh=false;
     char cause='-';                 // 보정이 팽팽해지지 못하고 끝난 까닭: L 한도, T 시간, W 감시 타이머, S 센서, m 잰 값을 버림
-                                    // (상태 줄에는 엔코더 없이 도는 동안 b가 대신 나온다)
+                                    // (상태 줄에는 엔코더 없이 도는 동안 b, 못 읽는데 게임이 켜 주지 않아 가만히 있는 동안 n이 대신 나온다)
     const char* last="BOOTN";       // 이 판이 올라가 있다는 표시(원래 판은 BOOT)
     static constexpr float pitch=250.f/400.f, tickPerStep=4096.f/400.f, slow=60.f;
     static constexpr float lineTick=4096.f/250.f;   // 줄 1mm에 엔코더 틱(스풀이 정한다)
@@ -241,6 +245,19 @@ public:
     bool active() const { return act!=None; }
     bool live() const { return act!=None || tracking; }
     bool ghosting() const { return blind; }     // 엔코더 없이 스텝 수로 도는 중인가
+    // 게임이 상태를 물을 때마다 알려 준다: 엔코더를 못 읽는 팔을 스텝 수로 돌려도 되는가(on),
+    // 감는 방향을 켤 때 정한 것과 반대로 할 것인가(turn). 켜 주지 않는 게임(예전 빌드)이 물으면 꺼진다.
+    void permit(bool on,bool turn,uint32_t now) {
+        allow=on; wantTurn=on && turn;
+        if (!blind) return;
+        if (!on) {
+            // 꺼졌다: 원래 판처럼 가만히 있는다
+            if (act!=None) end("NOENC",now); else motor.off();
+            blind=false; seen=false; tracking=false; calibrated=false;
+            if (turned) { motor.reverse(); turned=false; }
+        }
+        else if (wantTurn!=turned && act==None) { motor.reverse(); turned=wantTurn; }
+    }
     int64_t count() const { return ticks; }
     bool takeSave() { const bool s=save; save=false; return s; }
     const char* mode() const {
@@ -250,7 +267,7 @@ public:
     // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭, 와이파이가 끊긴 까닭 둘, 연달아 다시 켠 횟수
     void note(char* out,size_t size) const {
         snprintf(out,size,"%.7s/%d/%d%c%c%c%c%c%c%d",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
-                 windSign>0?'+':windSign<0?'-':'0',blind?'b':cause,boot,drop,stuck,fails);
+                 windSign>0?'+':windSign<0?'-':'0',blind?'b':dim?'n':cause,boot,drop,stuck,fails);
     }
     void disconnect(uint32_t now) {
         if (act!=None) end("WIFI",now); else motor.off();
@@ -280,10 +297,13 @@ public:
                         if (was==SeekReach || was==SeekGuard) { flipUsed=true; settle(was,false,now); }
                     }
                 }
-                if (now-dark<2000) return;
-                // 2초 넘게 못 읽는다: 엔코더 없이 돈다. 감는 방향은 켤 때 정한 것을 그대로 믿는다.
+                dim=now-dark>=2000;
+                // 2초 넘게 못 읽고, 게임이 켜 주었다: 엔코더 없이 돈다. 감는 방향은 켤 때 정한 것을 그대로 믿는다
+                // (게임이 반대로 하라고 했으면 반대로).
+                if (!dim || !allow) return;
                 blind=true; seen=false; ghost=0; sampled=now;
                 if (!windSign) windSign=1;
+                if (wantTurn!=turned) { motor.reverse(); turned=wantTurn; }
                 return;
             }
             dt=now-sampled;
@@ -291,8 +311,9 @@ public:
             ghost-=float(g);
             ticks+=windSign*g;
         } else {
-            dark=0;
+            dark=0; dim=false;
             if (blind) { blind=false; seen=false; }     // 다시 읽힌다: 엔코더로 돌아간다
+            if (turned) { if (act!=None) end("SEEN",now); motor.reverse(); turned=false; }
             if (!seen) { seen=true; raw=angle; sampled=now; return; }
             dt=now-sampled;
             ticks+=((angle-raw+6144)&4095)-2048;

@@ -56,7 +56,9 @@ static void poll() {
         // 손 거리·맞은 사건은 0.2초 안의 것까지 받는다(와이파이가 잠깐 밀려도 버리지 않는다).
         const uint32_t window=((kind>=4 && kind<=8) || kind==10) ? 200u : 1250u;
         bool fresh=challenge && proof==challenge && now-issued<=window;
-        if (kind==0) rotate(now);
+        // 상태만 묻는 묶음(kind 0)의 둘째 칸: 0xB1이면 엔코더를 못 읽는 팔을 스텝 수로 돌려도 된다,
+        // 0xB2면 감는 방향도 반대로. 예전 게임은 늘 0을 보내니, 그 게임에서는 엔코더를 못 읽는 팔이 가만히 있는다.
+        if (kind==0) { rotate(now); motion.permit(duration==0xB1 || duration==0xB2,duration==0xB2,now); }
         else if (!fresh) {
             accept=false;
             if (!challenge || now-issued>window) rotate(now);

@@ -1,7 +1,9 @@
 ﻿#requires -Version 5.1
 # 착용판 9.0P의 따로 둔 판(r9-noenc): 두 보드를 확인하고 게임을 연다. -CheckOnly는 상태만 본다.
-# 원래 판과 다른 점은 게임에 -atlasBorrow를 주는 것 하나다: 엔코더 없이 도는 팔에 다른 팔이 보정에서 잰 값을 전한다.
-param([switch]$CheckOnly,[switch]$Full)
+# 원래 판과 다른 점은 게임에 -atlasBorrow를 주는 것 하나다: 엔코더를 못 읽는 팔을 스텝 수로 돌리고,
+# 그 팔에 다른 팔이 보정에서 잰 값을 전한다. 보드의 펌웨어(r9-noenc)는 이 스위치를 준 게임에서만 그렇게 돈다.
+# -Turn: 엔코더 없는 팔의 감는 방향을 반대로(-atlasBorrowTurn). 그 팔이 푸는 쪽으로 돌 때 쓴다.
+param([switch]$CheckOnly,[switch]$Full,[switch]$Turn)
 $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'Anseong.exe'
 $reader=Join-Path $PSScriptRoot 'ReadSensor.ps1'
@@ -37,7 +39,13 @@ try {
         if($s.Raw -lt 0 -or $s.Magnet -ne 'MAG_OK'){
             # 보드는 붙어 있는데 엔코더를 못 읽는다(선이 빠졌거나 센서가 죽었다): 게임은 열고, 그 팔만 포스피드백 없이 한다.
             $why=if($s.Ack -ne 0 -or $s.Status -lt 0){'센서 칩이 답하지 않음(센서 선)'}else{'자석을 못 잡음'}
-            Write-Host "$side   $($s.Version)   $($s.Model)   엔코더를 못 읽음, $why. 게임은 엽니다. 이 보드에는 엔코더 없이 감는 펌웨어(r9-noenc)가 올라가 있지 않아, 이 팔은 포스피드백 없이 합니다." -ForegroundColor Magenta
+            # 상태 한 칸의 까닭 글자가 n이면 r9-noenc 펌웨어다: 이 폴더의 게임이 켜 주면 스텝 수로 감는다.
+            if("$($s.PreviewPct)" -match '^[^/]*/\d+/\d+[FR][+\-0]n'){
+                $way=if($Turn){' 감는 방향은 반대로 합니다.'}else{''}
+                Write-Host "$side   $($s.Version)   $($s.Model)   엔코더를 못 읽음, $why. 이 폴더의 게임에서는 스텝 수로 대신 감고, 보정에서는 다른 팔이 감은 만큼 감습니다.$way" -ForegroundColor Yellow
+            } else {
+                Write-Host "$side   $($s.Version)   $($s.Model)   엔코더를 못 읽음, $why. 게임은 엽니다. 이 보드에는 엔코더 없이 감는 펌웨어(r9-noenc)가 올라가 있지 않아, 이 팔은 포스피드백 없이 합니다." -ForegroundColor Magenta
+            }
             continue
         }
         Write-Host "$side   $($s.Version)   $($s.Model)   $($s.PreviewPct)   엔코더 $($s.Raw)   신호 $($s.RSSI)dBm" -ForegroundColor Green
@@ -54,7 +62,7 @@ try {
         $env:ATLAS_REPORT=Join-Path $PSScriptRoot ('Reports/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
         [IO.Directory]::CreateDirectory($env:ATLAS_REPORT)|Out-Null
         Write-Host "기록  $env:ATLAS_REPORT"
-        $launch=@('-mode','solo','-atlasMonitor','-atlasUnloaded','-atlasBorrow')
+        $launch=@('-mode','solo','-atlasMonitor','-atlasUnloaded',$(if($Turn){'-atlasBorrowTurn'}else{'-atlasBorrow'}))
         # -Full(PlayFull.bat): 테두리 없는 전체 화면에, 전투 동안 PC 화면을 넓은 시야로 따로 그린다.
         # 아니면(Play.bat) 지금까지처럼 창에 헤드셋 한쪽 눈 화면으로 시작한다. 어느 쪽이든 F3으로 넓은 화면을 켜고 끈다.
         if($Full){ $launch+=@('-screen-fullscreen','1','-window-mode','borderless') }

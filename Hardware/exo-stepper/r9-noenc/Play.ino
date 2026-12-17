@@ -100,12 +100,8 @@ void setup() {
     }
     {
         // 감는 방향: 오른쪽은 왼쪽과 거울로 달려 있어 반대로 돌려야 감긴다(12-17 실물에서 확인).
-        // 엔코더 없이 도는 팔은 감는 방향을 스스로 못 찾는다: 켤 때 정한 방향이 틀리면 반대 방향으로 빌드한 것(Build.ps1 -Flip)을 올린다.
-#ifdef R9_FLIP
-        motor.setReversed(benchHand!='R');
-#else
+        // 엔코더 없이 도는 팔은 감는 방향을 스스로 못 찾는다: 이 방향이 틀리면 게임이 반대로 돌리라고 알려 준다(Motion.h의 permit).
         motor.setReversed(benchHand=='R');
-#endif
     }
     diagnostics.bus=Wire.begin(21,22,400000);
     Wire.setTimeOut(5);

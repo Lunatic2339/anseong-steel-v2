@@ -3,11 +3,11 @@
 param([Parameter(Mandatory=$true)][ValidateSet('Left','Right')][string]$Hand,
       [string]$OutRoot="D:\AnseongBuilds\R7-$Hand-OTA",
       [string]$Python="$env:LOCALAPPDATA\Python\pythoncore-3.14-64\python.exe",
-      [string]$WifiInterface='Wi-Fi 2',[switch]$Flip)
+      [string]$WifiInterface='Wi-Fi 2')
 $ErrorActionPreference='Stop'
 $side=$Hand.ToLowerInvariant()
 $private=Join-Path $OutRoot 'Private'
-$app=Join-Path $OutRoot "R9-NoEnc\bin\${side}_ota$(if($Flip){'_flip'}).ino.bin"
+$app=Join-Path $OutRoot "R9-NoEnc\bin\${side}_ota.ino.bin"
 if(!(Test-Path -LiteralPath $app)){throw '먼저 Build.ps1'}
 $size=(Get-Item -LiteralPath $app).Length
 if($size -lt 1 -or $size -gt 0x140000){throw '이미지 크기가 맞지 않다'}
