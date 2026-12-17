@@ -10,6 +10,8 @@
 //  축이 명령을 못 따라오면(멈춤) 먼저 더 느리게 이어서 당겨 본다: 이 모터는 12V에서 빠르게 돌리면
 //  줄이 늘어져 있어도 속도를 놓친다. 느린 속도로도 더 못 감을 때 줄이 팽팽하다고 본다.
 //  고장으로 잠그지 않는다.
+//  엔코더를 못 읽으면(선이 빠졌거나 센서가 죽었다) 스텝 수를 엔코더 대신 쓴다: 게임이 보내는 손 거리만으로
+//  손이 돌아온 만큼 감고, 맞으면 붙잡는다. 줄이 팽팽한지는 재지 못한다.
 namespace play {
 template<class Drive> class Motion {
     enum Act { None, SeekReach, SeekGuard, Wind, Impact, Ease };
@@ -21,6 +23,12 @@ template<class Drive> class Motion {
     int64_t ticks=0;
     uint32_t sampled=0;
     bool seen=false;
+    // 엔코더 없이 돌기: 2초 넘게 못 읽으면 켜지고, 다시 읽히면 꺼진다.
+    //  축이 명령대로 돈다고 치고 스텝 수를 틱으로 쌓는다. 팔을 뻗으면 줄이 손에 끌려 팽팽해지니,
+    //  손이 돌아온 만큼(peak-mm)에 조금만 얹어 감으면 팽팽해진다. 덜 감긴 것은 다음에 뻗을 때 없어진다.
+    bool blind=false;
+    uint32_t dark=0;                // 못 읽기 시작한 때(읽히면 0)
+    float ghost=0;                  // 스텝에서 쌓였고 아직 ticks에 넣지 않은 틱
     // 보정
     int reach=0, guard=0;
     int64_t eReach=0, eGuard=0;
@@ -47,6 +55,7 @@ template<class Drive> class Motion {
     int trips=0;
     bool fresh=false;
     char cause='-';                 // 보정이 팽팽해지지 못하고 끝난 까닭: L 한도, T 시간, W 감시 타이머, S 센서, m 잰 값을 버림
+                                    // (상태 줄에는 엔코더 없이 도는 동안 b가 대신 나온다)
     const char* last="BOOT";
     static constexpr float pitch=250.f/400.f, tickPerStep=4096.f/400.f, slow=60.f;
     static bool due(uint32_t t,uint32_t at) { return int32_t(t-at)>=0; }
@@ -97,7 +106,7 @@ template<class Drive> class Motion {
         } else {
             eGuard=ticks;
             calibrated=true;    // 팽팽한 곳을 못 찾았어도 전투는 한다: 감을 때마다 멈춤으로 맞춘다
-            if (taut && hasReach) {
+            if (taut && hasReach && !blind) {
                 // 줄 1mm에 엔코더 몇 틱인지는 스풀이 정한다(약 16). 한쪽 자세에서 팔이 모터에 딸려 오면
                 // 터무니없는 값이 나온다: 그런 값은 버리고 쓰던 값을 그대로 쓴다
                 // (12-17 12:31 판 오른쪽: 6.1이 들어가 전투 내내 줄을 덜 감았다).
@@ -144,6 +153,12 @@ template<class Drive> class Motion {
     }
     void reached(uint32_t now) {
         const Act was=act;
+        if (blind) {
+            // 엔코더 없이: 정한 만큼 감았으면 팽팽해졌다고 본다. 방향을 뒤집어 보지 않는다.
+            if (was==SeekReach || was==SeekGuard) { act=None; settle(was,true,now); ease(last,now); }
+            else { end("LIMIT",now); peak=low=mm; loose=0; }
+            return;
+        }
         end("LIMIT",now);
         if (was==SeekReach || was==SeekGuard) { cause='L'; settle(was,false,now); }
         // 전투: 한도까지 감고도 팽팽해지지 않았다. 줄이 더 늘어져 있다는 뜻이니 조금 더 감아 본다
@@ -195,7 +210,10 @@ template<class Drive> class Motion {
                 else peak=mm;
             }
             else if (tries) speed=0;
-            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; grip=mm; endAt=now+holdMs; impactBlock=endAt+80; }
+            else if (blind ? along(anchor)>=float(peak-mm+15)*perMm : steps*tickPerStep-along(anchor)>150.f) {
+                // 엔코더 없이는 팽팽해진 것을 못 느낀다: 늘어진 만큼에 15mm를 얹어 감고 그 자리에서 붙잡는다.
+                tries=1; speed=0; grip=mm; endAt=now+holdMs; impactBlock=endAt+80;
+            }
             else speed=fminf(top,fmaxf(firm,speed+dt*top*.008f));
             return;
         }
@@ -219,6 +237,7 @@ public:
     Motion(Drive& port,char hand): motor(port),side(hand) {}
     bool active() const { return act!=None; }
     bool live() const { return act!=None || tracking; }
+    bool ghosting() const { return blind; }     // 엔코더 없이 스텝 수로 도는 중인가
     int64_t count() const { return ticks; }
     bool takeSave() { const bool s=save; save=false; return s; }
     const char* mode() const {
@@ -228,7 +247,7 @@ public:
     // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭, 와이파이가 끊긴 까닭 둘, 연달아 다시 켠 횟수
     void note(char* out,size_t size) const {
         snprintf(out,size,"%.7s/%d/%d%c%c%c%c%c%c%d",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
-                 windSign>0?'+':windSign<0?'-':'0',cause,boot,drop,stuck,fails);
+                 windSign>0?'+':windSign<0?'-':'0',blind?'b':cause,boot,drop,stuck,fails);
     }
     void disconnect(uint32_t now) {
         if (act!=None) end("WIFI",now); else motor.off();
@@ -240,27 +259,44 @@ public:
         if (pulseAt && us-pulseAt<period) return;
         pulseAt=us ? us : 1;
         ++steps;
+        if (blind) ghost+=tickPerStep;
         if (!motor.step()) end("DRV",now);
     }
     void sample(int angle,uint32_t now) {
+        uint32_t dt;
         if (angle<0 || angle>4095) {
-            // 잠깐 못 읽은 것은 넘긴다. 오래 못 읽으면 움직이던 것만 멈춘다.
-            if (seen && now-sampled>400) {
-                seen=false;
-                if (act!=None) {
-                    const Act was=act;
-                    cause='S';
-                    end("SENS",now);
-                    if (was==SeekReach || was==SeekGuard) { flipUsed=true; settle(was,false,now); }
+            if (!dark) dark=now|1u;
+            if (!blind) {
+                // 잠깐 못 읽은 것은 넘긴다. 오래 못 읽으면 움직이던 것만 멈춘다.
+                if (seen && now-sampled>400) {
+                    seen=false;
+                    if (act!=None) {
+                        const Act was=act;
+                        cause='S';
+                        end("SENS",now);
+                        if (was==SeekReach || was==SeekGuard) { flipUsed=true; settle(was,false,now); }
+                    }
                 }
+                if (now-dark<2000) return;
+                // 2초 넘게 못 읽는다: 엔코더 없이 돈다. 감는 방향은 켤 때 정한 것을 그대로 믿는다.
+                blind=true; seen=false; ghost=0; sampled=now;
+                if (!windSign) windSign=1;
+                return;
             }
-            return;
+            dt=now-sampled;
+            const int64_t g=int64_t(ghost);
+            ghost-=float(g);
+            ticks+=windSign*g;
+        } else {
+            dark=0;
+            if (blind) { blind=false; seen=false; }     // 다시 읽힌다: 엔코더로 돌아간다
+            if (!seen) { seen=true; raw=angle; sampled=now; return; }
+            dt=now-sampled;
+            ticks+=((angle-raw+6144)&4095)-2048;
+            raw=angle;
         }
-        if (!seen) { seen=true; raw=angle; sampled=now; return; }
-        uint32_t dt=now-sampled;
         if (dt>50) dt=50;
-        ticks+=((angle-raw+6144)&4095)-2048;
-        raw=angle; sampled=now;
+        sampled=now;
         if (act!=None) update(now,dt);
         else if (tracking) {
             if (now-arrival>=200) { tracking=false; motor.off(); brakeUntil=0; }
@@ -278,14 +314,16 @@ public:
             tracking=false;
             return true;
         }
-        if (!seen || !id || distance<50 || distance>1500) return false;
+        if ((!seen && !blind) || !id || distance<50 || distance>1500) return false;
         if (kind==1) {
             if (act!=None) end("RECAL",now);
             serial=id; reach=distance;
             hasReach=calibrated=tracking=false; flipUsed=false;
             if (trial) { trial=false; motor.reverse(); windSign=-windSign; }
             cause='-';
-            begin(SeekReach,240,seekLimit(SeekReach),now);
+            // 엔코더 없이: 뻗은 자세에서 느리게 120mm만 당겨 본다(이미 팽팽하면 축이 미끄러질 뿐이다).
+            if (blind) begin(SeekReach,100,120,now);
+            else begin(SeekReach,240,seekLimit(SeekReach),now);
             return true;
         }
         // 순서는 1회용 토큰이 지킨다. 번호는 게임을 다시 켜면 처음부터라 크기로 거르지 않는다.
@@ -296,7 +334,9 @@ public:
             if (seeking()) hasReach=false;      // 뻗기 쪽을 다 재기 전에 가드가 왔다
             if (act!=None) end("GUARD",now);
             serial=id; guard=distance; tracking=false;
-            begin(SeekGuard,240,seekLimit(SeekGuard),now);
+            // 엔코더 없이: 뻗은 자세에서 가드까지 손이 들어온 만큼에 30mm를 얹어 감는다.
+            if (blind) begin(SeekGuard,150,float(reach-guard)+30.f,now);
+            else begin(SeekGuard,240,seekLimit(SeekGuard),now);
             return true;
         }
         if (kind==10) { serial=id; return true; }
@@ -309,13 +349,13 @@ public:
         const int was=mm;
         arrival=now; tracking=true; mm=distance;
         // 전투로 돌아온 첫 손 거리: 그동안 줄이 얼마나 늘어졌는지 모르니 한 번 당겨 맞춘다.
-        if (resumed) { low=mm; peak=synced ? mm : mm+300; synced=false; loose=0; }
+        if (resumed) { low=mm; peak=synced ? mm : mm+(blind ? 80 : 300); synced=false; loose=0; }
         if (mm>peak) peak=mm;
         if (mm<low) low=mm;
         if (ms>0 && kind!=8 && (side=='L')==(kind==4 || kind==6) && due(now,impactBlock)) {
             // 막기·검·주먹이 맞았다: 그 팔을 최대 힘으로 감아 부하를 준다. 느리게 돌릴수록 힘이 세다.
             if (act!=None) end("HIT",now);
-            if (begin(Impact,fminf(320.f,fast*boost),0,now)) {
+            if (begin(Impact,blind ? 200.f : fminf(320.f,fast*boost),0,now)) {
                 const int hold=ms*3;        // 팽팽해진 뒤 붙잡는 시간: 방패 0.36초, 검·주먹 0.3초
                 holdMs=uint32_t(hold<300?300:hold>420?420:hold);
                 firm=fminf(140.f,fast*.6f); // 바로 낼 수 있는 빠르기(지금까지 쓰던 값)에서 출발해 올린다
@@ -333,13 +373,15 @@ public:
             //  - 놓을 때는 감은 만큼만 peak를 당겨 온다. 손이 멈추면 남은 줄을 마저 감는다.
             const int taut=peak-int(best/perMm);
             if (mm>low+8 && mm>taut-50) { end("EXT",now); peak=mm>taut?mm:taut; low=mm; }
-            else limitMm=fmaxf(limitMm,float(peak-low)+60.f);
+            else limitMm=fmaxf(limitMm,float(peak-low)+(blind ? 12.f : 60.f));
             return true;
         }
         // 손이 가드 쪽으로 돌아온다: 돌아온 만큼 바로 감는다.
         if (due(now,restUntil) && peak-mm>=15 && mm<=was+2) {
             low=held=mm;
-            begin(Wind,fminf(320.f,fast*boost),float(peak-mm)+60.f,now);
+            // 엔코더 없이는 축이 확실히 따라오는 빠르기로, 손이 돌아온 만큼에 12mm만 얹어 감는다.
+            if (blind) begin(Wind,200.f,float(peak-mm)+12.f,now);
+            else begin(Wind,fminf(320.f,fast*boost),float(peak-mm)+60.f,now);
         }
         return true;
     }

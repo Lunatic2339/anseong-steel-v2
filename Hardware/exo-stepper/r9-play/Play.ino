@@ -156,6 +156,9 @@ void loop() {
         ++diagnostics.sequence;
         if (diagnostics.raw<0) ++diagnostics.bad; else ++diagnostics.good;
         motion.sample(diagnostics.raw,diagnostics.sent);
+        // 엔코더 없이 도는 중이면 스텝 수로 셈한 각도를 알린다. 상태 값 0xA0(자석 잡힘 + 맨 위 비트)이 그 표시다.
+        // 못 읽은 횟수는 위에서 그대로 셌다.
+        if (motion.ghosting()) { diagnostics.raw=int(motion.count()&4095); diagnostics.status=0xA0; diagnostics.ack=0; }
         if (!recalled) {
             motion.drop=linkWhy((linkLog>>8)&255u);
             motion.stuck=linkWhy(linkLog&255u);
