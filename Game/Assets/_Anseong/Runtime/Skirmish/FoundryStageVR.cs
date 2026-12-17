@@ -15,6 +15,7 @@ namespace Anseong.Skirmish
         readonly System.Collections.Generic.List<Behaviour> suspended=new System.Collections.Generic.List<Behaviour>();
         Flight flight;
         FoundryVrHud guide;
+        FoundryMonitor monitor;     // 구경하는 PC 창: 전투 동안만 넓은 시야로 따로 그린다
         FoundrySoundFrame combatSound;
         const float DashRecovery = 3f;
         InputAction accept, home;
@@ -85,6 +86,7 @@ namespace Anseong.Skirmish
             acceptReleased=wasDashing=false;
             flight=Flight.Combat;
             guide=new FoundryVrHud(transform,seat.CockpitRoot,arms);
+            monitor=FoundryMonitor.Open(eye);
             Begin();
             UpdateGlass(0);
             combatSound=new FoundrySoundFrame();
@@ -300,6 +302,8 @@ namespace Anseong.Skirmish
             if(combatSound!=null)AudioListener.pause=false;
             combatSound=null;
             guide?.Dispose();
+            if(monitor)monitor.Close();
+            monitor=null;
             accept?.Dispose();
             home?.Dispose();
             guide=null;

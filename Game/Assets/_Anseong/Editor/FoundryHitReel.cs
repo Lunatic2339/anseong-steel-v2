@@ -47,6 +47,9 @@ namespace Anseong.EditorTools
                     rdr.enabled=false;
                     frozen.Add((skin,rdr,mesh));
                 }
+                // FOUNDRY_WIDE=1: 구경하는 PC 창에 올리는 넓은 화면(FoundryMonitor)도 20장에 한 장씩 같이 찍는다.
+                var monitor=Environment.GetEnvironmentVariable("FOUNDRY_WIDE")=="1" ? FoundryMonitor.Open(camera,true) : null;
+                int wideAt=0;
                 bool warm=false;
                 void Render(string name)
                 {
@@ -65,6 +68,18 @@ namespace Anseong.EditorTools
                     image.ReadPixels(new Rect(0,0,w,h),0,0,false);
                     File.WriteAllBytes(Path.Combine(dir,name),image.EncodeToJPG(93));
                     RenderTexture.active=null;
+                    if(monitor && wideAt++%20==0)
+                    {
+                        camera.targetTexture=null;
+                        if(monitor.Render() && monitor.Picture is RenderTexture wide)
+                        {
+                            RenderTexture.active=wide;
+                            image.ReadPixels(new Rect(0,0,w,h),0,0,false);
+                            File.WriteAllBytes(Path.Combine(dir,"wide_"+name),image.EncodeToJPG(93));
+                            RenderTexture.active=null;
+                        }
+                        camera.targetTexture=rt;
+                    }
                     foreach(var (original,copy,mesh) in frozen)
                         if(copy.enabled){original.enabled=true;copy.enabled=false;}
                 }
@@ -121,6 +136,7 @@ namespace Anseong.EditorTools
                     Debug.Log(MethodTag+"hit reel "+label+" ends, frames "+shot+(hitInPart?"":" (no hit)"));
                     if(chains>=1)break;
                 }
+                if(monitor)monitor.Close();
                 camera.targetTexture=null;rt.Release();
                 Debug.Log(MethodTag+"hit reel complete, parts "+part+" frames "+total+" swords "+swords+" chains "+chains);
             }
