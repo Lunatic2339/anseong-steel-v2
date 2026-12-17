@@ -28,7 +28,10 @@ template<class Drive> class Motion {
     int windSign=0;                 // 감을 때 엔코더가 가는 쪽. 모르면 0
     float perMm=4096.f/250.f;       // 손 거리 1mm에 엔코더 틱. 두 자세를 재면 실제 값으로 바뀐다
     // 손 거리
+    // peak: 줄이 팽팽해지는 손 거리(줄이 풀려 있는 길이). peak-mm이 지금 늘어져 있는 줄이다.
     int mm=0, peak=0, low=0, held=0;
+    int grip=0;                     // 맞아서 붙잡기 시작한 때의 손 거리
+    int loose=0;                    // 끝까지 감고도 팽팽해지지 않은 일이 연달아 몇 번인가
     uint32_t arrival=0, serial=0, impactBlock=0;
     bool tracking=false;
     // 지금 하는 동작
@@ -43,7 +46,7 @@ template<class Drive> class Motion {
     float boost=1.5f;               // 전투에서는 보정에서 확인한 속도보다 이만큼 빠르게 감아 본다
     int trips=0;
     bool fresh=false;
-    char cause='-';                 // 보정이 팽팽해지지 못하고 끝난 까닭: L 한도, T 시간, W 감시 타이머, S 센서
+    char cause='-';                 // 보정이 팽팽해지지 못하고 끝난 까닭: L 한도, T 시간, W 감시 타이머, S 센서, m 잰 값을 버림
     const char* last="BOOT";
     static constexpr float pitch=250.f/400.f, tickPerStep=4096.f/400.f, slow=60.f;
     static bool due(uint32_t t,uint32_t at) { return int32_t(t-at)>=0; }
@@ -95,8 +98,11 @@ template<class Drive> class Motion {
             eGuard=ticks;
             calibrated=true;    // 팽팽한 곳을 못 찾았어도 전투는 한다: 감을 때마다 멈춤으로 맞춘다
             if (taut && hasReach) {
+                // 줄 1mm에 엔코더 몇 틱인지는 스풀이 정한다(약 16). 한쪽 자세에서 팔이 모터에 딸려 오면
+                // 터무니없는 값이 나온다: 그런 값은 버리고 쓰던 값을 그대로 쓴다
+                // (12-17 12:31 판 오른쪽: 6.1이 들어가 전투 내내 줄을 덜 감았다).
                 float span=fabsf(float(eReach-eGuard))/float(reach-guard);
-                if (span>6.f && span<40.f) perMm=span;
+                if (span>12.f && span<22.f) perMm=span; else cause='m';
             }
             last=taut?"G_OK":"G_LOOSE";
             mm=peak=low=guard;
@@ -134,12 +140,15 @@ template<class Drive> class Motion {
             act=None;
             settle(was,true,now);       // 팽팽한 지금 엔코더 값을 잰 다음에 놓는다
             ease(last,now);
-        } else { end("TAUT",now); peak=low=mm; }
+        } else { end("TAUT",now); peak=low=mm; loose=0; }
     }
     void reached(uint32_t now) {
         const Act was=act;
         end("LIMIT",now);
         if (was==SeekReach || was==SeekGuard) { cause='L'; settle(was,false,now); }
+        // 전투: 한도까지 감고도 팽팽해지지 않았다. 줄이 더 늘어져 있다는 뜻이니 조금 더 감아 본다
+        // (줄이 빠졌을 때 끝없이 돌지 않게 연달아 세 번까지).
+        else if (loose<3) { ++loose; low=mm; peak=mm+40; }
         else peak=low=mm;
     }
     void update(uint32_t now,uint32_t dt) {
@@ -176,9 +185,17 @@ template<class Drive> class Motion {
             // 12-17 실물 기록: 막는 순간 줄이 10~45mm 늘어져 있어, 느리게 감는 동안 정해진 시간이 다 가 버렸다
             // (당김이 0.1~0.3초 늦게, 짧게 오거나 아예 안 왔다). 늘어진 줄은 전투에서 감는 빠르기로 걷고,
             // 붙잡는 시간은 팽팽해진 때부터 센다.
-            if (due(now,endAt)) { end("HIT_END",now); peak=low=mm; }
+            if (due(now,endAt)) {
+                const bool gripped=tries>0;
+                end("HIT_END",now);
+                low=mm;
+                // 붙잡는 동안 손이 들어왔으면 그만큼 줄이 남았다. 끝내 팽팽해지지 않았으면 조금 더 감아 본다.
+                if (gripped) { peak=mm>grip?mm:grip; loose=0; }
+                else if (loose<3) { ++loose; peak=mm+40; }
+                else peak=mm;
+            }
             else if (tries) speed=0;
-            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; endAt=now+holdMs; impactBlock=endAt+80; }
+            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; grip=mm; endAt=now+holdMs; impactBlock=endAt+80; }
             else speed=fminf(top,fmaxf(firm,speed+dt*top*.008f));
             return;
         }
@@ -292,7 +309,7 @@ public:
         const int was=mm;
         arrival=now; tracking=true; mm=distance;
         // 전투로 돌아온 첫 손 거리: 그동안 줄이 얼마나 늘어졌는지 모르니 한 번 당겨 맞춘다.
-        if (resumed) { low=mm; peak=synced ? mm : mm+300; synced=false; }
+        if (resumed) { low=mm; peak=synced ? mm : mm+300; synced=false; loose=0; }
         if (mm>peak) peak=mm;
         if (mm<low) low=mm;
         if (ms>0 && kind!=8 && (side=='L')==(kind==4 || kind==6) && due(now,impactBlock)) {
@@ -309,8 +326,13 @@ public:
         }
         if (act==Impact || act==Ease) return true;
         if (act==Wind) {
-            // 다시 뻗기 시작하면 바로 놓는다: 내지르는 팔을 모터가 붙잡지 않는다.
-            if (mm>low+8) { end("EXT",now); peak=low=mm; }
+            // 다시 뻗어 줄이 곧 팽팽해지면 바로 놓는다: 내지르는 팔을 모터가 붙잡지 않는다.
+            // 12-17 실물 기록: 팔은 스풀보다 빨리 가드로 돌아온다. 예전에는 감는 도중 손이 8mm만 되튀어도 놓으면서
+            // 남은 줄을 잊어(peak=mm), 막는 순간 줄이 40~140mm 늘어져 있었다. 이제는
+            //  - 남은 줄이 50mm 넘으면 손이 조금 뻗어도 계속 감고,
+            //  - 놓을 때는 감은 만큼만 peak를 당겨 온다. 손이 멈추면 남은 줄을 마저 감는다.
+            const int taut=peak-int(best/perMm);
+            if (mm>low+8 && mm>taut-50) { end("EXT",now); peak=mm>taut?mm:taut; low=mm; }
             else limitMm=fmaxf(limitMm,float(peak-low)+60.f);
             return true;
         }
