@@ -171,7 +171,11 @@ template<class Drive> class Motion {
             if (fresh) { origin=ticks; fresh=false; }
         }
         if (act==Impact) {
+            // 줄이 팽팽해질 때까지 감고, 팽팽해지면 더 돌리지 않고 그 자리에서 끝까지 붙잡는다
+            // (헛돌며 드드득거리지 않고, 멈춰 선 축이 가장 세게 버틴다).
             if (due(now,endAt)) { end("HIT_END",now); peak=low=mm; }
+            else if (tries) speed=0;
+            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; }
             else speed=top;
             return;
         }
@@ -189,6 +193,8 @@ template<class Drive> class Motion {
 public:
     // 보드가 켜진 까닭: P 전원, B 전압 떨어짐, C 펌웨어 죽음, W 감시 타이머, N 와이파이 끊겨 스스로, S 올리기 뒤
     char boot='?';
+    // 와이파이가 붙어 있다가 끊긴 까닭(drop)과 가장 최근에 못 붙은 까닭(stuck). 글자 뜻은 Play.ino
+    char drop='-', stuck='-';
     Motion(Drive& port,char hand): motor(port),side(hand) {}
     bool active() const { return act!=None; }
     bool live() const { return act!=None || tracking; }
@@ -198,10 +204,10 @@ public:
         return act==Impact ? "BRAKE" : act!=None ? "RECOVER" : !calibrated ? "IDLE" : tracking ? "READY" : "PAUSED";
     }
     // 쉼표 없는 짧은 한 칸(응답 전체가 224바이트를 넘으면 안 된다):
-    // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭
+    // 마지막 사유/틱·mm×10/감는 속도, 뒤집힘, 감는 쪽, 보정이 덜 끝난 까닭, 켜진 까닭, 와이파이가 끊긴 까닭 둘
     void note(char* out,size_t size) const {
-        snprintf(out,size,"%.7s/%d/%d%c%c%c%c",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
-                 windSign>0?'+':windSign<0?'-':'0',cause,boot);
+        snprintf(out,size,"%.7s/%d/%d%c%c%c%c%c%c",last,int(perMm*10),int(fast),motor.reversed()?'R':'F',
+                 windSign>0?'+':windSign<0?'-':'0',cause,boot,drop,stuck);
     }
     void disconnect(uint32_t now) {
         if (act!=None) end("WIFI",now); else motor.off();
@@ -288,8 +294,9 @@ public:
         if (ms>0 && kind!=8 && (side=='L')==(kind==4 || kind==6) && due(now,impactBlock)) {
             // 막기·검·주먹이 맞았다: 그 팔을 최대 힘으로 감아 부하를 준다. 느리게 돌릴수록 힘이 세다.
             if (act!=None) end("HIT",now);
-            if (begin(Impact,fminf(100.f,fast*.5f),0,now)) {
-                endAt=now+uint32_t(ms<180?180:ms>300?300:ms);
+            if (begin(Impact,fminf(140.f,fast*.6f),0,now)) {
+                const int hold=ms*3;        // 방패 0.36초, 검·주먹 0.3초
+                endAt=now+uint32_t(hold<300?300:hold>420?420:hold);
                 impactBlock=endAt+80;
             }
             return true;

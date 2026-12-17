@@ -34,6 +34,38 @@ struct Sensor {
 } diagnostics;
 #include "StationOta.h"
 
+// 와이파이가 끊긴 까닭을 남긴다(스스로 다시 켜져도 남는다). 상태 줄 맨 끝 두 글자:
+//  b 공유기 신호(비컨)를 못 들음, n 공유기를 못 찾음, a 인증 시간 초과, f 인증 거부, h 암호 교환 시간 초과,
+//  s 연결 유지 시간 초과, t 연결 거부, k 공유기가 끊음(연결 안 된 기기로 취급), d 공유기가 내보냄, l 보드가 스스로 끊음, x 그 밖
+RTC_NOINIT_ATTR uint32_t linkLog;       // 위 16비트 표시 + 붙어 있다가 끊긴 까닭 + 가장 최근에 못 붙은 까닭
+static volatile bool linked=false;
+static char linkWhy(uint8_t r) {
+    switch (r) {
+        case 0: return '-';
+        case 200: return 'b';
+        case 201: return 'n';
+        case 2: return 'a';
+        case 202: return 'f';
+        case 15: case 204: return 'h';
+        case 4: return 's';
+        case 203: case 5: return 't';
+        case 6: case 7: return 'k';
+        case 1: case 3: return 'd';
+        case 8: return 'l';
+        default: return 'x';
+    }
+}
+static void onLink(arduino_event_id_t event,arduino_event_info_t info) {
+    if (event==ARDUINO_EVENT_WIFI_STA_GOT_IP) linked=true;
+    else if (event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        const uint32_t r=info.wifi_sta_disconnected.reason&255u;
+        uint32_t v=(linkLog>>16)==0x574Cu ? linkLog : 0x574C0000u;
+        if (linked) v=(v&0xFFFF00FFu)|(r<<8);
+        linkLog=(v&0xFFFFFF00u)|r;
+        linked=false;
+    }
+}
+
 void setup() {
     motor.begin();
     Serial.begin(115200);
@@ -50,6 +82,8 @@ void setup() {
     }
     diagnostics.bus=Wire.begin(21,22,400000);
     Wire.setTimeOut(5);
+    if ((linkLog>>16)!=0x574Cu) linkLog=0x574C0000u;
+    WiFi.onEvent(onLink);
     stationota::begin();
     // 송신 세기를 조금 낮춘다: 신호는 충분히 세고(-30~-50dBm), 세게 쏠 때의 전류 튐이 보드 전원을 흔들 수 있다.
     WiFi.setTxPower(WIFI_POWER_13dBm);
@@ -71,6 +105,8 @@ void loop() {
         ++diagnostics.sequence;
         if (diagnostics.raw<0) ++diagnostics.bad; else ++diagnostics.good;
         motion.sample(diagnostics.raw,diagnostics.sent);
+        motion.drop=linkWhy((linkLog>>8)&255u);
+        motion.stuck=linkWhy(linkLog&255u);
     }
     if (motion.live()) {
         if (WiFi.status()!=WL_CONNECTED || !uint32_t(WiFi.localIP())) motion.disconnect(millis());
