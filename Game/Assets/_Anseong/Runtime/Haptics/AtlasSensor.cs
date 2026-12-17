@@ -46,9 +46,35 @@ namespace Anseong.Haptics
         internal long ReadyAt => Interlocked.Read(ref readyAt);
         internal long IdleAt => Interlocked.Read(ref idleAt);
         internal long GuardId => Interlocked.Read(ref guardId);
+        // -atlasBorrow용: 답이 올 때마다 보드가 알려 준 값을 적어 둔다. 결과가 OK가 아니어도 숫자는 읽힌 것이다.
+        long liveTicks;
+        volatile string liveMode = "", liveNote = "";
+        volatile int liveStatus = -1;
+        internal long LiveTicks => Interlocked.Read(ref liveTicks);
+        internal string Mode => liveMode;
+        // 상태 한 칸("G_OK/163/240F+...")의 첫 토막: 보드가 마지막으로 한 일
+        internal string Reason { get { var n = liveNote; int i = n.IndexOf('/'); return i < 0 ? n : n.Substring(0, i); } }
+        // 둘째 토막: 손 1mm에 엔코더 틱의 10배
+        // (손 거리를 보낼 때마다 묻는다: 칸이 바뀌었을 때만 다시 푼다)
+        string perNote; int perValue;
+        internal int PerMm10 { get {
+            var n = liveNote;
+            if (n != perNote) { var p = n.Split('/'); perValue = p.Length >= 2 && int.TryParse(p[1], out int v) ? v : 0; perNote = n; }
+            return perValue; } }
+        // 펌웨어(r9-noenc)가 엔코더를 못 읽어 스텝 수로 도는 동안에는 상태 값의 맨 위 비트를 켠다.
+        internal bool NoEncoder => liveStatus >= 0 && (liveStatus & 0x80) != 0;
         void Observe(Marker mark, string result, string[] data)
         {
             if (!unloaded) return;
+            if (data != null && data.Length >= 18)
+            {
+                if (long.TryParse(data[17], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long live))
+                    Interlocked.Exchange(ref liveTicks, live);
+                // 모드를 맨 나중에 적는다: 읽는 쪽은 모드가 바뀐 것을 보고 나머지를 읽는다.
+                liveNote = data[15];
+                if (int.TryParse(data[9], out int bits)) liveStatus = bits;
+                liveMode = data[14];
+            }
             if (Spool && !Play && (result=="Restart" || result=="SensorFault" || result=="OutputActive"))
                 failed=true;
             if (result=="Restart" || result=="SensorFault" || result=="OutputActive" ||
@@ -230,7 +256,7 @@ namespace Anseong.Haptics
                     if (delay > 0) { wake.WaitOne(delay); continue; }
                     bool hit = urgent.TryDequeue(out var mark);
                     if (!hit && !queue.TryDequeue(out mark)) mark = new Marker { kind = "Sample", time = Now };
-                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || (mark.duration > 0 && mark.kind != "Reach")) && Now - mark.time > (hit ? 250 : 40))
+                    if (receipts && (mark.kind == "Pose" || mark.kind == "Fold" || (mark.duration > 0 && mark.kind != "Reach" && mark.kind != "Guard")) && Now - mark.time > (hit ? 250 : 40))
                     {
                         csv.WriteLine($"{mark.id},{mark.time},{side},{mark.kind},{mark.mm},0,{Now-mark.time},0,Expired,,,,,,,,Missing,,,,");
                         continue;

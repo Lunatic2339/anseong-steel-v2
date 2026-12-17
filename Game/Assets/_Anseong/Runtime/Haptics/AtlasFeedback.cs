@@ -212,11 +212,56 @@ namespace Anseong.Haptics
             Both("Pause");
         }
         bool sentFit, disabled;
+        // -atlasBorrow(따로 둔 판에서만 켠다): 한쪽 보드가 엔코더 없이 돌 때, 보정에서 다른 팔이 잰 값을 그 팔에 전한다.
+        // 보정의 두 자세에서는 두 손이 같은 곳에 있으니, 다른 팔이 팽팽해질 때까지 감은 줄 길이를 그대로 쓴다.
+        // 스위치가 없으면 아래 것들은 아무 일도 하지 않는다.
+        readonly bool borrow = Array.IndexOf(Environment.GetCommandLineArgs(), "-atlasBorrow") >= 0;
+        AtlasSensor lendTo, lendFrom;       // 값을 받을 팔(엔코더 없음), 값을 내는 팔
+        int lendStep, lendMm;
+        long lendId, lendAt, lendTicks, lendPoll;
+        bool lendSeen;
+        void Lend(string reason, int step)
+        {
+            ++id;
+            lendTo = left.NoEncoder ? left : right;
+            lendFrom = left.NoEncoder ? right : left;
+            // 값을 내는 팔은 평소대로 바로 잰다. 받는 팔의 묶음은 그 결과가 나올 때까지 미룬다.
+            lendFrom.Mark(id, reason, lendFrom == left ? leftMm : rightMm, 0);
+            lendStep = step; lendId = id; lendMm = lendTo == left ? leftMm : rightMm;
+            lendAt = AtlasSensor.Now; lendTicks = lendFrom.LiveTicks; lendPoll = 0; lendSeen = false;
+        }
+        void Relay()
+        {
+            if (lendTo == null) return;
+            long now = AtlasSensor.Now;
+            // 평소에는 0.5초에 한 번 묻는다. 기다리는 동안에는 값을 내는 팔에 자주 물어, 감기가 끝난 때를 바로 안다.
+            if (now >= lendPoll) { lendFrom.Mark(0, "Sample", 0, 0); lendPoll = now + 40; }
+            bool winding = lendFrom.Mode == "RECOVER";
+            if (winding) lendSeen = true;
+            bool finished = lendSeen && !winding;
+            if (!finished && now - lendAt < 6000) return;
+            // 다른 팔이 팽팽한 곳을 찾았을 때만 전한다: 감기 전과 놓은 뒤의 엔코더 차이가 감은 줄 길이다(줄 1mm는 16.384틱).
+            // 덜 감겨 늘어지는 것보다 조금 미끄러지는 쪽이 낫다: 10mm를 얹는다. 2mm 단위, 500mm까지.
+            // 못 찾았거나 6초 안에 안 끝났으면 0: 보드가 어림으로 감는다.
+            int amount = 0;
+            if (finished && lendFrom.Reason == (lendStep == 0 ? "R_OK" : "G_OK"))
+                amount = Math.Max(1, Math.Min(250, (int)Math.Round((Math.Abs(lendFrom.LiveTicks - lendTicks) / 16.384 + 10) / 2)));
+            lendTo.Mark(lendId, lendStep == 0 ? "Reach" : "Guard", lendMm, amount);
+            lendTo = null;
+        }
+        // 엔코더 없이 도는 팔에는 다른 팔이 잰 "손 1mm에 틱"(10배)을 손 거리 묶음에 실어 보낸다. 12.0~22.0만.
+        int Hint(AtlasSensor sensor)
+        {
+            if (!borrow || !sensor.NoEncoder) return 0;
+            int v = (sensor == left ? right : left).PerMm10;
+            return v >= 120 && v <= 220 ? v : 0;
+        }
         readonly StreamWriter hands;
         int run;
         long nextFlush, nextReading;
         public void Record(float l, float r, bool live, bool lt, bool rt, string stage)
         {
+            Relay();
             if (hands==null) return;
             long now=AtlasSensor.Now;
             if (left.MeasureOnly && now>=nextReading && stage!="End")
@@ -334,7 +379,8 @@ namespace Anseong.Haptics
             paused = ended = parkRequested = false;
             Pose(l,r);
             if (Unloaded && step==0) { reachL=leftMm; reachR=rightMm; Fit=null; guardId=0; sentFit=false; }
-            Both(step == 0 ? "Reach" : "Guard");
+            if (borrow && Play && left.NoEncoder != right.NoEncoder) Lend(step == 0 ? "Reach" : "Guard", step);
+            else { lendTo = null; Both(step == 0 ? "Reach" : "Guard"); }
             if (AutoSetup && step==0) { reachId=id; folding=false; nextPose=0; }
             if (Unloaded && step==1)
             {
@@ -357,6 +403,7 @@ namespace Anseong.Haptics
         {
             if (ended) return;
             ended = paused = true;
+            lendTo = null;
             sentFit=false;
             leftMm = rightMm = 0;
             parkRequested=normal && Spool && Fit?.Enabled==true && !left.MeasureOnly && !disabled && !DeviceLost;
@@ -366,6 +413,7 @@ namespace Anseong.Haptics
 
         public void Pause()
         {
+            Relay();
             leftMm = rightMm = 0;
             if (!paused && !ended && !left.MeasureOnly) Both("Pause");
             paused = true;
@@ -380,6 +428,7 @@ namespace Anseong.Haptics
 
         public void Contact(AtlasContact contact, long frame)
         {
+            Relay();
             if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
                 contact==AtlasContact.None?"Combat":contact.ToString());
             if (left.MeasureOnly || ended || disabled || (Unloaded && !Play && (Fit==null || !Fit.Enabled))) return;
@@ -400,9 +449,11 @@ namespace Anseong.Haptics
                     if (pose) sensor.Mark(id, "Pause", 0, 0);
                     return;
                 }
+                // 빌린 값이 아직 안 간 팔에는 손 거리를 보내지 않는다(보드가 보정을 건너뛰고 전투로 넘어가 버린다).
+                if (sensor == lendTo) return;
                 if (contact != AtlasContact.None && isLeft == Left(contact))
                     sensor.Mark(id, contact.ToString(), mm, accept ? Duration(contact) : 0);
-                else if (pose) sensor.Mark(id, "Pose", mm, 0);
+                else if (pose) sensor.Mark(id, "Pose", mm, Hint(sensor));
             }
             Route(left,true,leftMm);
             Route(right,false,rightMm);
