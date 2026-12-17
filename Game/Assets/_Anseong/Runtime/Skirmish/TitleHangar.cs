@@ -85,17 +85,15 @@ namespace Anseong.Skirmish
         }
 
         static readonly Vector3 StartCenter = PanelCenter + Vector3.down * .53f;
-        Vector2? leftCursor, rightCursor;
+        PilotPrompt.TitleRay? leftRay, rightRay;
 
-        internal void ClearPointers() => leftCursor = rightCursor = null;
+        internal void ClearPointers() => leftRay = rightRay = null;
 
         internal bool Point(bool left, Vector3 origin, Vector3 direction)
         {
-            if (direction.z <= .001f || origin.z >= StartCenter.z) return false;
-            var hit = origin + direction * ((StartCenter.z - origin.z) / direction.z);
-            Vector2 cursor = (hit - StartCenter) / PilotPrompt.TitleScale;
-            if (left) leftCursor = cursor; else rightCursor = cursor;
-            return PilotPrompt.OnStart(cursor);
+            var ray = new PilotPrompt.TitleRay(origin, direction, StartCenter);
+            if (left) leftRay = ray; else rightRay = ray;
+            return ray.OnButton;
         }
 
         public void Show(Camera camera, Vector3 seat, float yaw, bool returning, bool controller = false)
@@ -122,7 +120,9 @@ namespace Anseong.Skirmish
             commands.Clear();
             commands.ClearRenderTarget(true, true, Color.black);
             commands.DrawMesh(room, matrix, material, 0, 0);
-            if (controller && !returning) prompt.Title(commands, matrix, StartCenter, leftCursor, rightCursor);
+            if (controller && !returning)
+                prompt.Title(commands, matrix, StartCenter, matrix.inverse.MultiplyPoint3x4(camera.transform.position),
+                    leftRay, rightRay);
             material.SetFloat(Returning, returning ? 1f : 0f);
             material.SetFloat(ControllerStart, controller && !returning && prompt.Available ? 1f : 0f);
             material.SetFloat(Clock, Time.unscaledTime);
@@ -131,6 +131,7 @@ namespace Anseong.Skirmish
 
         public void Hide()
         {
+            ClearPointers();
             // 대기 영상은 AudioListener를 통하지 않는다. 카메라가 먼저 해제돼도 재생을 끝낸다.
             if (player && (attached || player.isPlaying))
             {

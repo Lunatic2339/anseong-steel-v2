@@ -14,10 +14,7 @@ namespace Anseong.Skirmish
         static readonly Color Mint = new Color(.22f,1f,.74f);
         static readonly Color Ink = new Color(.009f,.014f,.021f,.93f);
         static readonly Color Pale = new Color(.78f,.86f,.91f);
-        static readonly string[] Topics = { "01 / 03    방패", "02 / 03    검 반격", "03 / 03    펀치" };
-        static readonly string[] Actions = { "왼손을 턱 앞에 올리고 옆 그립을 쥐세요", "오른손을 어깨 앞에 두고 트리거를 당기세요", "주먹을 가슴 앞에 두고 트리거를 당기세요" };
-        static readonly string[] Tips = { "왼손 중지로 그립을 쥐고 막대가 찰 때까지 유지하세요",
-            "파란 손을 따라 왼쪽 아래로 20cm 이상 빠르게 휘두르세요", "검지로 트리거를 당긴 채 앞으로 빠르게 뻗고 거두세요" };
+        static readonly string[] Topics = { "방패", "검 반격", "펀치" };
         readonly Mesh mesh = new Mesh { name = "Pilot | live instructions" };
         readonly List<Vector3> points = new List<Vector3>(512);
         readonly List<Vector2> uv = new List<Vector2>(512);
@@ -56,27 +53,66 @@ namespace Anseong.Skirmish
             Release(font);
         }
 
-        internal const float TitleScale = .00246f;
+        const float TitleScale = .00246f;
         const float StartWidth = 480, StartHeight = 108;
-        internal static bool OnStart(Vector2 p) =>
-            Mathf.Abs(p.x) <= StartWidth / 2 && Mathf.Abs(p.y) <= StartHeight / 2;
 
-        Vector2? leftCursor, rightCursor;
-        internal void Title(CommandBuffer buffer, Matrix4x4 room, Vector3 center, Vector2? left, Vector2? right)
+        // 양안에서 같은 3D 선을 보도록 손 위치와 끝점을 모두 버튼 메시의 로컬 좌표로 보관한다.
+        internal readonly struct TitleRay
         {
-            leftCursor = left;
-            rightCursor = right;
-            bool hover = (left.HasValue && OnStart(left.Value)) || (right.HasValue && OnStart(right.Value));
-            Draw(buffer, room, center, TitleScale, null, "게임 시작", hover ? "아무 버튼이나 누르세요" : "버튼을 조준하세요", success: hover);
+            internal readonly Vector3 from, to;
+            internal readonly bool onPlane;
+            internal bool OnButton => onPlane && Mathf.Abs(to.x) <= StartWidth / 2 && Mathf.Abs(to.y) <= StartHeight / 2;
+
+            internal TitleRay(Vector3 origin, Vector3 direction, Vector3 center)
+            {
+                from = (origin - center) / TitleScale;
+                float distance = direction.z > .001f ? (center.z - origin.z) / direction.z : -1;
+                // 화면 옆이나 아래로 가리켜도 손에서 출발하는 빛은 남긴다.
+                onPlane = distance > 0 && distance <= 10f;
+                to = from + direction * ((onPlane ? distance : 5f) / TitleScale);
+            }
         }
 
-        void Cursor(Vector2? point, Color color)
+        TitleRay? leftRay, rightRay;
+        Vector3 titleEye;
+        internal void Title(CommandBuffer buffer, Matrix4x4 room, Vector3 center, Vector3 eye,
+            TitleRay? left, TitleRay? right)
         {
-            if (!point.HasValue) return;
-            var p = point.Value;
-            Ring(p.x,p.y,7,7,Ink);
-            Ring(p.x,p.y,9,3,color);
-            Oval(p.x,p.y,3,3,Color.white,Color.white);
+            leftRay = left;
+            rightRay = right;
+            titleEye = (eye - center) / TitleScale;
+            bool l = left?.OnButton == true, r = right?.OnButton == true;
+            string cue = l && r ? "아무 버튼이나 누르세요" : l ? "왼손으로 아무 버튼이나 누르세요" :
+                r ? "오른손으로 아무 버튼이나 누르세요" : "버튼을 조준하세요";
+            Draw(buffer, room, center, TitleScale, null, "게임 시작", cue, success: l || r);
+        }
+
+        void Beam(TitleRay? pointer, Color tint)
+        {
+            if (!pointer.HasValue) return;
+            var ray = pointer.Value;
+            var axis = ray.to - ray.from;
+            var side = Vector3.Cross(axis, titleEye - ray.from).normalized;
+            if (side.sqrMagnitude < .5f) side = Vector3.right;
+            // 거리에 맞춰 폭을 넓혀 손 가까이서도 가늘고 끝점까지 끊기지 않게 한다.
+            float strength = ray.OnButton ? 1f : .72f;
+            var near = side * Mathf.Max(60, Vector3.Distance(titleEye,ray.from)) * .0018f;
+            var far = side * Vector3.Distance(titleEye,ray.to) * .0018f;
+            void Strip(float width, Color color, float alpha)
+            {
+                color.a = alpha * strength;
+                Face(ray.from - near*width, ray.to - far*width, ray.to + far*width, ray.from + near*width, color, color);
+            }
+            Strip(4f,tint,.08f);
+            Strip(2f,tint,.24f);
+            Strip(1f,tint,1f);
+            Strip(.38f,Color.white,.9f);
+            if (!ray.onPlane) return;
+            float x = ray.to.x, y = ray.to.y;
+            Ring(x,y,7,8,Ink);
+            Ring(x,y,9,4,tint);
+            Oval(x,y,4,4,Ink,Ink);
+            Oval(x,y,2.5f,2.5f,Color.white,Color.white);
         }
 
         internal void Calibration(CommandBuffer buffer, Matrix4x4 frame, int step, bool paused,
@@ -132,19 +168,24 @@ namespace Anseong.Skirmish
         internal void Practice(CommandBuffer buffer, Matrix4x4 frame, PilotTraining lesson, bool paused,
             bool tracked, bool lt, bool rt, bool guard)
         {
-            int i = lesson.Stage - 1;
-            bool passed = lesson.Completed == PilotTraining.Required;
-            string action = paused ? "일시 정지" : !tracked ? "두 손을 헤드셋 앞에 보여 주세요" :
-                lesson.Success ? (passed ? (i == 2 ? "연습 완료" : "성공!") : "성공!  한 번 더 해 보세요") :
-                lesson.Release ? "그립과 트리거를 먼저 놓으세요" :
-                i == 0 && guard ? (lesson.GuardRaised ? "그대로 방패를 유지하세요" : "왼손을 턱 앞까지 올리세요") :
-                i == 2 && guard ? "왼손 그립을 놓으세요" :
-                i == 1 && rt ? "트리거를 쥔 채 왼쪽 아래로 휘두르세요" :
-                i == 2 && (lt || rt) ? "트리거를 당긴 손을 앞으로 빠르게 뻗으세요" : Actions[i];
-            string note = lesson.Success ? "그립과 트리거를 놓고 준비 자세로 돌아오세요" : Tips[i];
-            Draw(buffer,frame,new Vector3(0,.15f,1.35f),.00166f,Topics[i] + $"   {lesson.Completed}/{PilotTraining.Required}회",action,note,
-                lesson.Progress,lesson.Success,lesson.SkipProgress,(int)lesson.Step+1,(lt ? 1 : 0) + (rt ? 2 : 0) + (guard ? 4 : 0),
-                Mathf.FloorToInt(Mathf.Repeat(lesson.PreviewTime,1.85f)*30));
+            // 한 번에 한 동작만 안내한다. 누르는 위치와 자세는 아래 그림으로 보여 준다.
+            string action = paused ? "일시 정지" : !tracked ? "두 손을 앞으로 보여 주세요" :
+                lesson.Success ? (lesson.Completed < PilotTraining.Required ? "성공! 한 번 더" :
+                    lesson.Step == PilotTraining.Lesson.Punch ? "연습 완료" : "성공!") :
+                lesson.Release && (guard || lt || rt) ? "버튼을 놓으세요" :
+                lesson.Step switch
+                {
+                    PilotTraining.Lesson.Guard when !lesson.GuardRaised => "왼손을 가슴 앞으로 올리세요",
+                    PilotTraining.Lesson.Guard => guard ? "방패로 포탄을 막으세요" : "왼손 옆 그립을 쥐세요",
+                    PilotTraining.Lesson.Slash => rt ? "표적을 가로질러 베세요" : "오른손 트리거를 당기세요",
+                    _ when guard => "왼손 그립을 놓으세요",
+                    _ => lt || rt ? "표적을 향해 주먹을 뻗으세요" : "한 손의 트리거를 당기세요"
+                };
+            float skip = lesson.SkipProgress > 0 || lesson.PreviewTime >= 8 ? lesson.SkipProgress : -1;
+            Draw(buffer,frame,new Vector3(0,.53f,1.6f),.00165f,
+                $"{Topics[lesson.Stage-1]}    {lesson.Completed}/{PilotTraining.Required}",action,null,
+                lesson.Progress,lesson.Success,skip,(int)lesson.Step+1,(lt ? 1 : 0) + (rt ? 2 : 0) + (guard ? 4 : 0),
+                !tracked || paused || lesson.Release ? -1 : 0);
         }
 
         void Draw(CommandBuffer buffer, Matrix4x4 frame, Vector3 at, float scale, string header,
@@ -152,7 +193,8 @@ namespace Anseong.Skirmish
             int control = 0, int pressed = 0, int pose = 0)
         {
             if (!Available) return;
-            int fill = Mathf.RoundToInt(816 * progress), hold = Mathf.RoundToInt(240 * skip);
+            int width = control > 0 ? 760 : 816;
+            int fill = Mathf.RoundToInt(width * progress), hold = Mathf.RoundToInt(200 * skip);
             if (header == null || header != lastHeader || action != lastAction || note != lastNote || lastFill != fill ||
                 lastSkip != hold || success != lastSuccess || control != lastControl || pressed != lastPressed || pose != lastPose)
             {
@@ -178,10 +220,32 @@ namespace Anseong.Skirmish
                         Box(StartWidth/2-2,0,4,StartHeight,amber);
                     }
                     Label(action,0,0,49,400,success ? Color.black : ivory);
+                    Beam(leftRay, new Color(.05f,.65f,1f));
+                    Beam(rightRay, new Color(1f,.34f,.04f));
                     Label(note,1,-92,31,460,Color.black);
                     Label(note,0,-89,31,460,ivory);
-                    Cursor(leftCursor, ivory);
-                    Cursor(rightCursor, amber);
+                }
+                else if (control > 0)
+                {
+                    Box(0,-20,760,152,Ink);
+                    Box(0,56,760,3,accent);
+                    Label(header,0,17,30,300,accent);
+                    Label(action,0,-44,45,716,success ? Mint : Color.white);
+                    if (fill > 0) Box((fill-width)*.5f,-96,fill,6,Mint);
+                    if (skip >= 0)
+                    {
+                        Label("A 길게 건너뛰기",256,17,22,205,Pale);
+                        if (hold > 0) Box(156+hold*.5f,-4,hold,4,Gold);
+                    }
+                    // 가운데는 보스와 조준점이 차지한다. 누를 위치만 손 쪽에 남긴다.
+                    if(!success && pressed == 0 && pose >= 0)
+                    {
+                        int start=points.Count;
+                        bool left=control==3;
+                        Handset(control,left,Gold);
+                        for(int i=start;i<points.Count;i++)
+                            points[i]+=new Vector3((left?-486:486)+233,-64,0);
+                    }
                 }
                 else
                 {
@@ -189,13 +253,7 @@ namespace Anseong.Skirmish
                     Box(0,97,816,3,accent);
                     Box(0,-96,816,6,new Color(.10f,.13f,.15f));
                     if (fill > 0) Box(-408 + fill*.5f,-96,fill,6,Mint);
-                    if (skip >= 0)
-                    {
-                        Label("조작 연습",-311,59,24,150,accent);
-                        Label("A 길게 눌러 건너뛰기",253,59,23,272,Pale);
-                        if (hold > 0) Box(133+hold*.5f,36,hold,4,Gold);
-                    }
-                    Label(header,skip >= 0 ? -48 : 0,59,26,skip >= 0 ? 288 : 340,accent);
+                    Label(header,0,59,26,340,accent);
                     Label(action,0,3,41,776,success ? Mint : Color.white);
                     Label(note,0,-54,27,772,Pale);
                     if (control!=0) Diagram(control,pressed,success || fill > 0,pose / 30f);

@@ -21,19 +21,18 @@ namespace Anseong.Skirmish
             Box(0,-395,650,2,Edge);
             Box(43,-252,2,246,Edge);
             Handset(control,left,key);
-            string finger = control == 1 || control == 2 ? "엄지" : control == 3 ? "중지" : "검지";
-            string button = control == 1 ? "스틱" : control == 2 ? "B 버튼" : control == 3 ? "옆면 그립" : "앞쪽 트리거";
-            Label(setup ? "양손" : left ? "왼손" : "오른손",-62,-150,26,150,Pale);
-            Label(finger,-62,-204,29,148,Color.white);
-            Label(button,-62,-244,30,157,key);
-            if (setup || control == 5)
+            if (setup)
             {
+                Label("양손",-62,-150,26,150,Pale);
+                Label("검지",-62,-204,29,148,Color.white);
+                Label("앞쪽 트리거",-62,-244,30,157,key);
                 Label("왼손",-101,-348,24,68,(pressed & 1) != 0 ? Mint : Pale);
                 Label("오른손",-21,-348,24,73,(pressed & 2) != 0 ? Mint : Pale);
                 Box(-101,-374,65,5,(pressed & 1) != 0 ? Mint : Edge);
                 Box(-21,-374,73,5,(pressed & 2) != 0 ? Mint : Edge);
+                Label("준비 자세",182,-139,24,209,Ice);
             }
-            Label(setup || control < 3 ? "준비 자세" : "자세 시범",182,-139,24,209,Ice);
+            else Label(control == 3 ? "중지" : "검지",-86,-252,30,120,key);
             ExamplePilot(control,clock);
         }
 
@@ -101,6 +100,7 @@ namespace Anseong.Skirmish
             float ty = control == 1 || control == 2 ? -165 : control == 3 ? -263 : -227;
             float rad = control == 1 ? 25 : control == 2 ? 20 : control == 3 ? 29 : 19;
             Ring(tx,ty,rad,2.5f,key);
+            if(control>0)return;
             Bar(tx+rad,ty,-146,-285,3,key);
             Bar(-146,-285,-27,-285,3,key);
             Oval(-27,-285,5,5,key,key);
@@ -161,7 +161,7 @@ namespace Anseong.Skirmish
             Bar(hand.x+9,hand.y+8,hand.x+12,hand.y-3,12,Color.white);
         }
 
-        void Face(Vector2 a,Vector2 b,Vector2 c,Vector2 d,Color from,Color to)
+        void Face(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color from,Color to)
         {
             int n=points.Count;
             points.Add(a); points.Add(b); points.Add(c); points.Add(d);
