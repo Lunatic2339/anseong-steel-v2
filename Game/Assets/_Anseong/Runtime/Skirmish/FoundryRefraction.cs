@@ -59,17 +59,17 @@ namespace Anseong.Skirmish
         public void Tick(FoundryDuel duel,float time,Vector3 contact)
         {
             if(!waves[0])return;
-            if(duel.Countered)
+            if(duel.Countered && !duel.SwordCounter)
             {
                 int i=next;
                 next=(next+1)%Capacity;
-                bool finish=duel.Clip=="fall", sword=duel.SwordCounter;
+                bool finish=duel.Clip=="fall";
                 // 2026-12-17 선우: 충격파를 더 크게, 더 천천히 퍼지게(상대가 서고 느려지는 동안 같이 간다).
-                bool last=!sword && duel.PunchCount==3;
-                float span=finish ? 45f : sword ? 40f : last ? 37f : 26f+duel.PunchCount;
+                bool last=duel.PunchCount==3;
+                float span=finish ? 45f : last ? 37f : 26f+duel.PunchCount;
                 born[i]=time;
-                duration[i]=finish ? .77f : sword ? .95f : last ? .9f : .6f;
-                materials[i].SetFloat(Strength,finish ? .067f : sword ? .06f : last ? .056f : .047f);
+                duration[i]=finish ? .77f : last ? 1.85f : .6f;
+                materials[i].SetFloat(Strength,finish ? .067f : last ? .056f : .047f);
                 waves[i].position=contact;
                 waves[i].localScale=Vector3.one*span;
                 waves[i].gameObject.SetActive(true);

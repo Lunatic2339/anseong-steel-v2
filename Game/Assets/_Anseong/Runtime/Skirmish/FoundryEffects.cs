@@ -17,7 +17,64 @@ namespace Anseong.Skirmish
         readonly Transform strike,counterFlash;
         readonly Material hitTone;
         readonly FoundryRefraction refraction;
+        readonly Mesh ribbon;
+        readonly MeshRenderer bladeRenderer;
+        readonly FoundryLight slice = new FoundryLight();
+        readonly MeshRenderer cutRenderer;
+        Vector3 swing;
+        Vector2 cutAxis;
+        bool finalBurst;
+        const int Samples=56;
+        readonly Vector3[] points=new Vector3[Samples*2];
+        readonly Vector2[] uv=new Vector2[Samples*2];
+        readonly float[] stamps=new float[Samples];
+        int count;
+        float cutAt=-100;
         float glintAt=-100;
+
+        public void Blade(bool visible,Vector3 grip,Vector3 axis,float now,bool hit)
+        {
+            if(hit)cutAt=now;
+            if(!visible)
+            {
+                count=0;
+                bladeRenderer.enabled=false;
+                return;
+            }
+            var tip=root.InverseTransformPoint(grip+axis*14.5f);
+            var inner=root.InverseTransformPoint(grip+axis*2.4f);
+            float dt=now-stamps[0];
+            if(dt<=0 || dt>.1f || (points[1]-tip).sqrMagnitude>225f)count=0;
+            count=Math.Min(count+1,Samples);
+            Array.Copy(points,0,points,2,2*(count-1));
+            Array.Copy(stamps,0,stamps,1,count-1);
+            stamps[0]=now;
+            points[0]=inner;
+            points[1]=tip;
+            float flash=Mathf.Clamp01(1-(now-cutAt)/.32f);
+            float life=.24f+.14f*flash;
+            if(hit) swing=count>1 ? root.TransformVector(tip-points[2*Math.Min(4,count-1)+1]) : Vector3.zero;
+            while(count>1 && now-stamps[count-1]>life)count--;
+            float reach=0;
+            for(int i=1;i<count;i++)reach=Mathf.Max(reach,(points[i*2+1]-tip).magnitude);
+            float power=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.3f,5f,reach))+flash;
+            bladeRenderer.enabled=count>1 && power>0;
+            if(!bladeRenderer.enabled)return;
+            for(int i=0;i<Samples;i++)
+            {
+                float fade=i<count ? Mathf.Clamp01(1-(now-stamps[i])/life) : 0;
+                if(i>=count)
+                {
+                    points[i*2]=points[count*2-2];
+                    points[i*2+1]=points[count*2-1];
+                }
+                uv[i*2]=new Vector2(0,fade*(.46f+.74f*fade)*power);
+                uv[i*2+1]=new Vector2(1,fade*(.46f+.74f*fade)*power);
+            }
+            ribbon.vertices=points;
+            ribbon.uv=uv;
+            ribbon.RecalculateBounds();
+        }
         bool lightContact;
         readonly Material cuffTone, haloTone, wakeTone, strikeTone;
         bool closing, touched;
@@ -55,6 +112,33 @@ namespace Anseong.Skirmish
             this.arena=arena;
             root=new GameObject("Foundry sparks").transform;
             root.SetParent(arena,false);
+            ribbon=new Mesh { name="Blade sweep" };
+            ribbon.MarkDynamic();
+            ribbon.vertices=points;
+            var indices=new int[6*(Samples-1)];
+            for(int i=0;i<Samples-1;i++)
+            {
+                int j=i*6,k=i*2;
+                indices[j]=k; indices[j+1]=k+1; indices[j+2]=k+2;
+                indices[j+3]=k+2; indices[j+4]=k+1; indices[j+5]=k+3;
+            }
+            ribbon.triangles=indices;
+            var blade=new GameObject("Blade light");
+            blade.transform.SetParent(root,false);
+            blade.AddComponent<MeshFilter>().sharedMesh=ribbon;
+            bladeRenderer=blade.AddComponent<MeshRenderer>();
+            bladeRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            bladeRenderer.enabled=false;
+            var lightTrail=new Material(Resources.Load<Shader>("FoundryBlade"));
+            materials.Add(lightTrail);
+            bladeRenderer.sharedMaterial=lightTrail;
+            var mark=new GameObject("Blade cut");
+            mark.transform.SetParent(root,false);
+            mark.AddComponent<MeshFilter>().sharedMesh=slice.mesh;
+            cutRenderer=mark.AddComponent<MeshRenderer>();
+            cutRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            cutRenderer.sharedMaterial=slice.material;
+            cutRenderer.enabled=false;
             Material Tone(Color c)
             {
                 var m=new Material(shader) { color=c };
@@ -143,7 +227,10 @@ namespace Anseong.Skirmish
         public void Clear()
         {
             fireworks?.Hide();
-            burst=fracture=glintAt=-100;
+            burst=fracture=glintAt=cutAt=-100;
+            count=0;
+            bladeRenderer.enabled=false;
+            cutRenderer.enabled=false;
             refraction.Clear();
             counterFlash.gameObject.SetActive(false);
             ringStart=-10;
@@ -406,12 +493,25 @@ namespace Anseong.Skirmish
                 Stretch(s,point,v-Vector3.up*u,.053f*(1-u),(.43f+friction*.84f)*(1-u));
             }
             refraction.Tick(d,time,contactPoint);
-            if(d.SwordCounter)glintAt=time;
+            if(d.SwordCounter)
+            {
+                cutRenderer.transform.SetPositionAndRotation(contactPoint,cam);
+                cutAxis=Quaternion.Inverse(cam)*swing;
+            }
+            cutRenderer.enabled=time-cutAt<FoundryLight.CutLife;
+            if(cutRenderer.enabled)
+            {
+                slice.Begin();
+                slice.Cut(Vector3.zero,cutAxis,10.5f,time-cutAt);
+                slice.End();
+            }
+            if(d.SwordCounter || (d.Countered && d.PunchCount==3))glintAt=time;
             float glint=Mathf.Clamp01((time-glintAt)/.15f);
             if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact || d.Glanced)
             {
                 burst=time;
                 // 내가 때린 불꽃은 천천히 흩어진다(상대가 서고 느려지는 동안 같이 늘어진다).
+                finalBurst=d.Countered && d.Clip!="fall" && d.PunchCount==3;
                 burstPace=d.Countered && d.Clip!="fall" ? .5f : 1f;
                 lightContact=d.Glanced && !d.Blocked && !d.Struck;
                 impact=d.Countered?contactPoint:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
@@ -424,7 +524,8 @@ namespace Anseong.Skirmish
                 Pulse(counterFlash,hitTone,impact,5f,age*10f,.68f*(1f-age*10f));
             for(int i=0;i<sparks.Length;i++)
             {
-                float fly=age*burstPace;
+                float fly=finalBurst ? Mathf.Min(age,.09f)+Mathf.Clamp(age-.09f,0,1.35f)*.044f+
+                    Mathf.Max(0,age-1.44f)*.55f : age*burstPace;
                 float u=lightContact?(i>=9?1f:fly/.16f):fly/(.32f+.28f*(i%11)/10);
                 if(u>=1){sparks[i].gameObject.SetActive(false);continue;}
                 var v=new Vector3(Mathf.Cos(i*2.4f),Mathf.Sin(i*2.4f)+.25f,Mathf.Cos(i*.71f)*.4f);
@@ -533,7 +634,9 @@ namespace Anseong.Skirmish
 
         public void Dispose()
         {
+            slice.Dispose();
             refraction.Dispose();
+            if(Application.isPlaying)Object.Destroy(ribbon);else Object.DestroyImmediate(ribbon);
             fireworks?.Dispose();
             foreach(var m in materials)if(Application.isPlaying)Object.Destroy(m);else Object.DestroyImmediate(m);
             if(root) { if(Application.isPlaying)Object.Destroy(root.gameObject);else Object.DestroyImmediate(root.gameObject); }

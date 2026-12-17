@@ -51,7 +51,7 @@ namespace Anseong.Tests
         {
             var gate = new FoundrySlash();
             float dt = 1f / hz;
-            foreach (var axis in new[] { Vector3.right, Vector3.forward, Vector3.down })
+            foreach (var axis in new[] { Vector3.right, Vector3.down })
             {
                 for (int i = 0; i < 30; i++)
                 {
@@ -76,6 +76,11 @@ namespace Anseong.Tests
         public void VR_검은_추적_끊김과_놓은_트리거를_넘어_누적하지_않고_접촉이_짧아도_끝까지_받는다()
         {
             var gate = new FoundrySlash();
+            for (int i = 0; i < 20; i++)
+                Assert.False(gate.Tick(true, Vector3.forward * .02f, Vector3.forward, .01f, true));
+            for (int i = 0; i < 4; i++)
+                Assert.False(gate.Tick(true, Vector3.right * .02f, Vector3.forward, .01f, true));
+            gate.Reset();
             bool Move(float dx, bool held = true, float dt = .01f)
                 => gate.Tick(held, Vector3.right * dx, Vector3.forward, dt, false);
             for (int i = 0; i < 9; i++) Assert.IsFalse(Move(.02f));
@@ -85,7 +90,8 @@ namespace Anseong.Tests
             for (int i = 0; i < 9; i++) Assert.IsFalse(Move(.02f));
             Assert.IsFalse(Move(.2f, true, .2f));
             for (int i = 0; i < 12; i++) Assert.IsFalse(Move(.021f));
-            Assert.IsTrue(Move(.021f));
+            Assert.IsFalse(Move(.021f));
+            Assert.IsTrue(gate.Tick(true, Vector3.right * .021f, Vector3.forward, .01f, true));
             for (int i = 0; i < 30; i++) Assert.IsFalse(Move(.021f));
         }
 

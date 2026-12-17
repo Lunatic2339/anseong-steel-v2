@@ -53,12 +53,13 @@ namespace Anseong.Tests
                         {
                             if(!child.gameObject.activeSelf)continue;
                             count++;
-                            Assert.AreEqual(d.Countered && child.GetSiblingIndex()==index,child.position==location);
+                            Assert.AreEqual(d.Countered && !d.SwordCounter && child.GetSiblingIndex()==index,child.position==location);
                         }
                         if(!d.Countered)continue;
+                        if(d.SwordCounter) { sword=true; Assert.Zero(count); continue; }
                         Assert.Greater(count,0);
                         index=(index+1)%3;
-                        sword|=d.SwordCounter;
+
                         combo|=d.PunchCount==2 && count>=2;
                         finish|=d.Clip=="fall";
                     }

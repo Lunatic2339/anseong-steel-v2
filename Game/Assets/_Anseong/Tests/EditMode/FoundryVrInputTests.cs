@@ -303,6 +303,23 @@ namespace Anseong.Tests
             int before = seat.Mech.punchSeq;
             Assert.AreEqual(0, before);
             // 반격 가능한 상태여도 전처럼 한 프레임에 7cm 옮긴 것만으로는 발동하지 않는다.
+            // 실제 접촉을 검사할 오른팔을 구성한다. 손은 표적 안에 둔다.
+            Transform Bone(Vector3 offset)
+            {
+                var bone = new GameObject("Test arm").transform;
+                bone.SetParent(root.transform);
+                bone.position = feet + Vector3.up * 18f + offset;
+                return bone;
+            }
+            var arm = new SkirmishMechArms.Arm {
+                upper = Bone(Vector3.back * 10f), fore = Bone(Vector3.back * 5f + Vector3.right),
+                hand = Bone(Vector3.zero), fistForwardLocal = Vector3.forward, fistBackLocal = Vector3.up
+            };
+            arms.Bind(root.transform, new SkirmishMechArms.Arm(), arm, null);
+            typeof(SkirmishMechArms).GetMethod("Prepare", Instance, null,
+                new[] { typeof(SkirmishMechArms.Arm), typeof(Anseong.Pilot.PilotSide) }, null).Invoke(arms,
+                new object[] { arm, Anseong.Pilot.PilotSide.Right });
+            Assert.NotNull(arm.solver);
             seat.SetStrikeTarget(true, feet, feet + Vector3.up * 35f, 6.5f, 14.5f);
             Set(right, "devicePosition", neutral + new Vector3(.23f, -.1f, .18f));
             Read();

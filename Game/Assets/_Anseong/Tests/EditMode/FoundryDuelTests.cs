@@ -648,6 +648,16 @@ namespace Anseong.Tests
             }
             Assert.AreEqual(3, d.PunchCount);
             Assert.AreEqual(28f, d.Health);
+            // 마지막 입력 후 0.21초까지 정지하고 이후에도 반동이 느리게 풀린다.
+            float heldAt = d.Time;
+            d.Tick(.02f, player, false, false);
+            Assert.AreEqual(heldAt, d.Time);
+            for (int k = 0; k < 15; k++) d.Tick(.02f, player, false, false);
+            Assert.That(d.Time - heldAt, Is.InRange(.001f, .055f));
+            for (int k = 0; k < 40; k++) d.Tick(.02f, player, false, false);
+            Assert.That(d.Time - heldAt, Is.InRange(.012f, .065f));
+            for (int k = 0; k < 42; k++) d.Tick(.02f, player, false, false);
+            Assert.Greater(d.Time - heldAt, .16f);
         }
 
         [Test]

@@ -318,7 +318,7 @@ namespace Anseong.Skirmish
                 previousBlade = true;
             }
             else previousBlade = false;
-            return slash.Tick(active, delta, ahead, dt, crossing, !glanceOnly);
+            return slash.Tick(active, delta, ahead, dt, crossing);
         }
 
         /// <summary>

@@ -89,16 +89,16 @@ namespace Anseong.Skirmish
     {
         const float Travel = .20f, MinSpeed = .85f;
         Vector3 displacement;
-        float elapsed, rest, waiting, contact;
+        float elapsed, rest, contact;
         int samples;
-        bool armed, spent;
+        bool spent;
 
         public void Reset()
         {
             displacement = default;
-            elapsed = rest = waiting = contact = 0f;
+            elapsed = rest = contact = 0f;
             samples = 0;
-            armed = spent = false;
+            spent = false;
         }
 
         public void ChangeWindow()
@@ -106,7 +106,7 @@ namespace Anseong.Skirmish
             if(!spent)Reset();
         }
 
-        public bool Tick(bool held, Vector3 delta, Vector3 ahead, float dt, bool crossing, bool assist=true)
+        public bool Tick(bool held, Vector3 delta, Vector3 ahead, float dt, bool crossing)
         {
             if (!held || dt <= 0f || !PunchContact.TrySwordSpeed(delta / dt, ahead, dt, out float speed))
             {
@@ -118,11 +118,7 @@ namespace Anseong.Skirmish
                 Reset();
             // 빠른 동작은 20cm가 되기 직전에 이미 장갑을 지나칠 수 있다.
             // 같은 동작 안에서만 잠깐 기억하고 반격 구간을 넘겨 쓰지 않는다.
-            if (!assist)
-            {
-                contact = crossing && speed >= .3f ? .08f : contact - dt;
-                crossing = contact > 0;
-            }
+            contact = crossing && speed >= .3f ? .08f : contact - dt;
             if (speed < .3f)
             {
                 if (samples > 0) displacement += delta;
@@ -136,17 +132,10 @@ namespace Anseong.Skirmish
             displacement += delta;
             elapsed += dt;
             samples++;
-            float travel = (displacement - ahead * Mathf.Min(0f, Vector3.Dot(displacement, ahead))).magnitude;
-            if (!armed)
-            {
-                if (samples < 3 || elapsed < .05f || travel < Travel || speed < MinSpeed) return false;
-                armed = true;
-            }
-            else waiting += dt;
-
-            // 팔 길이와 보정에 따라 모델이 짧게 보일 수 있다. 반격 범위 안에서만
-            // 접촉을 우선하고, 6cm 더 진행하거나 감속하면 동작 자체도 받아 준다.
-            if (!crossing && (!assist || (travel < Travel + .06f && speed >= MinSpeed && waiting < .08f))) return false;
+            // 찌르기와 손목 회전은 제외하고 몸 앞을 가로지른 손의 이동만 센다.
+            float travel = Vector3.ProjectOnPlane(displacement, ahead).magnitude;
+            if (samples < 3 || elapsed < .05f || travel < Travel || contact <= 0f ||
+                Vector3.ProjectOnPlane(delta, ahead).magnitude < MinSpeed * dt) return false;
             spent = true;
             return true;
         }

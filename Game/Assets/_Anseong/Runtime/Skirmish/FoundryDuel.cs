@@ -31,16 +31,17 @@ namespace Anseong.Skirmish
         // 맞는 순간 상대를 세우고(Stop), 그 뒤 반동을 아주 느리게 시작해 제 빠르기로 돌아온다(Recovery).
         // 세우고 늦추는 것은 상대뿐이다. 헤드셋과 손, 소리는 실제 시간 그대로 간다.
         public const float SwordStop = .20f;
-        public const float PunchStop = .09f, LastPunchStop = .20f;
+        public const float PunchStop = .09f, LastPunchStop = .32f;
         const float AttackRate = 1.58f;
-        const float SwordRecovery = .62f, PunchRecovery = .30f, LastPunchRecovery = .62f;
+        const float SwordRecovery = .62f, PunchRecovery = .30f, LastPunchRecovery = 1.90f;
         float impactHold, slowRemaining, slowSpan = SwordRecovery, slowFloor = .25f;
         // 연타 간격은 실제 시간으로 잰다: 상대를 늦춰도 다음 주먹이 늦게 받아들여지지 않는다.
         float sincePunch = 10f;
-        void Weigh(float stop, float recovery, float floor)
+        void Weigh(float stop, float recovery, float floor, float sustain = 0f)
         {
             impactHold = stop;
-            slowRemaining = slowSpan = recovery;
+            slowRemaining = recovery;
+            slowSpan = recovery - sustain;
             slowFloor = floor;
         }
         const float MinDistance = 26.5f;
@@ -585,10 +586,10 @@ namespace Anseong.Skirmish
                 PunchCount++;
                 Health -= 1f;
                 Countered = true;
-                // 연타의 마지막 주먹은 검만큼 무겁게 맞는다.
+                // 마지막 타격은 깊은 저음에 맞춰 반동이 천천히 풀린다.
                 if (vr)
                 {
-                    if (PunchCount == 3) Weigh(LastPunchStop, LastPunchRecovery, .16f);
+                    if (PunchCount == 3) Weigh(LastPunchStop, LastPunchRecovery, .025f, 1.12f);
                     else Weigh(PunchStop, PunchRecovery, .3f);
                 }
             }
