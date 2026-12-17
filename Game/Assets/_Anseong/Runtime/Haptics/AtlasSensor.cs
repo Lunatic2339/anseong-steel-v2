@@ -46,6 +46,17 @@ namespace Anseong.Haptics
         internal long ReadyAt => Interlocked.Read(ref readyAt);
         internal long IdleAt => Interlocked.Read(ref idleAt);
         internal long GuardId => Interlocked.Read(ref guardId);
+        // 엔코더가 죽은 팔을 어떻게 할지는 게임을 켤 때 고른다. 보드에는 한 가지 펌웨어(r9-noenc)만 올려 둔다.
+        //  스위치 없음: 0. 예전과 똑같은 묶음을 보낸다. 엔코더를 못 읽는 팔은 가만히 있는다.
+        //  -atlasBorrow: 상태만 묻는 묶음의 둘째 칸에 0xB1("엔코더를 못 읽는 팔을 스텝 수로 돌려도 된다")을 실어 보낸다.
+        //  -atlasBorrowTurn: 0xB2. 그리고 그 팔의 감는 방향을 반대로 한다(엔코더가 없으면 방향을 스스로 못 찾는다).
+        // 예전 펌웨어는 그 칸을 읽지 않는다.
+        internal static readonly byte Permit = PermitFromArgs();
+        static byte PermitFromArgs()
+        {
+            var args = Environment.GetCommandLineArgs();
+            return Array.IndexOf(args, "-atlasBorrowTurn") >= 0 ? (byte)0xB2 : Array.IndexOf(args, "-atlasBorrow") >= 0 ? (byte)0xB1 : (byte)0;
+        }
         // -atlasBorrow용: 답이 올 때마다 보드가 알려 준 값을 적어 둔다. 결과가 OK가 아니어도 숫자는 읽힌 것이다.
         long liveTicks;
         volatile string liveMode = "", liveNote = "";
@@ -271,6 +282,7 @@ namespace Anseong.Haptics
                     // A measurement session uses only status (kind 0), including
                     // calibration, pause and shutdown. The marker stays local to CSV.
                     if (!MeasureOnly && annotate) Annotate(query,mark);
+                    if (unloaded && Permit != 0 && query[20] == 0) query[21] = Permit;
                     rng.GetBytes(nonce);
                     nonce.CopyTo(query,4);
                     auth.ComputeHash(query,0,query.Length-32).CopyTo(query,query.Length-32);

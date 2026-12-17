@@ -212,10 +212,20 @@ namespace Anseong.Haptics
             Both("Pause");
         }
         bool sentFit, disabled;
-        // -atlasBorrow(따로 둔 판에서만 켠다): 한쪽 보드가 엔코더 없이 돌 때, 보정에서 다른 팔이 잰 값을 그 팔에 전한다.
+        // -atlasBorrow(따로 둔 실행 폴더에서만 켠다): 한쪽 보드가 엔코더 없이 돌 때, 보정에서 다른 팔이 잰 값을 그 팔에 전한다.
         // 보정의 두 자세에서는 두 손이 같은 곳에 있으니, 다른 팔이 팽팽해질 때까지 감은 줄 길이를 그대로 쓴다.
         // 스위치가 없으면 아래 것들은 아무 일도 하지 않는다.
-        readonly bool borrow = Array.IndexOf(Environment.GetCommandLineArgs(), "-atlasBorrow") >= 0;
+        readonly bool borrow = AtlasSensor.Permit != 0;
+        long nextPermit;
+        // 보드는 상태를 묻는 묶음에서 "엔코더 없이 돌아도 된다"를 듣는다. 싸우는 동안에는 손 거리만 가서 그 묶음이 안 나간다:
+        // 1초에 한 번 따로 물어, 판 도중에 다시 켜진 보드도 다시 듣게 한다.
+        void Remind(long now)
+        {
+            if (!borrow || now < nextPermit) return;
+            nextPermit = now + 1000;
+            left.Mark(0, "Sample", 0, 0);
+            right.Mark(0, "Sample", 0, 0);
+        }
         AtlasSensor lendTo, lendFrom;       // 값을 받을 팔(엔코더 없음), 값을 내는 팔
         int lendStep, lendMm;
         long lendId, lendAt, lendTicks, lendPoll;
@@ -429,6 +439,7 @@ namespace Anseong.Haptics
         public void Contact(AtlasContact contact, long frame)
         {
             Relay();
+            Remind(AtlasSensor.Now);
             if (hands!=null) Record(leftMm*.001f,rightMm*.001f,leftMm>0 && rightMm>0,false,false,
                 contact==AtlasContact.None?"Combat":contact.ToString());
             if (left.MeasureOnly || ended || disabled || (Unloaded && !Play && (Fit==null || !Fit.Enabled))) return;
