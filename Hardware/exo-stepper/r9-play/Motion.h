@@ -32,11 +32,11 @@ template<class Drive> class Motion {
     uint32_t arrival=0, serial=0, impactBlock=0;
     bool tracking=false;
     // 지금 하는 동작
-    uint32_t started=0, began=0, endAt=0, restUntil=0, pulseAt=0, brakeUntil=0;
+    uint32_t started=0, began=0, endAt=0, restUntil=0, pulseAt=0, brakeUntil=0, holdMs=0;
     int steps=0, tries=0;
     int64_t origin=0, anchor=0;     // origin: 동작을 시작한 곳, anchor: 이번 시도를 시작한 곳
     bool anchored=false;
-    float speed=0, top=0, limitMm=0;
+    float speed=0, top=0, limitMm=0, firm=60;
     float best=0, mark=0;           // best: 이 동작에서 가장 멀리 감긴 곳(틱), mark: 이번 시도 전의 best
     float proven=0;                 // 이 동작에서 줄을 실제로 감아 낸 가장 최근(가장 느린) 속도
     float fast=240;                 // 이 모터가 따라오는 감는 속도(mm/s). 놓치면 스스로 낮춘다
@@ -173,10 +173,13 @@ template<class Drive> class Motion {
         if (act==Impact) {
             // 줄이 팽팽해질 때까지 감고, 팽팽해지면 더 돌리지 않고 그 자리에서 끝까지 붙잡는다
             // (헛돌며 드드득거리지 않고, 멈춰 선 축이 가장 세게 버틴다).
+            // 12-17 실물 기록: 막는 순간 줄이 10~45mm 늘어져 있어, 느리게 감는 동안 정해진 시간이 다 가 버렸다
+            // (당김이 0.1~0.3초 늦게, 짧게 오거나 아예 안 왔다). 늘어진 줄은 전투에서 감는 빠르기로 걷고,
+            // 붙잡는 시간은 팽팽해진 때부터 센다.
             if (due(now,endAt)) { end("HIT_END",now); peak=low=mm; }
             else if (tries) speed=0;
-            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; }
-            else speed=top;
+            else if (steps*tickPerStep-along(anchor)>150.f) { tries=1; speed=0; endAt=now+holdMs; impactBlock=endAt+80; }
+            else speed=fminf(top,fmaxf(firm,speed+dt*top*.008f));
             return;
         }
         const float d=float(ticks-anchor);
@@ -295,9 +298,11 @@ public:
         if (ms>0 && kind!=8 && (side=='L')==(kind==4 || kind==6) && due(now,impactBlock)) {
             // 막기·검·주먹이 맞았다: 그 팔을 최대 힘으로 감아 부하를 준다. 느리게 돌릴수록 힘이 세다.
             if (act!=None) end("HIT",now);
-            if (begin(Impact,fminf(140.f,fast*.6f),0,now)) {
-                const int hold=ms*3;        // 방패 0.36초, 검·주먹 0.3초
-                endAt=now+uint32_t(hold<300?300:hold>420?420:hold);
+            if (begin(Impact,fminf(320.f,fast*boost),0,now)) {
+                const int hold=ms*3;        // 팽팽해진 뒤 붙잡는 시간: 방패 0.36초, 검·주먹 0.3초
+                holdMs=uint32_t(hold<300?300:hold>420?420:hold);
+                firm=fminf(140.f,fast*.6f); // 바로 낼 수 있는 빠르기(지금까지 쓰던 값)에서 출발해 올린다
+                endAt=now+450;              // 늘어진 줄을 걷는 한도. 팽팽해지면 그때부터 holdMs 동안 붙잡는다
                 impactBlock=endAt+80;
             }
             return true;

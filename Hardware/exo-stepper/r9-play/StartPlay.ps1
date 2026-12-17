@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 # 착용판 9.0P: 두 보드를 확인하고 게임을 연다. -CheckOnly는 상태만 본다.
-param([switch]$CheckOnly)
+param([switch]$CheckOnly,[switch]$Full)
 $ErrorActionPreference='Stop'
 $exe=Join-Path $PSScriptRoot 'Anseong.exe'
 $reader=Join-Path $PSScriptRoot 'ReadSensor.ps1'
@@ -34,7 +34,12 @@ try {
         $env:ATLAS_REPORT=Join-Path $PSScriptRoot ('Reports/'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
         [IO.Directory]::CreateDirectory($env:ATLAS_REPORT)|Out-Null
         Write-Host "기록  $env:ATLAS_REPORT"
-        Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -ArgumentList @('-mode','solo','-atlasMonitor','-atlasUnloaded') | Out-Null
+        $launch=@('-mode','solo','-atlasMonitor','-atlasUnloaded')
+        # -Full(PlayFull.bat): 테두리 없는 전체 화면에, 전투 동안 PC 화면을 넓은 시야로 따로 그린다.
+        # 아니면(Play.bat) 지금까지처럼 창에 헤드셋 한쪽 눈 화면으로 시작한다. 어느 쪽이든 F3으로 넓은 화면을 켜고 끈다.
+        if($Full){ $launch+=@('-screen-fullscreen','1','-window-mode','borderless') }
+        else { $launch+=@('-screen-fullscreen','0','-screen-width','1280','-screen-height','800','-narrowMonitor') }
+        Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -ArgumentList $launch | Out-Null
         Write-Host '게임을 열었습니다. 멈추려면 게임 창에서 F8.'
     }
 } finally {
