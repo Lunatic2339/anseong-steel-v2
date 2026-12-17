@@ -59,6 +59,15 @@ public:
         dragging=false; duty=255;
         return true;
     }
+    // 지금 상을 줄인 힘으로 붙잡는다. 팽팽한 줄을 천천히 놓을 때 쓴다.
+    bool hold(uint8_t power) {
+        if (!ready || !apply(power)) return false;
+        portENTER_CRITICAL(&gate);
+        trip=false; expires=esp_timer_get_time()+80000; enable(1);
+        portEXIT_CRITICAL(&gate);
+        dragging=false; duty=power;
+        return true;
+    }
     bool step() {
         if (duty!=255) return false;
         phase=(phase+dir)&7;

@@ -53,11 +53,13 @@ static void poll() {
         int kind=packet[20], duration=packet[21], mm=packet[22]+256*packet[23];
         uint32_t id=0;
         memcpy(&id,packet+24,4);
-        bool fresh=challenge && proof==challenge && now-issued<=(((kind>=4 && kind<=8) || kind==10)?65u:1250u);
+        // 손 거리·맞은 사건은 0.2초 안의 것까지 받는다(와이파이가 잠깐 밀려도 버리지 않는다).
+        const uint32_t window=((kind>=4 && kind<=8) || kind==10) ? 200u : 1250u;
+        bool fresh=challenge && proof==challenge && now-issued<=window;
         if (kind==0) rotate(now);
         else if (!fresh) {
             accept=false;
-            if (!challenge || now-issued>65) rotate(now);
+            if (!challenge || now-issued>window) rotate(now);
         } else {
             rotate(now);
             accept=motion.receive(kind,duration,mm,id,now);

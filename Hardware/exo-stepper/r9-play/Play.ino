@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <Preferences.h>
 #include <esp_random.h>
+#include <esp_system.h>
 #include "Motion.h"
 #include "Drive.h"
 // 착용판 9.0P. 빌드는 Build.ps1이 손(왼쪽·오른쪽)을 정해 앞에 붙인다.
@@ -11,6 +12,7 @@ constexpr char benchHand='R';
 constexpr char benchHand='L';
 #endif
 play::Motion<Drive> motion(motor,benchHand);
+RTC_NOINIT_ATTR uint32_t wifiRestart;   // 와이파이가 끊겨 스스로 다시 켰다는 표시(다시 켜져도 남는다)
 auto* controller=&motion;
 struct Sensor {
     bool bus=false;
@@ -36,20 +38,30 @@ void setup() {
     motor.begin();
     Serial.begin(115200);
     {
+        const esp_reset_reason_t why=esp_reset_reason();
+        motion.boot=why==ESP_RST_POWERON ? 'P' : why==ESP_RST_BROWNOUT ? 'B' : why==ESP_RST_PANIC ? 'C' :
+            (why==ESP_RST_INT_WDT || why==ESP_RST_TASK_WDT || why==ESP_RST_WDT) ? 'W' :
+            why==ESP_RST_SW ? (wifiRestart==0x57494649u ? 'N' : 'S') : '?';
+        wifiRestart=0;
+    }
+    {
         // 감는 방향: 오른쪽은 왼쪽과 거울로 달려 있어 반대로 돌려야 감긴다(12-17 실물에서 확인).
         motor.setReversed(benchHand=='R');
     }
     diagnostics.bus=Wire.begin(21,22,400000);
     Wire.setTimeOut(5);
     stationota::begin();
+    // 송신 세기를 조금 낮춘다: 신호는 충분히 세고(-30~-50dBm), 세게 쏠 때의 전류 튐이 보드 전원을 흔들 수 있다.
+    WiFi.setTxPower(WIFI_POWER_13dBm);
 }
 void loop() {
     if (stationota::locked) { motor.off(); delay(10); return; }
-    // 와이파이가 20초 넘게 안 붙으면 보드를 다시 켠다: 끊긴 채 전원을 다시 넣을 때까지 못 돌아온 일이 있었다.
+    // 와이파이가 12초 넘게 안 붙으면 보드를 다시 켠다: 끊긴 채 전원을 다시 넣을 때까지 못 돌아온 일이 있었다.
     static uint32_t online=0;
     if (WiFi.status()==WL_CONNECTED && uint32_t(WiFi.localIP())) online=millis();
-    else if (stationota::configured && !motion.active() && millis()-online>20000) {
+    else if (stationota::configured && !motion.active() && millis()-online>12000) {
         motor.off();
+        wifiRestart=0x57494649u;
         delay(50);
         ESP.restart();
     }
