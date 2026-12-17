@@ -53,6 +53,7 @@ function Ask($b,[int]$n){
 }
 # 표본 하나의 종류. AS5600 상태 값: 0x20 자석 잡힘, 0x10 자석이 약함(멂), 0x08 자석이 셈(가까움).
 function Tag($s){
+    if($s.Status -ge 0 -and ($s.Status -band 128)){ return 'blind' }   # 보드가 엔코더 없이 스텝 수로 도는 중(펌웨어가 내는 표시)
     if($s.Ack -ne 0 -or $s.Status -lt 0){ return 'chip' }      # 칩이 I2C에 답하지 않음
     if(($s.Status -band 32) -eq 0){ if($s.Status -band 16){ return 'lostfar' }; return 'lost' }
     if($s.Status -band 16){ return 'far' }
@@ -108,6 +109,7 @@ function Label($b){
             return '센서 못 읽음'
         }
         'mute'  { return '답 없음' }
+        'blind' { return '엔코더 없이 감는 중' }
     }
     return ''
 }
@@ -136,18 +138,24 @@ function Tell($b){
             else { Say "$n 못 읽음(칩 응답인지 자석인지는 아직 못 잡음). 놓침 $pct%. $still  →  센서 선과 자석을 보세요" 'Magenta' }
         }
         'mute' { Say "$($b.Name) 보드가 상태 물음에 답하지 않음(핑은 됨)" 'Yellow' }
+        'blind' { Say "$($b.Name) 엔코더를 못 읽어 스텝 수로 대신 감는 중. 게임이 보내는 손 거리만으로 감고, 줄이 팽팽한지는 재지 못합니다. 보드 연결은 정상  →  센서 선을 고치면 저절로 엔코더로 돌아갑니다" 'Yellow' }
     }
 }
 # 센서 표시는 오락가락할 수 있다. 나빠진 것은 두 번 연달아 보이면 알리고, 정상은 다섯 번 연달아 보여야 알린다.
 function Check($b){
     if($b.Miss -gt 0){ return }
     $ss=@(Ask $b $(if($b.Mute -gt 0){1}else{3}))
-    if($ss.Count){ $b.Mute=0; Note $b $ss; $now=Grade $b $ss[-1]; if($null -eq $now){ return } }
+    if($ss.Count){
+        $b.Mute=0; Note $b $ss; $now=Grade $b $ss[-1]
+        # 엔코더 없이 도는 중이면 못 읽은 비율을 따질 것 없이 그 상태로 알린다(바로 알린다).
+        if((Tag $ss[-1]) -eq 'blind'){ $now='blind' }
+        if($null -eq $now){ return }
+    }
     else { $b.Mute++; if($b.Mute -lt 3){ return }; $now='mute' }
     if($now -eq 'ok'){ $b.OkRun++; $b.BadRun=0 } else { $b.BadRun++; $b.OkRun=0 }
     if($now -eq $b.Pend){ $b.PendN++ } else { $b.Pend=$now; $b.PendN=1 }
     $next=$b.Sense
-    if($null -eq $b.Sense -or $now -eq 'mute'){ $next=$now }   # 답 없음은 이미 세 번을 기다린 것이다
+    if($null -eq $b.Sense -or $now -eq 'mute' -or $now -eq 'blind'){ $next=$now }   # 답 없음은 이미 세 번을 기다린 것이다
     elseif($b.Sense -eq 'ok'){ if($b.BadRun -ge 2){ $next=$now } }
     elseif($now -eq 'ok'){ if($b.OkRun -ge 5){ $next='ok' } }
     elseif($now -ne $b.Sense -and $b.PendN -ge 3){ $next=$now }
