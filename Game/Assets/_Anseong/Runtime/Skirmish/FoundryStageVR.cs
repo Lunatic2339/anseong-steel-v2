@@ -197,9 +197,9 @@ namespace Anseong.Skirmish
                     UpdateCombatSound(dt,dashed);
                     if (!RouteFeedback(struck, input.leftPunch))
                     {
-                        if(duel.SwordCounter)Pulse(.98f,.145f);
+                        if(duel.SwordCounter)Pulse(.98f,.26f);
                         else if(duel.Blocked)Pulse(.46f,.08f);
-                        else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.16f);
+                        else if(duel.Countered && duel.PunchCount==3)Pulse(1f,.26f);
                         else if(duel.Struck || duel.Countered)Pulse(.78f,.12f);
                         else if(duel.Glanced)InputDevices.GetDeviceAtXRNode(XRNode.RightHand).SendHapticImpulse(0,.22f,.036f);
                     }
@@ -226,7 +226,9 @@ namespace Anseong.Skirmish
             var node = AtlasFeedback.Left(contact) ? XRNode.LeftHand : XRNode.RightHand;
             float amplitude = contact == AtlasContact.Shield ? .46f :
                 contact == AtlasContact.Sword ? .98f : duel.PunchCount == 3 ? 1f : .78f;
-            InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amplitude, AtlasFeedback.Duration(contact)*.001f);
+            // 검과 연타의 마지막 주먹은 상대가 서 있는 동안 내내 울린다.
+            bool heavy = contact == AtlasContact.Sword || (contact != AtlasContact.Shield && duel.PunchCount == 3);
+            InputDevices.GetDeviceAtXRNode(node).SendHapticImpulse(0, amplitude, heavy ? .26f : AtlasFeedback.Duration(contact)*.001f);
             return true;
         }
 

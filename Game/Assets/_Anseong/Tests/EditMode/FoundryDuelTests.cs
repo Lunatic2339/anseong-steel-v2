@@ -60,14 +60,14 @@ namespace Anseong.Tests
             Assert.Less(d.Health,100f);
             Assert.IsTrue(audio.Events.Exists(e=>e.Kind==SkirmishEventKind.PunchHit));
             Assert.IsFalse(audio.Events.Exists(e=>e.Kind==SkirmishEventKind.PunchBounced));
-            for(int i=0;i<5;i++) Strike(true);
-            Assert.Zero(d.Time);
+            // 2026-12-17 선우: 맞는 순간을 길게. 보스가 0.2초 서고, 0.62초에 걸쳐 느리게 제 빠르기로 돌아온다.
+            for(int i=0;i<15;i++) Strike(i<5);
+            Assert.Zero(d.Time,"맞는 순간 보스가 선다");
             Assert.IsFalse(d.SwordCounter);
-            Strike(false);
+            for(int i=0;i<10;i++) Strike(false);
             Assert.Greater(d.Time,0);
-            for(int i=0;i<8;i++) Strike(false);
-            Assert.Less(d.Time,.065f,"타격 정지 직후에는 보스만 짧게 느려져야 한다");
-            for(int i=0;i<15;i++) Strike(false);
+            Assert.Less(d.Time,.03f,"멈춘 직후에는 보스만 아주 느리게 움직여야 한다");
+            for(int i=0;i<70;i++) Strike(false);
             float last=d.Time;
             Strike(false);
             Assert.AreEqual(.0185f,d.Time-last,.0001f,"반동 뒤에는 기존 1막 피격 재생 속도인 1.85배로 복귀한다");
@@ -669,7 +669,8 @@ namespace Anseong.Tests
                 d.Tick(Dt, player, false, true);
                 Assert.IsFalse(d.Countered);
             }
-            d.Tick(.5f, player, false, false);
+            // 맞는 순간 상대가 서고 느려지는 만큼(약 0.2초) 연타를 받는 틈도 실제 시간으로는 길어진다.
+            d.Tick(.75f, player, false, false);
             Assert.IsFalse(d.ComboOpen);
             d.Tick(Dt, player, false, true);
             Assert.IsFalse(d.Countered);

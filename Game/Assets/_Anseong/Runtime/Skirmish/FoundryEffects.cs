@@ -45,7 +45,7 @@ namespace Anseong.Skirmish
         readonly List<Material> materials=new List<Material>();
         readonly Light glow;
         Vector3 launch, target, impact;
-        float burst, fracture;
+        float burst, fracture, burstPace=1f;
         bool fired, deflected, missed, fractured, crashed;
         int grind;
         Vector3 shardStart;
@@ -407,10 +407,12 @@ namespace Anseong.Skirmish
             }
             refraction.Tick(d,time,contactPoint);
             if(d.SwordCounter)glintAt=time;
-            float glint=Mathf.Clamp01((time-glintAt)/.085f);
+            float glint=Mathf.Clamp01((time-glintAt)/.15f);
             if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact || d.Glanced)
             {
                 burst=time;
+                // 내가 때린 불꽃은 천천히 흩어진다(상대가 서고 느려지는 동안 같이 늘어진다).
+                burstPace=d.Countered && d.Clip!="fall" ? .5f : 1f;
                 lightContact=d.Glanced && !d.Blocked && !d.Struck;
                 impact=d.Countered?contactPoint:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
                     d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:breaking?bindPoint:
@@ -422,10 +424,11 @@ namespace Anseong.Skirmish
                 Pulse(counterFlash,hitTone,impact,5f,age*10f,.68f*(1f-age*10f));
             for(int i=0;i<sparks.Length;i++)
             {
-                float u=lightContact?(i>=9?1f:age/.16f):age/(.32f+.28f*(i%11)/10);
+                float fly=age*burstPace;
+                float u=lightContact?(i>=9?1f:fly/.16f):fly/(.32f+.28f*(i%11)/10);
                 if(u>=1){sparks[i].gameObject.SetActive(false);continue;}
                 var v=new Vector3(Mathf.Cos(i*2.4f),Mathf.Sin(i*2.4f)+.25f,Mathf.Cos(i*.71f)*.4f);
-                Stretch(sparks[i],impact+v*(age*(9+i%17))+Vector3.down*13*age*age,v,.056f*(1-u),.78f*(1-u));
+                Stretch(sparks[i],impact+v*(fly*(9+i%17))+Vector3.down*13*fly*fly,v,.056f*(1-u),.78f*(1-u));
             }
             float a=time-fracture;
             for(int i=0;i<chips.Length;i++)

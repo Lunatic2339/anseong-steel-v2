@@ -27,10 +27,22 @@ namespace Anseong.Skirmish
         public const float PunchInterval = .18f;
         public const float PunchSpeed = 1.10f;
         public const float ComboSeconds = 1.65f;
-        public const float SwordStop = .065f;
+        // 2026-12-17 선우: 검이나 주먹이 맞는 순간(충격파가 나올 때)을 길게 가져가 육중하게.
+        // 맞는 순간 상대를 세우고(Stop), 그 뒤 반동을 아주 느리게 시작해 제 빠르기로 돌아온다(Recovery).
+        // 세우고 늦추는 것은 상대뿐이다. 헤드셋과 손, 소리는 실제 시간 그대로 간다.
+        public const float SwordStop = .20f;
+        public const float PunchStop = .09f, LastPunchStop = .20f;
         const float AttackRate = 1.58f;
-        const float SwordRecovery = .18f;
-        float impactHold, slowRemaining;
+        const float SwordRecovery = .62f, PunchRecovery = .30f, LastPunchRecovery = .62f;
+        float impactHold, slowRemaining, slowSpan = SwordRecovery, slowFloor = .25f;
+        // 연타 간격은 실제 시간으로 잰다: 상대를 늦춰도 다음 주먹이 늦게 받아들여지지 않는다.
+        float sincePunch = 10f;
+        void Weigh(float stop, float recovery, float floor)
+        {
+            impactHold = stop;
+            slowRemaining = slowSpan = recovery;
+            slowFloor = floor;
+        }
         const float MinDistance = 26.5f;
         const float LaunchDistance = 45.5f;
         const float SwordRange = 31.5f;
@@ -397,8 +409,11 @@ namespace Anseong.Skirmish
                 return;
             }
             Countered = true;
-            if(vr && Act==1) { impactHold=SwordStop; slowRemaining=SwordRecovery; }
             Health = Mathf.Max(0f, Health - CounterDamage);
+            sincePunch = 0f;
+            // 마무리 일격은 제 멈춤이 따로 있다(FinishStop).
+            if (vr && Act == 1) Weigh(SwordStop, SwordRecovery, .16f);
+            else if (vr && Health > 0f) Weigh(PunchStop, PunchRecovery, .3f);
             if (Health == 0f)
             {
                 Enter("fall");
@@ -562,12 +577,20 @@ namespace Anseong.Skirmish
             // During the original recoil, accept two fresh gestures. The six
             // possible bonus points stay below one round, preserving the last
             // defence and the two-hand finish even with three perfect chains.
-            if (counter && !previousPunch && ComboOpen && PunchAge >= PunchInterval)
+            sincePunch += dt;
+            if (counter && !previousPunch && ComboOpen && sincePunch >= PunchInterval)
             {
                 lastPunch = Time;
+                sincePunch = 0f;
                 PunchCount++;
                 Health -= 1f;
                 Countered = true;
+                // 연타의 마지막 주먹은 검만큼 무겁게 맞는다.
+                if (vr)
+                {
+                    if (PunchCount == 3) Weigh(LastPunchStop, LastPunchRecovery, .16f);
+                    else Weigh(PunchStop, PunchRecovery, .3f);
+                }
             }
             else if (TakeOpening(counter)) Counter();
             previousPunch = input;
@@ -606,7 +629,7 @@ namespace Anseong.Skirmish
                 float rate=PlaybackRate();
                 // 반격이 실제로 들어간 직후만 상대의 반동을 늦춘다. 추적과 효과음은 실시간이다.
                 if(slowRemaining>0f)
-                    rate*=Mathf.SmoothStep(.25f,1f,1f-slowRemaining/SwordRecovery);
+                    rate*=Mathf.SmoothStep(slowFloor,1f,1f-slowRemaining/slowSpan);
                 float stop = length;
                 if (vr && Clip=="break" && Time<motion.snap) stop=motion.snap;
                 if (HitIndex < HitCount) stop = ImpactTime;
