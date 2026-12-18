@@ -152,7 +152,10 @@ void loop() {
         ESP.restart();
     }
     if (!diagnostics.sequence || millis()-diagnostics.sent>=3) {
-        diagnostics.read();
+        // 오래 못 읽는 엔코더는 가끔만 읽어 본다(Motion.h의 probe: 읽을 때마다 5ms씩 서서 스텝이 밀린다).
+        // 읽지 않은 차례는 못 읽은 것으로 넘긴다.
+        if (motion.probe(millis())) diagnostics.read();
+        else diagnostics.raw=diagnostics.status=-1;
         diagnostics.sent=millis();
         ++diagnostics.sequence;
         if (diagnostics.raw<0) ++diagnostics.bad; else ++diagnostics.good;

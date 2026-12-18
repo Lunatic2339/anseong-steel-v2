@@ -34,6 +34,7 @@ template<class Drive> class Motion {
     bool dim=false, allow=false;    // 2초 넘게 못 읽는 중인가, 게임이 엔코더 없이 돌아도 된다고 했는가
     bool wantTurn=false, turned=false;  // 게임이 감는 방향을 반대로 하라고 했는가, 지금 반대로 해 두었는가
     uint32_t dark=0;                // 못 읽기 시작한 때(읽히면 0)
+    uint32_t probed=0;              // 오래 못 읽는 엔코더를 마지막으로 읽어 본 때
     float ghost=0;                  // 스텝에서 쌓였고 아직 ticks에 넣지 않은 틱
     // 보정
     int reach=0, guard=0;
@@ -259,6 +260,16 @@ public:
         else if (wantTurn!=turned && act==None) { motor.reverse(); turned=wantTurn; }
     }
     int64_t count() const { return ticks; }
+    // 이번 차례에 엔코더를 읽어 볼 것인가. 답 없는 칩은 읽을 때마다 제한 시간 5ms를 다 쓰고, 그 사이에는 스텝이 못 나간다.
+    // 3ms마다 읽어 보면 8ms에 한 스텝밖에 못 내, 감는 빠르기가 명령(100~200mm/s)과 상관없이 80mm/s에 묶인다
+    // (12-17·18 실물 기록: 손은 0.5초에 돌아왔는데 다 감는 데 2.6초). 그래서 2초 넘게 못 읽는 동안에는
+    // 0.5초에 한 번, 모터가 쉬는 때에만 읽어 본다. 다시 읽히면 그때 엔코더로 돌아간다.
+    bool probe(uint32_t now) {
+        if (!dim && !blind) return true;
+        if (act!=None || now-probed<500) return false;
+        probed=now;
+        return true;
+    }
     bool takeSave() { const bool s=save; save=false; return s; }
     const char* mode() const {
         return act==Impact ? "BRAKE" : act!=None ? "RECOVER" : !calibrated ? "IDLE" : tracking ? "READY" : "PAUSED";
@@ -368,7 +379,9 @@ public:
         if (kind<4 || kind>8) return false;
         // 엔코더 없이 도는 팔에는 게임이 다른 팔의 "손 1mm에 틱"을 손 거리 묶음에 실어 보낸다(10배).
         // 12.0~22.0만 받는다: 다른 팔의 보정이 틀어져 터무니없는 값이 올 수 있다.
-        if (blind && kind==8 && ms>=120 && ms<=220) perMm=float(ms)*.1f;
+        // 보정으로 감는 도중에는 받지 않는다: 감을 길이를 지금 값으로 셈해 두어서, 도중에 바뀌면 그만큼 덜 감는다
+        // (12-17 실물 기록: 가드에서 274mm 대신 223mm만 감았다).
+        if (blind && kind==8 && !seeking() && ms>=120 && ms<=220) perMm=float(ms)*.1f;
         // 보정 없이 전투 묶음이 온다: 판 도중에 보드가 다시 켜진 것이다. 기본값으로 이어 간다.
         if (!calibrated && !seeking()) { calibrated=true; last="RESUME"; }
         serial=id;
