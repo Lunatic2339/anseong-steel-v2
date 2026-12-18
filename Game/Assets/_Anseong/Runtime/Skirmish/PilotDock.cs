@@ -16,6 +16,8 @@ namespace Anseong.Skirmish
         internal readonly PilotTraining Training = new PilotTraining();
         internal Anseong.Haptics.AtlasFit Fit { get; set; }
         internal bool Follow { get; set; }
+        internal Quaternion SwordWrist { get; set; } = Quaternion.AngleAxis(19.29f,Vector3.forward);
+        internal float SwordTilt { get; set; } = 20f;
         bool Checking => learning && !Training.Done && Fit?.Active==true;
         float alignedTime;
         bool leftHeld, rightHeld, guarding, learning;
@@ -136,13 +138,20 @@ namespace Anseong.Skirmish
             buffer.Clear();
             buffer.ClearRenderTarget(true,true,Color.black);
             buffer.DrawMesh(art.interior,Matrix4x4.TRS(seat,facing,Vector3.one),art.mill,0,0);
+            left.Pose(out var lh,out var la,armor);
+            right.Pose(out var rh,out var ra,armor);
             if(step>=2 && !Checking && !Training.Done)
             {
                 hologram ??= new PilotHologram();
-                hologram.Draw(buffer,frame,Training,left.grip,right.grip,leftHeld,rightHeld,Tracked,paused);
+                var blade=PilotGlovePose.Sword(right.grip,SwordWrist,SwordTilt);
+                if(Training.Step==PilotTraining.Lesson.Slash && Tracked && !paused && !Training.Release)
+                {
+                    var wrist=right.grip-SwordWrist*new Vector3(-.017f,.008f,.068f);
+                    rh=Matrix4x4.TRS(wrist,SwordWrist,Vector3.one);
+                    ra.SetColumn(3,new Vector4(wrist.x,wrist.y,wrist.z,1));
+                }
+                hologram.Draw(buffer,frame,Training,left.grip,right.grip,leftHeld,rightHeld,Tracked,paused,blade);
             }
-            left.Pose(out var lh,out var la,armor);
-            right.Pose(out var rh,out var ra,armor);
             // 먼저 두 팔의 가장 가까운 면을 구해, 투명한 손가락 뒤로 자기 메시가 겹치지 않게 한다.
             for (int pass=0; pass<2; pass++)
             {

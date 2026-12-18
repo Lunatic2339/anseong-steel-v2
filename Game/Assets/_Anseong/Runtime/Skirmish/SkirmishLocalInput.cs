@@ -727,6 +727,11 @@ namespace Anseong.Skirmish
                     Dock.Track(calibrationStep, head.position, pilotFacing,
                         leftValid && Tracked(headTracking), new Pose(leftWorld, leftGripWorld),
                         rightValid, new Pose(rightWorld, rightGripWorld));
+                    if (calibrationStep>=2 && rightValid && mechArms)
+                    {
+                        Dock.SwordWrist=mechArms.PracticeWrist(Quaternion.Inverse(pilotFacing)*rightGripWorld);
+                        Dock.SwordTilt=mechArms.PracticeTilt;
+                    }
                     Dock.Follow=FoundryVR && Feedback?.AutoSetup==true;
                     if (Dock.Follow && calibrationStep==1 && mechArms!=null)
                         Feedback.Calibrating(

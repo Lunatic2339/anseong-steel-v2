@@ -87,6 +87,13 @@ namespace Anseong.Skirmish
     /// <summary>격납고의 보정용 장갑에만 적용하는 손목 자세. 좌표는 조종사 정면 기준이다.</summary>
     public static class PilotGlovePose
     {
+        // 검은 엄지 쪽에서 주먹 앞으로 기울고, 날은 손가락 마디 쪽을 본다.
+        public static Matrix4x4 Sword(Vector3 grip,Quaternion wrist,float tilt)
+        {
+            Vector3 axis=Quaternion.AngleAxis(tilt,Vector3.right)*Vector3.up;
+            return Matrix4x4.TRS(grip,wrist*Quaternion.LookRotation(axis,Vector3.forward),Vector3.one*1.12f);
+        }
+
         public static void Solve(int side, Vector3 grip, Quaternion rotation, out Matrix4x4 fist, out Matrix4x4 forearm)
         {
             // 그립의 방향은 손목의 방향과 다르다. 팔의 축은 손 위치로 정하고 축을 따라 돌린 각도는 양쪽에 같이 준다.

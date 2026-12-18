@@ -48,7 +48,7 @@ namespace Anseong.Skirmish
         }
 
         internal void Draw(CommandBuffer buffer,Matrix4x4 frame,PilotTraining p,Vector3 a,Vector3 b,
-            bool lt,bool rt,bool tracked,bool paused)
+            bool lt,bool rt,bool tracked,bool paused,Matrix4x4 blade)
         {
             buffer.ClearRenderTarget(true,false,Color.black);
             float kick=p.Success && p.Step!=Lesson.Guard ?
@@ -58,16 +58,13 @@ namespace Anseong.Skirmish
             if(cinema && cinema.trainingSword && cinema.trainingSwordMaterial && tracked && !paused && !p.Release &&
                 p.Step==Lesson.Slash && b.z>.06f)
             {
-                var axis=PilotTraining.Aim(b)-b;
-                var blade=frame*Matrix4x4.TRS(b,Quaternion.LookRotation(axis,new Vector3(.82f,.57f,0)),
-                    new Vector3(.8f,.8f,axis.magnitude));
-                buffer.DrawMesh(cinema.trainingSword,blade,cinema.trainingSwordMaterial,0,0);
+                buffer.DrawMesh(cinema.trainingSword,frame*blade,cinema.trainingSwordMaterial,0,0);
             }
             light.Begin();
             if(tracked && !paused && !p.Release)
             {
                 if(p.Step==Lesson.Guard) Guard(p);
-                else Attack(p,a,b,lt,rt);
+                else Attack(p,a,b,lt,rt,blade.MultiplyPoint3x4(Vector3.forward));
             }
             else samples=0;
             light.End();
@@ -97,7 +94,7 @@ namespace Anseong.Skirmish
                 light.Circle(goal,.088f,.0023f,Cyan*.78f,6,.24f);
         }
 
-        void Attack(PilotTraining p,Vector3 a,Vector3 b,bool lt,bool rt)
+        void Attack(PilotTraining p,Vector3 a,Vector3 b,bool lt,bool rt,Vector3 tip)
         {
             bool sword=p.Step==Lesson.Slash;
             if(!p.Success)
@@ -108,10 +105,11 @@ namespace Anseong.Skirmish
             }
             if(sword && rt && b.z>.06f && !p.Success)
             {
-                var point=PilotTraining.Aim(b);
+                var point=tip;
                 if(!CinemaStage.Live || !CinemaStage.Live.trainingSword || !CinemaStage.Live.trainingSwordMaterial)
                     light.Line(b,point,.021f,Cyan);
-                light.Circle(point,.052f,.021f,Cyan);
+                // 표적 위 원은 실제 손 이동 판정, 잔상은 쥐고 있는 검 끝을 따른다.
+                light.Circle(PilotTraining.Aim(b),.052f,.021f,Cyan);
                 for(int i=Mathf.Min(samples,trail.Length-1);i>0;i--)
                 {
                     trail[i]=trail[i-1];

@@ -299,6 +299,12 @@ namespace Anseong.Skirmish
         Vector3 leftEyeLocal, rightEyeLocal;
 
         /// <summary>두 팔의 보정이 끝났다. 끝나기 전에는 팔 길이를 어림값(humanReach)으로 쓴다.</summary>
+        // 연습용 장갑도 실전과 같은 정면 보정값과 손등 기울기를 사용한다.
+        internal Quaternion PracticeWrist(Quaternion localGrip) =>
+            localGrip * Quaternion.Inverse(rightCalibration.ReachRotation) *
+            Quaternion.AngleAxis(Mathf.Atan(swordBackUp) * Mathf.Rad2Deg, Vector3.forward);
+        internal float PracticeTilt => gripTilt;
+
         public bool Calibrated => leftCalibration.IsComplete && rightCalibration.IsComplete;
 
         public void ClearCalibration() { leftCalibration.Reset(); rightCalibration.Reset(); rightGripLocal = default; }

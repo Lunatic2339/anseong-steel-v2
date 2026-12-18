@@ -27,6 +27,19 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void SwordFollowsThumbAndWristAtFixedLength()
+        {
+            Vector3 grip=new Vector3(.21f,-.11f,.42f);
+            var wrist=Quaternion.Euler(14,23,40);
+            var blade=PilotGlovePose.Sword(grip,wrist,20f);
+            Assert.Less(Vector3.Distance(grip,blade.MultiplyPoint3x4(Vector3.zero)),.0001f);
+            var tip=blade.MultiplyVector(Vector3.forward);
+            Assert.AreEqual(1.12f,tip.magnitude,.0001f);
+            Assert.AreEqual(20f,Vector3.Angle(wrist*Vector3.up,tip),.01f);
+            Assert.Greater(Vector3.Dot(wrist*Vector3.forward,blade.MultiplyVector(Vector3.up)),.9f);
+        }
+
+        [Test]
         public void TwistingTheGripTurnsTheWholeGlove()
         {
             var p = new Vector3(.21f,-.207f,.55f);

@@ -118,7 +118,7 @@ namespace Anseong.EditorTools
                 {
                     var p=basis*(points[i]-grip)/(length*.85f);
                     // 뒤로 튀어나온 손잡이가 눈 가까이 들어오지 않게 한다.
-                    if(p.z<0)p.z*=.1f;
+                    if(p.z<0)p.z*=.48f;
                     points[i]=p;
                     surface[i]=basis*surface[i];
                 }
