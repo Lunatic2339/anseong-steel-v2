@@ -769,7 +769,9 @@ namespace Anseong.Skirmish
                     double now = Time.realtimeSinceStartupAsDouble;
                     if (exoCalibrating)
                     {
-                        if (exo == null || !exo.CalibrationRunning || now >= exoCalibrationUntil)
+                        // 착용판(와이파이 보드)도 두 팔이 줄을 다 감을 때까지 이 자세에서 기다린다(12-18 선우).
+                        bool atlasBusy = FoundryVR && Feedback != null && Feedback.CalibrationBusy();
+                        if ((!atlasBusy && (exo == null || !exo.CalibrationRunning)) || now >= exoCalibrationUntil)
                         {
                             if (exo != null && exo.CalibrationRunning) exo.GiveUpCalibration(now);
                             exoCalibrating = false;
@@ -792,6 +794,13 @@ namespace Anseong.Skirmish
                             {
                                 exoCalibrating = true;
                                 exoCalibrationUntil = now + exoCalibrationWait;
+                            }
+                            else if (FoundryVR && Feedback != null && Feedback.CalibrationBusy())
+                            {
+                                // 왼쪽이 팽팽해질 때까지 3초쯤, 엔코더 없는 팔은 그 뒤에 2초쯤 더 감는다.
+                                // 보드가 끊겨 끝났다는 답이 안 와도 12초 뒤에는 넘어간다.
+                                exoCalibrating = true;
+                                exoCalibrationUntil = now + 12.0;
                             }
                             else NextCalibrationStep();
                         }

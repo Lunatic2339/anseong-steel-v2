@@ -237,6 +237,7 @@ namespace Anseong.Haptics
             lendFrom = left.NoEncoder ? right : left;
             // 값을 내는 팔은 평소대로 바로 잰다. 받는 팔의 묶음은 그 결과가 나올 때까지 미룬다.
             lendFrom.Mark(id, reason, lendFrom == left ? leftMm : rightMm, 0);
+            Sent(lendFrom);
             lendStep = step; lendId = id; lendMm = lendTo == left ? leftMm : rightMm;
             lendAt = AtlasSensor.Now; lendTicks = lendFrom.LiveTicks; lendPoll = 0; lendSeen = false;
         }
@@ -257,7 +258,43 @@ namespace Anseong.Haptics
             if (finished && lendFrom.Reason == (lendStep == 0 ? "R_OK" : "G_OK"))
                 amount = Math.Max(1, Math.Min(250, (int)Math.Round((Math.Abs(lendFrom.LiveTicks - lendTicks) / 16.384 + 10) / 2)));
             lendTo.Mark(lendId, lendStep == 0 ? "Reach" : "Guard", lendMm, amount);
+            Sent(lendTo);
             lendTo = null;
+        }
+        // 보정에서 기다리기(12-18 선우): 보정 자세를 받은 뒤 두 팔이 줄을 다 감을 때까지 게임이 그 단계에 머문다.
+        // 엔코더 없는 팔은 다른 팔이 잰 길이를 그 자세에서 그대로 감기 때문에, 감는 동안 손이 그 자세에 있어야 값이 맞는다.
+        // 보드는 감는 동안 RECOVER라고 답한다: 감기 시작했다가 끝난 것을 보면 그 팔은 끝난 것이다.
+        sealed class Wind { public long at; public bool seen, done; }
+        readonly Wind windL = new Wind(), windR = new Wind();
+        long windPoll;
+        void Sent(AtlasSensor sensor)
+        {
+            var w = sensor == left ? windL : windR;
+            w.at = AtlasSensor.Now; w.seen = w.done = false;
+        }
+        // 그 팔을 더 기다리지 않아도 되는가. 끝난 것 말고도, 보드가 고장났거나 1.5초째 답이 없거나(끊겼다)
+        // 묶음을 받고 1.5초가 지나도록 감기 시작하지 않았으면(그 팔은 보정을 받지 않는다) 기다리지 않는다.
+        public static bool WindSettled(bool failed, bool seen, bool winding, long sinceSent, long sinceReply)
+            => failed || (seen && !winding) || (!seen && sinceSent >= 1500) || sinceReply >= 1500;
+        bool Settled(Wind w, AtlasSensor sensor, long now)
+        {
+            if (w.at == 0 || w.done) return true;
+            bool winding = sensor.Mode == "RECOVER";
+            if (winding) w.seen = true;
+            long reply = sensor.LiveAt;
+            w.done = WindSettled(sensor.Failed, w.seen, winding, now - w.at, reply == 0 ? long.MaxValue : now - reply);
+            return w.done;
+        }
+        /// <summary>방금 받은 보정 자세에서 팔 장치가 아직 줄을 감는 중인가. 착용판(9.0P)에서만 기다린다.</summary>
+        public bool CalibrationBusy()
+        {
+            if (!Play || disabled || ended || left.MeasureOnly) return false;
+            Relay();
+            long now = AtlasSensor.Now;
+            // 평소에는 0.5초에 한 번 묻는다. 기다리는 동안에는 자주 물어, 감기가 끝난 때를 바로 안다.
+            if (now >= windPoll) { left.Mark(0, "Sample", 0, 0); right.Mark(0, "Sample", 0, 0); windPoll = now + 50; }
+            bool l = Settled(windL, left, now), r = Settled(windR, right, now);
+            return lendTo != null || !l || !r;
         }
         // 엔코더 없이 도는 팔에는 다른 팔이 잰 "손 1mm에 틱"(10배)을 손 거리 묶음에 실어 보낸다. 12.0~22.0만.
         int Hint(AtlasSensor sensor)
@@ -385,6 +422,7 @@ namespace Anseong.Haptics
             Record(l,r,true,true,true,step==0?"Reach":"Guard");
             // 착용판은 새로 보정하면 다시 켠다. 방향 확인 단계도 없다.
             if (Play && step==0) disabled=false;
+            windL.at = windR.at = 0;
             if (disabled || left.MeasureOnly) return;
             paused = ended = parkRequested = false;
             Pose(l,r);
@@ -407,6 +445,7 @@ namespace Anseong.Haptics
             bool trim=Spool && reason=="Reach" && run==1;
             left.Mark(id, reason, leftMm, trim?left.InitialMm:0);
             right.Mark(id, reason, rightMm, trim?right.InitialMm:0);
+            if (reason == "Reach" || reason == "Guard") { Sent(left); Sent(right); }
         }
 
         public void End(bool normal=false)

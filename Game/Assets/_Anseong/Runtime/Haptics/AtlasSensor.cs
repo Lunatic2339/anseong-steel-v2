@@ -58,7 +58,9 @@ namespace Anseong.Haptics
             return Array.IndexOf(args, "-atlasBorrowTurn") >= 0 ? (byte)0xB2 : Array.IndexOf(args, "-atlasBorrow") >= 0 ? (byte)0xB1 : (byte)0;
         }
         // -atlasBorrow용: 답이 올 때마다 보드가 알려 준 값을 적어 둔다. 결과가 OK가 아니어도 숫자는 읽힌 것이다.
-        long liveTicks;
+        long liveTicks, liveAt;
+        // 이 보드의 답이 마지막으로 온 때(Now와 같은 시계). 한 번도 안 왔으면 0.
+        internal long LiveAt => Interlocked.Read(ref liveAt);
         volatile string liveMode = "", liveNote = "";
         volatile int liveStatus = -1;
         internal long LiveTicks => Interlocked.Read(ref liveTicks);
@@ -85,6 +87,7 @@ namespace Anseong.Haptics
                 liveNote = data[15];
                 if (int.TryParse(data[9], out int bits)) liveStatus = bits;
                 liveMode = data[14];
+                Interlocked.Exchange(ref liveAt, Now);
             }
             if (Spool && !Play && (result=="Restart" || result=="SensorFault" || result=="OutputActive"))
                 failed=true;

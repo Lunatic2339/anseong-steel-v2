@@ -69,6 +69,19 @@ namespace Anseong.Tests
         }
 
         [Test]
+        public void CalibrationWaitsUntilTheArmHasWoundAndNeverOnADeadBoard()
+        {
+            // failed, seen, winding, sinceSent, sinceReply
+            Assert.IsFalse(AtlasFeedback.WindSettled(false, false, false, 100, 20), "묶음을 막 보냈다: 기다린다");
+            Assert.IsFalse(AtlasFeedback.WindSettled(false, true, true, 2500, 20), "감는 중: 기다린다");
+            Assert.IsTrue(AtlasFeedback.WindSettled(false, true, false, 2600, 20), "감기 시작했다가 끝났다");
+            Assert.IsTrue(AtlasFeedback.WindSettled(false, false, false, 1500, 20), "1.5초가 지나도 감기 시작하지 않았다");
+            Assert.IsTrue(AtlasFeedback.WindSettled(false, true, true, 2500, 1500), "감는 중이었는데 답이 끊겼다");
+            Assert.IsTrue(AtlasFeedback.WindSettled(false, false, false, 10, long.MaxValue), "한 번도 답한 적이 없는 보드");
+            Assert.IsTrue(AtlasFeedback.WindSettled(true, true, true, 500, 20), "고장난 보드");
+        }
+
+        [Test]
         public void FitRequiresBoardAckAndMeasuredMovement()
         {
             var f=new AtlasFit(620,610,0);
