@@ -54,6 +54,15 @@ namespace Anseong.Skirmish
             float kick=p.Success && p.Step!=Lesson.Guard ?
                 Mathf.Sin(Mathf.PI*Mathf.Clamp01(p.HitAge/.5f))*(1-p.HitAge) : 0;
             Project(buffer,frame,p,kick);
+            var cinema=CinemaStage.Live;
+            if(cinema && cinema.trainingSword && tracked && !paused && !p.Release &&
+                p.Step==Lesson.Slash && b.z>.06f)
+            {
+                var axis=PilotTraining.Aim(b)-b;
+                var blade=frame*Matrix4x4.TRS(b,Quaternion.LookRotation(axis,new Vector3(.82f,.57f,0)),
+                    new Vector3(1.06f,1.06f,axis.magnitude));
+                for(int i=0;i<2;i++)buffer.DrawMesh(cinema.trainingSword,blade,projection,0,i);
+            }
             light.Begin();
             if(tracked && !paused && !p.Release)
             {
@@ -100,8 +109,8 @@ namespace Anseong.Skirmish
             if(sword && rt && b.z>.06f && !p.Success)
             {
                 var point=PilotTraining.Aim(b);
-                light.Line(b,point,.025f,Cyan);
-                light.Line(b,point,.011f,Color.white);
+                if(!CinemaStage.Live || !CinemaStage.Live.trainingSword)
+                    light.Line(b,point,.021f,Cyan);
                 light.Circle(point,.052f,.021f,Cyan);
                 for(int i=Mathf.Min(samples,trail.Length-1);i>0;i--)
                 {

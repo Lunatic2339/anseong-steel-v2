@@ -94,16 +94,38 @@ namespace Anseong.EditorTools
                 }
                 if(joints.Count>256 || joints.Count==bodyJoints)
                     throw new InvalidDataException("Invalid training rig or missing sword");
-                var mesh=new Mesh { name="Training boss",indexFormat=IndexFormat.UInt32 };
-                mesh.SetVertices(positions);
-                mesh.SetNormals(normals);
-                mesh.SetUVs(0,edges);
-                mesh.SetUVs(1,indices);
-                mesh.SetUVs(2,weights);
-                mesh.SetTriangles(Enumerable.Range(0,positions.Count).ToArray(),0);
-                mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5);
-                cinema.trainingBoss=mesh;
+                Mesh Finish(string name)
+                {
+                    var mesh=new Mesh { name=name,indexFormat=IndexFormat.UInt32 };
+                    mesh.SetVertices(positions);
+                    mesh.SetNormals(normals);
+                    mesh.SetUVs(0,edges);
+                    mesh.SetUVs(1,indices);
+                    mesh.SetUVs(2,weights);
+                    mesh.SetTriangles(Enumerable.Range(0,positions.Count).ToArray(),0);
+                    mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5);
+                    return mesh;
+                }
+                cinema.trainingBoss=Finish("Training boss");
                 cinema.trainingJoints=joints.Count;
+                positions.Clear(); normals.Clear(); indices.Clear(); weights.Clear(); edges.Clear();
+
+                // 실제 플레이어 검의 손잡이를 원점으로, 검 끝을 +Z 1m로 맞춘다.
+                var sword=stage.arms.Sword.GetComponent<MeshFilter>().sharedMesh;
+                if(!SwordShape.Measure(sword.vertices,.15f,out var grip,out var along,out var edge,out float length))
+                    throw new InvalidDataException("Training sword grip missing");
+                var basis=Quaternion.Inverse(Quaternion.LookRotation(along,edge));
+                Append(sword,null,0);
+                for(int i=0;i<positions.Count;i++)
+                {
+                    var p=basis*(positions[i]-grip)/(length*.85f);
+                    // 뒤로 튀어나온 손잡이가 눈 가까이 들어오지 않게 한다.
+                    if(p.z<0)p.z*=.1f;
+                    positions[i]=p;
+                    normals[i]=basis*normals[i];
+                    edges[i]=new Vector3(edges[i].x,edges[i].y,2);
+                }
+                cinema.trainingSword=Finish("Training sword");
 
                 var frames=new List<Matrix4x4>();
                 int contact=-1;
@@ -122,7 +144,7 @@ namespace Anseong.EditorTools
                 if(contact<=0 || duel.HitIndex!=1)throw new InvalidDataException("Invalid sweep timing");
                 cinema.trainingContact=contact;
                 cinema.trainingPoses=frames.ToArray();
-                Debug.Log($"[Training] {mesh.vertexCount} vertices, {joints.Count} joints, contact {contact}");
+                Debug.Log($"[Training] boss {cinema.trainingBoss.vertexCount}, sword {cinema.trainingSword.vertexCount} vertices, {joints.Count} joints, contact {contact}");
             }
             finally { Object.DestroyImmediate(arena.gameObject); }
         }

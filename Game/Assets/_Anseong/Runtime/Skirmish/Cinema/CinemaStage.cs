@@ -10,7 +10,7 @@ namespace Anseong.Skirmish
         public FoundryStage stage;
         public AudioClip score;
         public Mesh intact;
-        public Mesh trainingBoss;
+        public Mesh trainingBoss, trainingSword;
         public Matrix4x4[] trainingPoses;
         public int trainingJoints, trainingContact;
         public Material shutterMaterial;
