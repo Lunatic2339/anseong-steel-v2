@@ -71,6 +71,32 @@ namespace Anseong.Skirmish
             }
         }
 
+        // A pressure front has a sharp lip and a broad, turbulent wake.
+        internal void Front(Vector3 center,float radius,float width,float phase,Color hue)
+        {
+            const int count=112;
+            Vector3 inside=default,edge=default,outside=default;
+            for(int i=0;i<=count;i++)
+            {
+                float a=i*(2*Mathf.PI/count);
+                Vector3 ray=new Vector3(Mathf.Cos(a),Mathf.Sin(a),0);
+                float curl=Mathf.Sin(7*a+phase*5)+.47f*Mathf.Sin(13*a-phase*8)+.23f*Mathf.Cos(29*a+phase*7);
+                float r=radius*(1+.027f*curl);
+                var lip=center+ray*r;
+                var wake=lip-ray*width*(1.25f+.46f*curl);
+                var front=lip+ray*width*(.36f+.16f*curl);
+                if(i>0)
+                {
+                    int first=vertices.Count;
+                    Pair(inside,wake,Color.clear);
+                    Pair(edge,lip,hue*(.78f+.26f*curl));
+                    Pair(outside,front,Color.clear);
+                    Connect(first);
+                }
+                inside=wake; edge=lip; outside=front;
+            }
+        }
+
         internal const float CutLife=.55f;
         internal void Cut(Vector3 center, Vector2 swing, float size, float age)
         {

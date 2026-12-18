@@ -146,6 +146,7 @@ namespace Anseong.Skirmish
         public Vector3 Muzzle => barrel.position + barrel.forward*5.3f;
         public Vector3 Origin => root.position;
         public Vector3 Chest => bones[8].position;
+        public Quaternion ChestRotation => bones[8].rotation;
         public Vector3 Head => bones[11].position;
         public Vector3 Grip => blade.position - blade.forward*BladePivotOffset;
         public Vector3 Exhaust(int sign)
@@ -306,11 +307,15 @@ namespace Anseong.Skirmish
             bool through=d.GuardFailed && hits.Length>0 && t>=hits[hits.Length-1];
             var path=through?new FollowThrough(id,take.timing,hits[hits.Length-1],t):default;
             float blend=hasPose?Mathf.SmoothStep(0,1,d.Time/blendLength):1;
+            // 재돌진 중에는 발을 번갈아 딛지 않고, 검이 맞물리기 직전에 두 발을 내린다.
+            float thrust=d.ReturnThrust;
             Vector3 targetWrist=default;
             for(int n=0;n<shown.Length;n++)
             {
                 Joint sample=through?Release(take,path,n):take.Sample(t,n);
                 if(lateral!=null) sample=Joint.Mix(sample,lateral.Sample(t,n),sideways);
+                if(thrust>0 && n>=thighs[0] && n<bones.Length)
+                    sample=Joint.Mix(sample,take.Sample(FoundryDuel.ReturnStart,n),thrust);
                 if(landing>0 && n>=thighs[0] && n<bones.Length)
                     sample=Joint.Mix(sample,clips["walk"].frames[0][n],landing);
                 if(blend<1)

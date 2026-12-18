@@ -75,7 +75,9 @@ namespace Anseong.Skirmish
         // 전투 중에는 이 컴포넌트의 Update가 꺼져 있다. 믹서는 FoundryStage가 매 프레임 갱신한다.
         internal void PlayFoundry(FoundrySoundFrame frame, float dt)
         {
-            if (sound) sound.Show(frame.State, settings, frame.Events, SkirmishSeat.Mech, dt, foundry: true);
+            if (!sound) return;
+            sound.Show(frame.State, settings, frame.Events, SkirmishSeat.Mech, dt, foundry: true);
+            if (frame.Ignition) sound.FoundryBoost(frame.State.gruntPosition+Vector3.up*24f);
         }
 
         // Only the dedicated VR scene calls this, after the original intro has closed.

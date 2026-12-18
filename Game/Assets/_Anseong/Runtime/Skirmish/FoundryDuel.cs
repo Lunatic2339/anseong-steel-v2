@@ -23,7 +23,8 @@ namespace Anseong.Skirmish
         public const float ShotEnd = 2.53f;
         public const float FinishCharge = DualStrike.ChargeSeconds;
         public const float FinishImpact = FinishCharge + .30f;
-        public const float FinishStop = DualStrike.Stop;
+        // 접촉부터 압축이 풀릴 때까지. 타격 판정과 두 손 입력 시간은 그대로 둔다.
+        public const float FinishStop = .55f;
         public const float PunchInterval = .18f;
         public const float PunchSpeed = 1.10f;
         public const float ComboSeconds = 1.65f;
@@ -83,15 +84,21 @@ namespace Anseong.Skirmish
         public float WalkProgress => Clip == "walk" ? Stride() : 0f;
         public float WalkCycles => WalkProgress * Mathf.Max(1,Mathf.RoundToInt(WalkLength / 12.6f));
         public bool Inbound => Clip=="boost" && (Intro || (Act==2 && Round==1));
+        bool CraneRoute => vr && Extended && Act == 1 && Round >= 3;
+        internal bool LowBoost => CraneRoute && Clip == "boost" && WalkLength < 16f;
+        internal const float ReturnStart = 164f / 30f;
+        internal float ReturnThrust => vr && Extended && Clip == "break"
+            ? Ease(ReturnStart - .14f, ReturnStart + .26f) * (1 - Ease(motion.clash - .54f, motion.clash - .08f))
+            : 0f;
         public float FlightHeight
         {
             get
             {
-                if(Clip!="boost" && Clip!="jump")return 0;
+                if(Clip!="boost" && Clip!="jump")return ReturnThrust * 1.1f;
                 bool leap=Clip=="jump";
                 float u=leap ? Mathf.InverseLerp(1.5f,motion.hits[0],Time)
                              : Mathf.InverseLerp(.36f,1.74f,Time);
-                float apex=leap?12f:Inbound?10.5f:6.3f;
+                float apex=leap?12f:LowBoost?Mathf.Min(1.8f,WalkLength*.19f):Inbound?10.5f:6.3f;
                 return 4*apex*u*(1-u);
             }
         }
@@ -244,7 +251,7 @@ namespace Anseong.Skirmish
         static readonly Leg[] LastLeap = { Boost(-18f, 46.5f), Brace };
         // 1인 VR에서는 후퇴 뒤 제자리 대기를 없애고 다음 공격 거리로 바로 이동한다.
         static readonly Leg[] VrCloseIn = { Boost(8f, FistRange) };
-        static readonly Leg[] VrFlank = { Step(-7f, SwordRange, MaxWalkSpeed) };
+        static readonly Leg[] VrFlank = { Boost(-7f, SwordRange) };
 
         void WalkTo(Vector2 target, float speed)
         {
@@ -280,7 +287,8 @@ namespace Anseong.Skirmish
                 float dz = Mathf.Sqrt(next.range * next.range - dx * dx);
                 var target = new Vector2(x, Mathf.Clamp(player.y + dz, 14f, 47f));
                 if (Act == 2 && Round == 4 && next.clip == "boost") target = LaunchPoint();
-                if ((target - Boss).sqrMagnitude < 1f) continue;
+                // 이미 크레인 쪽에 있으면 옆으로 살짝 옮기는 동작을 생략한다.
+                if ((target - Boss).sqrMagnitude < (CraneRoute ? 16f : 1f)) continue;
                 if (next.clip == "walk") WalkTo(target, next.speed);
                 else
                 {
@@ -316,7 +324,12 @@ namespace Anseong.Skirmish
                 Enter(Pattern);
                 return;
             }
-            WalkTo(desired, CruiseSpeed);
+            if (CraneRoute)
+            {
+                Enter("boost");
+                goal = desired;
+            }
+            else WalkTo(desired, CruiseSpeed);
         }
 
         void FinishClip()
@@ -342,7 +355,7 @@ namespace Anseong.Skirmish
                     Enter("boost");
                     goal = LaunchPoint();
                     return;
-                case "boost" when Act == 1:
+                case "boost" when Act == 1 && !Extended:
                     Enter("ranged");
                     return;
                 case "break":
@@ -501,7 +514,7 @@ namespace Anseong.Skirmish
                     if (Time < motion.wall)
                         next = Vector2.Lerp(from, wall, Ease(0f, motion.wall));
                     else
-                        next = Vector2.Lerp(wall, goal, Ease(Extended ? 164f / 30f : motion.wall + .55f, motion.clash));
+                        next = Vector2.Lerp(wall, goal, Ease(Extended ? ReturnStart : motion.wall + .55f, motion.clash));
                     if (Time >= motion.clash)
                     {
                         // First drive, the pilot pushes back, then a second step breaks the lock.
@@ -553,7 +566,7 @@ namespace Anseong.Skirmish
                 case "arrival":return Extended?2.4f:1.4f;
                 case "ready":return 1.9f;
                 case "walk":return 1.65f;
-                case "boost":return 1.53f;
+                case "boost":return LowBoost ? 2.55f : 1.53f;
                 case "ranged":return HitIndex==0?1f:2.1f;
                 case "hurt":return Act==1?1.85f:Time<ComboSeconds?1f:2f;
                 default:return HitIndex<HitCount?AttackRate:2.3f;

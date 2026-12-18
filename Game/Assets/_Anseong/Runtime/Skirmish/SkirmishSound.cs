@@ -141,7 +141,9 @@ namespace Anseong.Skirmish
         /// <summary>P1 화면이면 조종석의 걸음을 넘긴다. 발소리가 조종석이 내려앉는 순간과 정확히 같은 때에 난다.</summary>
         public void SetPilotFeel(MechCameraFeel feel) => pilotFeel = feel;
 
-        Cue counterImpact, thirdPunch, bladeCut;
+        Cue counterImpact, thirdPunch, bladeCut, finalBlow;
+        float compression;
+        internal void FoundryBoost(Vector3 nozzle) => Play(thruster,nozzle,false,1f,.87f);
         float resonance;
         void Build()
         {
@@ -151,6 +153,8 @@ namespace Anseong.Skirmish
             bladeCut=cut ? new Cue { clips=new[]{cut}, volume=.94f } : swordHit;
             var bass=Resources.Load<AudioClip>("FoundryThirdPunch");
             thirdPunch=bass ? new Cue { clips=new[]{bass}, volume=.8f } : null;
+            var final=Resources.Load<AudioClip>("FoundryFinalBlow");
+            finalBlow=final ? new Cue { clips=new[]{final}, volume=.94f } : null;
             var impact=Resources.Load<AudioClip>("AnseongCounterImpact");
             counterImpact=impact ? new Cue { clips=new[]{impact}, volume=.95f } : thud;
             for (int i = 0; i < Voices; i++) voices.Add(Source("Voice " + i, false));
@@ -263,6 +267,7 @@ namespace Anseong.Skirmish
         {
             duck = Mathf.MoveTowards(duck, 0f, dt / 0.9f);
             float level = musicVolume * master * (1f - musicDuck * duck);
+            if(compression>0)level*=.15f;
             var clip = music?.Pick(0);
             if (clip == null) on = false;
             if (on && !musicOn)
@@ -336,7 +341,7 @@ namespace Anseong.Skirmish
             StopLoop(rotorSource);
             StopLoop(ambienceSource);
             ambienceSource.ignoreListenerVolume = false;
-            resonance = 0f;
+            compression = resonance = 0f;
             StopLoop(cannonSource);
             StopLoop(droneSource);
             StopLoop(alarmSource);
@@ -374,7 +379,9 @@ namespace Anseong.Skirmish
             if (dispatch && !ambienceSource.ignoreListenerVolume) ambienceSource.volume = 0f;
             ambienceSource.ignoreListenerVolume = dispatch;
             float room = dispatch ? Mathf.SmoothStep(0, 1, 1 + edge / .8f) : hush ? .12f : foundry ? .4f : 1f;
-            Loop(ambienceSource, ambience, !title, st.mech, true, ambienceVolume * room, dt, 0.5f);
+            compression=foundry?Mathf.Max(0,compression-dt):0;
+            if(compression>0)room*=.18f;
+            Loop(ambienceSource, ambience, !title, st.mech, true, ambienceVolume * room, dt, compression>0?2f:.5f);
             resonance = Mathf.Max(0, resonance - dt);
             if (resonance > 0) duck = Mathf.Max(duck, .82f);
             // 음악은 보스가 나온 뒤부터(앞 장면에서는 배경음만).
@@ -537,7 +544,8 @@ namespace Anseong.Skirmish
                             if(foundry && st.heavyHit && thirdPunch != null)
                             {
                                 Play(thirdPunch,e.To,true,1f,1f,Key);
-                                resonance=1.44f;
+                                Play(thud,e.To,false,.54f,.68f,Key,.21f);
+                                resonance=1.88f;
                             }
                             float weight = st.heavyHit ? 1f : Mathf.Clamp01((st.fistChain - 1) * 0.22f);
                             Play(fistHit, e.To, false, 1f, 1f - weight * 0.15f, Key);
@@ -548,6 +556,7 @@ namespace Anseong.Skirmish
                         {
                             Play(bladeCut,e.To,true,1f,1f,Key);
                             Play(counterImpact,e.To,true,.46f,1.13f,Key);
+                            Play(swordHit,e.To,false,.36f,.79f,Mid,.105f);
                             duck=1f;
                         }
                         else Clash(swordHit, e.To, false, 0.8f);
@@ -633,6 +642,18 @@ namespace Anseong.Skirmish
                     case SkirmishEventKind.FinaleCaught: Clash(block, e.To, !gunner, 1f, 1.3f, 0.8f); Play(thud, e.To, !gunner, 1f, 0.8f, Key); break;
                     case SkirmishEventKind.FinaleOpened: Play(explodeLarge, e.From, false, 1.2f, 1f, Key); Play(bossStagger, e.From, false, 1f, 1f, Key); break;
                     case SkirmishEventKind.FinaleBlow:
+                        if(foundry && finalBlow!=null)
+                        {
+                            // 원음의 압축과 파열 간격은 보스의 정지 시간과 같다.
+                            int voice=Play(finalBlow,e.From,true,1f,1f,Key);
+                            if(voice>=0)voices[voice].pitch=1f;
+                            compression=FoundryDuel.FinishStop;
+                            Play(explodeLarge,e.From,false,.79f,.76f,Key,compression);
+                            Play(metalCrash,e.From,false,.95f,.67f,Key,compression+.24f);
+                            resonance=2.22f;
+                            duck=1f;
+                            break;
+                        }
                         if (!s.singlePlayer) Play(missile, s.gunnerPost, gunner);
                         Play(fistHit, e.From, false, 1.3f, 1f, Key);
                         Play(metalCrash, e.From, false, 1f, 0.7f, Key);

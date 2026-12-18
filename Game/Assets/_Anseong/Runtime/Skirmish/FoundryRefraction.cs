@@ -13,6 +13,8 @@ namespace Anseong.Skirmish
         readonly Material[] materials=new Material[Capacity];
         readonly float[] born=new float[Capacity], duration=new float[Capacity];
         static readonly int Phase=Shader.PropertyToID("_Phase"), Strength=Shader.PropertyToID("_Strength");
+        static readonly int CutAxis=Shader.PropertyToID("_CutAxis");
+        readonly float[] compression=new float[Capacity];
         int next;
 
         public FoundryRefraction(Transform parent)
@@ -56,20 +58,22 @@ namespace Anseong.Skirmish
             foreach(var w in waves)if(w)w.gameObject.SetActive(false);
         }
 
-        public void Tick(FoundryDuel duel,float time,Vector3 contact)
+        public void Tick(FoundryDuel duel,float time,Vector3 contact,Vector3 swing=default)
         {
             if(!waves[0])return;
-            if(duel.Countered && !duel.SwordCounter)
+            if(duel.Countered)
             {
                 int i=next;
                 next=(next+1)%Capacity;
                 bool finish=duel.Clip=="fall";
-                // 2026-12-17 선우: 충격파를 더 크게, 더 천천히 퍼지게(상대가 서고 느려지는 동안 같이 간다).
-                bool last=duel.PunchCount==3;
-                float span=finish ? 45f : last ? 37f : 26f+duel.PunchCount;
+                bool last=duel.PunchCount==3, sword=duel.SwordCounter;
+                float span=finish ? 68f : last ? 48f : sword ? 32f : 26f+duel.PunchCount;
                 born[i]=time;
-                duration[i]=finish ? .77f : last ? 1.85f : .6f;
-                materials[i].SetFloat(Strength,finish ? .067f : last ? .056f : .047f);
+                compression[i]=finish ? FoundryDuel.FinishStop : 0f;
+                duration[i]=finish ? 1.12f : last ? .82f : sword ? .36f : .6f;
+                materials[i].SetFloat(Strength,finish ? .085f : last ? .071f : sword ? .036f : .047f);
+                materials[i].SetVector(CutAxis,sword ? (swing.sqrMagnitude>.0001f ? swing.normalized :
+                    new Vector3(-.8f,-.6f,0)) : Vector3.zero);
                 waves[i].position=contact;
                 waves[i].localScale=Vector3.one*span;
                 waves[i].gameObject.SetActive(true);
@@ -77,9 +81,9 @@ namespace Anseong.Skirmish
             for(int i=0;i<Capacity;i++)
             {
                 if(!waves[i].gameObject.activeSelf)continue;
-                float t=(time-born[i])/duration[i];
-                if(t>=1 || t<0)waves[i].gameObject.SetActive(false);
-                else materials[i].SetFloat(Phase,t);
+                float age=time-born[i], t=(age-compression[i])/duration[i];
+                if(t>=1 || age<0)waves[i].gameObject.SetActive(false);
+                else materials[i].SetFloat(Phase,t<0 ? -.36f*(1-age/compression[i]) : t);
             }
         }
 

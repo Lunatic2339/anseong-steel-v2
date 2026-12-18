@@ -451,7 +451,8 @@ namespace Anseong.Tests
             Assert.IsFalse(d.Countered);
             d.Tick(.04f, Vector2.zero, false, hold);
             Assert.That(d.Time, Is.InRange(.01f, .05f));
-            Assert.That(d.FinishTime, Is.EqualTo(2.23f).Within(.02f));
+            Assert.That(FoundryDuel.FinishStop, Is.EqualTo(.55f).Within(.001f));
+            Assert.That(d.FinishTime, Is.EqualTo(2.58f).Within(.02f));
             Assert.IsFalse(d.Countered);
             d.Tick(Sample(d.Take).duration, Vector2.zero, false, hold);
             Assert.IsTrue(d.Finished);
@@ -622,6 +623,31 @@ namespace Anseong.Tests
             Assert.AreEqual(hits == 3 ? windows : 0, heavy);
             Assert.AreEqual(1, finish);
             Assert.AreEqual(0f, d.Health);
+        }
+
+        [Test]
+        public void VR_제자리에서_크레인까지_걸음없이_추진하고_원래_순서로_복귀한다()
+        {
+            var d=new FoundryDuel(Sample,true);
+            d.StartFromIntro(Vector2.up*31.5f);
+            int serial=-1,salvos=0,swings=0;
+            float lift=0,release=0;
+            for(int i=0;i<8000 && d.Act==1;i++)
+            {
+                d.SetVRPose(FinishPose.Tracking);
+                d.Tick(Dt,Vector2.zero,true,d.CounterOpen);
+                if(serial!=d.Serial && d.Clip=="ranged")salvos++;
+                serial=d.Serial;
+                if(d.SwordCounter)swings++;
+                if(d.Round>=3)Assert.AreNotEqual("walk",d.Clip);
+                if(d.Clip=="boost" && d.Health==70)lift=Mathf.Max(lift,d.FlightHeight);
+                if(d.Clip=="break" && d.Time<8f)release=Mathf.Max(release,d.FlightHeight);
+            }
+            Assert.AreEqual(2,d.Act);
+            Assert.AreEqual(1,salvos);
+            Assert.AreEqual(4,swings);
+            Assert.That(lift,Is.InRange(.3f,1.81f));
+            Assert.Greater(release,1f);
         }
 
         [Test]

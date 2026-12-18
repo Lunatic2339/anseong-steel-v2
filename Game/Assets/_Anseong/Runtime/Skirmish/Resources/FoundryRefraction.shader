@@ -22,6 +22,7 @@ Shader "Anseong/FoundryRefraction"
             #include "UnityCG.cginc"
             UNITY_DECLARE_SCREENSPACE_TEXTURE(_FoundryImpactScene);
             float _Phase, _Strength;
+            float3 _CutAxis;
             struct Vertex
             {
                 float4 pos : POSITION;
@@ -50,13 +51,19 @@ Shader "Anseong/FoundryRefraction"
                 float4 center=ComputeGrabScreenPos(UnityWorldToClipPos(origin));
                 o.center=center.xy/max(.001,center.w);
                 o.local=v.pos.xy*2;
+                if(dot(_CutAxis,_CutAxis)>.01)
+                {
+                    float2 along=mul((float3x3)UNITY_MATRIX_V,_CutAxis).xy;
+                    along=dot(along,along)>.001 ? normalize(along) : float2(.8,.6);
+                    o.local=float2(dot(o.local,along),4.6*dot(o.local,float2(-along.y,along.x)));
+                }
                 return o;
             }
             half4 frag(Screen i):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float r=length(i.local);
-                float t=saturate(_Phase);
+                float t=saturate(abs(_Phase));
                 float2 dir=i.local/max(r,.001);
                 float radius=.04+.845*t*(1.72-.72*t);
                 float ripple=.014*sin(dot(dir,float2(5,3))+t*7)+.008*sin(dot(dir,float2(-8,12))-t*12);
@@ -71,6 +78,7 @@ Shader "Anseong/FoundryRefraction"
                                (1-smoothstep(.48,1,t));
                 float2 uv=i.grab.xy/i.grab.w;
                 float2 shift=(uv-i.center)/max(.06,r)*(_Strength*slope*envelope);
+                if(_Phase<0)shift*=-.46;
                 float2 bounds=min(uv,1-uv);
                 shift*=smoothstep(.003,.039,min(bounds.x,bounds.y));
                 float length2=dot(shift,shift);

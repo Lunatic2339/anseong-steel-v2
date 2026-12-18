@@ -53,10 +53,13 @@ namespace Anseong.Tests
                         {
                             if(!child.gameObject.activeSelf)continue;
                             count++;
-                            Assert.AreEqual(d.Countered && !d.SwordCounter && child.GetSiblingIndex()==index,child.position==location);
+                            Assert.AreEqual(d.Countered && child.GetSiblingIndex()==index,child.position==location);
                         }
                         if(!d.Countered)continue;
-                        if(d.SwordCounter) { sword=true; Assert.Zero(count); continue; }
+                        var span=parent.transform.GetChild(index).localScale.x;
+                        if(d.SwordCounter) { sword=true; Assert.AreEqual(32f,span); }
+                        if(d.PunchCount==3)Assert.GreaterOrEqual(span,45f);
+                        if(d.Clip=="fall")Assert.Greater(span,48f);
                         Assert.Greater(count,0);
                         index=(index+1)%3;
 

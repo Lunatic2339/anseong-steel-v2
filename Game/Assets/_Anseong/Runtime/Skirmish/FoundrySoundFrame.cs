@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
         int serial = -1;
         float lastTime;
         bool armed, secondAct;
+        internal bool Ignition { get; private set; }
 
         public void Read(FoundryDuel duel, FoundryDuel.Timing timing, Vector3 pilot, Vector3 boss, bool dashed)
         {
@@ -48,6 +49,8 @@ namespace Anseong.Skirmish
             if (duel.Countered) Cue(fall ? SkirmishEventKind.FinaleBlow : SkirmishEventKind.PunchHit, source);
             if (duel.Glanced) Cue(SkirmishEventKind.PunchBounced, source);
             if (duel.VRArmed && !armed) Cue(SkirmishEventKind.DualChargeReady, seat);
+            Ignition = (duel.LowBoost && Crossed(.18f)) ||
+                (clash && duel.Extended && Crossed(FoundryDuel.ReturnStart));
             if (duel.Clip == "boost" && Crossed(1.74f)) Cue(SkirmishEventKind.BossLanded, boss);
             if (clash)
             {

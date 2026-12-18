@@ -17,6 +17,7 @@ namespace Anseong.Skirmish
         readonly Transform strike,counterFlash;
         readonly Material hitTone;
         readonly FoundryRefraction refraction;
+        readonly FoundryPressure pressure;
         readonly Mesh ribbon;
         readonly MeshRenderer bladeRenderer;
         readonly FoundryLight slice = new FoundryLight();
@@ -32,9 +33,10 @@ namespace Anseong.Skirmish
         float cutAt=-100;
         float glintAt=-100;
 
-        public void Blade(bool visible,Vector3 grip,Vector3 axis,float now,bool hit)
+        public void Blade(bool visible,Vector3 grip,Vector3 axis,float now,bool hit,bool glanced)
         {
             if(hit)cutAt=now;
+            if(!visible)swing=Vector3.zero;
             if(!visible)
             {
                 count=0;
@@ -53,7 +55,7 @@ namespace Anseong.Skirmish
             points[1]=tip;
             float flash=Mathf.Clamp01(1-(now-cutAt)/.32f);
             float life=.24f+.14f*flash;
-            if(hit) swing=count>1 ? root.TransformVector(tip-points[2*Math.Min(4,count-1)+1]) : Vector3.zero;
+            if(hit || glanced) swing=count>1 ? root.TransformVector(tip-points[2*Math.Min(4,count-1)+1]) : Vector3.zero;
             while(count>1 && now-stamps[count-1]>life)count--;
             float reach=0;
             for(int i=1;i<count;i++)reach=Mathf.Max(reach,(points[i*2+1]-tip).magnitude);
@@ -196,7 +198,9 @@ namespace Anseong.Skirmish
                 lamp.intensity=0;
                 fistLight[i]=lamp;
             }
+            pressure=new FoundryPressure(root);
             refraction=new FoundryRefraction(root);
+            for(int i=0;i<plates.Length;i++)plates[i]=Part("Armour chip",i%3==0?slate:silver,PrimitiveType.Cube);
             counterFlash=Part("Counter core",hitTone=Layer(12),PrimitiveType.Quad);
             strike=Part("Shared strike",strikeTone=Layer(12),PrimitiveType.Quad);
             charge=Part("Induction",chargeTone=Layer(4),PrimitiveType.Quad);
@@ -232,6 +236,9 @@ namespace Anseong.Skirmish
             bladeRenderer.enabled=false;
             cutRenderer.enabled=false;
             refraction.Clear();
+            pressure.Clear();
+            marked=scattered=-100;
+            foreach(var plate in plates)plate.gameObject.SetActive(false);
             counterFlash.gameObject.SetActive(false);
             ringStart=-10;
             launched=landed=-1;
@@ -387,7 +394,93 @@ namespace Anseong.Skirmish
             }
         }
 
-        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge,Vector3? site,Vector3 bindPoint,Vector3 skid,Vector3 contactPoint)
+        // The initial glint cuts across the armour. After the flash, keep the seam in torso space.
+        Vector3 localCut;
+        Quaternion localFace;
+        float marked=-100;
+        bool shallow;
+
+        void DrawCut(FoundryDuel duel,FoundryRig rig,Vector3 contact,Quaternion facing,float now)
+        {
+            if(duel.SwordCounter || duel.Glanced)
+            {
+                marked=now;
+                shallow=duel.Glanced;
+                var inverse=Quaternion.Inverse(rig.ChestRotation);
+                localCut=inverse*(contact-rig.Chest-facing*Vector3.forward*.68f);
+                localFace=inverse*facing;
+                cutAxis=Quaternion.Inverse(facing)*swing;
+                if(cutAxis.sqrMagnitude<.0001f)cutAxis=new Vector2(-.8f,-.6f);
+                cutAxis.Normalize();
+            }
+            float age=now-marked;
+            cutRenderer.enabled=age>=0 && age<(shallow?.24f:2.45f);
+            if(!cutRenderer.enabled)return;
+            cutRenderer.transform.SetPositionAndRotation(rig.Chest+rig.ChestRotation*localCut,rig.ChestRotation*localFace);
+            slice.Begin();
+            if(age<FoundryLight.CutLife)
+                slice.Cut(Vector3.zero,cutAxis,shallow?4.2f:14f,shallow?age*2.3f:age);
+            if(!shallow)
+            {
+                float heat=1-Mathf.SmoothStep(0,1,age/2.45f);
+                Color orange=new Color(1,.085f+.25f*heat,.008f,heat);
+                Vector3 along=cutAxis,side=new Vector3(-along.y,along.x,0);
+                Vector3 last=-along*5.4f;
+                for(int i=1;i<=16;i++)
+                {
+                    var point=along*((i-8)*.675f)+side*(.13f*Mathf.Sin(19.73f*i));
+                    float hot=.48f+.52f*Mathf.Sin(Mathf.PI*i/17);
+                    slice.Line(last,point,1.16f,orange*(.69f*hot));
+                    slice.Line(last,point,.17f,orange*(1.68f*hot));
+                    if(i%3==1)
+                    {
+                        var crack=point+side*Mathf.Sin(3.91f*i)*1.46f+along*.53f;
+                        slice.Line(point,crack,.085f,orange,true);
+                    }
+                    last=point;
+                }
+            }
+            slice.End();
+        }
+
+        // Short ballistic arcs. Reuse the same pieces between hits, independent of the moving torso.
+        readonly Transform[] plates=new Transform[16];
+        Vector3 source;
+        Quaternion basis;
+        float scattered=-100;
+        bool split,detonation;
+
+        void Debris(FoundryDuel duel,float now,Vector3 contact,Quaternion facing)
+        {
+            if(duel.Countered && (duel.SwordCounter || duel.PunchCount==3 || duel.Clip=="fall"))
+            {
+                split=duel.SwordCounter;
+                detonation=duel.Clip=="fall";
+                scattered=now+(detonation?FoundryDuel.FinishStop:0);
+                source=contact;
+                basis=split ? facing*Quaternion.Euler(0,0,Mathf.Atan2(cutAxis.y,cutAxis.x)*Mathf.Rad2Deg) : facing;
+            }
+            float age=now-scattered;
+            if(age<0 || age>2.48f)return;
+            float fly=split||detonation?age:Mathf.Min(.12f,age)+Mathf.Clamp(age-.12f,0,1.32f)*.05f+Mathf.Max(0,age-1.44f);
+            for(int i=0;i<plates.Length;i++)
+            {
+                float angle=i*2.4f;
+                var v=new Vector3(Mathf.Cos(angle),Mathf.Sin(angle)+.34f,.52f*Mathf.Cos(4.23f*i));
+                if(split)v=new Vector3(v.x,v.y*.48f,-.29f+v.z*.55f);
+                v=basis*v*((detonation?28f:split?10f:16f)+i%7);
+                float size=(detonation?.49f:split?.19f:.27f)*(1+(i%4)*.28f);
+                var pos=source+v*fly+Vector3.down*(17*fly*fly);
+                var piece=plates[i];
+                bool live=pos.y>arena.position.y && fly<(split?.86f:1.12f);
+                piece.gameObject.SetActive(live);
+                if(!live)continue;
+                piece.SetPositionAndRotation(pos,basis*Quaternion.Euler(172*i+450*fly,621*fly,111*i+347*fly));
+                piece.localScale=new Vector3(size*.56f,size*1.65f,size*.28f);
+            }
+        }
+
+        public void Show(FoundryDuel d,FoundryRig rig,Vector3 eye,float time,float wallAge,Vector3? site,Vector3 bindPoint,Vector3 skid,Vector3 contactPoint,Transform left,Transform right)
         {
             float t=d.Time;
             var cam=Quaternion.LookRotation(Vector3.ProjectOnPlane(rig.Head-eye,Vector3.up));
@@ -412,7 +505,7 @@ namespace Anseong.Skirmish
             else if(breaking)
             {
                 float start=d.Extended?5.46f:2.94f;
-                power=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(start,timing.clash,t));
+                power=Mathf.Max(d.ReturnThrust,Mathf.Sin(Mathf.PI*Mathf.InverseLerp(start,timing.clash,t)));
             }
             else if(d.Extended && d.Clip=="fall")
             {
@@ -426,8 +519,8 @@ namespace Anseong.Skirmish
                 int sign=i==0?-1:1;
                 Vector3 socket=rig.Exhaust(sign);
                 Vector3 outside=rig.Right*sign;
-                Vector3 jet=(outside*.88f+Vector3.down*.83f-travel*.38f).normalized;
-                float span=(boost||leap?24f:16f)*Mathf.Sqrt(power);
+                Vector3 jet=(outside*.88f+Vector3.down*.83f-travel*(d.LowBoost?1.18f:.38f)).normalized;
+                float span=(d.LowBoost?16f:boost||leap?24f:16f+6f*d.ReturnThrust)*Mathf.Sqrt(power);
                 jets[i].gameObject.SetActive(span>.01f);
                 wash[i].intensity=power*8;
                 if(span<=.01f)continue;
@@ -463,6 +556,19 @@ namespace Anseong.Skirmish
             dust.position=landed==launched?touchdown:takeoff;
             dustTone.SetFloat(Clock,1-(1-phase)*(1-phase));
             dustTone.SetFloat(Power,1-phase*phase);
+            float blast=d.FinishTime-FoundryDuel.FinishImpact-FoundryDuel.FinishStop;
+            if(d.Clip=="fall" && blast>=0 && blast<1.9f)
+            {
+                float u=blast/1.9f;
+                var center=source;
+                center.y=ground.y;
+                dust.gameObject.SetActive(true);
+                dust.position=center;
+                dust.localScale=new Vector3(94,94,1);
+                dustTone.SetFloat(Clock,1-(1-u)*(1-u));
+                dustTone.SetFloat(Power,1.55f*(1-u*u));
+            }
+            else dust.localScale=new Vector3(46,46,1);
             ShowPulse(d,rig,eye,t);
             bool crash=!crashed && wallAge>=0 && site.HasValue;
             if(crash)crashed=true;
@@ -492,19 +598,10 @@ namespace Anseong.Skirmish
                 var point=bindPoint+v*(u*(4+3*friction))-Vector3.up*3*u*u;
                 Stretch(s,point,v-Vector3.up*u,.053f*(1-u),(.43f+friction*.84f)*(1-u));
             }
-            refraction.Tick(d,time,contactPoint);
-            if(d.SwordCounter)
-            {
-                cutRenderer.transform.SetPositionAndRotation(contactPoint,cam);
-                cutAxis=Quaternion.Inverse(cam)*swing;
-            }
-            cutRenderer.enabled=time-cutAt<FoundryLight.CutLife;
-            if(cutRenderer.enabled)
-            {
-                slice.Begin();
-                slice.Cut(Vector3.zero,cutAxis,10.5f,time-cutAt);
-                slice.End();
-            }
+            DrawCut(d,rig,contactPoint,cam,time);
+            Debris(d,time,contactPoint,cam);
+            refraction.Tick(d,time,contactPoint,cam*(Vector3)cutAxis);
+            pressure.Show(d,time,contactPoint,cam,left,right);
             if(d.SwordCounter || (d.Countered && d.PunchCount==3))glintAt=time;
             float glint=Mathf.Clamp01((time-glintAt)/.15f);
             if(crash || snap || d.Blocked || (d.Countered && d.Clip!="fall") || d.Struck || contact || d.Glanced)
@@ -514,7 +611,7 @@ namespace Anseong.Skirmish
                 finalBurst=d.Countered && d.Clip!="fall" && d.PunchCount==3;
                 burstPace=d.Countered && d.Clip!="fall" ? .5f : 1f;
                 lightContact=d.Glanced && !d.Blocked && !d.Struck;
-                impact=d.Countered?contactPoint:lightContact?rig.Chest+(eye-rig.Chest).normalized*7f:
+                impact=d.Countered||lightContact?contactPoint:
                     d.Clip=="ranged"?target:crash?site.Value:snap?shardStart:breaking?bindPoint:
                     eye+cam*new Vector3(-2.4f,-3.3f,7);
             }
@@ -567,7 +664,8 @@ namespace Anseong.Skirmish
 
             float Ramp(float a,float b)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,clock));
             float heat=Ramp(0,1.56f)*(1-Ramp(2.04f,2.6f));
-            float age=clock-2;
+            float age=clock-FoundryDuel.FinishImpact;
+            float blast=age-FoundryDuel.FinishStop;
             bool contact=age>=0;
             bool first=contact&&!touched;
             cuffTone.SetFloat(Clock,clock);
@@ -592,10 +690,10 @@ namespace Anseong.Skirmish
                 if(first)contactAt[i]=fist;
 
                 // During separation the trail leaves each fist along the chest's actual path.
-                Vector3 a=age<.2f?fist:contactAt[i]+chest-hitChest;
-                Vector3 b=age<.2f?releaseFrom[i]:contactAt[i];
-                float amount=age<.2f?Ramp(1.7f,1.95f)*(1-Ramp(2,2.2f)) :
-                    Ramp(2.2f,2.48f)*(1-Ramp(2.61f,3.43f));
+                Vector3 a=blast<0?fist:contactAt[i]+chest-hitChest;
+                Vector3 b=blast<0?releaseFrom[i]:contactAt[i];
+                float amount=blast<0?Ramp(1.7f,1.95f)*(1-Ramp(2,2.26f)) :
+                    Ramp(2.55f,2.76f)*(1-Ramp(2.91f,3.59f));
                 var tail=Vector3.ClampMagnitude(b-a,13);
                 bool on=tail.sqrMagnitude>.016f && amount>.001f;
                 trails[i].gameObject.SetActive(on);
@@ -616,19 +714,22 @@ namespace Anseong.Skirmish
                 hitCentre=(contactAt[0]+contactAt[1])*.5f;
             }
 
-            Pulse(strike,strikeTone,hitCentre,7,age,.48f*(1-Ramp(2.01f,2.13f)));
+            float flash=blast<0 ? .64f*(1-Ramp(2.01f,2.13f)) : 1-Ramp(2.59f,2.93f);
+            Pulse(strike,strikeTone,hitCentre,blast<0?8:22,Mathf.Max(0,blast),flash);
             glow.transform.position=hitCentre;
-            glow.color=new Color(1,.58f,.18f);
-            glow.intensity=5*(1-Ramp(2.02f,2.22f));
+            glow.color=blast<0?new Color(.22f,.7f,1):new Color(1,.58f,.18f);
+            glow.range=blast<0?15:29;
+            glow.intensity=blast<0?4+4*flash:15*(1-Ramp(2.58f,3.52f));
+            if(blast<0)return;
             var side=(contactAt[1]-contactAt[0]).normalized;
             var normal=Vector3.Cross(side,Vector3.up).normalized;
             for(int i=0;i<sparks.Length;i++)
             {
-                float u=age/(.31f+.33f*(i%9)/8);
+                float u=blast/(.51f+.45f*(i%9)/8);
                 if(u>=1)continue;
                 var axis=side*Mathf.Cos(i*2.4f)+Vector3.up*Mathf.Sin(i*2.4f)+normal*(.55f*Mathf.Cos(i*4.1f));
-                Stretch(sparks[i],hitCentre+axis*(age*(15+i%23))-Vector3.up*(12*age*age),
-                    axis-Vector3.up*age,.079f*(1-u),1.6f*(1-u));
+                Stretch(sparks[i],hitCentre+axis*(blast*(24+i%25))-Vector3.up*(12*blast*blast),
+                    axis-Vector3.up*blast,.118f*(1-u),2.6f*(1-u));
             }
         }
 
@@ -636,6 +737,7 @@ namespace Anseong.Skirmish
         {
             slice.Dispose();
             refraction.Dispose();
+            pressure.Dispose();
             if(Application.isPlaying)Object.Destroy(ribbon);else Object.DestroyImmediate(ribbon);
             fireworks?.Dispose();
             foreach(var m in materials)if(Application.isPlaying)Object.Destroy(m);else Object.DestroyImmediate(m);
