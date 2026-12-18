@@ -36,14 +36,12 @@ Shader "Anseong/PilotHologram"
             float torso=smoothstep(.25,.8,p.y);
             p.z+=torso*(_Kick*.105-.006*sin(3*_Clock));
             p.y+=torso*(.004*sin(3*_Clock)-_Kick*.018);
-            bool held=v.edge.z>1.5;
-            if(held)p=v.vertex.xyz;
             o.edge=v.edge;
             o.local=p;
             o.view=ObjSpaceViewDir(float4(p,1));
-            o.norm=held ? v.normal : mul((float3x3)m,v.normal);
+            o.norm=mul((float3x3)m,v.normal);
             o.pos=UnityObjectToClipPos(float4(p,1));
-            if(_Sweep<0 && v.edge.z>.5 && !held)o.pos=float4(0,0,-1,1);
+            if(_Sweep<0 && v.edge.z>.5)o.pos=float4(0,0,-1,1);
             return o;
         }
         static const float3 cyan=float3(.075,.78,1);
@@ -66,7 +64,7 @@ Shader "Anseong/PilotHologram"
                        +float3(.4,.6,.62)*pow(rim,4);
             float blade=saturate(i.edge.z);
             float warn=smoothstep(.65,.9,_Sweep)*(1-smoothstep(1,1.25,_Sweep));
-            // 양쪽 모두 같은 청색 와이어. 공격 예고는 날의 밝기만 올린다.
+            // 보스의 공격 예고는 날의 밝기만 올린다.
             float3 wireColor=cyan*(.85+warn*.55)+float3(.08,.14,.16);
             float3 steel=blue*(.28+.22*key+.12*stripe)+wireColor*(edge*.87+rim*.68+scan*.28);
             rgb=lerp(rgb,steel,blade);

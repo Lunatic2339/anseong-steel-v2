@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Anseong.Skirmish;
 using UnityEngine;
+using UnityEditor;
 using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
@@ -94,38 +95,42 @@ namespace Anseong.EditorTools
                 }
                 if(joints.Count>256 || joints.Count==bodyJoints)
                     throw new InvalidDataException("Invalid training rig or missing sword");
-                Mesh Finish(string name)
-                {
-                    var mesh=new Mesh { name=name,indexFormat=IndexFormat.UInt32 };
-                    mesh.SetVertices(positions);
-                    mesh.SetNormals(normals);
-                    mesh.SetUVs(0,edges);
-                    mesh.SetUVs(1,indices);
-                    mesh.SetUVs(2,weights);
-                    mesh.SetTriangles(Enumerable.Range(0,positions.Count).ToArray(),0);
-                    mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5);
-                    return mesh;
-                }
-                cinema.trainingBoss=Finish("Training boss");
+                var mesh=new Mesh { name="Training boss",indexFormat=IndexFormat.UInt32 };
+                mesh.SetVertices(positions);
+                mesh.SetNormals(normals);
+                mesh.SetUVs(0,edges);
+                mesh.SetUVs(1,indices);
+                mesh.SetUVs(2,weights);
+                mesh.SetTriangles(Enumerable.Range(0,positions.Count).ToArray(),0);
+                mesh.bounds=new Bounds(Vector3.zero,Vector3.one*5);
+                cinema.trainingBoss=mesh;
                 cinema.trainingJoints=joints.Count;
-                positions.Clear(); normals.Clear(); indices.Clear(); weights.Clear(); edges.Clear();
 
-                // 실제 플레이어 검의 손잡이를 원점으로, 검 끝을 +Z 1m로 맞춘다.
-                var sword=stage.arms.Sword.GetComponent<MeshFilter>().sharedMesh;
-                if(!SwordShape.Measure(sword.vertices,.15f,out var grip,out var along,out var edge,out float length))
+                // 보스만 와이어로 투영한다. 내 검은 실전의 UV와 재질을 그대로 쓰고 손잡이 기준으로 정렬한다.
+                var sword=Object.Instantiate(stage.arms.Sword.GetComponent<MeshFilter>().sharedMesh);
+                sword.name="Training sword";
+                var points=sword.vertices;
+                if(!SwordShape.Measure(points,.15f,out var grip,out var along,out var edge,out float length))
                     throw new InvalidDataException("Training sword grip missing");
                 var basis=Quaternion.Inverse(Quaternion.LookRotation(along,edge));
-                Append(sword,null,0);
-                for(int i=0;i<positions.Count;i++)
+                var surface=sword.normals;
+                for(int i=0;i<points.Length;i++)
                 {
-                    var p=basis*(positions[i]-grip)/(length*.85f);
+                    var p=basis*(points[i]-grip)/(length*.85f);
                     // 뒤로 튀어나온 손잡이가 눈 가까이 들어오지 않게 한다.
                     if(p.z<0)p.z*=.1f;
-                    positions[i]=p;
-                    normals[i]=basis*normals[i];
-                    edges[i]=new Vector3(edges[i].x,edges[i].y,2);
+                    points[i]=p;
+                    surface[i]=basis*surface[i];
                 }
-                cinema.trainingSword=Finish("Training sword");
+                sword.vertices=points;
+                sword.normals=surface;
+                sword.RecalculateTangents();
+                sword.RecalculateBounds();
+                cinema.trainingSword=sword;
+                var lighting=AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Anseong/Art/Shaders/PilotSword.shader");
+                if(!lighting)throw new FileNotFoundException("Pilot sword shader missing");
+                cinema.trainingSwordMaterial=new Material(stage.arms.Sword.sharedMaterial)
+                    { name="Training sword steel",shader=lighting };
 
                 var frames=new List<Matrix4x4>();
                 int contact=-1;

@@ -11,6 +11,7 @@ namespace Anseong.Skirmish
         public AudioClip score;
         public Mesh intact;
         public Mesh trainingBoss, trainingSword;
+        public Material trainingSwordMaterial;
         public Matrix4x4[] trainingPoses;
         public int trainingJoints, trainingContact;
         public Material shutterMaterial;
